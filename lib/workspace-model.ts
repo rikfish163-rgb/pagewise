@@ -1,0 +1,13 @@
+export type Selection = { page: number; text?: string; image?: string; rect?: number[] };
+export type Message = { role: string; content: string };
+export type Discussion = Selection & { id: string; docId: string; messages: Message[]; refs?: string[] };
+export type StudyDoc = { id: string; name: string; kind: 'pdf' | 'pptx'; course: string };
+export function updateThread<T extends {id:string}>(threads:T[],id:string,update:(thread:T)=>T):T[] {
+  return threads.map(thread=>thread.id===id?update(thread):thread);
+}
+export function documentThreads<T extends {docId:string}>(threads:T[],docId:string):T[] {
+  return threads.filter(thread=>thread.docId===docId);
+}
+export function selectionLabel(selection:Selection):string {
+  return selection.text?.trim() || `第 ${selection.page} 页 · 框选区域`;
+}

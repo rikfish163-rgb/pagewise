@@ -1,0 +1,103 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import { readFileSync } from 'node:fs';
+import { handleStudy, sameOriginWrite } from '../server/study-service.ts';
+
+function setup() {
+  const sql = new DatabaseSync(':memory:');
+  sql.exec(readFileSync(new URL('../drizzle/0000_study.sql', import.meta.url), 'utf8'));
+  const db = { prepare(query) { let values=[]; return { bind(...v) { values=v; return this; }, async all() { return {results:sql.prepare(query).all(...values)}; }, async first() { return sql.prepare(query).get(...values) ?? null; }, async run() { return sql.prepare(query).run(...values); } }; } };
+  const objects = new Map();
+  const bucket = { async put(k,v) { objects.set(k,v); }, async get(k) { const v=objects.get(k); return v ? { body:v, async arrayBuffer(){return v instanceof ArrayBuffer?v:v.buffer.slice(v.byteOffset,v.byteOffset+v.byteLength);} } : null; }, async delete(k) { for(const key of Array.isArray(k)?k:[k])objects.delete(key); } };
+  let seen;
+  const ctx = { db, bucket, owner:'alice', key:'test-not-a-real-key', async answer(v) { seen=v; return '有依据的讲解'; } };
+  const req = async (path, method='GET', value) => {
+    const init={method};
+    if(value instanceof FormData) init.body=value;
+    else if(value) {init.body=JSON.stringify(value);init.headers={'content-type':'application/json'};}
+    const response=await handleStudy(new Request('https://test/api/study/'+path,init),path.split('/'),ctx);
+    return {status:response.status, data:response.headers.get('content-type')?.includes('application/json')?await response.json():await response.text()};
+  };
+  const doc=async(course='信号处理')=>{ const form=new FormData();form.set('course',course);form.set('file',new File(['%PDF-1.7\ncontent'],'notes.pdf',{type:'application/pdf'}));return (await req('docs','POST',form)).data.id; };
+  const thread=async(docId,text='傅里叶变换')=>(await req('threads','POST',{docId,page:1,text})).data.id;
+  return {ctx,req,doc,thread,objects,sql,seen:()=>seen};
+}
+
+test('owner scoped upload, state, binary and selective deletion', async()=>{
+  const s=setup();const d=await s.doc();const t=await s.thread(d);
+  assert.equal((await s.req('state')).data.docs.length,1);
+  assert.match((await s.req(`docs/${d}/file`)).data,/%PDF/);
+  s.ctx.owner='bob';assert.deepEqual((await s.req('state')).data,{docs:[],threads:[]});
+  assert.equal((await s.req(`docs/${d}/file`)).status,404);
+  assert.equal((await s.req(`threads/${t}`,'DELETE')).status,404);
+  s.ctx.owner='alice';assert.equal((await s.req(`threads/${t}`,'DELETE')).status,200);
+  assert.equal((await s.req('state')).data.docs.length,1);
+  await s.thread(d);await s.req(`docs/${d}`,'DELETE');
+  assert.deepEqual((await s.req('state')).data,{docs:[],threads:[]});assert.equal(s.objects.size,0);
+});
+
+test('only relevant same-course owner memory enters tutor; missing keys retain question', async()=>{
+  const s=setup();const d=await s.doc();const t=await s.thread(d);await s.req(`threads/${t}/ask`,'POST',{question:'傅里叶变换定义'});
+  const unrelated=await s.thread(d,'量化误差');await s.req(`threads/${unrelated}/ask`,'POST',{question:'量化误差'});
+  const other=await s.thread(await s.doc('另一门课程'));await s.req(`threads/${other}/ask`,'POST',{question:'傅里叶变换定义'});
+  const target=await s.thread(d);const result=await s.req(`threads/${target}/ask`,'POST',{question:'傅里叶变换如何理解'});
+  assert.equal(result.status,200);assert.deepEqual(result.data.refs,[t]);assert.equal(s.seen().memories.length,1);
+  s.ctx.key=undefined;assert.equal((await s.req(`threads/${target}/ask`,'POST',{question:'继续'})).status,503);
+  const saved=(await s.req('state')).data.threads.find(x=>x.id===target);assert.equal(saved.messages.at(-1).content,'继续');
+  s.ctx.key='test';s.ctx.answer=async()=>{throw Error('secret upstream detail');};
+  const failed=await s.req(`threads/${target}/ask`,'POST',{question:'重试'});assert.equal(failed.status,502);assert.ok(!JSON.stringify(failed).includes('secret upstream'));
+  s.ctx.answer=async()=>{throw Error('OpenAI 未完成讲解（429）：上游细节');};
+  assert.match((await s.req(`threads/${target}/ask`,'POST',{question:'配额'})).data.error,/配额/);
+  await s.req(`threads/${t}`,'DELETE');assert.equal((await s.req(`threads/${t}/ask`,'POST',{question:'已删除'})).status,404);
+  assert.deepEqual((await s.req('state')).data.threads.find(x=>x.id===target).refs,[]);
+});
+
+test('reject anonymous, malformed selection, oversized or unsupported uploads',async()=>{
+ const s=setup();s.ctx.owner='';assert.equal((await s.req('state')).status,401);s.ctx.owner='alice';
+ const d=await s.doc();assert.equal((await s.req('threads','POST',{docId:d,page:0,text:'x'})).status,400);
+ assert.equal((await s.req('threads','POST',{docId:d,page:1})).status,400);
+ const f=new FormData();f.set('course','x');f.set('file',new File(['bad'],'bad.exe'));assert.equal((await s.req('docs','POST',f)).status,400);
+ f.set('file',new File(['PKgarbage'],'bad.pptx'));assert.equal((await s.req('docs','POST',f)).status,400);
+ f.set('file',new File(['%PDF-content'],'bad.pdf',{type:'text/html'}));assert.equal((await s.req('docs','POST',f)).status,400);
+ const res=await handleStudy(new Request('https://test/api/study/docs',{method:'POST',headers:{'content-length':String(22*1024*1024)},body:'x'}),['docs'],s.ctx);assert.equal(res.status,413);
+});
+
+test('write origin must be exact and present',()=>{
+ assert.equal(sameOriginWrite(new Request('https://test/api',{headers:{origin:'https://test'}})),true);
+ for(const origin of [undefined,'https://evil','null'])assert.equal(sameOriginWrite(new Request('https://test/api',{headers:origin?{origin}:{}})),false);
+});
+
+test('another owner cannot contribute memory; stale response never resurrects deleted thread',async()=>{
+ const s=setup();const aliceDoc=await s.doc();const t=await s.thread(aliceDoc);
+ s.ctx.owner='bob';const b=await s.thread(await s.doc());await s.req(`threads/${b}/ask`,'POST',{question:'傅里叶变换'});
+ s.ctx.owner='alice';await s.req(`threads/${t}/ask`,'POST',{question:'傅里叶变换'});assert.deepEqual(s.seen().memories,[]);
+ let finish;let entered;const started=new Promise(r=>{entered=r;});
+ s.ctx.answer=async()=>{entered();return new Promise(r=>{finish=r;});};
+ const asking=s.req(`threads/${t}/ask`,'POST',{question:'还在回答'});await started;
+ await s.req(`threads/${t}`,'DELETE');finish('不会复活');assert.equal((await asking).status,409);
+ assert.equal((await s.req('state')).data.threads.length,0);
+});
+
+test('selection images live in R2, authorized image URL serves bytes, tutor alone gets data URI',async()=>{
+ const s=setup();const d=await s.doc();
+ const image='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6zHkAAAAASUVORK5CYII=';
+ const id=(await s.req('threads','POST',{docId:d,page:1,image,text:'傅里叶图形'})).data.id;
+ const stored=s.sql.prepare('SELECT image FROM threads WHERE id=?').get(id).image;
+ assert.ok(stored.startsWith('selections/'));assert.ok(!stored.includes('base64'));
+ const state=(await s.req('state')).data;
+ assert.equal(state.threads[0].image,`/api/study/threads/${id}/image`);
+ assert.ok(!JSON.stringify(state).includes('base64'));assert.ok(s.objects.has(stored));
+ const response=await handleStudy(new Request(`https://test/api/study/threads/${id}/image`),['threads',id,'image'],s.ctx);
+ assert.equal(response.status,200);assert.equal(response.headers.get('content-type'),'image/png');
+ assert.equal(Buffer.from(await response.arrayBuffer()).toString('base64'),image.split(',')[1]);
+ s.ctx.owner='bob';assert.equal((await s.req(`threads/${id}/image`)).status,404);s.ctx.owner='alice';
+ assert.equal((await s.req(`threads/${id}/ask`,'POST',{question:'傅里叶图形如何看'})).status,200);
+ assert.equal(s.seen().image,image);
+ const other=await s.thread(d,'傅里叶图形');await s.req(`threads/${other}/ask`,'POST',{question:'傅里叶图形'});
+ assert.ok(s.seen().memories.length);assert.ok(!s.seen().memories.join('').includes('base64'));assert.equal(s.seen().image,undefined);
+ await s.req(`threads/${id}`,'DELETE');assert.ok(!s.objects.has(stored));assert.equal((await s.req(`threads/${id}/image`)).status,404);
+ const next=(await s.req('threads','POST',{docId:d,page:1,image})).data.id;
+ const nextKey=s.sql.prepare('SELECT image FROM threads WHERE id=?').get(next).image;
+ await s.req(`docs/${d}`,'DELETE');assert.ok(!s.objects.has(nextKey));assert.equal(s.objects.size,0);
+});

@@ -1,0 +1,161 @@
+type Message = { role: string; content: string };
+type TutorInput = {text?:string; image?:string; question:string; history:Message[]; memories:string[]; key:string};
+type Context = { db:D1Database|undefined; bucket:R2Bucket|undefined; owner:string; key?:string; answer:(input:TutorInput)=>Promise<string> };
+type Doc = {id:string; owner:string; name:string; kind:string; course:string; object_key:string};
+type Thread = {id:string; owner:string; doc_id:string; page:number; selection_text:string|null; image:string|null; rect:string|null; messages:string; refs:string};
+const json=(data:unknown,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
+const MAX_FILE=20*1024*1024;
+export function sameOriginWrite(request:Request) {
+  return request.headers.get('origin')===new URL(request.url).origin&&request.headers.get('sec-fetch-site')!=='cross-site';
+}
+async function boundedBody(request:Request,max:number):Promise<Uint8Array|null> {
+  const declared=request.headers.get('content-length');
+  if(declared&&(!/^\d+$/.test(declared)||Number(declared)>max))return null;
+  const reader=request.body?.getReader();if(!reader)return new Uint8Array();
+  const chunks:Uint8Array[]=[];let size=0;
+  for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>max){await reader.cancel();return null;}chunks.push(value);}
+  const result=new Uint8Array(size);let offset=0;for(const chunk of chunks){result.set(chunk,offset);offset+=chunk.length;}return result;
+}
+/** Inspect ZIP directory without inflating untrusted PPTX entries. */
+function safePptx(bytes:ArrayBuffer):boolean {
+  const v=new DataView(bytes);const decoder=new TextDecoder();let end=-1;
+  for(let p=v.byteLength-22;p>=Math.max(0,v.byteLength-65557);p--)if(v.getUint32(p,true)===0x06054b50){end=p;break;}
+  if(end<0||v.getUint16(end+4,true)||v.getUint16(end+6,true))return false;
+  const count=v.getUint16(end+10,true);let p=v.getUint32(end+16,true);let total=0;const names=new Set<string>();
+  if(!count||count>3000||p>=end)return false;
+  for(let i=0;i<count;i++) {
+    if(p+46>end||v.getUint32(p,true)!==0x02014b50||(v.getUint16(p+8,true)&1))return false;
+    const compressed=v.getUint32(p+20,true),size=v.getUint32(p+24,true),len=v.getUint16(p+28,true),extra=v.getUint16(p+30,true),comment=v.getUint16(p+32,true);
+    if(p+46+len+extra+comment>end||size>MAX_FILE||(size>1_000_000&&size>Math.max(1,compressed)*100))return false;
+    total+=size;if(total>50*1024*1024)return false;
+    const name=decoder.decode(bytes.slice(p+46,p+46+len));
+    if(name.startsWith('/')||name.includes('\\')||name.split('/').includes('..')||names.has(name))return false;
+    names.add(name);p+=46+len+extra+comment;
+  }
+  return names.has('[Content_Types].xml')&&names.has('ppt/presentation.xml');
+}
+const imageMime=(key:string)=>`image/${key.split('.').pop()}`;
+function imageDataUri(key:string,buffer:ArrayBuffer):string {
+  const bytes=new Uint8Array(buffer);let binary='';
+  for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
+  return `data:${imageMime(key)};base64,${btoa(binary)}`;
+}
+const parseThread=(t:Thread)=>({id:t.id,docId:t.doc_id,page:t.page,text:t.selection_text??undefined,image:t.image?`/api/study/threads/${t.id}/image`:undefined,rect:t.rect?JSON.parse(t.rect):undefined,messages:JSON.parse(t.messages),refs:JSON.parse(t.refs)});
+const features=(s:string)=>new Set<string>([...(s.toLowerCase().match(/[a-z0-9]{2,}|[\u3400-\u9fff]{2}/g)??[]),...[...s.matchAll(/(?=([\u3400-\u9fff]{2}))/g)].map(x=>x[1])]);
+
+/** Request identity is provided exclusively by the Sites server auth helper. */
+export async function handleStudy(request:Request,path:string[],ctx:Context):Promise<Response> {
+  if(!ctx.owner)return json({error:'请先使用 ChatGPT 登录。'},401);
+  if(!ctx.db||!ctx.bucket)return json({error:'学习资料存储尚未配置。'},503);
+  const {db,bucket,owner}=ctx;
+  const getDoc=(id:string)=>db.prepare('SELECT * FROM documents WHERE id=? AND owner=?').bind(id,owner).first<Doc>();
+  const getThread=(id:string)=>db.prepare('SELECT * FROM threads WHERE id=? AND owner=?').bind(id,owner).first<Thread>();
+  try {
+    if(request.method==='POST') {
+      const body=await boundedBody(request,path.join('/')==='docs'?MAX_FILE+128*1024:3_100_000);
+      if(!body)return json({error:'请求过大，请缩小文件或选区。'},413);
+      request=new Request(request.url,{method:request.method,headers:request.headers,body:body as BodyInit});
+    }
+    if(path.join('/')==='state'&&request.method==='GET') {
+      const docs=await db.prepare('SELECT id,name,kind,course FROM documents WHERE owner=? ORDER BY created').bind(owner).all();
+      const threads=await db.prepare('SELECT * FROM threads WHERE owner=? ORDER BY created').bind(owner).all<Thread>();
+      return json({docs:docs.results,threads:threads.results.map(parseThread)});
+    }
+    if(path.length===1&&path[0]==='docs'&&request.method==='POST') {
+      const form=await request.formData();const file=form.get('file');const course=String(form.get('course')??'').trim();
+      if(!(file instanceof File)||!course||course.length>100||file.name.length>200||!file.size||file.size>MAX_FILE)return json({error:'请选择不超过 20 MB 的文件，并填写课程（最多 100 字）。'},400);
+      const kind=file.name.toLowerCase().split('.').pop();
+      if(!['pdf','pptx'].includes(kind??''))return json({error:'仅支持 PDF 和 PPTX 文件。'},400);
+      const bytes=await file.arrayBuffer();const magic=new Uint8Array(bytes,0,Math.min(5,bytes.byteLength));
+      const mime=kind==='pdf'?'application/pdf':'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+      if((file.type&&file.type!==mime&&file.type!=='application/octet-stream')||(kind==='pdf'?!new TextDecoder().decode(magic).startsWith('%PDF-'):!safePptx(bytes)))return json({error:'文件格式不符，或 PPTX 压缩包超过安全限制。'},400);
+      const id=crypto.randomUUID();const objectKey=`documents/${id}`;
+      await bucket.put(objectKey,bytes);
+      try {await db.prepare('INSERT INTO documents (id,owner,name,kind,course,object_key,created) VALUES (?,?,?,?,?,?,?)').bind(id,owner,file.name,kind,course,objectKey,Date.now()).run();}
+      catch(e){await bucket.delete(objectKey);throw e;}
+      return json({id});
+    }
+    if(path[0]==='docs'&&path[1]) {
+      const doc=await getDoc(path[1]);if(!doc)return json({error:'找不到这份资料。'},404);
+      if(path.length===3&&path[2]==='file'&&request.method==='GET') {
+        const object=await bucket.get(doc.object_key);if(!object)return json({error:'资料文件不可用。'},404);
+        const mime=doc.kind==='pdf'?'application/pdf':'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+        return new Response(object.body,{headers:{'Content-Type':mime,'Content-Disposition':`inline; filename*=UTF-8''${encodeURIComponent(doc.name)}`,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
+      }
+      if(path.length===2&&request.method==='DELETE') {
+        // Delete the binary first: a storage failure leaves the record available for retry.
+        const images=await db.prepare('SELECT image FROM threads WHERE doc_id=? AND owner=? AND image IS NOT NULL').bind(doc.id,owner).all<{image:string}>();
+        for(const {image} of images.results)await bucket.delete(image);
+        await bucket.delete(doc.object_key);
+        await db.prepare('UPDATE threads SET refs=(SELECT json_group_array(value) FROM json_each(threads.refs) WHERE value NOT IN (SELECT id FROM threads WHERE doc_id=? AND owner=?)) WHERE owner=?').bind(doc.id,owner,owner).run();
+        await db.prepare('DELETE FROM threads WHERE doc_id=? AND owner=?').bind(doc.id,owner).run();
+        await db.prepare('DELETE FROM documents WHERE id=? AND owner=?').bind(doc.id,owner).run();
+        return json({ok:true});
+      }
+    }
+    if(path.length===1&&path[0]==='threads'&&request.method==='POST') {
+      const v=await request.json() as Record<string,unknown>;
+      const text=typeof v.text==='string'?v.text.trim():undefined;const image=typeof v.image==='string'?v.image:undefined;
+      if(typeof v.docId!=='string'||!Number.isInteger(v.page)||Number(v.page)<1||(!text&&!image)||(text?.length??0)>20000||(image&&(!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(image)||image.length>3_000_000)))return json({error:'请选择有效页码和文字或图片区域。'},400);
+      if(v.rect!==undefined&&(!v.rect||typeof v.rect!=='object'||Object.values(v.rect).some(x=>typeof x!=='number'||!Number.isFinite(x))))return json({error:'图片区域无效。'},400);
+      if(!await getDoc(v.docId))return json({error:'找不到这份资料。'},404);
+      const id=crypto.randomUUID();let imageKey:string|null=null;
+      if(image) {
+        const [header,base64]=image.split(',');const extension=header.match(/^data:image\/(png|jpeg|webp);base64$/)![1];
+        let binary:string;try{binary=atob(base64);}catch{return json({error:'图片数据无效。'},400);}
+        imageKey=`selections/${id}.${extension}`;
+        await bucket.put(imageKey,Uint8Array.from(binary,c=>c.charCodeAt(0)));
+      }
+      try {await db.prepare('INSERT INTO threads (id,owner,doc_id,page,selection_text,image,rect,messages,refs,created) VALUES (?,?,?,?,?,?,?,?,?,?)').bind(id,owner,v.docId,v.page,text??null,imageKey,v.rect?JSON.stringify(v.rect):null,'[]','[]',Date.now()).run();}
+      catch(e){if(imageKey)await bucket.delete(imageKey);throw e;}
+      return json({id});
+    }
+    if(path[0]==='threads'&&path[1]) {
+      const thread=await getThread(path[1]);if(!thread)return json({error:'找不到这个问题线程。'},404);
+      if(path.length===3&&path[2]==='image'&&request.method==='GET') {
+        if(!thread.image)return json({error:'这个线程没有图片选区。'},404);
+        const object=await bucket.get(thread.image);if(!object)return json({error:'图片选区不可用。'},404);
+        return new Response(object.body,{headers:{'Content-Type':imageMime(thread.image),'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
+      }
+      if(path.length===2&&request.method==='DELETE') {
+        if(thread.image)await bucket.delete(thread.image);
+        await db.prepare('UPDATE threads SET refs=(SELECT json_group_array(value) FROM json_each(threads.refs) WHERE value<>?) WHERE owner=?').bind(thread.id,owner).run();
+        await db.prepare('DELETE FROM threads WHERE id=? AND owner=?').bind(thread.id,owner).run();return json({ok:true});
+      }
+      if(path.length===3&&path[2]==='ask'&&request.method==='POST') {
+        const v=await request.json() as {question?:unknown};const question=typeof v.question==='string'?v.question.trim():'';
+        if(!question||question.length>4000)return json({error:'问题不能为空，且不超过 4000 字。'},400);
+        const history:Message[]=JSON.parse(thread.messages);const updated=[...history,{role:'user',content:question}];
+        const pending=JSON.stringify(updated);
+        const saved=await db.prepare('UPDATE threads SET messages=? WHERE id=? AND owner=? AND messages=?').bind(pending,thread.id,owner,thread.messages).run();
+        if((saved.meta?.changes??(saved as unknown as {changes:number}).changes)===0)return json({error:'线程刚刚更新，请刷新后重新提问。'},409);
+        if(!ctx.key)return json({error:'问题已保存。管理员尚未配置 OpenAI API 密钥，请稍后重试。'},503);
+        const doc=await getDoc(thread.doc_id);if(!doc)return json({error:'资料已删除。'},404);
+        const candidates=await db.prepare('SELECT t.* FROM threads t JOIN documents d ON d.id=t.doc_id WHERE t.owner=? AND d.owner=? AND d.course=? AND t.id<>? ORDER BY t.created DESC LIMIT 100').bind(owner,owner,doc.course,thread.id).all<Thread>();
+        const query=features(`${thread.selection_text??''} ${question}`);
+        const relevant=candidates.results.map(t=>({t,score:[...features(`${t.selection_text??''} ${t.messages}`)].filter(x=>query.has(x)).length})).filter(x=>x.score>0&&JSON.parse(x.t.messages).some((m:Message)=>m.role==='assistant')).sort((a,b)=>b.score-a.score).slice(0,3);
+        const refs=relevant.map(x=>x.t.id);const memories=relevant.map(({t})=>JSON.stringify({selection:t.selection_text,messages:JSON.parse(t.messages).slice(-4)}).slice(0,6000));
+        try {
+          let image:string|undefined;
+          if(thread.image) {
+            const object=await bucket.get(thread.image);
+            if(!object)return json({error:'问题已保存，但图片选区不可用，请重新框选。'},404);
+            image=imageDataUri(thread.image,await object.arrayBuffer());
+          }
+          const answer=await ctx.answer({text:thread.selection_text??undefined,image,question,history:history.slice(-20),memories,key:ctx.key});
+          updated.push({role:'assistant',content:answer});const finished=await db.prepare('UPDATE threads SET messages=?,refs=? WHERE id=? AND owner=? AND messages=?').bind(JSON.stringify(updated),JSON.stringify(refs),thread.id,owner,pending).run();
+          if((finished.meta?.changes??(finished as unknown as {changes:number}).changes)===0)return json({error:'线程在回答期间发生变更，问题仍已保存，请刷新后重试。'},409);
+          return json({answer,refs});
+        }catch(error){
+          const status=error instanceof Error?error.message.match(/^OpenAI 未完成讲解（(\d{3})）/)?.[1]:undefined;
+          const message=status==='401'||status==='403'?'问题已保存。请管理员检查 OpenAI 密钥及模型权限。':status==='429'?'问题已保存。API 配额或速率受限，请检查余额或稍后重试。':'问题已保存，但 AI 暂时无法回答。请稍后重试。';
+          return json({error:message},502);
+        }
+      }
+    }
+    return json({error:'找不到这个操作。'},404);
+  } catch(error) {
+    if(error instanceof SyntaxError||error instanceof TypeError)return json({error:'请求内容无效。'},400);
+    return json({error:'资料服务暂时不可用，请稍后重试。'},503);
+  }
+}
