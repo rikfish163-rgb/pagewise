@@ -10,6 +10,9 @@ const eslintConfig = defineConfig([
     ".vinext/**",
     ".wrangler/**",
     ".sites-runtime/**",
+    // Copied verbatim from pdfjs-dist by scripts/reader-assets.mjs.
+    "public/pdf.worker.min.mjs",
+    "public/pdfjs/**",
     "outputs/**",
     "work/**",
   ]),
