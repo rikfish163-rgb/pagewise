@@ -39,3 +39,9 @@
 .thread-options button{display:block;width:100%;padding:8px;text-align:left;font-size:12px}
 .thread-options button:hover,.thread-options button[aria-current=true]{background:var(--accent-soft)}
 .thread-strip>.icon-button{justify-self:end}
+.project-memory>label{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--muted)}
+.project-memory select,.memory-status{border:1px solid var(--line);border-radius:5px;padding:5px 9px;background:var(--surface);color:var(--ink)}
+.project-memory article{padding:16px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.project-memory article small{color:var(--muted)}.project-memory article p{margin:6px 0 10px;white-space:pre-wrap}
+.project-memory article>div{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.memory-status[aria-pressed=true]{color:#365e46;background:#eaf2eb}

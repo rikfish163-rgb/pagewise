@@ -285,3 +285,16 @@ test('site and Magpie get the same project context even without a shared keyword
  assert.deepEqual(s.seen().learningContext,local.data.learningContext);
  s.ctx.owner='bob';assert.equal((await s.req('threads/'+current+'/project-memory','POST',{question})).status,404);
 });
+
+test('a mastered difficulty persists and stops being a project review cue',async()=>{
+ const s=setup(),d=await s.doc(),t=await s.thread(d),next=await s.thread(d,'另一个概念');
+ const question='这一步我分不清';
+ await s.req('threads/'+t+'/ask','POST',{question});
+ assert.equal((await s.req('threads/'+t+'/mastery','POST',{question,mastered:true})).status,200);
+ assert.deepEqual((await s.req('state')).data.threads.find(row=>row.id===t).mastered,[question]);
+ const getMemory=()=>s.req('threads/'+next+'/project-memory','POST',{question:'请讲解'});
+ assert.equal((await getMemory()).data.learningContext[0].曾表示困惑,undefined);
+ assert.equal((await getMemory()).data.learningContext[0].已掌握,true);
+ await s.req('threads/'+t+'/mastery','POST',{question,mastered:false});
+ assert.equal((await getMemory()).data.learningContext[0].曾表示困惑,question);
+});

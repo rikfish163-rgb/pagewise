@@ -4,12 +4,12 @@ import type {probeVision} from './vision-probe.ts';
 import { askPersonal, type probePersonal, checkRuntimeEndpoint, loadProfile, PersonalError, type PersonalProfile } from './personal-api.ts';
 import { resolveTutorSettings, type TutorModelDiscovery, type TutorProcessing } from '../lib/tutor-models.ts';
 import type { TutorInput, TutorAnswer } from './tutor.ts';
-import { lastAnsweredQuestion, memoryContent, projectLearningContext, retrieveMemories } from './memory-retrieval.ts';
+import { lastAnsweredQuestion, memoryContent, difficultyQuestions, projectLearningContext, retrieveMemories } from './memory-retrieval.ts';
 
 type Message = { role: string; content: string; processing?:TutorProcessing };
 type Context = { diagnose?:typeof probePersonal; probe?:typeof probeVision; db:D1Database|undefined; bucket:R2Bucket|undefined; owner:string; key?:string; answer:(input:TutorInput)=>Promise<string|TutorAnswer>; models?:(key:string)=>Promise<TutorModelDiscovery> };
 type Doc = {id:string; owner:string; name:string; kind:string; course:string; object_key:string};
-type Thread = {id:string; created:number; owner:string; doc_id:string; page:number; selection_text:string|null; image:string|null; rect:string|null; messages:string; refs:string};
+type Thread = {mastered?:string;id:string; created:number; owner:string; doc_id:string; page:number; selection_text:string|null; image:string|null; rect:string|null; messages:string; refs:string};
 const json=(data:unknown,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
 const MAX_FILE=20*1024*1024;
 export function sameOriginWrite(request:Request) {
@@ -47,7 +47,7 @@ function imageDataUri(key:string,buffer:ArrayBuffer):string {
   for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
   return `data:${imageMime(key)};base64,${btoa(binary)}`;
 }
-const parseThread=(t:Thread)=>({id:t.id,createdAt:t.created,docId:t.doc_id,page:t.page,text:t.selection_text??undefined,image:t.image?`/api/study/threads/${t.id}/image`:undefined,rect:t.rect?JSON.parse(t.rect):undefined,messages:JSON.parse(t.messages),refs:JSON.parse(t.refs)});
+const parseThread=(t:Thread)=>({id:t.id,createdAt:t.created,docId:t.doc_id,page:t.page,...(t.mastered&&t.mastered!=='[]'?{mastered:JSON.parse(t.mastered)}:{}),text:t.selection_text??undefined,image:t.image?`/api/study/threads/${t.id}/image`:undefined,rect:t.rect?JSON.parse(t.rect):undefined,messages:JSON.parse(t.messages),refs:JSON.parse(t.refs)});
 
 /** Request identity is provided exclusively by the Sites server auth helper. */
 export async function handleStudy(request:Request,path:string[],ctx:Context):Promise<Response> {
@@ -60,8 +60,11 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
   const {db,bucket,owner}=ctx;
   const getDoc=(id:string)=>db.prepare('SELECT * FROM documents WHERE id=? AND owner=?').bind(id,owner).first<Doc>();
   const getThread=(id:string)=>db.prepare('SELECT * FROM threads WHERE id=? AND owner=?').bind(id,owner).first<Thread>();
+  const masteryColumn="(SELECT json_group_array(m.question) FROM study_mastery m WHERE m.thread_id=t.id AND m.owner=t.owner) AS mastered";
+  const ensureMastery=()=>db.prepare('CREATE TABLE IF NOT EXISTS study_mastery (owner TEXT NOT NULL, thread_id TEXT NOT NULL, question TEXT NOT NULL, PRIMARY KEY(owner, thread_id, question), FOREIGN KEY(thread_id) REFERENCES threads(id) ON DELETE CASCADE)').run();
   async function projectCandidates(thread:Thread,course:string){
-    return (await db.prepare('SELECT t.*, d.name AS document_name FROM threads t JOIN documents d ON d.id=t.doc_id WHERE t.owner=? AND d.owner=? AND d.course=? AND t.id<>? ORDER BY t.created DESC LIMIT 100').bind(owner,owner,course,thread.id).all<Thread & {document_name:string}>()).results;
+    await ensureMastery();
+    return (await db.prepare('SELECT t.*, '+masteryColumn+', d.name AS document_name FROM threads t JOIN documents d ON d.id=t.doc_id WHERE t.owner=? AND d.owner=? AND d.course=? AND t.id<>? ORDER BY t.created DESC LIMIT 100').bind(owner,owner,course,thread.id).all<Thread & {document_name:string}>()).results;
   }
   try {
     if(request.method==='POST') {
@@ -74,7 +77,8 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
     if(path.join('/')==='state'&&request.method==='GET') {
       await shelf(db);
       const docs=await db.prepare('SELECT id,name,kind,course,coalesce(s.pinned,0) pinned,coalesce(nullif(s.visited,0),created) visited FROM documents LEFT JOIN shelf s ON s.doc=id WHERE owner=? ORDER BY visited DESC').bind(owner).all<Pick<Doc,'id'|'name'|'kind'|'course'>>();
-      const threads=await db.prepare('SELECT * FROM threads WHERE owner=? ORDER BY created').bind(owner).all<Thread>();
+      await ensureMastery();
+      const threads=await db.prepare('SELECT t.*, '+masteryColumn+' FROM threads t WHERE owner=? ORDER BY created').bind(owner).all<Thread>();
       const courses=new Map(docs.results.map(doc=>[doc.id,doc.course]));
       return json({docs:docs.results,threads:threads.results.map(thread=>{
         const parsed=parseThread(thread);
@@ -157,6 +161,13 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
         await db.prepare('UPDATE threads SET refs=(SELECT json_group_array(value) FROM json_each(threads.refs) WHERE value<>?) WHERE owner=?').bind(thread.id,owner).run();
         await db.prepare('DELETE FROM threads WHERE id=? AND owner=?').bind(thread.id,owner).run();return json({ok:true});
       }
+      if(path.length===3&&path[2]==='mastery'&&request.method==='POST'){
+        const {question,mastered}=await request.json() as {question:string;mastered:boolean};
+        if(typeof mastered!=='boolean'||!difficultyQuestions(JSON.parse(thread.messages)).includes(question))return json({error:'找不到这条待巩固记录。'},400);
+        await ensureMastery();
+        await db.prepare(mastered?'INSERT OR IGNORE INTO study_mastery(owner,thread_id,question) VALUES(?,?,?)':'DELETE FROM study_mastery WHERE owner=? AND thread_id=? AND question=?').bind(owner,thread.id,question).run();
+        return json({ok:true});
+      }
       if(path.length===3&&path[2]==='project-memory'&&request.method==='POST'){
         const {question,omitPrimaryText}=await request.json() as {question?:string;omitPrimaryText?:boolean};
         if(typeof question!=='string'||question.length>4000)return json({error:'问题长度无效'},400);
@@ -196,7 +207,7 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
         const primaryText=v.omitPrimaryText===true?null:thread.selection_text;
         const relevant=retrieveMemories({selection:primaryText,question},candidates);
         const learningContext=projectLearningContext(candidates,relevant);
-        const difficulty=candidates.find(t=>t.doc_id===doc.id&&!relevant.some(r=>r.id===t.id)&&/没懂|不懂|不会|不理解|搞不清|困惑/.test(lastAnsweredQuestion(JSON.parse(t.messages))??''));
+        const difficulty=candidates.find(t=>t.doc_id===doc.id&&!relevant.some(r=>r.id===t.id)&&difficultyQuestions(JSON.parse(t.messages)).some(q=>!JSON.parse(t.mastered??'[]').includes(q)));
         if(difficulty && relevant.length<3)relevant.push(difficulty);
         const refs=relevant.map(t=>t.id);const memories=relevant.map(memoryContent);
         try {
