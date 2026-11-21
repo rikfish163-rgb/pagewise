@@ -57,6 +57,7 @@ export default function Reader({url,kind,page,onPage,onSelect,onDismiss,focusRec
   const [count,setCount] = useState(0), [busy,setBusy] = useState(true), [error,setError] = useState('');
   const [zoom,setZoom] = useState(1), [mode,setMode] = useState<'text'|'crop'>('text');
   const [drag,setDrag] = useState<Rect|null>(null), [revision,setRevision] = useState(0);
+  const scroll = useRef<HTMLDivElement>(null);
   const surface = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), text = useRef<HTMLDivElement>(null);
   const start = useRef<number[]|null>(null), svg = useRef(''), rendered = useRef(0);
   const current = pageWithin(page,count);
@@ -114,6 +115,7 @@ export default function Reader({url,kind,page,onPage,onSelect,onDismiss,focusRec
     let stopped=false; let task: {cancel:()=>void}|undefined;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- Reset status for this external renderer task.
     setBusy(true); setError(''); rendered.current=0; setDrag(null);
+    if(scroll.current)scroll.current.scrollTop=0;
     const layer = text.current; if(layer) layer.replaceChildren();
     (async()=> {
       if(pdf) {
@@ -171,7 +173,17 @@ export default function Reader({url,kind,page,onPage,onSelect,onDismiss,focusRec
   return <section className="document-reader" aria-label="文档阅读器">
     <div className="reader-toolbar">
       <div><button aria-label="上一页" disabled={current<=1 || !count} onClick={()=>onPage(current-1)}><ChevronLeft size={17}/></button>
-      <span>第 {current} / {count || '—'} 页</span>
+      <form className="reader-jump" onSubmit={e=>{
+        e.preventDefault();const input=e.currentTarget.elements.namedItem('page') as HTMLInputElement;
+        const raw=input.value.trim();
+        if(!count||!/^\d+$/.test(raw)){input.value=String(current);return;}
+        const target=pageWithin(Number(raw),count);
+        input.value=String(target);if(target!==current)onPage(target);
+      }}>
+        <label>第 <input key={current} name="page" aria-label="目标页码" inputMode="numeric" pattern="[0-9]*" maxLength={9} defaultValue={current} disabled={!count} onFocus={e=>e.currentTarget.select()}/></label>
+        <span>/ {count || '—'} 页</span>
+        <button type="submit" disabled={!count}>跳转</button>
+      </form>
       <button aria-label="下一页" disabled={current>=count} onClick={()=>onPage(current+1)}><ChevronRight size={17}/></button></div>
       <div><button aria-pressed={mode==='text'} onClick={()=>setMode('text')}><TextSelect size={16}/>选文字</button>
       <button aria-pressed={mode==='crop'} onClick={()=>setMode('crop')}><Scan size={16}/>框选图片</button>
@@ -179,7 +191,7 @@ export default function Reader({url,kind,page,onPage,onSelect,onDismiss,focusRec
       <button aria-label="放大" disabled={zoom>=2} onClick={()=>setZoom(z=>Math.min(2,z+.25))}><ZoomIn size={17}/></button></div>
     </div>
     {error && <div className="reader-error" role="alert">{error} <button onClick={()=>setRevision(r=>r+1)}>重新加载</button></div>}
-    <div className="reader-scroll">
+    <div className="reader-scroll" ref={scroll}>
       {busy && <div role="status" className="reader-loading">正在解析文档…</div>}
       <div ref={surface} className={`reader-page ${kind==='pdf'?'reader-pdf':'reader-pptx'} ${mode==='crop'?'reader-cropping':''}`} style={{width:`${zoom*100}%`,visibility:busy?'hidden':'visible'}}
         onPointerDown={e=>{cancelled.current=false;gesture.current++;if(mode==='crop' && !busy){start.current=[e.clientX,e.clientY];e.currentTarget.setPointerCapture(e.pointerId);e.preventDefault();}}}
@@ -201,6 +213,11 @@ export default function Reader({url,kind,page,onPage,onSelect,onDismiss,focusRec
         {(drag || focusRect) && <div className="reader-highlight" style={{left:`${(drag||focusRect)![0]*100}%`,top:`${(drag||focusRect)![1]*100}%`,width:`${(drag||focusRect)![2]*100}%`,height:`${(drag||focusRect)![3]*100}%`}}/>}
       </div>
     </div>
+    {count>0&&<div className="reader-pagination">
+      <span aria-hidden="true">1</span>
+      <input type="range" aria-label="拖动跳页" aria-valuetext={`第 ${current} 页，共 ${count} 页`} min={1} max={count} step={1} value={current} disabled={count===1} onChange={e=>onPage(e.currentTarget.valueAsNumber)}/>
+      <span aria-hidden="true">{count}</span>
+    </div>}
     <p className="reader-hint">{mode==='crop'?'拖动框选图表，按 Esc 取消选区。':'划选文字开始讨论，按 Esc 取消选区。'}{kind==='pptx'?' PPTX 为静态预览，复杂版式建议使用 PDF。':''}</p>
   </section>;
 }
