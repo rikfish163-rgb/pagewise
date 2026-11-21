@@ -95,3 +95,10 @@ test('valid adjacent strong spans keep their own closing delimiters and normal j
   assert.equal((html.match(/<strong>/g) || []).length, 2);
   assert.equal(markdownSummary('**采样** 和 **混叠**'), '采样 和 混叠');
 });
+
+test('slide pagination respects Markdown code blocks and setext headings',async()=>{
+ const {presentationPages}=await import('../lib/markdown.ts');
+ const first=['标题','---','','```text','---','```'].join('\n');
+ assert.deepEqual(presentationPages(first+'\n\n---\n\n第二页'),[first+'\n','\n第二页']);
+ assert.deepEqual(presentationPages(''),['']);
+});

@@ -77,3 +77,18 @@ export function markdownSummary(content: string, limit = 100): string {
   const length = Math.max(0, limit);
   return characters.length > length ? `${characters.slice(0, length).join('')}…` : plain;
 }
+
+// Only top-level thematic breaks start a new slide. Fenced code and quoted
+// examples can contain the same characters without interrupting the page.
+export function presentationPages(content: string): string[] {
+  const lines = content.split(/\r\n?|\n/);
+  const pages: string[] = [];
+  let start = 0;
+  for (const token of markdown.parse(content, {})) {
+    if (token.type !== 'hr' || token.level !== 0 || !token.map) continue;
+    pages.push(lines.slice(start, token.map[0]).join('\n'));
+    start = token.map[1];
+  }
+  pages.push(lines.slice(start).join('\n'));
+  return pages;
+}
