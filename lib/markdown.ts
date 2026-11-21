@@ -80,15 +80,27 @@ export function markdownSummary(content: string, limit = 100): string {
 
 // Only top-level thematic breaks start a new slide. Fenced code and quoted
 // examples can contain the same characters without interrupting the page.
-export function presentationPages(content: string): string[] {
+export function notebookNavigation(content: string) {
   const lines = content.split(/\r\n?|\n/);
   const pages: string[] = [];
+  const headings: {text:string;level:number;slide:number;position:number}[] = [];
+  const tokens = markdown.parse(content, {});
   let start = 0;
-  for (const token of markdown.parse(content, {})) {
-    if (token.type !== 'hr' || token.level !== 0 || !token.map) continue;
-    pages.push(lines.slice(start, token.map[0]).join('\n'));
-    start = token.map[1];
+  let position = 0;
+  for (const [index, token] of tokens.entries()) {
+    if (token.type === 'heading_open') {
+      headings.push({text:tokens[index+1]?.content || '无标题', level:Number(token.tag.slice(1)), slide:pages.length, position:position++});
+    }
+    if (token.type === 'hr' && token.level === 0 && token.map) {
+      pages.push(lines.slice(start, token.map[0]).join('\n'));
+      start = token.map[1];
+      position = 0;
+    }
   }
   pages.push(lines.slice(start).join('\n'));
-  return pages;
+  return {pages, headings};
+}
+
+export function presentationPages(content: string): string[] {
+  return notebookNavigation(content).pages;
 }

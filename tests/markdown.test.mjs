@@ -102,3 +102,9 @@ test('slide pagination respects Markdown code blocks and setext headings',async(
  assert.deepEqual(presentationPages(first+'\n\n---\n\n第二页'),[first+'\n','\n第二页']);
  assert.deepEqual(presentationPages(''),['']);
 });
+
+test('notebook contents link headings to their actual slide and position',async()=>{
+ const {notebookNavigation}=await import('../lib/markdown.ts');
+ const {headings}=notebookNavigation('# 回顾\n\n```md\n# 示例\n```\n\n---\n\n## 采样\n\n### 混叠');
+ assert.deepEqual(headings.map(({text,slide,position})=>[text,slide,position]),[['回顾',0,0],['采样',1,0],['混叠',1,1]]);
+});

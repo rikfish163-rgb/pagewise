@@ -13,12 +13,14 @@ function setup() {
   sql.exec(readFileSync(new URL('../drizzle/0000_study.sql', import.meta.url), 'utf8'));
   sql.exec(readFileSync(new URL('../drizzle/0001_project_memory.sql', import.meta.url), 'utf8'));
   sql.exec(readFileSync(new URL('../drizzle/0002_sharp_sunset_bain.sql', import.meta.url), 'utf8'));
+  sql.exec(readFileSync(new URL('../drizzle/0003_spendable_credits.sql', import.meta.url), 'utf8'));
   const db = { async batch(statements) {sql.exec('BEGIN');try {const results=[];for(const statement of statements)results.push(await statement.run());sql.exec('COMMIT');return results;}catch(error){sql.exec('ROLLBACK');throw error;}}, prepare(query) { let values=[]; return { bind(...v) { values=v; return this; }, async all() { return {results:sql.prepare(query).all(...values)}; }, async first() { return sql.prepare(query).get(...values) ?? null; }, async run() { return sql.prepare(query).run(...values); } }; } };
   const objects = new Map();
   const bucket = { async put(k,v) { objects.set(k,v); }, async get(k) { const v=objects.get(k); return v ? {body:v,async arrayBuffer(){return v.buffer.slice(v.byteOffset,v.byteOffset+v.byteLength);}} : null; } };
   let seen;
   const ctx={db,bucket,owner:'alice',key:'not-a-real-key',async answer(input){seen=input;return '测试讲解，不请求模型';}};
   const req=async(path,method='GET',value)=>{
+    if(path.endsWith('/ask')&&value&&!('requestId' in value))value={...value,requestId:crypto.randomUUID()};
     const init={method};
     if(value instanceof FormData)init.body=value;
     else if(value){init.body=JSON.stringify(value);init.headers={'content-type':'application/json'};}

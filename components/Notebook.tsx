@@ -1,7 +1,7 @@
 'use client';
 import {useEffect,useMemo,useRef,useState,type CSSProperties} from 'react';
 import { Bold, Check, ChevronLeft, ChevronRight, Ellipsis, Eye, FileText, Highlighter, List, Maximize2, PencilLine, Sigma, SpellCheck, SplitSquareVertical } from 'lucide-react';
-import {presentationPages} from '../lib/markdown';
+import {notebookNavigation} from '../lib/markdown';
 import './notebook.css';
 import MarkdownAnswer from './MarkdownAnswer';
 
@@ -24,7 +24,8 @@ export default function Notebook({visible,insert}:{visible:boolean;insert:{text:
  const [menu,setMenu]=useState(false);
  const actions=useRef<HTMLDivElement>(null),importFile=useRef<HTMLInputElement>(null),stage=useRef<HTMLDialogElement>(null);
  const [expanded,setExpanded]=useState(false);
- const pages=useMemo(()=>preview && prefs.layout!=='continuous'?presentationPages(body):[],[body,preview,prefs.layout]);
+ const {pages,headings}=useMemo(()=>preview?notebookNavigation(body):{pages:[],headings:[]},[body,preview]);
+ const previewHost=useRef<HTMLDivElement>(null);
  const index=Math.min(page,Math.max(0,pages.length-1));
  useEffect(()=>{
    try{
@@ -47,7 +48,7 @@ export default function Notebook({visible,insert}:{visible:boolean;insert:{text:
  useEffect(()=>{if(insert&&inserted.current!==insert.id&&revision>=0){inserted.current=insert.id;setBody(v=>[v.trimEnd(),insert.text].filter(Boolean).join('\n\n'));setPreview(false);}},[insert,revision]);
  useEffect(()=>{if(revision<0||blocked||last.current===body)return;
   setStatus('待保存');const warn=(e:BeforeUnloadEvent)=>e.preventDefault();window.addEventListener('beforeunload',warn);
-  const timer=setTimeout(async()=>{if(saving.current)return;saving.current=true;setStatus('保存中…');try{const r=await fetch('/api/study/notebook',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({body,revision})});const data=await r.json() as {body:string;revision:number;error?:string};if(!r.ok){if(r.status===409)setBlocked(true);throw Error(data.error||'保存失败');}last.current=body;setStatus('已同步');setRevision(data.revision);}catch(e){setStatus(e instanceof Error?e.message:'保存失败');}finally{saving.current=false;}},500);
+  const timer=setTimeout(async()=>{if(saving.current)return;saving.current=true;setStatus('保存中…');try{const r=await fetch('/api/study/notebook',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({body,revision})});const data=await r.json() as {body:string;revision:number;error?:string};if(!r.ok){if(r.status===409)setBlocked(true);throw Error(data.error||'保存失败');}last.current=body;setStatus('已同步');setRevision(data.revision);window.dispatchEvent(new Event('pagewise:credits-changed'));}catch(e){setStatus(e instanceof Error?e.message:'保存失败');}finally{saving.current=false;}},500);
   return()=>{clearTimeout(timer);window.removeEventListener('beforeunload',warn);};},[body,revision,attempt,blocked]);
  function wrap(left:string,right:string,h=false){const el=area.current;if(!el)return;const start=h?body.lastIndexOf('\n',el.selectionStart-1)+1:el.selectionStart;const end=el.selectionEnd;const selected=body.slice(start,end);const before=h?selected.replace(/^#{1,6}\s+/,''):selected;setBody(body.slice(0,start)+left+before+right+body.slice(end));requestAnimationFrame(()=>{el.focus();el.setSelectionRange(start+left.length,start+left.length+before.length)});}
  function download(){const url=URL.createObjectURL(new Blob([body],{type:'text/markdown;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='我的学习笔记.md';a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);}
@@ -65,6 +66,19 @@ export default function Notebook({visible,insert}:{visible:boolean;insert:{text:
  function previewContent(){
    const content=slide?pages[index]||'':body;
    return <div key={slide?index:'document'} className={slide?'nb-slide':'nb-flow'}>{content.trim()?<MarkdownAnswer content={content}/>:<p className="nb-empty">在「编辑」中写下第一段笔记。</p>}</div>;
+ }
+ function outline(){
+   if(headings.length<2)return null;
+   return <select aria-label="笔记目录" value="" onChange={event=>{
+     const at=Number(event.target.value),heading=headings[at];
+     if(!heading)return;
+     if(slide)setPage(heading.slide);
+     requestAnimationFrame(()=>{
+       const host=stage.current?.open?stage.current:previewHost.current;
+       const target=host?.querySelectorAll<HTMLElement>('.markdown-answer :is(h1,h2,h3,h4,h5,h6)')[slide?heading.position:at];
+       target?.scrollIntoView({block:'nearest'});
+     });
+   }}><option value="" disabled>目录 · {headings.length}</option>{headings.map((heading,i)=><option value={i} key={i}>{'　'.repeat(Math.max(0,heading.level-1))}{heading.text}</option>)}</select>;
  }
  function navigation(){
    return <div className="nb-pagination"><button type="button" aria-label="上一张" disabled={index===0} onClick={()=>setPage(index-1)}><ChevronLeft size={16}/></button><span>{index+1} / {pages.length}</span><button type="button" aria-label="下一张" disabled={index+1>=pages.length} onClick={()=>setPage(index+1)}><ChevronRight size={16}/></button></div>;
@@ -91,14 +105,14 @@ export default function Notebook({visible,insert}:{visible:boolean;insert:{text:
        <label>行距<select aria-label="笔记行距" value={prefs.spacing??'normal'} onChange={e=>preference({spacing:e.target.value})}><option value="normal">宽松</option><option value="compact">紧凑</option></select></label>
        {!Object.hasOwn(fontFamilies,prefs.font)&&<input className="nb-custom" aria-label="本机字体名称" placeholder="输入本机已安装的字体名" maxLength={100} value={prefs.font} onChange={e=>preference({font:e.target.value})}/>}
      </div></details>
-     {preview?<div className="nb-layout"><label>版式 <select value={prefs.layout} aria-label="预览版式" onChange={e=>{setPage(0);preference({layout:e.target.value as Layout})}}><option value="continuous">连续文档</option><option value="standard">标准幻灯片 · 4:3</option><option value="wide">宽屏幻灯片 · 16:9</option></select></label>{slide&&navigation()}</div>:<fieldset className="nb-format" aria-label="Markdown 格式" disabled={revision<0}>
+     {preview?<div className="nb-layout"><label>版式 <select value={prefs.layout} aria-label="预览版式" onChange={e=>{setPage(0);preference({layout:e.target.value as Layout})}}><option value="continuous">连续文档</option><option value="standard">标准幻灯片 · 4:3</option><option value="wide">宽屏幻灯片 · 16:9</option></select></label>{outline()}{slide&&navigation()}</div>:<fieldset className="nb-format" aria-label="Markdown 格式" disabled={revision<0}>
        <select aria-label="插入标题" value="" onChange={e=>wrap('#'.repeat(Number(e.target.value))+' ','',true)}><option value="" disabled>标题</option>{[1,2,3,4,5,6].map(n=><option value={n} key={n}>H{n}</option>)}</select>
        {tool('加粗',Bold,()=>wrap('**','**'))}{tool('高亮',Highlighter,()=>wrap('==','=='))}{tool('公式',Sigma,()=>wrap('$','$'))}{tool('列表',List,()=>wrap('- ','',true))}{tool('插入幻灯片分页线',SplitSquareVertical,()=>wrap('\n\n---\n\n',''))}{tool('规范排版',SpellCheck,normalize)}
      </fieldset>}
-     {preview?<div className={'nb-preview'+(slide?' paper-stage':'')}>{previewContent()}</div>:
+     {preview?<div ref={previewHost} className={'nb-preview'+(slide?' paper-stage':'')}>{previewContent()}</div>:
        <textarea ref={area} disabled={revision<0} aria-label="Markdown 学习笔记" value={body} onChange={e=>setBody(e.target.value)} onKeyDown={e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='b'){e.preventDefault();wrap('**','**')}}} placeholder="写下你的笔记…"/>}
    </div>
    <footer className="nb-status"><span role="status">{status==='已同步'&&<Check size={13}/>} {status}</span><span>{body.length.toLocaleString()} 字符</span></footer>
-   <dialog ref={stage} className="nb-dialog" onClose={()=>setExpanded(false)}><header><strong>学习笔记</strong>{slide&&navigation()}<button aria-label="关闭放大预览" onClick={()=>stage.current?.close()}>关闭</button></header>{expanded&&<div className={'nb-preview'+(slide?' paper-stage':'')}>{previewContent()}</div>}</dialog>
+   <dialog ref={stage} className="nb-dialog" onClose={()=>setExpanded(false)}><header><strong>学习笔记</strong>{outline()}{slide&&navigation()}<button aria-label="关闭放大预览" onClick={()=>stage.current?.close()}>关闭</button></header>{expanded&&<div className={'nb-preview'+(slide?' paper-stage':'')}>{previewContent()}</div>}</dialog>
  </section>
 }

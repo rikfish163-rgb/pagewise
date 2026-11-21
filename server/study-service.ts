@@ -1,4 +1,4 @@
-import {learningAccount,persistWithCredit} from './learning-credits.ts';
+import {learningAccount,persistWithCredit,parseCreditCursor,validRequestId,requestFingerprint,claimCreditRequest,releaseCreditRequest,creditQuote,SITE_QUESTION_COST,reserveSiteCredit,settleSiteAnswer} from './learning-credits.ts';
 import {makeSearchTask, memoryMatches, memoryPromptData, type ModelTask, type MemorySourceRef} from '../lib/learning-memory.ts';
 import {ProjectMemory, memorySourceRefs} from './project-memory.ts';
 import {notebook,shelf} from './study-organizer.ts';
@@ -9,7 +9,7 @@ import { resolveTutorSettings, type TutorModelDiscovery, type TutorProcessing, t
 import type { TutorInput, TutorAnswer } from './tutor.ts';
 import { lastAnsweredQuestion, memoryContent, difficultyQuestions, projectLearningContext, retrieveMemories } from './memory-retrieval.ts';
 
-type Message = { role: string; content: string; processing?:TutorProcessing; createdAt?:number; page?:number; excerpt?:string; memorySources?:MemorySourceRef[] };
+type Message = { requestId?:string; role: string; content: string; processing?:TutorProcessing; createdAt?:number; page?:number; excerpt?:string; memorySources?:MemorySourceRef[] };
 type Context = { diagnose?:typeof probePersonal; probe?:typeof probeVision; db:D1Database|undefined; bucket:R2Bucket|undefined; owner:string; displayName?:string|null; key?:string; answer:(input:TutorInput)=>Promise<string|TutorAnswer>; models?:(key:string)=>Promise<TutorModelDiscovery> };
 type Doc = {id:string; owner:string; name:string; kind:string; course:string; object_key:string};
 type Thread = {mastered?:string;id:string; created:number; owner:string; doc_id:string; page:number; selection_text:string|null; image:string|null; rect:string|null; messages:string; refs:string};
@@ -61,8 +61,8 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
   }
   if(path.join('/')==='account'&&request.method==='GET') {
     if(!ctx.db)return json({error:'学习账户存储尚未配置。'},503);
-    try {return json({displayName:ctx.displayName??null,...await learningAccount(ctx.db,ctx.owner)});}
-    catch {return json({error:'学习账户暂时不可用，请稍后重试。'},503);}
+    try {if(new URL(request.url).searchParams.get('view')==='quote')return json(await creditQuote(ctx.db,ctx.owner));const cursor=parseCreditCursor(new URL(request.url).searchParams.get('cursor'));return json({displayName:ctx.displayName??null,...await learningAccount(ctx.db,ctx.owner,Date.now(),cursor)});}
+    catch(error) {return error instanceof TypeError?json({error:'积分记录游标无效。'},400):json({error:'学习账户暂时不可用，请稍后重试。'},503);}
   }
   if(!ctx.db||!ctx.bucket)return json({error:'学习资料存储尚未配置。'},503);
   const {db,bucket,owner}=ctx;
@@ -210,16 +210,36 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
       if(typeof v.docId!=='string'||!Number.isInteger(v.page)||Number(v.page)<1||(!text&&!image&&v.unanchored!==true)||(text?.length??0)>20000||(image&&(!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(image)||image.length>3_000_000)))return json({error:'请选择有效页码和文字或图片区域。'},400);
       if(v.rect!==undefined&&(!v.rect||typeof v.rect!=='object'||Object.values(v.rect).some(x=>typeof x!=='number'||!Number.isFinite(x))))return json({error:'图片区域无效。'},400);
       if(!await getDoc(v.docId))return json({error:'找不到这份资料。'},404);
-      const id=crypto.randomUUID();let imageKey:string|null=null;
-      if(image) {
-        const [header,base64]=image.split(',');const extension=header.match(/^data:image\/(png|jpeg|webp);base64$/)![1];
-        let binary:string;try{binary=atob(base64);}catch{return json({error:'图片数据无效。'},400);}
-        imageKey=`selections/${id}.${extension}`;
-        await bucket.put(imageKey,Uint8Array.from(binary,c=>c.charCodeAt(0)));
+      const creationId=v.requestId;
+      if(creationId!==undefined&&!validRequestId(creationId))return json({error:'requestId 必须是 UUID。'},400);
+      const creationKey=creationId?'create:'+creationId:undefined;
+      let creationClaim:Awaited<ReturnType<typeof claimCreditRequest>>|undefined;
+      if(creationKey){
+        const payload={...v};delete payload.requestId;
+        creationClaim=await claimCreditRequest(db,owner,creationKey,await requestFingerprint(payload));
+        if(creationClaim.conflict)return json({error:'requestId 已用于其他选区。'},409);
+        if(creationClaim.response)return json(JSON.parse(creationClaim.response));
+        if(creationClaim.busy)return json({error:'选区正在保存，请稍后重试。'},409);
       }
-      try {await db.prepare('INSERT INTO threads (id,owner,doc_id,page,selection_text,image,rect,messages,refs,created) VALUES (?,?,?,?,?,?,?,?,?,?)').bind(id,owner,v.docId,v.page,text??null,imageKey,v.rect?JSON.stringify(v.rect):null,'[]','[]',Date.now()).run();}
-      catch(e){if(imageKey)await bucket.delete(imageKey);throw e;}
-      return json({id});
+      const id=crypto.randomUUID();let imageKey:string|null=null;
+      try {
+        if(image) {
+          const [header,base64]=image.split(',');const extension=header.match(/^data:image\/(png|jpeg|webp);base64$/)![1];
+          let binary:string;try{binary=atob(base64);}catch{return json({error:'图片数据无效。'},400);}
+          imageKey=`selections/${id}.${extension}`;
+          await bucket.put(imageKey,Uint8Array.from(binary,c=>c.charCodeAt(0)));
+        }
+        const values=[id,owner,v.docId,v.page,text??null,imageKey,v.rect?JSON.stringify(v.rect):null,'[]','[]',Date.now()];
+        if(creationKey){
+          const [inserted]=await db.batch([
+            db.prepare('INSERT INTO threads (id,owner,doc_id,page,selection_text,image,rect,messages,refs,created) SELECT ?,?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM credit_requests WHERE owner=? AND request_id=? AND token=? AND response IS NULL)').bind(...values,owner,creationKey,creationClaim!.token),
+            db.prepare('UPDATE credit_requests SET response=? WHERE owner=? AND request_id=? AND token=? AND changes()>0').bind(JSON.stringify({id}),owner,creationKey,creationClaim!.token),
+          ]);
+          if((inserted.meta?.changes??(inserted as unknown as {changes:number}).changes)===0){if(imageKey)await bucket.delete(imageKey);return json({error:'选区保存冲突，请重试。'},409);}
+        }else await db.prepare('INSERT INTO threads (id,owner,doc_id,page,selection_text,image,rect,messages,refs,created) VALUES (?,?,?,?,?,?,?,?,?,?)').bind(...values).run();
+        return json({id});
+      }catch(e){if(imageKey)await bucket.delete(imageKey);throw e;}
+      finally{if(creationKey&&creationClaim)await releaseCreditRequest(db,owner,creationKey,creationClaim.token);}
     }
     if(path[0]==='threads'&&path[1]) {
       const thread=await getThread(path[1]);if(!thread)return json({error:'找不到这个问题线程。'},404);
@@ -268,10 +288,10 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
         }
         history.push(questionMessage(question,sourcePage,excerpt),{role:'assistant',content:answer,...(memorySources?.length?{memorySources}:{})});
         const result=await persistWithCredit(db,db.prepare('UPDATE threads SET messages=? WHERE id=? AND owner=? AND messages=?').bind(JSON.stringify(history),thread.id,owner,thread.messages),owner,'discussion_completed',thread.id);
-        return (result.meta?.changes??(result as unknown as {changes:number}).changes)?json({answer,refs:[],memorySources}):json({error:'讨论已更新，请刷新'},409);
+        return (result.meta?.changes??(result as unknown as {changes:number}).changes)?json({answer,refs:[],memorySources,creditsCharged:0}):json({error:'讨论已更新，请刷新'},409);
       }
       if(path.length===3&&path[2]==='ask'&&request.method==='POST') {
-        const v=await request.json() as {sourcePage?:number;omitPrimaryImage?:boolean; omitPrimaryText?:boolean; context?:string; attachment?:string; source?:unknown; revision?:unknown; question?:unknown; model?:unknown; reasoningEffort?:unknown; speed?:unknown};const question=typeof v.question==='string'?v.question.trim():'';
+        const v=await request.json() as {requestId?:unknown;sourcePage?:number;omitPrimaryImage?:boolean; omitPrimaryText?:boolean; context?:string; attachment?:string; source?:unknown; revision?:unknown; question?:unknown; model?:unknown; reasoningEffort?:unknown; speed?:unknown};const question=typeof v.question==='string'?v.question.trim():'';
         if(!question||question.length>4000)return json({error:'问题不能为空，且不超过 4000 字。'},400);
         if(v.context!==undefined&&(typeof v.context!=='string'||v.context.length>40000))return json({error:'引用过长，请减少页数。'},400);
         if(v.attachment!==undefined&&(typeof v.attachment!=='string'||v.attachment.length>2800000||!/^data:image\/(jpeg|png|webp);base64,[a-zA-Z0-9+/=]+$/.test(v.attachment)))return json({error:'附图格式无效'},400);
@@ -281,49 +301,72 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
         let settings;
         try { settings=personal?{}:resolveTutorSettings(v); }
         catch(error) { return json({error:(error as Error).message},400); }
-        const history:Message[]=JSON.parse(thread.messages);const updated=[...history,questionMessage(question,v.sourcePage,v.context??(v.omitPrimaryText?'':thread.selection_text))];
-        const pending=JSON.stringify(updated);
-        const saved=await db.prepare('UPDATE threads SET messages=? WHERE id=? AND owner=? AND messages=?').bind(pending,thread.id,owner,thread.messages).run();
-        if((saved.meta?.changes??(saved as unknown as {changes:number}).changes)===0)return json({error:'线程刚刚更新，请刷新后重新提问。'},409);
-        if(!personal&&!ctx.key)return json({error:'问题已保存。管理员尚未配置 OpenAI API 密钥，请稍后重试。'},503);
-        const doc=await getDoc(thread.doc_id);if(!doc)return json({error:'资料已删除。'},404);
-        const candidates=await projectCandidates(thread,doc.course);
-        const primaryText=v.omitPrimaryText===true?null:thread.selection_text;
-        const relevant=retrieveMemories({selection:primaryText,question},candidates);
-        const learningContext=projectLearningContext(candidates,relevant);
-        const difficulty=candidates.find(t=>t.doc_id===doc.id&&!relevant.some(r=>r.id===t.id)&&difficultyQuestions(JSON.parse(t.messages)).some(q=>!JSON.parse(t.mastered??'[]').includes(q)));
-        if(difficulty && relevant.length<3)relevant.push(difficulty);
-        const text=[primaryText,v.context].filter(Boolean).join("\n")||undefined;
-        let matching:ReturnType<typeof memoryMatches>|undefined;
-        try{
-          const catalog=await projectMemory.searchCatalog(doc.course,question+' '+(text??''),thread.id);
-          if(catalog.length){
-            const task=makeSearchTask(question,text??'',history.findLast(message=>message.role==='user')?.content??'',catalog);
-            matching=memoryMatches(await runMemoryModel(task,personal,settings),catalog);
-          }
-        }catch{ /* A failed search leaves the existing project context available. */ }
-        const refs=matching?[]:relevant.map(t=>t.id);
-        const memories=matching?[]:relevant.map(memoryContent);
-        const memorySources=matching?.length?memorySourceRefs(matching):undefined;
-        try {
-          let image:string|undefined;
-          if(primaryImage&&!v.attachment) {
-            const object=await bucket.get(primaryImage);
-            if(!object)return json({error:'问题已保存，但图片选区不可用，请重新框选。'},404);
-            image=imageDataUri(primaryImage,await object.arrayBuffer());
-          }
-          const input={text,image:v.attachment??image,question,history:history.slice(-20),memories,learningContext:matching?undefined:learningContext,studyTopics:matching?memoryPromptData(matching):undefined};
-          const result=personal?await askPersonal(personal,input):await ctx.answer({...input,key:ctx.key!,...settings});
-          const {answer,processing}=typeof result==='string'?{answer:result,processing:undefined}:result;
-          updated.push({role:'assistant',content:answer,...(processing?{processing}:{}),...(memorySources?{memorySources}:{})});const finished=await persistWithCredit(db,db.prepare('UPDATE threads SET messages=?,refs=? WHERE id=? AND owner=? AND messages=?').bind(JSON.stringify(updated),JSON.stringify(refs),thread.id,owner,pending),owner,'discussion_completed',thread.id,!!answer.trim());
-          if((finished.meta?.changes??(finished as unknown as {changes:number}).changes)===0)return json({error:'线程在回答期间发生变更，问题仍已保存，请刷新后重试。'},409);
-          return json({answer,refs,...(processing?{processing}:{}),...(memorySources?{memorySources}:{})});
-        }catch(error){
-          if(personal)return json({error:'问题已保存。'+(error instanceof PersonalError?error.message:'自带 API 连接失败，请检查地址、接口格式或稍后重试。')},502);
-          const status=error instanceof Error?error.message.match(/^OpenAI 未完成讲解（(\d{3})）/)?.[1]:undefined;
-          const message=status==='401'||status==='403'?'问题已保存。请管理员检查 OpenAI 密钥及模型权限。':status==='429'?'问题已保存。API 配额或速率受限，请检查余额或稍后重试。':'问题已保存，但 AI 暂时无法回答。请稍后重试。';
-          return json({error:message},502);
+        let claim:Awaited<ReturnType<typeof claimCreditRequest>>|undefined;
+        const requestId=typeof v.requestId==='string'?v.requestId:'';
+        if(!personal){
+          if(!validRequestId(requestId))return json({error:'站点问答需要有效的 requestId UUID。'},400);
+          const fingerprint=await requestFingerprint([thread.id,question,v.context??null,v.attachment??null,v.omitPrimaryImage??false,v.omitPrimaryText??false,v.sourcePage??null,settings]);
+          claim=await claimCreditRequest(db,owner,requestId,fingerprint);
+          if(claim.conflict)return json({error:'requestId 已用于其他问题。'},409);
+          if(claim.response)return json(JSON.parse(claim.response));
+          if(claim.busy)return json({error:'问题正在处理中，请稍后使用同一 requestId 重试。'},409);
         }
+        try {
+          if(!personal&&!await reserveSiteCredit(db,owner,requestId,claim!.token))return json({error:'可用积分不足（含正在处理的问答），请先获取积分或使用个人模型。',code:'insufficient_credits'},402);
+          const history:Message[]=JSON.parse(thread.messages);
+          if(!personal&&history.at(-1)?.role==='user'&&history.at(-1)?.requestId===requestId)history.pop();
+          const updated=[...history,{...questionMessage(question,v.sourcePage,v.context??(v.omitPrimaryText?'':thread.selection_text)),...(!personal?{requestId}:{})}];
+          const pending=JSON.stringify(updated);
+          const saved=await db.prepare('UPDATE threads SET messages=? WHERE id=? AND owner=? AND messages=?').bind(pending,thread.id,owner,thread.messages).run();
+          if((saved.meta?.changes??(saved as unknown as {changes:number}).changes)===0)return json({error:'线程刚刚更新，请刷新后重新提问。'},409);
+          if(!personal&&!ctx.key)return json({error:'问题已保存。管理员尚未配置 OpenAI API 密钥，请稍后重试。'},503);
+          const doc=await getDoc(thread.doc_id);if(!doc)return json({error:'资料已删除。'},404);
+          const candidates=await projectCandidates(thread,doc.course);
+          const primaryText=v.omitPrimaryText===true?null:thread.selection_text;
+          const relevant=retrieveMemories({selection:primaryText,question},candidates);
+          const learningContext=projectLearningContext(candidates,relevant);
+          const difficulty=candidates.find(t=>t.doc_id===doc.id&&!relevant.some(r=>r.id===t.id)&&difficultyQuestions(JSON.parse(t.messages)).some(q=>!JSON.parse(t.mastered??'[]').includes(q)));
+          if(difficulty && relevant.length<3)relevant.push(difficulty);
+          const text=[primaryText,v.context].filter(Boolean).join("\n")||undefined;
+          let matching:ReturnType<typeof memoryMatches>|undefined;
+          try{
+            const catalog=await projectMemory.searchCatalog(doc.course,question+' '+(text??''),thread.id);
+            if(catalog.length){
+              const task=makeSearchTask(question,text??'',history.findLast(message=>message.role==='user')?.content??'',catalog);
+              matching=memoryMatches(await runMemoryModel(task,personal,settings),catalog);
+            }
+          }catch{ /* A failed search leaves the existing project context available. */ }
+          const refs=matching?[]:relevant.map(t=>t.id);
+          const memories=matching?[]:relevant.map(memoryContent);
+          const memorySources=matching?.length?memorySourceRefs(matching):undefined;
+          try {
+            let image:string|undefined;
+            if(primaryImage&&!v.attachment) {
+              const object=await bucket.get(primaryImage);
+              if(!object)return json({error:'问题已保存，但图片选区不可用，请重新框选。'},404);
+              image=imageDataUri(primaryImage,await object.arrayBuffer());
+            }
+            const input={text,image:v.attachment??image,question,history:history.slice(-20),memories,learningContext:matching?undefined:learningContext,studyTopics:matching?memoryPromptData(matching):undefined};
+            const result=personal?await askPersonal(personal,input):await ctx.answer({...input,key:ctx.key!,...settings});
+            const {answer,processing}=typeof result==='string'?{answer:result,processing:undefined}:result;
+            if(typeof answer!=='string'||!answer.trim())throw new Error('Empty answer');
+            updated.push({role:'assistant',content:answer,...(processing?{processing}:{}),...(memorySources?{memorySources}:{})});
+            const response={answer,refs,creditsCharged:personal?0:SITE_QUESTION_COST,...(processing?{processing}:{}),...(memorySources?{memorySources}:{})};
+            const finished=personal
+              ?await persistWithCredit(db,db.prepare('UPDATE threads SET messages=?,refs=? WHERE id=? AND owner=? AND messages=?').bind(JSON.stringify(updated),JSON.stringify(refs),thread.id,owner,pending),owner,'discussion_completed',thread.id)
+              :await settleSiteAnswer(db,{owner,requestId,token:claim!.token,threadId:thread.id,pending,messages:JSON.stringify(updated),refs:JSON.stringify(refs),response:JSON.stringify(response),detail:{course:doc.course,documentId:doc.id,documentName:doc.name,threadId:thread.id,question,page:typeof v.sourcePage==='number'&&Number.isSafeInteger(v.sourcePage)&&v.sourcePage>0?v.sourcePage:thread.page,model:settings.model,source:'site'}});
+            const committed=typeof finished==='boolean'?finished:(finished.meta?.changes??(finished as unknown as {changes:number}).changes)>0;
+            if(!committed){
+              return json({error:'线程在回答期间发生变更，本次未扣费，请刷新后重试。'},409);
+            }
+            return json(response);
+          }catch(error){
+            if(personal)return json({error:'问题已保存。'+(error instanceof PersonalError?error.message:'自带 API 连接失败，请检查地址、接口格式或稍后重试。')},502);
+            const status=error instanceof Error?error.message.match(/^OpenAI 未完成讲解（(\d{3})）/)?.[1]:undefined;
+            const message=status==='401'||status==='403'?'问题已保存。请管理员检查 OpenAI 密钥及模型权限。':status==='429'?'问题已保存。API 配额或速率受限，请检查余额或稍后重试。':'问题已保存，但 AI 暂时无法回答。请稍后重试。';
+            return json({error:message},502);
+          }
+        }finally{if(claim)await releaseCreditRequest(db,owner,requestId,claim.token);}
       }
     }
     return json({error:'找不到这个操作。'},404);

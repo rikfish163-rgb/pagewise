@@ -44,4 +44,18 @@ export const learningCredits = sqliteTable('learning_credits', {
   credits: integer('credits').notNull(), studyDate: text('study_date').notNull(),
   createdAt: integer('created_at').notNull(), sourceId: text('source_id').notNull(),
 }, t => [uniqueIndex('learning_credits_daily').on(t.owner,t.studyDate,t.kind),
-  check('learning_credits_positive',sql`${t.credits} > 0`)]);
+  check('learning_credits_positive',sql`${t.credits} > 0`),index('learning_credits_owner_date').on(t.owner,t.createdAt,t.id)]);
+
+export const creditIncome = sqliteTable('credit_income', {
+  id:text('id').primaryKey(),owner:text('owner').notNull().unique(),
+  credits:integer('credits').notNull().default(10),createdAt:integer('created_at').notNull(),
+},t=>[check('credit_income_ten',sql`${t.credits}=10`)]);
+export const creditRequests = sqliteTable('credit_requests', {
+  owner:text('owner').notNull(),requestId:text('request_id').notNull(),fingerprint:text('fingerprint').notNull(),
+  reserved:integer('reserved').notNull().default(0),token:text('token').notNull(),expiresAt:integer('expires_at').notNull(),response:text('response'),
+},t=>[primaryKey({columns:[t.owner,t.requestId]}),check('credit_requests_reserved',sql`${t.reserved} IN (0,1)`)]);
+export const creditExpenses = sqliteTable('credit_expenses', {
+  id:text('id').primaryKey(),owner:text('owner').notNull(),requestId:text('request_id').notNull(),
+  credits:integer('credits').notNull(),createdAt:integer('created_at').notNull(),studyDate:text('study_date').notNull(),
+  sourceId:text('source_id').notNull(),detail:text('detail').notNull(),
+},t=>[uniqueIndex('credit_expenses_request').on(t.owner,t.requestId),index('credit_expenses_owner_date').on(t.owner,t.createdAt,t.id),check('credit_expenses_one',sql`${t.credits}=-1`)]);
