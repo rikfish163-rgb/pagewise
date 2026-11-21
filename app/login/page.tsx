@@ -68,7 +68,7 @@ export default async function LoginPage({
   const message = linked && account?.source !== "chatgpt" ? undefined : authMessages.get(status);
 
   return (
-    <div className={styles.shell}>
+    <div className={`${styles.shell} login-shell`}>
       <aside className={styles.sidebar}>
         <a className={styles.brand} href="/" aria-label="页边首页">
           <span className={styles.brandMark}><BookOpen size={20} aria-hidden="true" /></span>
@@ -101,7 +101,7 @@ export default async function LoginPage({
                     {account.email && account.email !== account.displayName && <p>{account.email}</p>}
                   </div>
                 </div>
-                <a className={styles.primary} href={readerPath}>
+                <a className={`${styles.primary} login-primary`} href={readerPath}>
                   继续阅读 <ArrowRight size={16} aria-hidden="true" />
                 </a>
               </section>

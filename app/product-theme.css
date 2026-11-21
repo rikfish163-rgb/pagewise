@@ -1,0 +1,182 @@
+html:root {
+  color-scheme: dark;
+  --surface: #090e1d;
+  --paper: #111a2c;
+  --wash: #19243a;
+  --desk: #060a14;
+  --ink: #eff3ff;
+  --muted: #a4b0c9;
+  --line: #2b3854;
+  --rail: #566784;
+  --accent: #5842ce;
+  --accent-hover: #6753df;
+  --accent-ink: #cabdff;
+  --accent-soft: #24204c;
+  --error: #ff9cae;
+  --font-sans: Figtree, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --font-serif: var(--font-sans);
+  --font-code: "JetBrains Mono", monospace;
+  --product-action: linear-gradient(112deg, #4b45cd, #6635ae 64%, #08758c);
+  --product-grid: linear-gradient(#a3b8f00c 1px, transparent 1px),
+    linear-gradient(90deg, #a3b8f00c 1px, transparent 1px);
+}
+
+body {
+  background: var(--surface);
+}
+
+.workspace .masthead {
+  background: #0b1121;
+  border-bottom-color: #3b4267;
+}
+
+.workspace .masthead .brand-mark {
+  border-radius: 9px;
+  color: #fff;
+  background: var(--product-action);
+  box-shadow: 0 0 18px #725dfa53;
+}
+
+.workspace .masthead .brand > span:last-child {
+  letter-spacing: .035em;
+}
+
+.workspace .masthead .brand-en {
+  color: var(--muted);
+  font-family: var(--font-code);
+}
+
+body :is(.workspace, .study-home, main, dialog) :is(.import-button, .send-button, .primary-button, .sh-primary, .sh-resume-button, .admin-credits-button.is-primary) {
+  background: var(--product-action);
+  border: 1px solid #9b8eff69;
+  color: #fff !important;
+  font-weight: 650;
+  box-shadow: 0 4px 16px #4b45cd30;
+}
+
+body :is(.workspace, .study-home, main, dialog) :is(.import-button, .send-button, .primary-button, .sh-primary, .sh-resume-button, .admin-credits-button.is-primary):hover:not(:disabled) {
+  filter: brightness(1.17);
+}
+
+body :is(.workspace, .study-home, main) :is(button, a, input, textarea, select, summary):focus-visible {
+  outline-color: #80dced;
+}
+
+body .study-home {
+  background: radial-gradient(ellipse at 75% 0%, #241a486e, transparent 49%), var(--surface);
+}
+
+.study-home .sh-main .sh-header h1 {
+  font-size: clamp(1.6rem, 3vw, 2.55rem);
+  font-weight: 750;
+  letter-spacing: -.035em;
+}
+
+.study-home .sh-main .sh-resume {
+  background: var(--product-grid), radial-gradient(ellipse at 87% 10%, #20526888, transparent 53%),
+    linear-gradient(116deg, #25204b, #11192d 65%);
+  background-size: 24px 24px, 24px 24px, auto, auto;
+  border-color: #555186;
+  border-radius: 18px;
+  padding: clamp(20px, 3.5vw, 42px);
+  box-shadow: 0 18px 45px #03060f72;
+}
+
+.study-home .sh-main .sh-resume h2 {
+  font-size: clamp(1.45rem, 3vw, 2.65rem);
+  line-height: 1.24;
+  font-weight: 740;
+}
+
+.study-home .sh-main .sh-page-motif {
+  background: #131e37;
+  border-color: #7ebcda70;
+  color: #a7e9f7;
+  border-radius: 12px;
+  box-shadow: 8px 8px 0 #9782f826, 0 0 28px #5eb6cd26;
+}
+
+.study-home .sh-main .sh-project-card {
+  background: linear-gradient(145deg, #162039, #0f1729);
+  border-radius: 13px;
+}
+
+.study-home .sh-main .sh-project-card:hover {
+  border-color: #9c8bee;
+  background: linear-gradient(145deg, #211c48, #151c33);
+}
+
+.study-home .sh-main .sh-folder {
+  background: #352c60;
+  color: #d0c2ff;
+}
+
+.study-home .sh-main .sh-folder[data-tone="1"] { background: #153a44; color: #a0e7e9; }
+.study-home .sh-main .sh-folder[data-tone="2"] { background: #47344a; color: #f3c4df; }
+.study-home .sh-main .sh-folder[data-tone="3"] { background: #283860; color: #bccdff; }
+
+.workspace .desk .document-heading,
+.workspace .desk .margin-header {
+  background: #10182a;
+}
+
+.workspace .desk .reader-scroll {
+  background: var(--product-grid), var(--desk);
+  background-size: 22px 22px;
+}
+
+.workspace .desk .reader-page {
+  box-shadow: 0 8px 26px #0009, 0 0 0 1px #54617c;
+}
+
+.workspace .desk .margin-panel .composer {
+  background: #101a2d;
+  border-radius: 12px;
+}
+
+.workspace .desk .composer:focus-within {
+  border-color: #9483ee;
+  box-shadow: 0 0 0 2px #9483ee2b;
+}
+
+.workspace .desk .user-message > div {
+  background: #24204a;
+  border: 1px solid #4b4270;
+  border-radius: 10px;
+}
+
+.workspace .desk .nb :is(select, .nb-number, .nb-custom, .nb-dialog, .nb-slide) {
+  background: var(--paper);
+  border-color: var(--line);
+}
+
+.workspace .desk .nb .paper-stage { background: var(--desk); }
+.workspace .desk .nb .nb-format { border-color: var(--line); }
+.workspace .desk .nb .nb-format button { color: var(--muted); }
+.workspace .desk :is(.composer textarea, .nb textarea)::placeholder { color: var(--muted); }
+
+.workspace :is(.dialog, .move-document-dialog, .study-account, .source-dialog),
+body .admin-credits :is(.admin-credits-panel, .admin-credits-dialog) {
+  border-color: var(--line);
+  background: var(--paper);
+}
+
+.login-shell {
+  background: radial-gradient(ellipse at 72% 10%, #26205d86, transparent 56%),
+    radial-gradient(ellipse at 92% 75%, #0a435359, transparent 50%), var(--surface);
+}
+
+.login-shell main section[aria-label="当前账号"],
+.login-shell main section[aria-labelledby="new-login-title"] {
+  border-color: #514a81;
+  box-shadow: 0 20px 55px #01030c7a;
+}
+
+.login-shell a.login-primary {
+  background: var(--product-action);
+  color: #fff;
+}
+
+body .admin-credits h1 {
+  font-weight: 750;
+}
