@@ -164,13 +164,14 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
         return (result.meta?.changes??(result as unknown as {changes:number}).changes)?json({answer,refs:[]}):json({error:'讨论已更新，请刷新'},409);
       }
       if(path.length===3&&path[2]==='ask'&&request.method==='POST') {
-        const v=await request.json() as {omitPrimaryText?:boolean; context?:string; attachment?:string; source?:unknown; revision?:unknown; question?:unknown; model?:unknown; reasoningEffort?:unknown; speed?:unknown};const question=typeof v.question==='string'?v.question.trim():'';
+        const v=await request.json() as {omitPrimaryImage?:boolean; omitPrimaryText?:boolean; context?:string; attachment?:string; source?:unknown; revision?:unknown; question?:unknown; model?:unknown; reasoningEffort?:unknown; speed?:unknown};const question=typeof v.question==='string'?v.question.trim():'';
         if(!question||question.length>4000)return json({error:'问题不能为空，且不超过 4000 字。'},400);
         if(v.context!==undefined&&(typeof v.context!=='string'||v.context.length>40000))return json({error:'引用过长，请减少页数。'},400);
         if(v.attachment!==undefined&&(typeof v.attachment!=='string'||v.attachment.length>2800000||!/^data:image\/(jpeg|png|webp);base64,[a-zA-Z0-9+/=]+$/.test(v.attachment)))return json({error:'附图格式无效'},400);
+        const primaryImage=v.omitPrimaryImage===true?null:thread.image;
         let personal:PersonalProfile|null=null;
         if(v.source!==undefined&&v.source!=='personal')return json({error:'模型来源无效。'},400);
-        if(v.source==='personal'){personal=await loadProfile(bucket,owner);if(!personal||personal.revision!==v.revision)return json({error:'自带 API 配置已变更，请重新打开模型来源。'},409);personal=selectedPersonalModel(personal,v.model);checkRuntimeEndpoint(personal,request.url);if((thread.image||v.attachment)&&!personal.vision)return json({error:'自带模型未启用图片输入。'},400);}
+        if(v.source==='personal'){personal=await loadProfile(bucket,owner);if(!personal||personal.revision!==v.revision)return json({error:'自带 API 配置已变更，请重新打开模型来源。'},409);personal=selectedPersonalModel(personal,v.model);checkRuntimeEndpoint(personal,request.url);if((primaryImage||v.attachment)&&!personal.vision)return json({error:'自带模型未启用图片输入。'},400);}
         let settings;
         try { settings=personal?{}:resolveTutorSettings(v); }
         catch(error) { return json({error:(error as Error).message},400); }
@@ -188,10 +189,10 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
         const refs=relevant.map(t=>t.id);const memories=relevant.map(memoryContent);
         try {
           let image:string|undefined;
-          if(thread.image) {
-            const object=await bucket.get(thread.image);
+          if(primaryImage&&!v.attachment) {
+            const object=await bucket.get(primaryImage);
             if(!object)return json({error:'问题已保存，但图片选区不可用，请重新框选。'},404);
-            image=imageDataUri(thread.image,await object.arrayBuffer());
+            image=imageDataUri(primaryImage,await object.arrayBuffer());
           }
           const input={text:[primaryText,v.context].filter(Boolean).join("\n")||undefined,image:v.attachment??image,question,history:history.slice(-20),memories};
           const result=personal?await askPersonal(personal,input):await ctx.answer({...input,key:ctx.key!,...settings});

@@ -262,3 +262,11 @@ test('removing the primary quotation sends only the remaining context',async()=>
  await s.req('threads/'+fresh.data.id+'/ask','POST',{question:'请解释'});
  assert.equal(s.seen().text,undefined);
 });
+
+test('omitting the first crop preserves the remaining references independently',async()=>{
+ const s=setup(),doc=await s.doc(),original='data:image/png;base64,YQ==',extra='data:image/jpeg;base64,Yg==';
+ const {id}= (await s.req('threads','POST',{docId:doc,page:1,text:'保留文字',image:original})).data;
+ const ask=(attachment)=>s.req('threads/'+id+'/ask','POST',{question:'比较',omitPrimaryImage:true,attachment,context:'追加文字'});
+ assert.equal((await ask(extra)).status,200);assert.equal(s.seen().image,extra);assert.match(s.seen().text,/保留文字\n追加文字/);
+ assert.equal((await ask()).status,200);assert.equal(s.seen().image,undefined);
+});
