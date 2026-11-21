@@ -4,7 +4,7 @@ A Chinese learning workspace, not a chat landing page. The actual lecture is the
 
 ## Direction
 
-Cool editorial, with Song-style Chinese titles against a quiet system CJK sans. Tokens: blue ink `#253b4d`, secondary ink `#647888`, reading desk `#eaf0f4`, paper `#ffffff`, action blue `#315f7e`, rules `#dfe7ec`. No remote fonts, gradients, avatars, marketing claims or ornamental cards. The sole illustration is a miniature page and its attached margin note, used only for the honest empty discussion state.
+Codex Absolutely light: opaque warm surface `#f5f3ee`, ink `#1d1b16`, accent `#da7756`, contrast setting 60. Use darker terracotta for small text and ink on filled accent buttons. The UI uses Figtree and Noto Sans CJK SC; reading text uses Source Serif 4 with Chinese fallback, and code uses JetBrains Mono. Font assets and licenses ship with the Site; PDF/PPT typography and KaTeX math fonts are independent of the interface theme.
 
 The desktop is a 208px course shelf, flexible document stage and 360px discussion margin. At tablet widths the shelf becomes a drawer. On mobile the document remains full width, with an explicit discussion switch and return control. Native select keeps every discussion accessible without overflowing a tab row.
 

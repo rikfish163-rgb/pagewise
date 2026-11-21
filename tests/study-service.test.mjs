@@ -91,6 +91,20 @@ test('per-question model settings are validated before persistence and forwarded
  assert.equal(s.seen().model,'gpt-5.4-mini');assert.equal(s.seen().reasoningEffort,'low');
 });
 
+test('ask forwards explicit speed and persists actual processing tier without breaking legacy string adapters',async()=>{
+ const s=setup();const t=await s.thread(await s.doc());let seen;
+ const processing={requestedSpeed:'fast',serviceTier:'default',fallback:true,message:'请求 Fast，API 实际使用标准档位（已回落）。'};
+ s.ctx.answer=async input=>{seen=input;return {answer:'真实讲解',processing};};
+ assert.equal((await s.req(`threads/${t}/ask`,'POST',{question:'解释',speed:'invalid'})).status,400);
+ assert.deepEqual((await s.req('state')).data.threads[0].messages,[]);
+ const result=await s.req(`threads/${t}/ask`,'POST',{question:'解释',speed:'fast'});
+ assert.equal(result.status,200);assert.equal(seen.speed,'fast');assert.equal(result.data.answer,'真实讲解');assert.deepEqual(result.data.processing,processing);
+ assert.deepEqual((await s.req('state')).data.threads[0].messages.at(-1).processing,processing);
+ s.ctx.answer=async()=> '旧适配器';
+ const legacy=await s.req(`threads/${t}/ask`,'POST',{question:'继续'});
+ assert.equal(legacy.data.answer,'旧适配器');assert.equal(legacy.data.processing,undefined);
+});
+
 test('another owner cannot contribute memory; stale response never resurrects deleted thread',async()=>{
  const s=setup();const aliceDoc=await s.doc();const t=await s.thread(aliceDoc);
  s.ctx.owner='bob';const b=await s.thread(await s.doc());await s.req(`threads/${b}/ask`,'POST',{question:'傅里叶变换'});

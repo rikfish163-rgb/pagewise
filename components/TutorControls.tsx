@@ -1,12 +1,13 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { DEFAULT_TUTOR_MODEL, DEFAULT_REASONING_EFFORT, TUTOR_MODELS, reconcileTutorSettings, resolveTutorSettings, type TutorSettings, type ReasoningEffort, type TutorModel, type TutorModelDiscovery } from '@/lib/tutor-models';
+import { DEFAULT_TUTOR_MODEL, DEFAULT_REASONING_EFFORT, TUTOR_MODELS, reconcileTutorSettings, resolveTutorSettings, type TutorSettings, type ReasoningEffort, type TutorSpeed, type TutorModel, type TutorModelDiscovery } from '@/lib/tutor-models';
 import './tutor-controls.css';
 
 const initial:TutorSettings={model:DEFAULT_TUTOR_MODEL,reasoningEffort:DEFAULT_REASONING_EFFORT};
 const storageKey='pagewise:tutor-settings:v1';
 const labels:Record<ReasoningEffort,string>={none:'无',low:'低',medium:'中',high:'高',xhigh:'极高',max:'最高'};
+const speedLabels:Record<TutorSpeed,string>={auto:'项目默认',standard:'标准',fast:'Fast · 加价',ultrafast:'Ultrafast · 加价'};
 export type TutorAvailability = {
   models:readonly TutorModel[];
   status:TutorModelDiscovery['status']|'loading';
@@ -78,6 +79,15 @@ export function TutorControls({value,onChange,availability}:{value:TutorSettings
       {!selected&&<option value="">—</option>}
       {selected?.reasoningEfforts.map(e=><option key={e} value={e}>{labels[e]}</option>)}
     </select></label>
+    <label className="tutor-speed"><span>速度</span><select aria-label="速度" disabled={disabled||!selected} value={selected?(value.speed??'auto'):''} aria-describedby="tutor-speed-note" onChange={e=>onChange({...value,speed:e.target.value as TutorSpeed})}>
+      {!selected&&<option value="">—</option>}
+      {selected?.speeds.map(speed=><option key={speed} value={speed}>{speedLabels[speed]}</option>)}
+    </select></label>
+    <div id="tutor-speed-note" className="tutor-speed-note">
+      {value.speed==='fast'||value.speed==='ultrafast'
+        ? `${value.speed==='fast'?'Fast':'Ultrafast'} 按 API 加价计费，需相应权限；实际档位以回复为准。`
+        : value.speed==='standard'?'标准计费；速度与思考强度分别设置。':'项目默认沿用 API 项目设置与计费。'}
+    </div>
     {availability.status!=='ready'&&<div className="tutor-model-status" role="status"><span>{availability.message}</span>{availability.status!=='loading'&&<button type="button" onClick={availability.reload}>重查</button>}</div>}
   </div>;
 }

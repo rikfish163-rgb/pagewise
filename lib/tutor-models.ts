@@ -6,17 +6,33 @@ export const REASONING_EFFORTS = ['none', 'low', 'medium', 'high', 'xhigh', 'max
 export type ReasoningEffort = typeof REASONING_EFFORTS[number];
 const fifthGeneration = ['none', 'low', 'medium', 'high', 'xhigh'] as const;
 const reasoningOnly = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
+export const TUTOR_SPEEDS = ['auto','standard','fast','ultrafast'] as const;
+export type TutorSpeed = typeof TUTOR_SPEEDS[number];
+export type TutorProcessing = {
+  requestedSpeed: TutorSpeed;
+  serviceTier: 'default'|'fast'|'priority'|'ultrafast'|'flex'|'scale'|null;
+  fallback: boolean|null;
+  message: string;
+};
 export type TutorModel = {
   id: string;
   label: string;
   description: string;
   reasoningEfforts: readonly ReasoningEffort[];
+  speeds: readonly TutorSpeed[];
   documentation: string;
   snapshots: readonly string[];
   deprecated?: boolean;
 };
 function model(id:string,label:string,description:string,reasoningEfforts:readonly ReasoningEffort[],snapshots:readonly string[]=[],deprecated=false):TutorModel {
-  return { id,label,description,reasoningEfforts,snapshots,deprecated,documentation:`https://developers.openai.com/api/docs/models/${id}` };
+  // Official Fast price table includes all these models except nano; Ultrafast
+  // supports the four models named in its guide. Listing is not an access grant.
+  // https://developers.openai.com/api/docs/pricing#latest-models
+  // https://developers.openai.com/api/docs/guides/ultrafast-mode
+  const speeds:TutorSpeed[]=['auto','standard'];
+  if(id!=='gpt-5.4-nano')speeds.push('fast');
+  if(['gpt-6.2-astra','gpt-6.2-sol','gpt-6-astra','gpt-6.1-sol'].includes(id))speeds.push('ultrafast');
+  return { id,label,description,reasoningEfforts,speeds,snapshots,deprecated,documentation:`https://developers.openai.com/api/docs/models/${id}` };
 }
 // Exclude audio/image-generation/Cyber/Pro-only models: every entry here has
 // documented Responses + text/image input support and configurable reasoning.
@@ -37,12 +53,12 @@ export const TUTOR_MODELS: readonly TutorModel[] = [
   model('gpt-5.4-nano','GPT-5.4 nano','轻量任务 · 官方已弃用',fifthGeneration,['gpt-5.4-nano-2026-03-17'],true),
 ];
 export type TutorModelId = string;
-export type TutorSettings = { model: TutorModelId; reasoningEffort: ReasoningEffort };
+export type TutorSettings = { model: TutorModelId; reasoningEffort: ReasoningEffort; speed?: TutorSpeed };
 export const DEFAULT_TUTOR_MODEL: TutorModelId = 'gpt-5.4-mini';
 export const DEFAULT_REASONING_EFFORT: ReasoningEffort = 'low';
 
 /** Omission preserves the original mini/low contract; malformed values never silently downgrade. */
-export function resolveTutorSettings(input: { model?: unknown; reasoningEffort?: unknown }): TutorSettings {
+export function resolveTutorSettings(input: { model?: unknown; reasoningEffort?: unknown; speed?:unknown }): TutorSettings {
   const model = input.model === undefined ? DEFAULT_TUTOR_MODEL : input.model;
   const configuration = TUTOR_MODELS.find(item => item.id === model || item.snapshots.includes(model as string));
   if (!configuration) throw new Error('请选择受支持的讲解模型。');
@@ -50,7 +66,10 @@ export function resolveTutorSettings(input: { model?: unknown; reasoningEffort?:
   if (!configuration.reasoningEfforts.some(effort => effort === reasoningEffort)) {
     throw new Error('请选择该模型支持的思考强度。');
   }
-  return { model: model as string, reasoningEffort: reasoningEffort as ReasoningEffort };
+  if(input.speed!==undefined&&!configuration.speeds.some(speed=>speed===input.speed))throw new Error('请选择该模型支持的速度档位。');
+  return { model: model as string, reasoningEffort: reasoningEffort as ReasoningEffort,
+    ...(input.speed===undefined?{}:{speed:input.speed as TutorSpeed}),
+  };
 }
 
 /** Prefer a canonical alias, or a documented snapshot if only that ID is listed. */
@@ -71,6 +90,7 @@ export function reconcileTutorSettings(settings:TutorSettings,models:readonly Tu
     model: configuration.id,
     reasoningEffort: configuration.reasoningEfforts.includes(settings.reasoningEffort)
       ? settings.reasoningEffort : DEFAULT_REASONING_EFFORT,
+    ...(settings.speed===undefined?{}:{speed:configuration.speeds.includes(settings.speed)?settings.speed:'standard' as const}),
   };
 }
 

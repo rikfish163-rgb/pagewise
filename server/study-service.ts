@@ -1,8 +1,9 @@
-import { resolveTutorSettings, type TutorModelDiscovery } from '../lib/tutor-models.ts';
-import type { TutorInput } from './tutor.ts';
+import { resolveTutorSettings, type TutorModelDiscovery, type TutorProcessing } from '../lib/tutor-models.ts';
+import type { TutorInput, TutorAnswer } from './tutor.ts';
+import { lastAnsweredQuestion, memoryContent, retrieveMemories } from './memory-retrieval.ts';
 
-type Message = { role: string; content: string };
-type Context = { db:D1Database|undefined; bucket:R2Bucket|undefined; owner:string; key?:string; answer:(input:TutorInput)=>Promise<string>; models?:(key:string)=>Promise<TutorModelDiscovery> };
+type Message = { role: string; content: string; processing?:TutorProcessing };
+type Context = { db:D1Database|undefined; bucket:R2Bucket|undefined; owner:string; key?:string; answer:(input:TutorInput)=>Promise<string|TutorAnswer>; models?:(key:string)=>Promise<TutorModelDiscovery> };
 type Doc = {id:string; owner:string; name:string; kind:string; course:string; object_key:string};
 type Thread = {id:string; owner:string; doc_id:string; page:number; selection_text:string|null; image:string|null; rect:string|null; messages:string; refs:string};
 const json=(data:unknown,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
@@ -43,7 +44,6 @@ function imageDataUri(key:string,buffer:ArrayBuffer):string {
   return `data:${imageMime(key)};base64,${btoa(binary)}`;
 }
 const parseThread=(t:Thread)=>({id:t.id,docId:t.doc_id,page:t.page,text:t.selection_text??undefined,image:t.image?`/api/study/threads/${t.id}/image`:undefined,rect:t.rect?JSON.parse(t.rect):undefined,messages:JSON.parse(t.messages),refs:JSON.parse(t.refs)});
-const features=(s:string)=>new Set<string>([...(s.toLowerCase().match(/[a-z0-9]{2,}|[\u3400-\u9fff]{2}/g)??[]),...[...s.matchAll(/(?=([\u3400-\u9fff]{2}))/g)].map(x=>x[1])]);
 
 /** Request identity is provided exclusively by the Sites server auth helper. */
 export async function handleStudy(request:Request,path:string[],ctx:Context):Promise<Response> {
@@ -63,9 +63,19 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
       request=new Request(request.url,{method:request.method,headers:request.headers,body:body as BodyInit});
     }
     if(path.join('/')==='state'&&request.method==='GET') {
-      const docs=await db.prepare('SELECT id,name,kind,course FROM documents WHERE owner=? ORDER BY created').bind(owner).all();
+      const docs=await db.prepare('SELECT id,name,kind,course FROM documents WHERE owner=? ORDER BY created').bind(owner).all<Pick<Doc,'id'|'name'|'kind'|'course'>>();
       const threads=await db.prepare('SELECT * FROM threads WHERE owner=? ORDER BY created').bind(owner).all<Thread>();
-      return json({docs:docs.results,threads:threads.results.map(parseThread)});
+      const courses=new Map(docs.results.map(doc=>[doc.id,doc.course]));
+      return json({docs:docs.results,threads:threads.results.map(thread=>{
+        const parsed=parseThread(thread);
+        if(!parsed.refs.length)return parsed;
+        const question=lastAnsweredQuestion(parsed.messages);
+        const course=courses.get(thread.doc_id);
+        const storedRefs=new Set<string>(parsed.refs);
+        const candidates=threads.results.filter(candidate=>candidate.id!==thread.id&&storedRefs.has(candidate.id)&&course!==undefined&&courses.get(candidate.doc_id)===course);
+        const valid=new Set(question===undefined?[]:retrieveMemories({selection:thread.selection_text,question},candidates).map(candidate=>candidate.id));
+        return {...parsed,refs:parsed.refs.filter((id:string)=>valid.has(id))};
+      })});
     }
     if(path.length===1&&path[0]==='docs'&&request.method==='POST') {
       const form=await request.formData();const file=form.get('file');const course=String(form.get('course')??'').trim();
@@ -129,7 +139,7 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
         await db.prepare('DELETE FROM threads WHERE id=? AND owner=?').bind(thread.id,owner).run();return json({ok:true});
       }
       if(path.length===3&&path[2]==='ask'&&request.method==='POST') {
-        const v=await request.json() as {question?:unknown; model?:unknown; reasoningEffort?:unknown};const question=typeof v.question==='string'?v.question.trim():'';
+        const v=await request.json() as {question?:unknown; model?:unknown; reasoningEffort?:unknown; speed?:unknown};const question=typeof v.question==='string'?v.question.trim():'';
         if(!question||question.length>4000)return json({error:'问题不能为空，且不超过 4000 字。'},400);
         let settings;
         try { settings=resolveTutorSettings(v); }
@@ -141,9 +151,8 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
         if(!ctx.key)return json({error:'问题已保存。管理员尚未配置 OpenAI API 密钥，请稍后重试。'},503);
         const doc=await getDoc(thread.doc_id);if(!doc)return json({error:'资料已删除。'},404);
         const candidates=await db.prepare('SELECT t.* FROM threads t JOIN documents d ON d.id=t.doc_id WHERE t.owner=? AND d.owner=? AND d.course=? AND t.id<>? ORDER BY t.created DESC LIMIT 100').bind(owner,owner,doc.course,thread.id).all<Thread>();
-        const query=features(`${thread.selection_text??''} ${question}`);
-        const relevant=candidates.results.map(t=>({t,score:[...features(`${t.selection_text??''} ${t.messages}`)].filter(x=>query.has(x)).length})).filter(x=>x.score>0&&JSON.parse(x.t.messages).some((m:Message)=>m.role==='assistant')).sort((a,b)=>b.score-a.score).slice(0,3);
-        const refs=relevant.map(x=>x.t.id);const memories=relevant.map(({t})=>JSON.stringify({selection:t.selection_text,messages:JSON.parse(t.messages).slice(-4)}).slice(0,6000));
+        const relevant=retrieveMemories({selection:thread.selection_text,question},candidates.results);
+        const refs=relevant.map(t=>t.id);const memories=relevant.map(memoryContent);
         try {
           let image:string|undefined;
           if(thread.image) {
@@ -151,10 +160,11 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
             if(!object)return json({error:'问题已保存，但图片选区不可用，请重新框选。'},404);
             image=imageDataUri(thread.image,await object.arrayBuffer());
           }
-          const answer=await ctx.answer({text:thread.selection_text??undefined,image,question,history:history.slice(-20),memories,key:ctx.key,...settings});
-          updated.push({role:'assistant',content:answer});const finished=await db.prepare('UPDATE threads SET messages=?,refs=? WHERE id=? AND owner=? AND messages=?').bind(JSON.stringify(updated),JSON.stringify(refs),thread.id,owner,pending).run();
+          const result=await ctx.answer({text:thread.selection_text??undefined,image,question,history:history.slice(-20),memories,key:ctx.key,...settings});
+          const {answer,processing}=typeof result==='string'?{answer:result,processing:undefined}:result;
+          updated.push({role:'assistant',content:answer,...(processing?{processing}:{})});const finished=await db.prepare('UPDATE threads SET messages=?,refs=? WHERE id=? AND owner=? AND messages=?').bind(JSON.stringify(updated),JSON.stringify(refs),thread.id,owner,pending).run();
           if((finished.meta?.changes??(finished as unknown as {changes:number}).changes)===0)return json({error:'线程在回答期间发生变更，问题仍已保存，请刷新后重试。'},409);
-          return json({answer,refs});
+          return json({answer,refs,...(processing?{processing}:{})});
         }catch(error){
           const status=error instanceof Error?error.message.match(/^OpenAI 未完成讲解（(\d{3})）/)?.[1]:undefined;
           const message=status==='401'||status==='403'?'问题已保存。请管理员检查 OpenAI 密钥及模型权限。':status==='429'?'问题已保存。API 配额或速率受限，请检查余额或稍后重试。':'问题已保存，但 AI 暂时无法回答。请稍后重试。';

@@ -26,6 +26,15 @@ test('reconcile saved settings against actual choices and reset only unsupported
  assert.equal(reconcileTutorSettings({model:'gpt-5.4-mini',reasoningEffort:'low'},[]),null);
 });
 
+test('speed is independent of reasoning, opt-in, and constrained to documented model tiers',()=>{
+ assert.deepEqual(resolveTutorSettings({model:'gpt-5.4-mini',reasoningEffort:'high'}),{model:'gpt-5.4-mini',reasoningEffort:'high'});
+ assert.equal(resolveTutorSettings({model:'gpt-5.4-mini',speed:'fast',reasoningEffort:'none'}).speed,'fast');
+ assert.equal(resolveTutorSettings({model:'gpt-6.2-sol',speed:'ultrafast',reasoningEffort:'low'}).speed,'ultrafast');
+ for(const settings of [{model:'gpt-5.4-nano',speed:'fast'},{model:'gpt-6-luna',speed:'ultrafast'},{speed:null},{speed:'priority'}])assert.throws(()=>resolveTutorSettings(settings),/速度/);
+ const nano=intersectTutorModels(['gpt-5.4-nano']);
+ assert.deepEqual(reconcileTutorSettings({model:'gpt-5.4-mini',reasoningEffort:'high',speed:'fast'},nano),{model:'gpt-5.4-nano',reasoningEffort:'high',speed:'standard'});
+});
+
 test('server requests official metadata with only server authorization and exposes curated fields',async()=>{
  const result=await discoverTutorModels('fixture-secret',async(url,options)=>{
   assert.equal(url,'https://api.openai.com/v1/models');assert.equal(options.method,'GET');

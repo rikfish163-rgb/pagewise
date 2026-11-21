@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { answerSelection, projectKey } from '../server/tutor.ts';
+import { answerSelection, answerSelectionWithMetadata, projectKey } from '../server/tutor.ts';
 import { TUTOR_MODELS } from '../lib/tutor-models.ts';
 
 test('the hosted Secret and the standard local binding both supply the tutor',()=>{
@@ -44,4 +44,28 @@ test('legacy tutor callers keep mini/low and adapter rejects unsupported setting
  for(const settings of [{model:'arbitrary'},{model:null},{reasoningEffort:'minimal'},{reasoningEffort:null}]) {
   await assert.rejects(answerSelection({...base,...settings},()=>assert.fail('no network')),/模型|思考强度/);
  }
+});
+
+test('only explicit speed selection sends a processing tier, without changing reasoning',async()=>{
+ for(const [speed,tier] of [[undefined,undefined],['auto',undefined],['standard','default'],['fast','fast'],['ultrafast','ultrafast']]) {
+  const result=await answerSelectionWithMetadata({...base,model:'gpt-6.2-sol',reasoningEffort:'high',speed},async(_url,options)=>{
+   const body=JSON.parse(options.body);assert.equal(body.service_tier,tier);assert.equal(body.reasoning.effort,'high');
+   return Response.json({status:'completed',service_tier:'default',output:[{type:'message',content:[{type:'output_text',text:'ok'}]}]});
+  });
+  assert.equal(result.answer,'ok');assert.equal(result.processing.serviceTier,'default');
+  assert.equal(result.processing.fallback,speed==='fast'||speed==='ultrafast');
+ }
+});
+
+test('actual tier handles legacy priority alias, downgrades and missing metadata honestly',async()=>{
+ const reply=tier=>async()=>Response.json({status:'completed',service_tier:tier,output:[{type:'message',content:[{type:'output_text',text:'ok'}]}]});
+ const fast=await answerSelectionWithMetadata({...base,speed:'fast'},reply('priority'));
+ assert.equal(fast.processing.fallback,false);assert.match(fast.processing.message,/Fast/);
+ const fallback=await answerSelectionWithMetadata({...base,speed:'fast'},reply('default'));
+ assert.equal(fallback.processing.fallback,true);assert.match(fallback.processing.message,/回落/);
+ for(const tier of [undefined,'PRIVATE UNTRUSTED']) {
+  const missing=await answerSelectionWithMetadata({...base,speed:'fast'},reply(tier));
+  assert.equal(missing.processing.serviceTier,null);assert.equal(missing.processing.fallback,null);assert.match(missing.processing.message,/未返回|无法确认/);assert.doesNotMatch(missing.processing.message,/PRIVATE/);
+ }
+ await assert.rejects(answerSelectionWithMetadata({...base,model:'gpt-5.4-nano',speed:'fast'},()=>assert.fail('no network')),/速度/);
 });

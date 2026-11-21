@@ -29,3 +29,10 @@ test('empty and restricted metadata have distinct accessible states and do not s
  const restricted=render(value,{...available,status:'unavailable',message:'模型列表查询受限'});
  assert.match(restricted,/待核实/);assert.match(restricted,/模型列表查询受限/);assert.doesNotMatch(restricted,/disabled=""/);
 });
+
+test('speed selector is independent, model-specific, and discloses premium billing without promising access',()=>{
+ const standard=render({model:'gpt-5.4-mini',reasoningEffort:'low'},available);
+ assert.match(standard,/aria-label="速度"/);assert.match(standard,/value="fast"/);assert.doesNotMatch(standard,/value="ultrafast"/);
+ const astra=render({model:'gpt-6.2-astra',reasoningEffort:'high',speed:'ultrafast'},available);
+ assert.match(astra,/value="ultrafast"/);assert.match(astra,/加价/);assert.match(astra,/权限/);
+});
