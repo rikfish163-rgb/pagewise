@@ -1,3 +1,4 @@
+import {manageProject,projectName} from './study-projects.ts';
 import {learningAccount,persistWithCredit,parseCreditCursor,validRequestId,requestFingerprint,claimCreditRequest,releaseCreditRequest,creditQuote,sitePricing,settleSiteMemory,settleSiteAnswer} from './learning-credits.ts';
 import {holdForOperation,openSiteOperation,runSiteCall,siteReceipt,UnpricedSiteUsage,type SiteOperation} from './site-billing.ts';
 import {makeSearchTask, memoryMatches, memoryPromptData, type ModelTask, type MemorySourceRef} from '../lib/learning-memory.ts';
@@ -176,10 +177,14 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
     }
     if(path.join('/')==='projects'&&request.method==='POST') {
       const body=await request.json() as {name?:unknown}|null;
-      const name=typeof body?.name==='string'?body.name.trim():'';
-      if(!name||name.length>100||/[\x00-\x1f\x7f]/.test(name))return json({error:'请输入 1 到 100 字的项目名称。'},400);
+      const name=projectName(body?.name);
+      if(!name)return json({error:'请输入 1 到 100 字的项目名称。'},400);
       await db.prepare('INSERT INTO study_projects(owner,name) VALUES(?,?) ON CONFLICT(owner,name) DO NOTHING').bind(owner,name).run();
       return json({name});
+    }
+    if(path.join('/')==='projects/manage'&&request.method==='POST'){
+      const result=await manageProject(db,owner,await request.json());
+      return json(result.body,result.status);
     }
     if(path.join('/')==='state'&&request.method==='GET') {
       await shelf(db);

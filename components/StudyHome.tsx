@@ -1,7 +1,7 @@
 'use client';
 
-import { useId, useRef, useState } from 'react';
-import { ArrowRight, BookOpen, ChevronRight, FileText, FolderOpen, History, Plus, Search, X } from 'lucide-react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { ArrowRight, BookOpen, ChevronRight, FileText, FolderOpen, History, MoreHorizontal, Plus, Search, X } from 'lucide-react';
 import type { Discussion, StudyDoc } from '../lib/workspace-model';
 import './study-home.css';
 
@@ -9,6 +9,7 @@ export type StudyHomeProps = {
   docs: StudyDoc[];
   savedProjects?: string[];
   onCreateProject: (name:string) => Promise<string>;
+  onManageProject: (action:'rename'|'delete',project:string,target?:string) => Promise<void>;
   threads?: Discussion[];
   onOpenDoc: (doc: StudyDoc, page?: number, threadId?: string) => void;
   onImport: (course?: string) => void;
@@ -22,7 +23,7 @@ function dateLabel(value?: number) {
 }
 const title = (doc: StudyDoc) => doc.name.replace(/\.(pdf|pptx)$/i, '');
 
-export default function StudyHome({ docs, savedProjects = [], onCreateProject, threads = [], onOpenDoc, onImport, onSample, loading = false, error }: StudyHomeProps) {
+export default function StudyHome({ docs, savedProjects = [], onCreateProject, onManageProject, threads = [], onOpenDoc, onImport, onSample, loading = false, error }: StudyHomeProps) {
   const [query, setQuery] = useState('');
   const [project, setProject] = useState<string | null>(null);
   const [sort, setSort] = useState<'recent' | 'name'>('recent');
@@ -50,6 +51,39 @@ export default function StudyHome({ docs, savedProjects = [], onCreateProject, t
       setCreating(false);
     }
   }
+  const [manage,setManage]=useState<{action:'rename'|'delete';project:string}|null>(null);
+  const [destination,setDestination]=useState('');
+  const manageDialog=useRef<HTMLDialogElement>(null);
+  const manageId=useId();
+  useEffect(()=>{if(manage&&!manageDialog.current?.open)manageDialog.current?.showModal();},[manage]);
+  const fileCount=manage?docs.filter(doc=>doc.course===manage.project).length:0;
+
+  function openManage(action:'rename'|'delete',projectName:string,event:React.MouseEvent<HTMLButtonElement>){
+    event.currentTarget.closest('details')?.removeAttribute('open');
+    setManage({action,project:projectName});
+    setDestination(action==='rename'?projectName:'');
+    setCreateError('');
+  }
+
+  async function saveManage(event:React.FormEvent<HTMLFormElement>){
+    event.preventDefault();
+    if(!manage||creating)return;
+    const target=destination.trim();
+    if((manage.action==='rename'||fileCount>0)&&(!target||target===manage.project))return;
+    setCreating(true);
+    setCreateError('');
+    try{
+      await onManageProject(manage.action,manage.project,target||undefined);
+      setProject(previous=>previous===manage.project?(target||null):previous);
+      setQuery('');
+      manageDialog.current?.close();
+    }catch(error){
+      setCreateError(error instanceof Error?error.message:'项目更新失败，请重试。');
+    }finally{
+      setCreating(false);
+    }
+  }
+
   const activeProject = project !== null && projects.includes(project) ? project : null;
   const search = query.trim().toLocaleLowerCase();
   const ordered = [...docs].sort((a, b) => (b.visited || 0) - (a.visited || 0) || a.name.localeCompare(b.name, 'zh-CN'));
@@ -69,7 +103,20 @@ export default function StudyHome({ docs, savedProjects = [], onCreateProject, t
         <span>我的项目</span>
         <button type="button" className="sh-create" onClick={()=>{setName('');setCreateError('');createDialog.current?.showModal();}}><Plus size={15} aria-hidden="true"/>新建项目</button>
       </div>
-      <nav aria-label="选择学习项目">{projects.map((name, index) => <button type="button" className="sh-nav-item" aria-current={activeProject === name ? 'page' : undefined} key={name} onClick={() => setProject(name)}><span className="sh-project-dot" data-tone={index % 4} /><span>{name || '未分类项目'}</span><small>{docs.filter(doc => doc.course === name).length}</small></button>)}</nav>
+      <nav aria-label="选择学习项目">
+        {projects.map((name,index)=><div className="sh-project-row" key={name}>
+          <button type="button" className="sh-nav-item" aria-current={activeProject===name?'page':undefined} onClick={()=>setProject(name)}>
+            <span className="sh-project-dot" data-tone={index%4}/><span>{name||'未分类项目'}</span><small>{docs.filter(doc=>doc.course===name).length}</small>
+          </button>
+          {name&&<details className="sh-project-menu" name="study-project-actions">
+            <summary aria-label={`管理项目 ${name}`}><MoreHorizontal size={17} aria-hidden="true"/></summary>
+            <div className="sh-project-actions">
+              <button type="button" onClick={event=>openManage('rename',name,event)}>重命名</button>
+              <button type="button" onClick={event=>openManage('delete',name,event)}>删除</button>
+            </div>
+          </details>}
+        </div>)}
+      </nav>
     </aside>
     <dialog className="sh-create-dialog" ref={createDialog} aria-labelledby={nameId+'-heading'} onCancel={event=>{if(creating)event.preventDefault();}}>
       <form onSubmit={create}>
@@ -82,6 +129,34 @@ export default function StudyHome({ docs, savedProjects = [], onCreateProject, t
           <button className="sh-primary" disabled={creating||!name.trim()}>{creating?'创建中…':'创建项目'}</button>
         </div>
       </form>
+    </dialog>
+    <dialog ref={manageDialog} className="sh-create-dialog" aria-labelledby={manageId+'-title'} onCancel={event=>{if(creating)event.preventDefault();}}>
+      {manage&&<form onSubmit={saveManage}>
+        <h2 id={manageId+'-title'}>{manage.action==='rename'?'重命名项目':'删除项目'}</h2>
+        {manage.action==='rename'?<>
+          <label htmlFor={manageId}>项目名称</label>
+          <input id={manageId} maxLength={100} required autoFocus value={destination} disabled={creating} onChange={event=>setDestination(event.target.value)}/>
+        </>:<>
+          <p>确认删除「{manage.project}」？</p>
+          {fileCount>0&&<>
+            <p>项目里有 {fileCount} 份资料。请选择移入的项目，资料和讨论会一起保留。</p>
+            <label htmlFor={manageId}>移入项目</label>
+            <select id={manageId} required disabled={creating} value={destination} onChange={event=>setDestination(event.target.value)}>
+              <option value="">选择目标项目</option>
+              {projects.filter(name=>name&&name!==manage.project).map(name=><option key={name} value={name}>{name}</option>)}
+            </select>
+            {projects.filter(name=>name&&name!==manage.project).length===0&&<p>请先新建一个目标项目，再回来移资料。</p>}
+          </>}
+        </>}
+        {createError&&<p className="sh-create-error" role="alert">{createError}</p>}
+        <div className="sh-create-actions">
+          <button type="button" disabled={creating} onClick={()=>manageDialog.current?.close()}>取消</button>
+          <button className={manage.action==='rename'?'sh-primary':'sh-project-delete'}
+            disabled={creating||((manage.action==='rename'||fileCount>0)&&(!destination.trim()||destination.trim()===manage.project))}>
+            {creating?'处理中…':manage.action==='rename'?'保存名称':fileCount?'移动资料并删除':'确认删除'}
+          </button>
+        </div>
+      </form>}
     </dialog>
     <div className="sh-main">
       <header className="sh-header"><h1>{activeProject ?? '学习首页'}</h1><button type="button" className="sh-primary" onClick={() => onImport(activeProject ?? undefined)}><Plus size={17} />导入资料</button></header>

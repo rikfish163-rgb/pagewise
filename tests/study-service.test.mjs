@@ -937,3 +937,25 @@ test('an empty project persists for its owner and repeated creation keeps one en
   s.ctx.owner='bob';
   assert.deepEqual((await s.req('state')).data.projects,[]);
 });
+
+test('renaming a legacy project preserves its material and moving is required before deleting it',async()=>{
+  const s=setup();
+  const doc=await s.doc('原有项目');
+  await s.req('projects','POST',{name:'目标项目'});
+  const manage=body=>s.req('projects/manage','POST',body);
+  assert.equal((await manage({action:'rename',project:'原有项目',target:'目标项目'})).status,409);
+  assert.equal((await manage({action:'rename',project:'原有项目',target:'新项目名'})).status,200);
+  assert.equal((await s.req('state')).data.docs[0].course,'新项目名');
+  assert.equal((await manage({action:'delete',project:'新项目名'})).status,409);
+  assert.equal((await manage({action:'delete',project:'新项目名',target:'不存在'})).status,409);
+  assert.equal((await manage({action:'delete',project:'新项目名',target:'目标项目'})).status,200);
+  const state=(await s.req('state')).data;
+  assert.deepEqual(state.projects,['目标项目']);
+  assert.equal(state.docs[0].id,doc);
+  assert.equal(state.docs[0].course,'目标项目');
+  await s.req('projects','POST',{name:'空项目'});
+  assert.equal((await manage({action:'delete',project:'空项目'})).status,200);
+  assert.deepEqual((await s.req('state')).data.projects,['目标项目']);
+  s.ctx.owner='bob';
+  assert.equal((await manage({action:'delete',project:'目标项目'})).status,404);
+});
