@@ -17,16 +17,3 @@
 .composer .composer-actions{align-items:flex-end;gap:.55rem}
 .composer-actions .send-button{width:33px;height:33px;flex-shrink:0;background:var(--accent);color:var(--accent-ink)!important}
 .composer-actions .send-button:hover:not(:disabled){background:var(--ink);color:var(--paper)!important}
-
-.source-trigger{margin-left:auto;margin-right:12px;padding:6px 9px;color:var(--accent-ink);font-size:14px}
-.source-dialog{position:fixed;inset:0;margin:auto;width:min(390px,calc(100% - 32px));max-height:90dvh;overflow:auto;padding:24px;border:1px solid var(--line);background:var(--paper);color:var(--ink);border-radius:8px;box-shadow:0 12px 48px #20160022}
-.source-dialog::backdrop{background:#231e1966}
-.source-dialog header,.source-actions{display:flex;align-items:center;justify-content:space-between;gap:12px}
-.source-dialog h2{font:500 24px var(--font-serif)}.source-dialog header{margin-bottom:16px}.source-dialog header button{font-size:24px}
-.source-choice,.source-dialog form label{display:block;width:100%;margin:12px 0;text-align:left}
-.source-choice{border:1px solid var(--line);padding:12px;border-radius:5px}.source-choice small{display:block;color:var(--muted);overflow-wrap:anywhere}
-.source-dialog input:not([type=checkbox]):not([type=radio]),.source-dialog select{display:block;width:100%;margin-top:4px;padding:8px;border:1px solid var(--line);background:var(--surface);border-radius:4px}
-.source-dialog p,.source-destination{font-size:13px;color:var(--muted);overflow-wrap:anywhere}
-.source-actions{margin-top:16px}.source-actions button{color:var(--accent-ink);text-decoration:underline;text-underline-offset:4px}.source-dialog [role=alert]{color:var(--error)}.source-dialog .vision-check{display:flex;align-items:center;gap:8px}
-.masthead .source-trigger+.source-dialog+.import-button{margin-left:0}
-.source-dialog .protocol{display:flex;gap:5px}.source-dialog .protocol legend{margin-bottom:5px}.source-dialog .protocol label{position:relative;cursor:pointer;text-align:center;margin:0;padding:6px;background:var(--surface);border:1px solid var(--line);border-radius:4px}.source-dialog .protocol label:has(:checked){background:var(--accent-soft);border-color:var(--accent)}.protocol input{position:absolute;opacity:0}.protocol label:focus-within{outline:2px solid var(--accent-ink)}.source-dialog .list-models{color:var(--accent-ink);text-decoration:underline;margin-bottom:8px}

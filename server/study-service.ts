@@ -1,11 +1,12 @@
-import {probeVision} from './vision-probe.ts';
-import { askPersonal, personalModels, checkRuntimeEndpoint, profileFrom, profilePath, publicProfile, loadProfile, PersonalError, type PersonalProfile } from './personal-api.ts';
+import {handleProviderSettings,selectedPersonalModel} from './provider-settings.ts';
+import type {probeVision} from './vision-probe.ts';
+import { askPersonal, type probePersonal, checkRuntimeEndpoint, loadProfile, PersonalError, type PersonalProfile } from './personal-api.ts';
 import { resolveTutorSettings, type TutorModelDiscovery, type TutorProcessing } from '../lib/tutor-models.ts';
 import type { TutorInput, TutorAnswer } from './tutor.ts';
 import { lastAnsweredQuestion, memoryContent, retrieveMemories } from './memory-retrieval.ts';
 
 type Message = { role: string; content: string; processing?:TutorProcessing };
-type Context = { probe?:typeof probeVision; db:D1Database|undefined; bucket:R2Bucket|undefined; owner:string; key?:string; answer:(input:TutorInput)=>Promise<string|TutorAnswer>; models?:(key:string)=>Promise<TutorModelDiscovery> };
+type Context = { diagnose?:typeof probePersonal; probe?:typeof probeVision; db:D1Database|undefined; bucket:R2Bucket|undefined; owner:string; key?:string; answer:(input:TutorInput)=>Promise<string|TutorAnswer>; models?:(key:string)=>Promise<TutorModelDiscovery> };
 type Doc = {id:string; owner:string; name:string; kind:string; course:string; object_key:string};
 type Thread = {id:string; owner:string; doc_id:string; page:number; selection_text:string|null; image:string|null; rect:string|null; messages:string; refs:string};
 const json=(data:unknown,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
@@ -60,26 +61,11 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
   const getThread=(id:string)=>db.prepare('SELECT * FROM threads WHERE id=? AND owner=?').bind(id,owner).first<Thread>();
   try {
     if(request.method==='POST') {
-      const body=await boundedBody(request,path.join('/')==='docs'?MAX_FILE+128*1024:3_100_000);
+      const body=await boundedBody(request,path.join('/')==='docs'?MAX_FILE+128*1024:path[0]==='personal-api'?64*1024:3_100_000);
       if(!body)return json({error:'请求过大，请缩小文件或选区。'},413);
       request=new Request(request.url,{method:request.method,headers:request.headers,body:body as BodyInit});
     }
-    if(path.join('/')==='personal-api/vision'&&request.method==='POST'){
-      const object=await bucket.get(profilePath(owner));if(!object)return json({error:'尚未配置自带 API。'},404);
-      const p=JSON.parse(new TextDecoder().decode(await object.arrayBuffer())) as PersonalProfile;
-      const v=await request.json() as {revision?:string};if(v.revision!==p.revision)return json({error:'配置已更新，请重新打开模型来源。'},409);
-      checkRuntimeEndpoint(p,request.url);p.vision=await (ctx.probe??probeVision)(p);
-      const result=await bucket.put(profilePath(owner),new TextEncoder().encode(JSON.stringify(p)),{onlyIf:{etagMatches:object.etag}});
-      if(!result)return json({error:'配置已更新，请重新打开模型来源。'},409);return json({profile:publicProfile(p)});
-    }
-    if(path.join('/')==='personal-api/models'&&request.method==='POST'){
-      const p=profileFrom({...await request.json() as object,model:'list'});checkRuntimeEndpoint(p,request.url);return json({models:await personalModels(p)});
-    }
-    if(path.join('/')==='personal-api'){
-      if(request.method==='GET'){const p=await loadProfile(bucket,owner);return json({profile:p?publicProfile(p):null});}
-      if(request.method==='DELETE'){await bucket.delete(profilePath(owner));return json({profile:null});}
-      if(request.method==='POST'){const p=profileFrom(await request.json());checkRuntimeEndpoint(p,request.url);p.vision=await (ctx.probe??probeVision)(p);await bucket.put(profilePath(owner),new TextEncoder().encode(JSON.stringify(p)));return json({profile:publicProfile(p)});}
-    }
+    if(path[0]==='personal-api')return await handleProviderSettings(request,path,{bucket,owner,probe:ctx.probe,diagnose:ctx.diagnose});
     if(path.join('/')==='state'&&request.method==='GET') {
       const docs=await db.prepare('SELECT id,name,kind,course FROM documents WHERE owner=? ORDER BY created').bind(owner).all<Pick<Doc,'id'|'name'|'kind'|'course'>>();
       const threads=await db.prepare('SELECT * FROM threads WHERE owner=? ORDER BY created').bind(owner).all<Thread>();
@@ -161,7 +147,7 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
         if(!question||question.length>4000)return json({error:'问题不能为空，且不超过 4000 字。'},400);
         let personal:PersonalProfile|null=null;
         if(v.source!==undefined&&v.source!=='personal')return json({error:'模型来源无效。'},400);
-        if(v.source==='personal'){personal=await loadProfile(bucket,owner);if(!personal||personal.revision!==v.revision)return json({error:'自带 API 配置已变更，请重新打开模型来源。'},409);checkRuntimeEndpoint(personal,request.url);if(thread.image&&!personal.vision)return json({error:'自带模型未启用图片输入。'},400);}
+        if(v.source==='personal'){personal=await loadProfile(bucket,owner);if(!personal||personal.revision!==v.revision)return json({error:'自带 API 配置已变更，请重新打开模型来源。'},409);personal=selectedPersonalModel(personal,v.model);checkRuntimeEndpoint(personal,request.url);if(thread.image&&!personal.vision)return json({error:'自带模型未启用图片输入。'},400);}
         let settings;
         try { settings=personal?{}:resolveTutorSettings(v); }
         catch(error) { return json({error:(error as Error).message},400); }

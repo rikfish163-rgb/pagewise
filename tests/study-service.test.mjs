@@ -153,16 +153,19 @@ test('personal configurations cannot cross accounts or silently fall back when c
 
 test('personal ask uses saved owner configuration when site key is absent, persists answer, never uses site adapter',async(t)=>{
  const s=setup(),id=await s.thread(await s.doc());s.ctx.key=undefined;
- const {data:{profile}}=await s.req('personal-api','POST',{base:'https://api.openai.com/v1',model:'personal-model',protocol:'chat',key:'test-private-bearer'});
+ const {data:{profile}}=await s.req('personal-api','POST',{base:'https://api.openai.com/v1',model:'personal-model',models:['personal-model','alternate'],protocol:'chat',key:'test-private-bearer'});
  let calls=0;
  t.mock.method(globalThis,'fetch',async(url,init)=>{
   if(url.startsWith('https://cloudflare-dns.com/'))return Response.json({Status:0,Answer:[{type:1,data:'8.8.8.8'}]});
   calls++;assert.equal(url,'https://api.openai.com/v1/chat/completions');assert.equal(init.headers.Authorization,'Bearer test-private-bearer');
+  assert.equal(JSON.parse(init.body).model,calls===1?'personal-model':'alternate');
   return Response.json({choices:[{message:{content:'个人回复'},finish_reason:'stop'}]});
  });
  const reply=await s.req('threads/'+id+'/ask','POST',{source:'personal',revision:profile.revision,question:'解释'});
  assert.equal(reply.data.answer,'个人回复');assert.equal(calls,1);assert.equal(s.seen(),undefined);
  assert.equal((await s.req('state')).data.threads[0].messages.at(-1).content,'个人回复');
+ const next=await s.req('threads/'+id+'/ask','POST',{source:'personal',revision:profile.revision,model:'alternate',question:'换个模型讲一次'});
+ assert.equal(next.data.answer,'个人回复');assert.equal(calls,2);
 });
 
 test('vision flag is probed on save and can be rechecked using own stored key',async()=>{
@@ -172,4 +175,47 @@ test('vision flag is probed on save and can be rechecked using own stored key',a
  assert.equal(profile.vision,false);
  success=true;const result=await s.req('personal-api/vision','POST',{revision:profile.revision});assert.equal(result.data.profile.vision,true);
  s.ctx.owner='other';assert.equal((await s.req('personal-api/vision','POST',{revision:profile.revision})).status,404);
+});
+
+test('reuse saved key only for same owner, exact base and revision; draft tests do not save it',async()=>{
+ const s=setup();const v={name:'个人模型',key:'test-a',base:'https://api.example.com/v1',protocol:'chat',model:'m'};
+ const {data:{profile}}=await s.req('personal-api','POST',v);
+ const body={...v,key:'',revision:profile.revision,kind:'model'};
+ let seen;s.ctx.diagnose=async(p,kind)=>{seen={key:p.key,kind};return {results:[{protocol:'chat',ok:true,message:'成功'}]};};
+ assert.equal((await s.req('personal-api/probe','POST',body)).status,200);
+ assert.deepEqual(seen,{key:'test-a',kind:'model'});
+ assert.equal((await s.req('personal-api/probe','POST',{...body,base:'https://other.example.com/v1'})).status,400);
+ assert.equal((await s.req('personal-api/probe','POST',{...body,base:v.base+'/proxy'})).status,400);
+ assert.equal((await s.req('personal-api/probe','POST',{...body,revision:'old'})).status,409);
+ assert.deepEqual((await s.req('personal-api')).data.profile,profile);
+ s.ctx.owner='bob';assert.notEqual((await s.req('personal-api/probe','POST',body)).status,200);
+});
+test('image verdict belongs to one selected model, never another; unknown model cannot be billed',async()=>{
+ const s=setup();const d=await s.doc();const t=(await s.req('threads','POST',{docId:d,page:1,image:'data:image/png;base64,AAAA'})).data.id;
+ s.ctx.probe=async p=>p.model==='camera';
+ const v={base:'https://api.example.com/v1',key:'test-b',model:'text',models:['text','camera'],protocol:'chat'};
+ const {data:{profile}}=await s.req('personal-api','POST',v);
+ const {data:{profile:p}}=await s.req('personal-api/vision','POST',{revision:profile.revision,model:'camera'});
+ assert.deepEqual(p.visionModels,['camera']);assert.equal(p.vision,false);
+ const ask=model=>s.req('threads/'+t+'/ask','POST',{source:'personal',revision:p.revision,model,question:'读图'});
+ assert.match((await ask('other')).data.error,/未选/);assert.match((await ask('text')).data.error,/图片/);
+});
+
+test('show key is explicit, owner scoped, never cached, and cannot reveal a site key',async()=>{
+ const s=setup();const saved=await s.req('personal-api','POST',{key:'test-user-only',base:'https://api.example.com/v1',model:'text',protocol:'chat'});
+ const revision=saved.data.profile.revision;
+ assert.equal((await s.req('personal-api/reveal')).status,404);
+ assert.equal((await s.req('personal-api/reveal','POST',{revision:'stale'})).status,409);
+ const response=await handleStudy(new Request('https://test/api/study/personal-api/reveal',{method:'POST',body:JSON.stringify({revision})}),['personal-api','reveal'],s.ctx);
+ assert.match(response.headers.get('cache-control'),/no-store/);
+ assert.deepEqual(await response.json(),{key:'test-user-only'});
+ s.ctx.owner='other';assert.equal((await s.req('personal-api/reveal','POST',{revision})).status,404);
+});
+
+test('editing a v8 root endpoint does not move it under /v1',async()=>{
+ const s=setup();const old={base:'https://api.example.com',name:'old',key:'fixture-only',model:'old-model',protocol:'chat',revision:'v8',vision:false};
+ s.objects.set('personal-api/alice.json',new TextEncoder().encode(JSON.stringify(old)));
+ const result=await s.req('personal-api','POST',{...old,model:'new-model',key:''});
+ assert.equal(result.status,200);assert.equal(result.data.profile.base,old.base);
+ assert.equal(JSON.parse(new TextDecoder().decode(s.objects.get('personal-api/alice.json'))).endpointVersion,undefined);
 });
