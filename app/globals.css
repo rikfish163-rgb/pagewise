@@ -13,3 +13,6 @@
 .course-group h2,.document-row>button:first-child,.import-button,.panel-tabs>button,.add-document,.quick-actions button,.dialog-actions button,.primary-button,.message.user-message,.section-intro p,.memory-item p{font-size:14px}
 .thread-strip select,.reader-hint,.reading-footer,.selected-passage>div,.text-button,.message-label,.dialog label:not(.file-drop){font-size:12px}
 .course-list{margin-top:25px}.dialog{max-height:calc(100dvh - 40px);overflow:auto}.global-error a,.form-error a{text-decoration:underline;text-underline-offset:3px}
+
+.reader-column .reader-hint{display:none}
+@media(max-width:650px){.reader-column .reader-hint{display:flex;min-height:0}}

@@ -34,6 +34,6 @@ test('speed selector is independent, model-specific, and discloses premium billi
  const standard=render({model:'gpt-5.4-mini',reasoningEffort:'low'},available);
  assert.match(standard,/aria-label="速度"/);assert.match(standard,/value="fast"/);assert.doesNotMatch(standard,/value="ultrafast"/);
  const astra=render({model:'gpt-6.2-astra',reasoningEffort:'high',speed:'ultrafast'},available);
- assert.match(astra,/value="ultrafast"/);assert.match(astra,/加价/);assert.match(astra,/权限/);
+ assert.match(astra,/value="ultrafast"/);assert.match(astra,/title="[^"]*加价/);assert.doesNotMatch(astra,/tutor-speed-note/);
  assert.match(astra,/>Fast<\/option>/);assert.match(astra,/>Ultrafast<\/option>/);
 });

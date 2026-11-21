@@ -79,15 +79,10 @@ export function TutorControls({value,onChange,availability}:{value:TutorSettings
       {!selected&&<option value="">—</option>}
       {selected?.reasoningEfforts.map(e=><option key={e} value={e}>{labels[e]}</option>)}
     </select></label>
-    <label className="tutor-speed"><span>速度</span><select aria-label="速度" disabled={disabled||!selected} value={selected?(value.speed??'auto'):''} aria-describedby="tutor-speed-note" onChange={e=>onChange({...value,speed:e.target.value as TutorSpeed})}>
+    <label className="tutor-speed"><span>速度</span><select aria-label="速度" disabled={disabled||!selected} value={selected?(value.speed??'auto'):''} title={value.speed==='fast'||value.speed==='ultrafast'?'该档按 API 加价计费，实际档位以回复为准。':undefined} onChange={e=>onChange({...value,speed:e.target.value as TutorSpeed})}>
       {!selected&&<option value="">—</option>}
       {selected?.speeds.map(speed=><option key={speed} value={speed}>{speedLabels[speed]}</option>)}
     </select></label>
-    <div id="tutor-speed-note" className="tutor-speed-note">
-      {value.speed==='fast'||value.speed==='ultrafast'
-        ? `${value.speed==='fast'?'Fast':'Ultrafast'} 按 API 加价计费，需相应权限；实际档位以回复为准。`
-        : value.speed==='standard'?'标准计费；速度与思考强度分别设置。':'项目默认沿用 API 项目设置与计费。'}
-    </div>
     {availability.status!=='ready'&&<div className="tutor-model-status" role="status"><span>{availability.message}</span>{availability.status!=='loading'&&<button type="button" onClick={availability.reload}>重查</button>}</div>}
   </div>;
 }
