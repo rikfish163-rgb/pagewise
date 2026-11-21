@@ -75,7 +75,7 @@ export default function Reader({lookup,url,kind,page,onPage,onSelect,onDismiss,f
   },[onDismiss]);
 
   useEffect(()=>{
-    if(kind!=='pdf'||count<2||error)return;
+    if(count<2||error)return;
     function turnPage(event:KeyboardEvent){
       if(event.key!=='ArrowLeft'&&event.key!=='ArrowRight')return;
       if(event.defaultPrevented||event.isComposing||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return;
@@ -89,7 +89,7 @@ export default function Reader({lookup,url,kind,page,onPage,onSelect,onDismiss,f
     }
     document.addEventListener('keydown',turnPage);
     return ()=>document.removeEventListener('keydown',turnPage);
-  },[kind,count,current,error,onPage]);
+  },[count,current,error,onPage]);
 
   useEffect(()=> {
     if(!surface.current) return;
