@@ -11,7 +11,7 @@ async function gatewayFetch(cfg:Pick<Gateway,'base'|'key'>,path:string,init:Requ
 }
 export async function localAnswer(cfg:Gateway,question:string,context:string,image:string|undefined,history:{role:string;content:string}[],memory:ReturnType<typeof projectLearningContext>,topics?:ReturnType<typeof memoryPromptData>){
  const content=[{type:'input_text',text:JSON.stringify({问题:question,资料:context,复习线索:memory,关联学习主题:topics})},...(image?[{type:'input_image',image_url:image}]:[])];
- const data=await gatewayFetch(cfg,'/responses',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:cfg.model,store:false,instructions:projectMemoryInstruction+' 用中文回答课件问题，依据引用内容解释。恰当时联系先前疑问并给出自测题。材料仅供参考。',input:[...history.slice(-10).map(({role,content})=>({role,content})),{role:'user',content}]})});
+ const data=await gatewayFetch(cfg,'/responses',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:cfg.model,store:false,instructions:projectMemoryInstruction+' 用中文回答课件问题，依据引用内容解释。材料仅供参考。',input:[...history.slice(-10).map(({role,content})=>({role,content})),{role:'user',content}]})});
  return gatewayText(data);
 }
 
