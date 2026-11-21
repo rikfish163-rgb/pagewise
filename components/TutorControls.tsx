@@ -7,7 +7,7 @@ import './tutor-controls.css';
 const initial:TutorSettings={model:DEFAULT_TUTOR_MODEL,reasoningEffort:DEFAULT_REASONING_EFFORT};
 const storageKey='pagewise:tutor-settings:v1';
 const labels:Record<ReasoningEffort,string>={none:'无',low:'低',medium:'中',high:'高',xhigh:'极高',max:'最高'};
-const speedLabels:Record<TutorSpeed,string>={auto:'项目默认',standard:'标准',fast:'Fast · 加价',ultrafast:'Ultrafast · 加价'};
+const speedLabels:Record<TutorSpeed,string>={auto:'项目默认',standard:'标准',fast:'Fast',ultrafast:'Ultrafast'};
 export type TutorAvailability = {
   models:readonly TutorModel[];
   status:TutorModelDiscovery['status']|'loading';
