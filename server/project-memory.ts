@@ -128,25 +128,31 @@ export class ProjectMemory {
   }
 
   async finish(course:string,token:string,output:string) {
-    const lease=await this.db.prepare('SELECT samples FROM memory_jobs WHERE owner=? AND course=? AND token=? AND expires_at>?')
-      .bind(this.owner,course,token,Date.now()).first<{samples:string}>();
-    if(!lease)throw Error('这批整理已过期，请重试。');
     try {
-      const snapshot=JSON.parse(lease.samples) as JobSnapshot;
-      const completed=readEvidence(output,snapshot);
-      // Recheck ownership, project, and lease in the write. Deleted or moved sources stay out.
-      await this.db.prepare(`
-        INSERT OR IGNORE INTO memory_evidence(owner,thread_id,turn,topic_key,topic,detail,kind,asked_at)
-        SELECT t.owner,t.id,value->>'$.turn',value->>'$.topicKey',value->>'$.topic',value->>'$.detail',value->>'$.kind',value->>'$.askedAt'
-        FROM json_each(?) AS record
-        JOIN threads t ON t.id=record.value->>'$.threadId'
-        JOIN documents d ON d.id=t.doc_id AND d.owner=t.owner
-        JOIN memory_jobs j ON j.owner=t.owner AND j.course=d.course
-        WHERE t.owner=? AND d.course=? AND j.token=? AND j.expires_at>?`)
-        .bind(JSON.stringify(completed),this.owner,course,token,Date.now()).run();
+      const write=await this.evidenceWrite(course,token,output);
+      await write.run();
     } finally {
       await this.cancel(course,token);
     }
+  }
+
+  // Site billing commits this evidence with its receipt in a single D1 transaction.
+  async evidenceWrite(course:string,token:string,output:string) {
+    const lease=await this.db.prepare('SELECT samples FROM memory_jobs WHERE owner=? AND course=? AND token=? AND expires_at>?')
+    .bind(this.owner,course,token,Date.now()).first<{samples:string}>();
+    if(!lease)throw Error('这批整理已过期，请重试。');
+    const snapshot=JSON.parse(lease.samples) as JobSnapshot;
+    const completed=readEvidence(output,snapshot);
+    // Recheck ownership, project, and lease in the write. Deleted or moved sources stay out.
+    return this.db.prepare(`
+      INSERT OR IGNORE INTO memory_evidence(owner,thread_id,turn,topic_key,topic,detail,kind,asked_at)
+      SELECT t.owner,t.id,value->>'$.turn',value->>'$.topicKey',value->>'$.topic',value->>'$.detail',value->>'$.kind',value->>'$.askedAt'
+      FROM json_each(?) AS record
+      JOIN threads t ON t.id=record.value->>'$.threadId'
+      JOIN documents d ON d.id=t.doc_id AND d.owner=t.owner
+      JOIN memory_jobs j ON j.owner=t.owner AND j.course=d.course
+      WHERE t.owner=? AND d.course=? AND j.token=? AND j.expires_at>?`)
+      .bind(JSON.stringify(completed),this.owner,course,token,Date.now());
   }
 
   async setMastered(course:string,key:string,mastered:boolean) {

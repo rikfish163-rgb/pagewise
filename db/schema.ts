@@ -53,9 +53,33 @@ export const creditIncome = sqliteTable('credit_income', {
 export const creditRequests = sqliteTable('credit_requests', {
   owner:text('owner').notNull(),requestId:text('request_id').notNull(),fingerprint:text('fingerprint').notNull(),
   reserved:integer('reserved').notNull().default(0),token:text('token').notNull(),expiresAt:integer('expires_at').notNull(),response:text('response'),
+  reservedMilli:integer('reserved_milli').default(0),
 },t=>[primaryKey({columns:[t.owner,t.requestId]}),check('credit_requests_reserved',sql`${t.reserved} IN (0,1)`)]);
 export const creditExpenses = sqliteTable('credit_expenses', {
   id:text('id').primaryKey(),owner:text('owner').notNull(),requestId:text('request_id').notNull(),
   credits:integer('credits').notNull(),createdAt:integer('created_at').notNull(),studyDate:text('study_date').notNull(),
   sourceId:text('source_id').notNull(),detail:text('detail').notNull(),
 },t=>[uniqueIndex('credit_expenses_request').on(t.owner,t.requestId),index('credit_expenses_owner_date').on(t.owner,t.createdAt,t.id),check('credit_expenses_one',sql`${t.credits}=-1`)]);
+
+// Metered expenses are signed milli-points. The historical ledger above uses whole points.
+export const modelCreditExpenses = sqliteTable('model_credit_expenses', {
+  id:text('id').primaryKey(),owner:text('owner').notNull(),requestId:text('request_id').notNull(),
+  creditsMilli:integer('credits_milli').notNull(),createdAt:integer('created_at').notNull(),studyDate:text('study_date').notNull(),
+  sourceId:text('source_id').notNull(),detail:text('detail').notNull(),
+  kind:text('kind', {enum:['site_answer','site_memory']}).notNull().default('site_answer'),
+},t=>[uniqueIndex('model_credit_expenses_request').on(t.owner,t.requestId),index('model_credit_expenses_owner_date').on(t.owner,t.createdAt,t.id),
+  check('model_credit_expenses_debit',sql`typeof(${t.creditsMilli}) = 'integer' AND ${t.creditsMilli} <= 0`),
+  check('model_credit_expenses_kind',sql`${t.kind} IN ('site_answer','site_memory')`)]);
+
+// A failed insert aborts a D1 batch before a caller-supplied memory write can run.
+// This table is always empty.
+export const creditSettlementGuard = sqliteTable('credit_settlement_guard', {
+  rejected:integer('rejected').notNull(),
+}, () => [check('credit_settlement_requires_live_hold', sql`0`)]);
+
+export const siteModelUsage = sqliteTable('site_model_usage', {
+  id:text('id').primaryKey(), owner:text('owner').notNull(),
+  operationId:text('operation_id').notNull(), createdAt:integer('created_at').notNull(),
+  outcome:text('outcome', {enum:['completed','failed']}).notNull(), detail:text('detail').notNull(),
+}, t => [index('site_model_usage_owner_operation').on(t.owner,t.operationId),
+  check('site_model_usage_outcome',sql`${t.outcome} IN ('completed','failed')`)]);

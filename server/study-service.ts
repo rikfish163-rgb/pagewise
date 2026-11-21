@@ -1,4 +1,5 @@
-import {learningAccount,persistWithCredit,parseCreditCursor,validRequestId,requestFingerprint,claimCreditRequest,releaseCreditRequest,creditQuote,SITE_QUESTION_COST,reserveSiteCredit,settleSiteAnswer} from './learning-credits.ts';
+import {learningAccount,persistWithCredit,parseCreditCursor,validRequestId,requestFingerprint,claimCreditRequest,releaseCreditRequest,creditQuote,sitePricing,settleSiteMemory,settleSiteAnswer} from './learning-credits.ts';
+import {holdForOperation,openSiteOperation,runSiteCall,siteReceipt,type SiteOperation} from './site-billing.ts';
 import {makeSearchTask, memoryMatches, memoryPromptData, type ModelTask, type MemorySourceRef} from '../lib/learning-memory.ts';
 import {ProjectMemory, memorySourceRefs} from './project-memory.ts';
 import {notebook,shelf} from './study-organizer.ts';
@@ -84,11 +85,11 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
     checkRuntimeEndpoint(selected,request.url);
     return selected;
   }
-  async function runMemoryModel(task:ModelTask,personal:PersonalProfile|null,settings:Partial<TutorSettings>){
+  async function runMemoryModel(task:ModelTask,personal:PersonalProfile|null,settings:Partial<TutorSettings>,purpose:'retrieval'|'index',operation?:SiteOperation){
     const input={question:'整理项目学习记录',history:[],memories:[],modelTask:task};
     if(personal)return askPersonal(personal,input);
-    if(!ctx.key)throw Error('站点模型未配置。');
-    const result=await ctx.answer({...input,key:ctx.key,model:settings.model,reasoningEffort:'low'});
+    if(!ctx.key||!operation)throw Error('站点模型未配置。');
+    const result=await runSiteCall(db!,owner,operation,purpose,{...input,key:ctx.key,model:settings.model,reasoningEffort:'low'},ctx.answer);
     return typeof result==='string'?result:result.answer;
   }
   function questionMessage(question:string,page:unknown,excerpt:unknown):Message{
@@ -107,7 +108,7 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
     if(path[0]==='personal-api')return await handleProviderSettings(request,path,{bucket,owner,probe:ctx.probe,diagnose:ctx.diagnose});
     if(path[0]==='memory') {
       const payload=request.method==='POST' ? await request.json() as {
-        course?:string; threadId?:string; token?:string; output?:string; topic?:string; mastered?:boolean;
+        course?:string; threadId?:string; token?:string; requestId?:unknown; maxCredits?:unknown; output?:string; topic?:string; mastered?:boolean;
         source?:unknown; revision?:unknown; model?:unknown; reasoningEffort?:unknown; speed?:unknown;
       } : undefined;
       const course=payload?.course??new URL(request.url).searchParams.get('course');
@@ -124,15 +125,38 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
           const personal=await personalFor(payload.source,payload.revision,payload.model);
           if(!personal&&!ctx.key)return json({error:'请先选择可用的模型来整理记忆。'},503);
           const settings=personal?{}:resolveTutorSettings(payload);
-          const {job,busy}=await projectMemory.start(course,typeof payload.threadId==='string'?payload.threadId:undefined);
-          if(!job)return json({indexed:false,busy:!!busy});
+          const priority=typeof payload.threadId==='string'?payload.threadId:undefined;
+          let operation:SiteOperation|undefined,jobToken:string|undefined;
+          if(!personal){
+            const opened=await openSiteOperation(db,owner,payload.requestId,['index',course,priority??null,settings],payload.maxCredits,'index');
+            if(opened.reply)return opened.reply;
+            operation=opened.operation;
+          }
           try{
-            const output=await runMemoryModel(job.task,personal,settings);
-            await projectMemory.finish(course,job.token,output);
-            return json({indexed:true});
+            const {job,busy}=await projectMemory.start(course,priority);
+            if(!job)return json({indexed:false,busy:!!busy,creditsCharged:0});
+            jobToken=job.token;
+            if(operation){
+              const rejected=await holdForOperation(db,owner,operation,payload.maxCredits,sitePricing.memoryCap);
+              if(rejected)return rejected;
+            }
+            const output=await runMemoryModel(job.task,personal,settings,'index',operation);
+            if(!operation){
+              await projectMemory.finish(course,job.token,output);
+              return json({indexed:true,creditsCharged:0});
+            }
+            const action=await projectMemory.evidenceWrite(course,job.token,output);
+            const usage=siteReceipt(operation);
+            const response={indexed:true,creditsCharged:usage.creditsCharged};
+            const detail={course,operation:'index',source:'site',model:usage.calls.at(-1)?.model,...usage};
+            const settled=await settleSiteMemory(db,{owner,requestId:operation.id,token:operation.token,charge:usage.creditsCharged,
+              sourceId:course,detail,response:JSON.stringify(response),action});
+            return settled?json(response):json({error:'整理状态已变更，本次未扣费，请重试。'},409);
           }catch{
-            await projectMemory.cancel(course,job.token);
             return json({error:'当前模型未能完成整理，可以稍后重试。'},502);
+          }finally{
+            if(jobToken)await projectMemory.cancel(course,jobToken);
+            if(operation)await releaseCreditRequest(db,owner,operation.id,operation.token);
           }
         }
         if(typeof payload.token==='string'&&payload.token.length<=40) {
@@ -291,7 +315,7 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
         return (result.meta?.changes??(result as unknown as {changes:number}).changes)?json({answer,refs:[],memorySources,creditsCharged:0}):json({error:'讨论已更新，请刷新'},409);
       }
       if(path.length===3&&path[2]==='ask'&&request.method==='POST') {
-        const v=await request.json() as {requestId?:unknown;sourcePage?:number;omitPrimaryImage?:boolean; omitPrimaryText?:boolean; context?:string; attachment?:string; source?:unknown; revision?:unknown; question?:unknown; model?:unknown; reasoningEffort?:unknown; speed?:unknown};const question=typeof v.question==='string'?v.question.trim():'';
+        const v=await request.json() as {requestId?:unknown;maxCredits?:unknown;sourcePage?:number;omitPrimaryImage?:boolean; omitPrimaryText?:boolean; context?:string; attachment?:string; source?:unknown; revision?:unknown; question?:unknown; model?:unknown; reasoningEffort?:unknown; speed?:unknown};const question=typeof v.question==='string'?v.question.trim():'';
         if(!question||question.length>4000)return json({error:'问题不能为空，且不超过 4000 字。'},400);
         if(v.context!==undefined&&(typeof v.context!=='string'||v.context.length>40000))return json({error:'引用过长，请减少页数。'},400);
         if(v.attachment!==undefined&&(typeof v.attachment!=='string'||v.attachment.length>2800000||!/^data:image\/(jpeg|png|webp);base64,[a-zA-Z0-9+/=]+$/.test(v.attachment)))return json({error:'附图格式无效'},400);
@@ -301,25 +325,26 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
         let settings;
         try { settings=personal?{}:resolveTutorSettings(v); }
         catch(error) { return json({error:(error as Error).message},400); }
-        let claim:Awaited<ReturnType<typeof claimCreditRequest>>|undefined;
+        let operation:SiteOperation|undefined;
         const requestId=typeof v.requestId==='string'?v.requestId:'';
         if(!personal){
-          if(!validRequestId(requestId))return json({error:'站点问答需要有效的 requestId UUID。'},400);
-          const fingerprint=await requestFingerprint([thread.id,question,v.context??null,v.attachment??null,v.omitPrimaryImage??false,v.omitPrimaryText??false,v.sourcePage??null,settings]);
-          claim=await claimCreditRequest(db,owner,requestId,fingerprint);
-          if(claim.conflict)return json({error:'requestId 已用于其他问题。'},409);
-          if(claim.response)return json(JSON.parse(claim.response));
-          if(claim.busy)return json({error:'问题正在处理中，请稍后使用同一 requestId 重试。'},409);
+          const parts=[thread.id,question,v.context??null,v.attachment??null,v.omitPrimaryImage??false,v.omitPrimaryText??false,v.sourcePage??null,settings];
+          const opened=await openSiteOperation(db,owner,requestId,parts,v.maxCredits,'answer');
+          if(opened.reply)return opened.reply;
+          operation=opened.operation;
         }
         try {
-          if(!personal&&!await reserveSiteCredit(db,owner,requestId,claim!.token))return json({error:'可用积分不足（含正在处理的问答），请先获取积分或使用个人模型。',code:'insufficient_credits'},402);
+          if(operation){
+            const rejected=await holdForOperation(db,owner,operation,v.maxCredits,sitePricing.answerCap);
+            if(rejected)return rejected;
+          }
           const history:Message[]=JSON.parse(thread.messages);
           if(!personal&&history.at(-1)?.role==='user'&&history.at(-1)?.requestId===requestId)history.pop();
           const updated=[...history,{...questionMessage(question,v.sourcePage,v.context??(v.omitPrimaryText?'':thread.selection_text)),...(!personal?{requestId}:{})}];
           const pending=JSON.stringify(updated);
           const saved=await db.prepare('UPDATE threads SET messages=? WHERE id=? AND owner=? AND messages=?').bind(pending,thread.id,owner,thread.messages).run();
           if((saved.meta?.changes??(saved as unknown as {changes:number}).changes)===0)return json({error:'线程刚刚更新，请刷新后重新提问。'},409);
-          if(!personal&&!ctx.key)return json({error:'问题已保存。管理员尚未配置 OpenAI API 密钥，请稍后重试。'},503);
+          if(!personal&&!ctx.key)return json({error:'问题已保存。管理员尚未配置站点模型密钥，请稍后重试。'},503);
           const doc=await getDoc(thread.doc_id);if(!doc)return json({error:'资料已删除。'},404);
           const candidates=await projectCandidates(thread,doc.course);
           const primaryText=v.omitPrimaryText===true?null:thread.selection_text;
@@ -333,9 +358,13 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
             const catalog=await projectMemory.searchCatalog(doc.course,question+' '+(text??''),thread.id);
             if(catalog.length){
               const task=makeSearchTask(question,text??'',history.findLast(message=>message.role==='user')?.content??'',catalog);
-              matching=memoryMatches(await runMemoryModel(task,personal,settings),catalog);
+              matching=memoryMatches(await runMemoryModel(task,personal,settings,'retrieval',operation),catalog);
             }
-          }catch{ /* A failed search leaves the existing project context available. */ }
+           }catch{
+            // An unusable model search can fall back to the existing context free of charge.
+            const search=operation?.calls.find(call=>call.purpose==='retrieval');
+            if(search)search.chargeable=false;
+          }
           const refs=matching?[]:relevant.map(t=>t.id);
           const memories=matching?[]:relevant.map(memoryContent);
           const memorySources=matching?.length?memorySourceRefs(matching):undefined;
@@ -347,14 +376,15 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
               image=imageDataUri(primaryImage,await object.arrayBuffer());
             }
             const input={text,image:v.attachment??image,question,history:history.slice(-20),memories,learningContext:matching?undefined:learningContext,studyTopics:matching?memoryPromptData(matching):undefined};
-            const result=personal?await askPersonal(personal,input):await ctx.answer({...input,key:ctx.key!,...settings});
+            const result=personal?await askPersonal(personal,input):await runSiteCall(db,owner,operation!,'answer',{...input,key:ctx.key!,...settings},ctx.answer);
             const {answer,processing}=typeof result==='string'?{answer:result,processing:undefined}:result;
             if(typeof answer!=='string'||!answer.trim())throw new Error('Empty answer');
             updated.push({role:'assistant',content:answer,...(processing?{processing}:{}),...(memorySources?{memorySources}:{})});
-            const response={answer,refs,creditsCharged:personal?0:SITE_QUESTION_COST,...(processing?{processing}:{}),...(memorySources?{memorySources}:{})};
+            const usage=operation?siteReceipt(operation):undefined;
+            const response={answer,refs,creditsCharged:usage?.creditsCharged??0,...(processing?{processing}:{}),...(memorySources?{memorySources}:{})};
             const finished=personal
               ?await persistWithCredit(db,db.prepare('UPDATE threads SET messages=?,refs=? WHERE id=? AND owner=? AND messages=?').bind(JSON.stringify(updated),JSON.stringify(refs),thread.id,owner,pending),owner,'discussion_completed',thread.id)
-              :await settleSiteAnswer(db,{owner,requestId,token:claim!.token,threadId:thread.id,pending,messages:JSON.stringify(updated),refs:JSON.stringify(refs),response:JSON.stringify(response),detail:{course:doc.course,documentId:doc.id,documentName:doc.name,threadId:thread.id,question,page:typeof v.sourcePage==='number'&&Number.isSafeInteger(v.sourcePage)&&v.sourcePage>0?v.sourcePage:thread.page,model:settings.model,source:'site'}});
+              :await settleSiteAnswer(db,{owner,requestId,token:operation!.token,charge:usage!.creditsCharged,threadId:thread.id,pending,messages:JSON.stringify(updated),refs:JSON.stringify(refs),response:JSON.stringify(response),detail:{course:doc.course,documentId:doc.id,documentName:doc.name,threadId:thread.id,question,page:typeof v.sourcePage==='number'&&Number.isSafeInteger(v.sourcePage)&&v.sourcePage>0?v.sourcePage:thread.page,model:usage!.calls.at(-1)?.model??settings.model,source:'site',operation:'answer',...usage}});
             const committed=typeof finished==='boolean'?finished:(finished.meta?.changes??(finished as unknown as {changes:number}).changes)>0;
             if(!committed){
               return json({error:'线程在回答期间发生变更，本次未扣费，请刷新后重试。'},409);
@@ -363,10 +393,10 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
           }catch(error){
             if(personal)return json({error:'问题已保存。'+(error instanceof PersonalError?error.message:'自带 API 连接失败，请检查地址、接口格式或稍后重试。')},502);
             const status=error instanceof Error?error.message.match(/^OpenAI 未完成讲解（(\d{3})）/)?.[1]:undefined;
-            const message=status==='401'||status==='403'?'问题已保存。请管理员检查 OpenAI 密钥及模型权限。':status==='429'?'问题已保存。API 配额或速率受限，请检查余额或稍后重试。':'问题已保存，但 AI 暂时无法回答。请稍后重试。';
+            const message=status==='401'||status==='403'?'问题已保存。请管理员检查站点密钥及模型权限。':status==='429'?'问题已保存。API 配额或速率受限，请检查余额或稍后重试。':'问题已保存，但 AI 暂时无法回答。请稍后重试。';
             return json({error:message},502);
           }
-        }finally{if(claim)await releaseCreditRequest(db,owner,requestId,claim.token);}
+        }finally{if(operation)await releaseCreditRequest(db,owner,requestId,operation.token);}
       }
     }
     return json({error:'找不到这个操作。'},404);

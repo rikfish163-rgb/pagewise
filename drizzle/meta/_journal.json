@@ -29,6 +29,13 @@
       "when": 1795257411719,
       "tag": "0003_spendable_credits",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1795258207049,
+      "tag": "0004_fractional_credits",
+      "breakpoints": true
     }
   ]
 }

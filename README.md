@@ -21,7 +21,9 @@ npm ci
 npm test
 npm run build
 # 首次初始化本地数据库，只执行一次；新迁移按顺序执行。
-node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0000_study.sql
+for migration in drizzle/*.sql; do
+  node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file "$migration" || break
+done
 PAGEWISE_KEY_FILE=/absolute/path/to/private-key-file npm run dev:key -- --port 5183
 ```
 
@@ -36,6 +38,12 @@ PAGEWISE_KEY_FILE=/absolute/path/to/private-key-file npm run dev:key -- --port 5
 - 私有站点复用 `.openai/hosting.json` 中的项目 ID，绑定 `DB`、`BUCKET`。本站使用名为 `hts01` 的 Sites Secret；轮换密钥时更新同名 Secret，再部署使之生效。本机仍用 `OPENAI_API_KEY`。仅按名单加入查看者，不能为了调试开放公网。不要把本地预览的身份模拟用于托管。
 
 测试分别覆盖真实 SQLite 上的所有者隔离、图片权限、选区与对话持久化、记忆/删除，Responses 请求和异常，以及前端讨论状态与选区坐标。运行 `npx tsc --noEmit` 检查类型。开发时遵循先红后绿，服务端及 UI 测试不消耗模型额度。
+
+### 站点模型费用
+
+发送前显示本次最高扣分。问答账单列出讲解及本次模型检索的实际费用，项目记忆整理单独结算。每 0.01 美元折合 1 积分，合计后四舍五入到 0.001 分。供应商只回传 token 时，该次调用记录为未回传费用，扣分为零。失败的操作不扣分。单次问答上限为 4 分，单批记忆整理上限为 1 分，可用余额更低时以余额为限。超出上限的费用由站点承担。Magpie 与个人 API 使用各自的额度。
+
+站点继续使用现有 OpenAI 接口与服务端密钥。只有单次响应明确回传美元实付总额时才产生扣分，如 `usage.cost = {"amount":0.002148,"currency":"USD"}`。标准 Responses 用量通常只包含 token 计数，组织级账单无法直接对应某一条回答。此时账单标记“未回传费用”，后续也不会按估价补扣。
 
 ### 自带 API
 打开 **模型来源**，填写服务商的公网 HTTPS Base URL 和自己的 API Key。可选择 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages 或 Gemini generateContent。读取模型列表后点击需要的型号，或手填模型 ID。保存后，提问框只列出你选中的型号，解释、翻译、追问都使用本次所选模型，不自动回退到站点密钥。

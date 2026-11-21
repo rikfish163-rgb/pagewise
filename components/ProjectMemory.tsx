@@ -1,9 +1,10 @@
 'use client';
 
+import {creditNumber} from './useStudyCredits';
 import {useEffect,useState} from 'react';
 import {evidencePageLabel, stageLabels, type Evidence, type MemoryStage, type ProjectMemoryView, type TopicCard} from '../lib/learning-memory';
 
-export type MemoryRun = {loading:boolean; error?:string; busy?:boolean};
+export type MemoryRun = {loading:boolean; error?:string; busy?:boolean; creditsCharged?:number; retryCap?:number; signature?:string};
 const stages:MemoryStage[]=['review','practice','mastered'];
 
 type Props = {
@@ -11,6 +12,11 @@ type Props = {
   courses:string[];
   changeCourse:(course:string)=>void;
   automatic:boolean;
+  site:boolean;
+  priceLabel:string;
+  automaticPriceLabel:string;
+  canEnableAutomatic:boolean;
+  retryQuote?:()=>void;
   toggleAutomatic:()=>void;
   canAnalyze:boolean;
   run?:MemoryRun;
@@ -55,6 +61,7 @@ export default function ProjectMemory(props:Props){
     finally{setChanging(null);}
   }
 
+  const retryCap=run?.retryCap;
   const cards=view?.cards??[];
   const phrase=search.trim().toLowerCase();
   const visible=cards.filter(card=>(filter==='all'||filter===card.stage)&&(!phrase||
@@ -64,15 +71,22 @@ export default function ProjectMemory(props:Props){
       <label>项目 <select value={course} onChange={e=>props.changeCourse(e.target.value)}>
         {props.courses.map(name=><option key={name}>{name}</option>)}
       </select></label>
-      <label title="自动整理会调用当前模型并使用相应额度"><input type="checkbox" checked={automatic} onChange={props.toggleAutomatic}/> 自动整理</label>
+      <label><input type="checkbox" checked={automatic} disabled={!automatic&&!props.canEnableAutomatic} aria-describedby="memory-pricing" onChange={props.toggleAutomatic}/>
+        {props.site?'本次使用站点积分自动整理':'自动整理'}
+      </label>
+    </div>
+    <div className="memory-feedback" id="memory-pricing">
+      <span>{props.priceLabel} {props.site&&props.automaticPriceLabel}</span>
+      {props.retryQuote&&<button type="button" className="text-button" onClick={props.retryQuote}>重新读取报价</button>}
     </div>
     <div className="memory-feedback" aria-live="polite">
+      {typeof run?.creditsCharged==='number'&&<span>上次整理扣 {creditNumber.format(run.creditsCharged)} 分</span>}
       {loadError?<><span role="alert">{loadError}</span><button className="text-button" onClick={()=>reload(n=>n+1)}>重新加载</button></>
         :run?.loading?<span>正在整理问答…</span>
         :run?.busy?<span>这个项目正在整理中…</span>
-        :run?.error?<><span role="alert">{run.error}</span><button className="text-button" disabled={!canAnalyze} onClick={()=>analyze(course)}>重试</button></>
+        :run?.error?<><span role="alert">{run.error} {retryCap!==undefined&&`重试沿用上限 ${creditNumber.format(retryCap)} 分。`}</span><button className="text-button" disabled={!canAnalyze&&retryCap===undefined} onClick={()=>analyze(course)}>重试</button></>
         :!view?<span>正在读取记忆…</span>
-        :view.remaining>0?<><span>还有 {view.remaining} 轮问答待整理</span>{!canAnalyze?<span>请选择可用模型</span>:!automatic&&<button className="text-button" onClick={()=>analyze(course)}>整理一批</button>}</>
+        :view.remaining>0?<><span>还有 {view.remaining} 轮问答待整理</span>{!automatic&&<button disabled={!canAnalyze} className="text-button" onClick={()=>analyze(course)}>整理一批</button>}</>
         :cards.length>0?<span>{cards.length} 个主题 · 来自 {view.indexed} 轮已整理问答</span>:null}
       {actionError&&<span role="alert">{actionError}</span>}
     </div>
