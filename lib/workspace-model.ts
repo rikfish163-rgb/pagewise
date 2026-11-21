@@ -13,5 +13,5 @@ export function documentThreads<T extends {docId:string}>(threads:T[],docId:stri
   return threads.filter(thread=>thread.docId===docId);
 }
 export function selectionLabel(selection:Selection):string {
-  return selection.text?.trim() || `第 ${selection.page} 页 · 框选区域`;
+  return selection.text?.trim() || (selection.image ? `第 ${selection.page} 页 · 框选区域` : `第 ${selection.page} 页 · 自由提问`);
 }

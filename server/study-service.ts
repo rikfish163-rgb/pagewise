@@ -128,7 +128,7 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
     if(path.length===1&&path[0]==='threads'&&request.method==='POST') {
       const v=await request.json() as Record<string,unknown>;
       const text=typeof v.text==='string'?v.text.trim():undefined;const image=typeof v.image==='string'?v.image:undefined;
-      if(typeof v.docId!=='string'||!Number.isInteger(v.page)||Number(v.page)<1||(!text&&!image)||(text?.length??0)>20000||(image&&(!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(image)||image.length>3_000_000)))return json({error:'请选择有效页码和文字或图片区域。'},400);
+      if(typeof v.docId!=='string'||!Number.isInteger(v.page)||Number(v.page)<1||(!text&&!image&&v.unanchored!==true)||(text?.length??0)>20000||(image&&(!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(image)||image.length>3_000_000)))return json({error:'请选择有效页码和文字或图片区域。'},400);
       if(v.rect!==undefined&&(!v.rect||typeof v.rect!=='object'||Object.values(v.rect).some(x=>typeof x!=='number'||!Number.isFinite(x))))return json({error:'图片区域无效。'},400);
       if(!await getDoc(v.docId))return json({error:'找不到这份资料。'},404);
       const id=crypto.randomUUID();let imageKey:string|null=null;
@@ -164,7 +164,7 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
         return (result.meta?.changes??(result as unknown as {changes:number}).changes)?json({answer,refs:[]}):json({error:'讨论已更新，请刷新'},409);
       }
       if(path.length===3&&path[2]==='ask'&&request.method==='POST') {
-        const v=await request.json() as {context?:string; attachment?:string; source?:unknown; revision?:unknown; question?:unknown; model?:unknown; reasoningEffort?:unknown; speed?:unknown};const question=typeof v.question==='string'?v.question.trim():'';
+        const v=await request.json() as {omitPrimaryText?:boolean; context?:string; attachment?:string; source?:unknown; revision?:unknown; question?:unknown; model?:unknown; reasoningEffort?:unknown; speed?:unknown};const question=typeof v.question==='string'?v.question.trim():'';
         if(!question||question.length>4000)return json({error:'问题不能为空，且不超过 4000 字。'},400);
         if(v.context!==undefined&&(typeof v.context!=='string'||v.context.length>40000))return json({error:'引用过长，请减少页数。'},400);
         if(v.attachment!==undefined&&(typeof v.attachment!=='string'||v.attachment.length>2800000||!/^data:image\/(jpeg|png|webp);base64,[a-zA-Z0-9+/=]+$/.test(v.attachment)))return json({error:'附图格式无效'},400);
@@ -181,7 +181,8 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
         if(!personal&&!ctx.key)return json({error:'问题已保存。管理员尚未配置 OpenAI API 密钥，请稍后重试。'},503);
         const doc=await getDoc(thread.doc_id);if(!doc)return json({error:'资料已删除。'},404);
         const candidates=await db.prepare('SELECT t.* FROM threads t JOIN documents d ON d.id=t.doc_id WHERE t.owner=? AND d.owner=? AND d.course=? AND t.id<>? ORDER BY t.created DESC LIMIT 100').bind(owner,owner,doc.course,thread.id).all<Thread>();
-        const relevant=retrieveMemories({selection:thread.selection_text,question},candidates.results);
+        const primaryText=v.omitPrimaryText===true?null:thread.selection_text;
+        const relevant=retrieveMemories({selection:primaryText,question},candidates.results);
         const difficulty=candidates.results.find(t=>t.doc_id===doc.id&&!relevant.some(r=>r.id===t.id)&&/没懂|不懂|不会|不理解|搞不清|困惑/.test(lastAnsweredQuestion(JSON.parse(t.messages))??''));
         if(difficulty && relevant.length<3)relevant.push(difficulty);
         const refs=relevant.map(t=>t.id);const memories=relevant.map(memoryContent);
@@ -192,7 +193,7 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
             if(!object)return json({error:'问题已保存，但图片选区不可用，请重新框选。'},404);
             image=imageDataUri(thread.image,await object.arrayBuffer());
           }
-          const input={text:[thread.selection_text,v.context].filter(Boolean).join("\n")||undefined,image:v.attachment??image,question,history:history.slice(-20),memories};
+          const input={text:[primaryText,v.context].filter(Boolean).join("\n")||undefined,image:v.attachment??image,question,history:history.slice(-20),memories};
           const result=personal?await askPersonal(personal,input):await ctx.answer({...input,key:ctx.key!,...settings});
           const {answer,processing}=typeof result==='string'?{answer:result,processing:undefined}:result;
           updated.push({role:'assistant',content:answer,...(processing?{processing}:{})});const finished=await db.prepare('UPDATE threads SET messages=?,refs=? WHERE id=? AND owner=? AND messages=?').bind(JSON.stringify(updated),JSON.stringify(refs),thread.id,owner,pending).run();

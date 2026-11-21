@@ -252,3 +252,13 @@ test('local gateway answers persist with optimistic concurrency',async()=>{
  assert.equal((await s.req('threads/'+t+'/local-answer','POST',turn)).status,409);
  s.ctx.owner='bob';assert.equal((await s.req('threads/'+t+'/local-answer','POST',turn)).status,404);
 });
+
+test('removing the primary quotation sends only the remaining context',async()=>{
+ const s=setup(),doc=await s.doc(),thread=await s.thread(doc,'第一段选文');
+ await s.req('threads/'+thread+'/ask','POST',{question:'请解释',omitPrimaryText:true,context:'第二段选文'});
+ assert.equal(s.seen().text,'第二段选文');
+ const fresh=await s.req('threads','POST',{docId:doc,page:1,unanchored:true});
+ assert.equal(fresh.status,200);
+ await s.req('threads/'+fresh.data.id+'/ask','POST',{question:'请解释'});
+ assert.equal(s.seen().text,undefined);
+});

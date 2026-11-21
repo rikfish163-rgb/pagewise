@@ -10,3 +10,6 @@
 .citation-chip small{color:var(--muted);font-variant-numeric:tabular-nums}.citation-chip span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:18ch}.citation-tools .citation-chip button{padding:0 3px}
 
 .citation-tools .attach-file{color:var(--accent-ink)}
+.citation-tools .citation-locate{display:inline-flex;min-width:0;align-items:center;gap:5px;padding:0;text-align:left}
+.citation-chip small,.citation-tools .citation-remove{flex:none}
+.citation-tools .citation-remove{width:24px;min-height:24px;padding:0;line-height:1}
