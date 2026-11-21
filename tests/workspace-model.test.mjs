@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { updateThread, documentThreads, selectionLabel } from '../lib/workspace-model.ts';
+import { updateThread, documentThreads, selectionLabel, dismissSelection } from '../lib/workspace-model.ts';
+test('Escape discards only an empty unsent selection; keeps typed drafts, in-flight and saved conversations',()=>{
+ const rows=[{id:'draft-a'},{id:'draft-b'},{id:'saved'}];
+ assert.deepEqual(dismissSelection(rows,'draft-a',false,''),rows.slice(1));
+ assert.equal(dismissSelection(rows,'draft-a',true,''),rows);
+ assert.equal(dismissSelection(rows,'draft-a',false,'保留我的问题'),rows);
+ assert.equal(dismissSelection(rows,'saved',false,''),rows);
+});
 test('concurrent reply changes only its own discussion', () => {
  const threads = [{id:'a',docId:'d',page:1,messages:[]},{id:'b',docId:'d',page:2,messages:[]}];
  const next=updateThread(threads,'a',t=>({...t,messages:[{role:'assistant',content:'answer'}]}));

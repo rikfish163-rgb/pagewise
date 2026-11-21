@@ -1,0 +1,7 @@
+.composer .tutor-controls{display:flex;align-items:flex-end;justify-content:flex-start;gap:.85rem;min-width:0;padding:0}
+.tutor-controls label{display:grid;gap:.18rem;min-width:0;line-height:1.25}
+.tutor-controls label>span{color:#586e7e;font-size:.74rem}
+.tutor-controls select{width:100%;min-height:30px;color:#28495f;line-height:1.35;font-family:inherit;font-size:.82rem;font-weight:500;cursor:pointer;appearance:none;border:1px solid #d1dfe7;border-radius:4px;padding:.25rem 1.3rem .25rem .46rem;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23587080' stroke-width='1.4'%3E%3Cpath d='m2.5 4.5 3.5 3 3.5-3'/%3E%3C/svg%3E") no-repeat right .34rem center/11px}
+.tutor-controls select:focus-visible{outline:2px solid #537891;outline-offset:2px}
+.composer .composer-actions{align-items:flex-end;gap:.55rem}
+.composer-actions .send-button{width:33px;height:33px;flex-shrink:0}

@@ -1,5 +1,7 @@
+import { resolveTutorSettings } from '../lib/tutor-models.ts';
+import type { TutorInput } from './tutor.ts';
+
 type Message = { role: string; content: string };
-type TutorInput = {text?:string; image?:string; question:string; history:Message[]; memories:string[]; key:string};
 type Context = { db:D1Database|undefined; bucket:R2Bucket|undefined; owner:string; key?:string; answer:(input:TutorInput)=>Promise<string> };
 type Doc = {id:string; owner:string; name:string; kind:string; course:string; object_key:string};
 type Thread = {id:string; owner:string; doc_id:string; page:number; selection_text:string|null; image:string|null; rect:string|null; messages:string; refs:string};
@@ -123,8 +125,11 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
         await db.prepare('DELETE FROM threads WHERE id=? AND owner=?').bind(thread.id,owner).run();return json({ok:true});
       }
       if(path.length===3&&path[2]==='ask'&&request.method==='POST') {
-        const v=await request.json() as {question?:unknown};const question=typeof v.question==='string'?v.question.trim():'';
+        const v=await request.json() as {question?:unknown; model?:unknown; reasoningEffort?:unknown};const question=typeof v.question==='string'?v.question.trim():'';
         if(!question||question.length>4000)return json({error:'问题不能为空，且不超过 4000 字。'},400);
+        let settings;
+        try { settings=resolveTutorSettings(v); }
+        catch(error) { return json({error:(error as Error).message},400); }
         const history:Message[]=JSON.parse(thread.messages);const updated=[...history,{role:'user',content:question}];
         const pending=JSON.stringify(updated);
         const saved=await db.prepare('UPDATE threads SET messages=? WHERE id=? AND owner=? AND messages=?').bind(pending,thread.id,owner,thread.messages).run();
@@ -142,7 +147,7 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
             if(!object)return json({error:'问题已保存，但图片选区不可用，请重新框选。'},404);
             image=imageDataUri(thread.image,await object.arrayBuffer());
           }
-          const answer=await ctx.answer({text:thread.selection_text??undefined,image,question,history:history.slice(-20),memories,key:ctx.key});
+          const answer=await ctx.answer({text:thread.selection_text??undefined,image,question,history:history.slice(-20),memories,key:ctx.key,...settings});
           updated.push({role:'assistant',content:answer});const finished=await db.prepare('UPDATE threads SET messages=?,refs=? WHERE id=? AND owner=? AND messages=?').bind(JSON.stringify(updated),JSON.stringify(refs),thread.id,owner,pending).run();
           if((finished.meta?.changes??(finished as unknown as {changes:number}).changes)===0)return json({error:'线程在回答期间发生变更，问题仍已保存，请刷新后重试。'},409);
           return json({answer,refs});

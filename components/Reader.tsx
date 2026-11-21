@@ -7,7 +7,7 @@ import 'pdfjs-dist/web/pdf_viewer.css';
 import './reader.css';
 
 export type ReaderSelection = { page: number; text?: string; image?: string; rect?: number[] };
-type Props = { url: string; kind: 'pdf'|'pptx'; page: number; onPage: (page:number)=>void; onSelect: (s:ReaderSelection)=>void; focusRect?: number[] };
+type Props = { url: string; kind: 'pdf'|'pptx'; page: number; onPage: (page:number)=>void; onSelect: (s:ReaderSelection)=>void; onDismiss:()=>void; focusRect?: number[] };
 type PdfDocument = import('pdfjs-dist').PDFDocumentProxy;
 type Deck = { pres: Awaited<ReturnType<typeof import('@office-kit/pptx').loadPresentation>>; slides: ReturnType<typeof import('@office-kit/pptx').getSlides> };
 
@@ -51,7 +51,7 @@ function addSlideTextLayer(layer: HTMLDivElement) {
   });
 }
 
-export default function Reader({url,kind,page,onPage,onSelect,focusRect}: Props) {
+export default function Reader({url,kind,page,onPage,onSelect,onDismiss,focusRect}: Props) {
   const [pdf, setPdf] = useState<PdfDocument|null>(null);
   const [deck, setDeck] = useState<Deck|null>(null);
   const [count,setCount] = useState(0), [busy,setBusy] = useState(true), [error,setError] = useState('');
@@ -60,6 +60,18 @@ export default function Reader({url,kind,page,onPage,onSelect,focusRect}: Props)
   const surface = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), text = useRef<HTMLDivElement>(null);
   const start = useRef<number[]|null>(null), svg = useRef(''), rendered = useRef(0);
   const current = pageWithin(page,count);
+  const gesture=useRef(0), cancelled=useRef(false);
+  useEffect(()=>{
+    function dismiss(e:KeyboardEvent) {
+      if(e.key!=='Escape'||e.defaultPrevented||e.isComposing||document.querySelector('[aria-modal="true"]')) return;
+      gesture.current++;cancelled.current=true;start.current=null;setDrag(null);setMode('text');
+      const range=window.getSelection();
+      if(range?.anchorNode && surface.current?.contains(range.anchorNode)) range.removeAllRanges();
+      onDismiss();
+    }
+    document.addEventListener('keydown',dismiss);
+    return ()=>document.removeEventListener('keydown',dismiss);
+  },[onDismiss]);
 
   useEffect(()=> {
     if(!surface.current) return;
@@ -140,6 +152,7 @@ export default function Reader({url,kind,page,onPage,onSelect,focusRect}: Props)
   },[pdf,deck,current]);
 
   async function crop(rect:Rect) {
+    const token=gesture.current;
     try {
       if(rendered.current!==current) return;
       const selectedPage=current; let source: CanvasImageSource; let width:number,height:number;
@@ -151,7 +164,7 @@ export default function Reader({url,kind,page,onPage,onSelect,focusRect}: Props)
       }
       const [x,y,w,h]=pixelRect(rect,width,height), output=document.createElement('canvas');
       output.width=w;output.height=h;output.getContext('2d')!.drawImage(source,x,y,w,h,0,0,w,h);
-      onSelect({page:selectedPage,image:output.toDataURL('image/png'),rect});
+      if(token===gesture.current) onSelect({page:selectedPage,image:output.toDataURL('image/png'),rect});
     } catch {setError('选区图片生成失败，请重新框选或将文档导出为 PDF 后重试。');}
   }
 
@@ -169,11 +182,12 @@ export default function Reader({url,kind,page,onPage,onSelect,focusRect}: Props)
     <div className="reader-scroll">
       {busy && <div role="status" className="reader-loading">正在解析文档…</div>}
       <div ref={surface} className={`reader-page ${kind==='pdf'?'reader-pdf':'reader-pptx'} ${mode==='crop'?'reader-cropping':''}`} style={{width:`${zoom*100}%`,visibility:busy?'hidden':'visible'}}
-        onPointerDown={e=>{if(mode==='crop' && !busy){start.current=[e.clientX,e.clientY];e.currentTarget.setPointerCapture(e.pointerId);e.preventDefault();}}}
+        onPointerDown={e=>{cancelled.current=false;gesture.current++;if(mode==='crop' && !busy){start.current=[e.clientX,e.clientY];e.currentTarget.setPointerCapture(e.pointerId);e.preventDefault();}}}
         onPointerMove={e=>{if(start.current) setDrag(normalizedRect(start.current,[e.clientX,e.clientY],e.currentTarget.getBoundingClientRect()));}}
         onPointerCancel={()=>{start.current=null;setDrag(null);}}
         onPointerUp={e=>{
-          if(start.current) {const rect=normalizedRect(start.current,[e.clientX,e.clientY],e.currentTarget.getBoundingClientRect());start.current=null;if(rect) void crop(rect);return;}
+          if(cancelled.current){window.getSelection()?.removeAllRanges();return;}
+          if(start.current) {const rect=normalizedRect(start.current,[e.clientX,e.clientY],e.currentTarget.getBoundingClientRect());start.current=null;setDrag(null);if(rect) void crop(rect);return;}
           if(mode!=='text'||busy)return;
           const selected=window.getSelection();if(!selected?.rangeCount || selected.isCollapsed)return;
           const range=selected.getRangeAt(0);if(!surface.current?.contains(range.commonAncestorContainer))return;
@@ -187,6 +201,6 @@ export default function Reader({url,kind,page,onPage,onSelect,focusRect}: Props)
         {(drag || focusRect) && <div className="reader-highlight" style={{left:`${(drag||focusRect)![0]*100}%`,top:`${(drag||focusRect)![1]*100}%`,width:`${(drag||focusRect)![2]*100}%`,height:`${(drag||focusRect)![3]*100}%`}}/>}
       </div>
     </div>
-    <p className="reader-hint">{mode==='crop'?'在页面上拖动框选，松开后保存图片选区。':'划选文字，选区会保留页码，便于回到原文。'}{kind==='pptx'?' PPTX 为静态预览，复杂图形可能有差异；精确排版建议使用 PDF。':''}</p>
+    <p className="reader-hint">{mode==='crop'?'拖动框选图表，按 Esc 取消选区。':'划选文字开始讨论，按 Esc 取消选区。'}{kind==='pptx'?' PPTX 为静态预览，复杂版式建议使用 PDF。':''}</p>
   </section>;
 }

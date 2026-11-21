@@ -68,6 +68,18 @@ test('write origin must be exact and present',()=>{
  for(const origin of [undefined,'https://evil','null'])assert.equal(sameOriginWrite(new Request('https://test/api',{headers:origin?{origin}:{}})),false);
 });
 
+test('per-question model settings are validated before persistence and forwarded without sticky state',async()=>{
+ const s=setup();const t=await s.thread(await s.doc());
+ for(const settings of [{model:'arbitrary'},{model:''},{model:null},{reasoningEffort:'minimal'},{reasoningEffort:42},{reasoningEffort:null}]) {
+  assert.equal((await s.req(`threads/${t}/ask`,'POST',{question:'解释',...settings})).status,400);
+ }
+ assert.deepEqual((await s.req('state')).data.threads[0].messages,[]);assert.equal(s.seen(),undefined);
+ assert.equal((await s.req(`threads/${t}/ask`,'POST',{question:'推导',model:'gpt-5.4',reasoningEffort:'xhigh'})).status,200);
+ assert.equal(s.seen().model,'gpt-5.4');assert.equal(s.seen().reasoningEffort,'xhigh');
+ assert.equal((await s.req(`threads/${t}/ask`,'POST',{question:'翻译'})).status,200);
+ assert.equal(s.seen().model,'gpt-5.4-mini');assert.equal(s.seen().reasoningEffort,'low');
+});
+
 test('another owner cannot contribute memory; stale response never resurrects deleted thread',async()=>{
  const s=setup();const aliceDoc=await s.doc();const t=await s.thread(aliceDoc);
  s.ctx.owner='bob';const b=await s.thread(await s.doc());await s.req(`threads/${b}/ask`,'POST',{question:'傅里叶变换'});

@@ -21,3 +21,25 @@ test('incomplete and unavailable upstream do not become explanations or leak ups
  await assert.rejects(answerSelection(base,async()=>new Response('PRIVATE',{status:401})),/密钥/);
  await assert.rejects(answerSelection({...base,key:''},()=>assert.fail('no network')),/密钥/);
 });
+
+test('each whitelisted model and reasoning effort reaches Responses with a usable output budget',async()=>{
+ const budgets={none:1800,low:1800,medium:8192,high:25000,xhigh:32768};
+ for(const model of ['gpt-5.4-mini','gpt-5.4'])for(const [reasoningEffort,budget] of Object.entries(budgets)) {
+  await answerSelection({...base,model,reasoningEffort},async(_url,options)=>{
+   const body=JSON.parse(options.body);
+   assert.equal(body.model,model);assert.equal(body.reasoning.effort,reasoningEffort);
+   assert.equal(body.max_output_tokens,budget);
+   return Response.json({status:'completed',output:[{type:'message',content:[{type:'output_text',text:'ok'}]}]});
+  });
+ }
+});
+
+test('legacy tutor callers keep mini/low and adapter rejects unsupported settings before networking',async()=>{
+ await answerSelection(base,async(_url,options)=>{
+  const body=JSON.parse(options.body);assert.equal(body.model,'gpt-5.4-mini');assert.equal(body.reasoning.effort,'low');
+  return Response.json({status:'completed',output:[{type:'message',content:[{type:'output_text',text:'ok'}]}]});
+ });
+ for(const settings of [{model:'arbitrary'},{model:null},{reasoningEffort:'minimal'},{reasoningEffort:null}]) {
+  await assert.rejects(answerSelection({...base,...settings},()=>assert.fail('no network')),/模型|思考强度/);
+ }
+});
