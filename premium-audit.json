@@ -1,7 +1,7 @@
 {
   "findings": [],
   "mode": "strict",
-  "projectRoot": "/home/hetaisheng/Documents/Codex/2026-11-20/openai-developers-plugin-openai-developers-openai-2/outputs/study-reader",
+  "projectRoot": ".",
   "schemaVersion": 1,
   "summary": {
     "errors": 0,

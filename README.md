@@ -61,3 +61,10 @@ PAGEWISE_KEY_FILE=/absolute/path/to/private-key-file npm run dev:key -- --port 5
 - `PAGEWISE_LEGACY_EMAILS` 保存仍可通过 ChatGPT 登录的邮件地址，逗号分隔。通过此通道进入的用户继续访问原有资料。
 - `PAGEWISE_ADMIN_EMAILS` 保存可操作「个人账户 → 积分管理」的原有 ChatGPT 账户。管理员调分会留下金额、原因、操作人和时间，并计入用户收支明细。
 - 外部账号使用托管 Authing OIDC。启用时，在身份服务里打开 Google、邮箱验证码、PC 微信扫码和短信验证码。在 Sites 环境设置 `AUTHING_ISSUER`（例如 `https://你的应用域名.authing.cn/oidc`）、`AUTHING_CLIENT_ID`、`AUTHING_CLIENT_SECRET` 和 `SITE_AUTH_ORIGIN`（页边的公开域名）。注册 `https://pagewise.shrewdcape8.chatgpt.site/api/auth/callback` 为回调地址，选择授权码、PKCE S256 和 RS256。验证码由身份服务发送和核验。PC 微信扫码需要获准的微信网站应用，邮件和短信通道也需分别启用。
+
+
+### GitHub 与正式站
+
+本仓库包含页边阅读器的页面、服务端、数据库迁移、测试和静态资源。提交发布前可运行 `npx tsc --noEmit`、`npm test` 和 `npm run build`。
+
+正式站由 ChatGPT Sites 发布。发布 GitHub 变更时，在 Codex 中指定 GitHub 仓库和提交，请它把该提交同步到现有「页边 · 学习阅读器」项目的 Sites 源码仓库，构建、保存版本并部署。发布请沿用当前项目及 D1、R2 绑定。生产配置和用户数据保存在 Sites，服务端环境变量在 Sites 后台管理。
