@@ -16,3 +16,29 @@
 
 .reader-column .reader-hint{display:none}
 @media(max-width:650px){.reader-column .reader-hint{display:flex;min-height:0}}
+
+/* A short ink stroke and a lit upper edge echo the paper and terracotta palette. */
+.ink-heading {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+}
+.ink-heading::after {
+  content: "";
+  position: absolute;
+  inset-inline-start: .05em;
+  bottom: -.18em;
+  width: min(2.65em, 90%);
+  height: .21em;
+  pointer-events: none;
+  border-top: .11em solid var(--accent);
+  border-radius: 62% 80% 0 0;
+  transform: rotate(-2deg);
+}
+button.paper-action, a.paper-action {
+  background-image: linear-gradient(155deg, #ffffff2b, transparent 64%);
+  box-shadow: inset 0 1px #ffffff60, inset 0 -1px #713e2628, 0 1px 3px #503a2512;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .paper-action:active:not(:disabled) { transform: translateY(1px); }
+}

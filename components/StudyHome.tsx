@@ -131,7 +131,7 @@ export default function StudyHome({ docs, savedProjects = [], onCreateProject, o
         {createError&&<p className="sh-create-error" role="alert">{createError}</p>}
         <div className="sh-create-actions">
           <button type="button" onClick={()=>createDialog.current?.close()} disabled={creating}>取消</button>
-          <button className="sh-primary" disabled={creating||!name.trim()}>{creating?'创建中…':'创建项目'}</button>
+          <button className="sh-primary paper-action" disabled={creating||!name.trim()}>{creating?'创建中…':'创建项目'}</button>
         </div>
       </form>
     </dialog>
@@ -164,12 +164,29 @@ export default function StudyHome({ docs, savedProjects = [], onCreateProject, o
       </form>}
     </dialog>
     <div className="sh-main">
-      <header className="sh-header"><h1>{activeProject ?? '学习首页'}</h1><button type="button" className="sh-primary" onClick={() => onImport(activeProject ?? undefined)}><Plus size={17} />导入资料</button></header>
+      <header className="sh-header"><h1 className="ink-heading">{activeProject ?? '学习首页'}</h1><button type="button" className="sh-primary paper-action" onClick={() => onImport(activeProject ?? undefined)}><Plus size={17} />导入资料</button></header>
       {error && <div className="sh-error" role="alert"><strong>资料暂时未能完整载入</strong><span>{error}</span><span>请刷新页面后重试。</span></div>}
       {loading ? <div className="sh-loading" role="status"><BookOpen size={26} /><p>正在载入你的学习项目…</p></div> : !projects.length ? !error && <div className="sh-empty">
         <span className="sh-empty-icon"><BookOpen size={36} strokeWidth={1.3} /></span><h2>还没有学习资料</h2><p>从右上角导入 PDF 或 PPTX，按课程建立项目。</p><small>单份不超过 20 MiB</small>{onSample && <button type="button" className="sh-sample" onClick={onSample}>打开示例讲义<ArrowRight size={16} /></button>}
       </div> : <>
-        {recent && activeProject === null && !search && <section className="sh-resume" aria-labelledby="sh-resume-title"><div className="sh-resume-body"><span className="sh-resume-label"><History size={15} />继续学习</span><p className="sh-resume-course">{recent.course}</p><h2 id="sh-resume-title">{title(recent)}</h2><p><span className="sh-resume-date">{recentPage ? `上次读到第 ${recentPage} 页` : `上次打开 ${dateLabel(recent.visited)}`}</span></p><button type="button" onClick={() => onOpenDoc(recent)} className="sh-resume-button">继续阅读<ArrowRight size={17} /></button></div><div className="sh-page-motif" aria-hidden="true"><FileText size={42} strokeWidth={1} /><span>{recent.kind.toUpperCase()}</span></div></section>}
+        {recent && activeProject === null && !search && (
+          <section className="sh-resume" aria-labelledby="sh-resume-title">
+            <div className="sh-resume-body">
+              <span className="sh-resume-label"><History size={15} />继续学习</span>
+              <h2 id="sh-resume-title">{title(recent)}</h2>
+              <div className="sh-resume-details">
+                <span>{recent.course}</span>
+                <span>{recentPage ? `上次读到第 ${recentPage} 页` : `上次打开 ${dateLabel(recent.visited)}`}</span>
+              </div>
+              <button type="button" onClick={() => onOpenDoc(recent)} className="sh-resume-button paper-action">
+                <BookOpen size={16} />继续阅读
+              </button>
+            </div>
+            <div className="sh-page-motif" aria-hidden="true">
+              <FileText size={32} strokeWidth={1} /><span>{recent.kind.toUpperCase()}</span>
+            </div>
+          </section>
+        )}
         <div className="sh-section-heading"><div><h2>{activeProject === null ? '我的项目' : '项目资料'}</h2><span>{activeProject === null ? `${projects.length} 个项目` : `${docs.filter(doc => doc.course === activeProject).length} 份资料`}</span></div><div className="sh-tools">{activeProject&&onOpenMemory&&<button type="button" className="sh-memory-link" onClick={()=>onOpenMemory(activeProject)}>复习主题</button>}<label className="sh-search" htmlFor={searchId}><Search size={17} /><span className="sh-sr-only">搜索项目、资料或提问</span><input id={searchId} type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="搜索项目、资料或提问" />{query && <button type="button" aria-label="清除搜索" onClick={() => setQuery('')}><X size={15} /></button>}</label></div></div>
         {search && <p className="sh-search-status" role="status">{activeProject !== null ? `在「${activeProject}」中` : '全部项目中'}找到 {visible.length} 份相关资料</p>}
         {!search && activeProject === null && <div className="sh-projects" aria-label="我的项目">{projects.map((name, index) => { const projectDocs = docs.filter(doc => doc.course === name); const ids = new Set(projectDocs.map(doc => doc.id)); const count = threads.filter(thread => ids.has(thread.docId) && thread.messages.length).length; return <button type="button" key={name} className="sh-project-card" onClick={() => setProject(name)}><span className="sh-folder" data-tone={index % 4}><FolderOpen size={20} strokeWidth={1.5} /></span><h3>{name || '未分类项目'}</h3><p>{projectDocs.length} 份资料<span>{count} 条讨论</span></p><span className="sh-project-open">进入项目<ChevronRight size={16} /></span></button>; })}</div>}

@@ -11,3 +11,38 @@
   .reader-selection-actions{flex-wrap:wrap}
   .reader-selection-actions>span{flex-basis:100%}
 }
+
+.workspace .panel-tabs > button.active::after { border-radius: 2px 2px 0 0; }
+.workspace .thread-picker summary {
+  padding-inline: 8px;
+  border-radius: 6px;
+  font-size: 14px;
+}
+.workspace .thread-picker summary:hover,
+.workspace .thread-picker[open] summary { background: var(--wash); }
+.workspace .thread-options {
+  margin-top: 4px;
+  border-radius: 8px;
+  box-shadow: 0 5px 20px #38291519;
+}
+.workspace .thread-options button { padding: 9px 12px; font-size: 14px; }
+.workspace .composer {
+  border-radius: 10px;
+  box-shadow: 0 2px 6px #38291509;
+}
+.workspace .composer:focus-within {
+  border-color: var(--accent-ink);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+.workspace .composer textarea { line-height: 1.65; }
+.workspace .reader-toolbar button:not(:disabled):not([aria-pressed=true]):hover {
+  background: var(--wash);
+}
+.workspace .user-message > div {
+  padding: 10px 14px;
+  background: color-mix(in srgb, var(--accent-soft) 44%, var(--paper));
+  border-radius: 9px;
+}
+.workspace .nb-editor { border-radius: 10px; box-shadow: 0 2px 6px #38291509; }
+.workspace .nb-modes { background: var(--paper); }
+.workspace .nb-modes button[aria-pressed=true] { background: var(--surface); }
