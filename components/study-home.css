@@ -35,3 +35,13 @@
   .study-home .sh-sidebar>nav{flex-wrap:wrap;overflow:visible}
   .study-home .sh-project-row{max-width:100%;flex:0 1 auto}
 }
+
+.study-home .sh-material-row{position:relative;display:flex;align-items:center}
+.study-home .sh-material-row .sh-document{padding-right:43px}
+.study-home .sh-material-row .sh-project-actions button{color:var(--ink)}
+.move-document-dialog{width:min(420px,calc(100% - 32px));padding:24px;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:12px}
+.move-document-dialog::backdrop{background:#201b165c}
+.move-document-dialog form{display:grid;gap:12px}
+.move-document-dialog h2{font-size:22px;font-weight:500}
+.move-document-dialog select{width:100%;padding:8px 12px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--ink)}
+.move-document-dialog button:disabled{opacity:.5}

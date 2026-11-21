@@ -185,9 +185,36 @@ export default function Workspace({showAdmin=false,accountSource='chatgpt'}:{sho
  const [omitPrimary,setOmitPrimary]=useState<Record<string,boolean>>({});
  const [omitImage,setOmitImage]=useState<Record<string,boolean>>({});
  function addCitation(id:string,selection:Selection){setExtras(v=>({...v,[id]:[...(v[id]||[]),selection].slice(0,12)}));}
- async function organize(d:StudyDoc,v:{course?:string;pinned?:boolean;visit?:boolean}){
-   if(d.id==='sample')return;
-   try{await request('/docs/'+d.id+'/organize',json(v));setDocs(all=>all.map(item=>item.id!==d.id?item:{...item,course:v.course??item.course,pinned:v.pinned===undefined?item.pinned:Number(v.pinned),visited:v.visit?Date.now():item.visited}));if(v.course)refreshMemory(value=>value+1);}catch(e){setError((e as Error).message);}
+ const [movingDoc,setMovingDoc]=useState<StudyDoc|null>(null);
+ const moveDialog=useRef<HTMLDialogElement>(null);
+ const [moveTarget,setMoveTarget]=useState('');
+ const [moveError,setMoveError]=useState('');
+ const [moving,setMoving]=useState(false);
+ useEffect(()=>{if(movingDoc&&!moveDialog.current?.open)moveDialog.current?.showModal();},[movingDoc]);
+ function chooseMove(item:StudyDoc){
+   setMoveTarget('');setMoveError('');setMovingDoc(item);
+ }
+ async function changeDocument(item:StudyDoc,change:{course?:string;pinned?:boolean;visit?:boolean;existingProject?:boolean}){
+   if(item.id==='sample')return;
+   await request('/docs/'+item.id+'/organize',json(change));
+   setDocs(all=>all.map(doc=>doc.id!==item.id?doc:{...doc,course:change.course??doc.course,pinned:change.pinned===undefined?doc.pinned:Number(change.pinned),visited:change.visit?Date.now():doc.visited}));
+   if(change.course&&change.course!==item.course){
+     const target=change.course;
+     setSavedProjects(all=>[...new Set([...all,item.course,target])]);
+     refreshMemory(value=>value+1);
+   }
+ }
+ async function organize(item:StudyDoc,change:{course?:string;pinned?:boolean;visit?:boolean;existingProject?:boolean}){
+   try{await changeDocument(item,change);}
+   catch(error){setError((error as Error).message);}
+ }
+ async function submitMove(event:React.FormEvent){
+   event.preventDefault();
+   if(!movingDoc||!moveTarget||moving)return;
+   setMoving(true);setMoveError('');
+   try{await changeDocument(movingDoc,{course:moveTarget,existingProject:true});moveDialog.current?.close();}
+   catch(error){setMoveError((error as Error).message);}
+   finally{setMoving(false);}
  }
  function dropped(f:File,c?:string){if(!/\.(pdf|pptx)$/i.test(f.name)||f.size>20*1024*1024){setError('请选择 20 MiB 以内的 PDF 或 PPTX');return}setError('');setFile(f);if(c)setCourse(c);setUpload(true);}
  const samplePromise=useRef<Promise<string>|null>(null), savedDoc=useRef(''), bottom=useRef<HTMLDivElement>(null);
@@ -398,9 +425,9 @@ export default function Workspace({showAdmin=false,accountSource='chatgpt'}:{sho
    setSavedProjects(values=>[...new Set([...values.filter(name=>name!==project),...(target?[target]:[])])]);
    setMemoryProject(current=>current===project?(target??null):current);
    refreshMemory(value=>value+1);
- }} threads={threads} onOpenDoc={openDocument} onImport={openImport} onSample={()=>openDocument(sample)}/>:<section className="hub-loading" role="status">{libraryError||'正在读取资料库…'}{libraryError&&<button onClick={()=>reloadLibrary(n=>n+1)}>重试</button>}{libraryError.includes('登录')&&<a href="/login">登录</a>}</section>}</div>
+ }} onMoveDoc={chooseMove} threads={threads} onOpenDoc={openDocument} onImport={openImport} onSample={()=>openDocument(sample)}/>:<section className="hub-loading" role="status">{libraryError||'正在读取资料库…'}{libraryError&&<button onClick={()=>reloadLibrary(n=>n+1)}>重试</button>}{libraryError.includes('登录')&&<a href="/login">登录</a>}</section>}</div>
  <div className="desk" hidden={home} data-folded={collapsed}>
- <aside id="study-library" className={`library ${library?'is-open':''}`} aria-label="资料库"><div className="library-heading"><span>我的资料库</span><button className="icon-button mobile-only" aria-label="关闭资料库" onClick={()=>setLibrary(false)}><Icon name="close"/></button></div><Shelf docs={allDocs} current={doc.id} organize={organize} drop={dropped} remove={d=>setRemove({kind:'doc',id:d.id,name:d.name})} open={openDocument}/><button className="add-document" onClick={()=>openImport(doc.course)}><Icon name="plus" size={16}/>添加课程资料</button></aside>
+ <aside id="study-library" className={`library ${library?'is-open':''}`} aria-label="资料库"><div className="library-heading"><span>我的资料库</span><button className="icon-button mobile-only" aria-label="关闭资料库" onClick={()=>setLibrary(false)}><Icon name="close"/></button></div><Shelf docs={allDocs} current={doc.id} organize={organize} move={chooseMove} drop={dropped} remove={d=>setRemove({kind:'doc',id:d.id,name:d.name})} open={openDocument}/><button className="add-document" onClick={()=>openImport(doc.course)}><Icon name="plus" size={16}/>添加课程资料</button></aside>
  <DeskDivider side="left"/><section className="reader-column" aria-label="讲义阅读区"><div className="document-heading"><div><h1>{doc.name.replace(/\.(pdf|pptx)$/i,'')}</h1><span className="document-course" title={doc.course}>{doc.course}</span></div><span className="file-type">{doc.kind.toUpperCase()}</span></div><div className="reader-hint"><button className="mobile-only text-button" onClick={()=>setMobilePanel(true)}>页边讨论{items.length?` · ${items.length}`:''}</button></div><div className="reader-stage">{!home&&<Reader lookup={lookup} key={doc.id} url={doc.id==='sample'?'/lesson.pdf':`/api/study/docs/${doc.id}/file`} kind={doc.kind} page={page} onPage={next=>{setPage(next);try{localStorage.setItem('pagewise:page:'+doc.id,String(next))}catch{}}} onSelect={select} onDismiss={()=>{setThreads(v=>dismissSelection(v,active,currentPending,question));newQuestion();setMobilePanel(false);}} focusRect={thread?.docId===doc.id&&thread.page===page&&!omitImage[active]?thread.rect:undefined}/>}</div></section>
  <DeskDivider/><aside id="discussion-panel" data-empty-question={!thread.messages.length&&!primaryImage&&!primaryTextVisible&&!citations.length&&!currentPending&&!errors[active]} className={`margin-panel ${mobilePanel?'is-open':''}`} aria-label="页边讨论"><div className="margin-header"><div className="panel-tabs"><button className={tab==='discussions'?'active':''} onClick={()=>setTab('discussions')}>页边讨论<span>{items.length}</span></button><button className={tab==='memory'?'active':''} onClick={()=>{setMemoryProject(doc.course);setTab('memory')}}>项目记忆</button><button className={tab==='note'?'active':''} onClick={()=>setTab('note')}>笔记</button></div><button className="icon-button mobile-only" aria-label="返回讲义" onClick={()=>setMobilePanel(false)}><Icon name="close"/></button></div>
  <Notebook visible={tab==='note'} insert={insert}/>{tab==='note'?null:tab==='memory'?<ProjectMemory key={openProject} course={openProject} courses={projects} changeCourse={setMemoryProject}
@@ -424,6 +451,24 @@ export default function Workspace({showAdmin=false,accountSource='chatgpt'}:{sho
  {primaryImage&&<div className="citation-chip"><small>P{thread.page}</small><span>图片</span><button type="button" className="citation-remove" disabled={currentPending} onClick={removePrimaryImage} aria-label="移除引用：首次框选的图片">×</button></div>}
  {citations.map((c,i)=><div className="citation-chip" key={i} title={c.text||'图片'}><small>P{c.page}</small><span>{c.text||'图片'}</span><button type="button" className="citation-remove" disabled={currentPending} aria-label={`移除引用：${c.text||'图片'}`} onClick={()=>setExtras(v=>({...v,[active]:(v[active]||[]).filter((_,j)=>i!==j)}))}>×</button></div>)}</div>}</div><form className="composer" onSubmit={e=>{e.preventDefault();void ask();}}><div className="question-price" id="question-price" role="status">{priceLabel&&<span>{priceLabel}</span>}{!freeQuestion&&automaticMemory&&pricing&&<span>{automaticPriceLabel}</span>}<button type="button" className="question-account-link" onClick={()=>setAccount(true)}>积分账户</button>{!freeQuestion&&!!credits.error&&<button type="button" disabled={credits.loading} onClick={()=>void credits.refresh()}>重新读取</button>}{insufficientCredits&&<><strong>新提问的可用积分不足。保存学习笔记可获得积分，或改用 Magpie / 个人 API，站内扣分为 0.000。</strong><button type="button" onClick={()=>setTab('note')}>写笔记赚积分</button><button type="button" onClick={()=>document.querySelector<HTMLButtonElement>('.source-trigger')?.click()}>切换模型来源</button></>}{!freeQuestion&&credits.error?.includes('登录')&&<a href="/login">登录</a>}</div><label className="sr-only" htmlFor="question">向课件提问</label><textarea id="question" aria-describedby="question-price" value={question} onChange={e=>setQuestion(e.target.value)} placeholder={thread.messages.length?'继续追问，或换一种角度…':'输入问题，例如「第 3、5 页有什么联系？」或「梳理整份课件的大纲」'} rows={3}/><div className="composer-actions">{gateway?<MagpieModelPicker gateway={gateway} choose={model=>setConnection({...gateway,model})}/>:personal&&personalModel?<PersonalModelPicker profile={personal} model={personalModel} choose={model=>choosePersonal({model,revision:personal.revision})} image={!!primaryImage||citations.some(c=>!!c.image)}/>:<TutorControls value={settings} onChange={changeSettings} availability={availability}/>}<button title="发送问题" className="send-button" disabled={!question.trim()||currentPending||!ready||(creditBlocked&&!(replayQuestion&&failedAsk?.sent))} aria-describedby="question-price" aria-label="发送问题" type="submit"><Icon name="send" size={17}/></button></div></form></>}
  </aside></div>
+ <dialog className="move-document-dialog" ref={moveDialog} aria-labelledby="move-document-title"
+   onCancel={event=>{if(moving)event.preventDefault();}} onClose={()=>setMovingDoc(null)}>
+   {movingDoc&&<form onSubmit={submitMove}>
+     <h2 id="move-document-title">移动到项目</h2>
+     <p className="delete-name">{movingDoc.name}</p>
+     <label htmlFor="move-document-target">目标项目</label>
+     <select id="move-document-target" value={moveTarget} onChange={event=>setMoveTarget(event.target.value)} required disabled={moving}>
+       <option value="">选择目标项目</option>
+       {[...new Set([...docs.map(item=>item.course),...savedProjects])].filter(name=>name&&name!==movingDoc.course).map(name=><option key={name}>{name}</option>)}
+     </select>
+     {![...docs.map(item=>item.course),...savedProjects].some(name=>name&&name!==movingDoc.course)&&<p>请先在学习首页新建目标项目。</p>}
+     {moveError&&<p className="form-error" role="alert">{moveError}</p>}
+     <div className="dialog-actions">
+       <button type="button" onClick={()=>moveDialog.current?.close()} disabled={moving}>取消</button>
+       <button className="primary-button" disabled={!moveTarget||moving}>{moving?'移动中…':'确认移动'}</button>
+     </div>
+   </form>}
+ </dialog>
  {error&&!upload&&<div className="global-error" role="alert">{error}{error.includes('登录')&&<a href="/login">登录</a>}<button className="icon-button" aria-label="关闭提示" onClick={()=>setError('')}><Icon name="close" size={15}/></button></div>}
  {upload&&<div className="modal-backdrop"><section className="dialog" role="dialog" aria-modal="true" aria-labelledby="upload-title"><button className="dialog-close icon-button" aria-label="关闭导入" disabled={uploading} onClick={()=>setUpload(false)}><Icon name="close"/></button><span className="dialog-kicker">我的资料库</span><h2 id="upload-title">把讲义放到页边</h2><p>PDF 或 PowerPoint，按课程收好。</p><form onSubmit={uploadFile}><label htmlFor="course">归入项目</label><input list="import-projects" id="course" autoFocus maxLength={100} required value={course} onChange={e=>setCourse(e.target.value)} placeholder="选择已有项目或输入新项目名"/><datalist id="import-projects">{[...new Set([...docs.map(d=>d.course),...savedProjects])].map(name=><option key={name} value={name}/>)}</datalist><label className="file-drop" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();if(e.dataTransfer.files[0])dropped(e.dataTransfer.files[0])}} htmlFor="file-upload"><Icon name="upload" size={26}/><strong>{file?file.name:'选择一份讲义'}</strong><span>支持 .pdf、.pptx · 最多 20 MiB</span><input id="file-upload" type="file" accept=".pdf,.pptx,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation" onChange={e=>{const f=e.target.files?.[0]||null;if(f&&f.size>20*1024*1024){setError('文件超过 20 MiB，请选择较小的文件。');setFile(null);}else{setError('');setFile(f);}}}/></label>{error&&<p className="form-error" role="alert">{error}{error.includes('登录')&&<a href="/login"> 登录</a>}</p>}<button className="primary-button" disabled={!file||!course.trim()||uploading}>{uploading?'正在导入…':'导入并开始阅读'}</button><small className="upload-privacy"><Icon name="lock" size={12}/>资料与讨论保存在你的账户下</small></form></section></div>}
  {remove&&<div className="modal-backdrop"><section className="dialog delete-dialog" role="alertdialog" aria-modal="true" aria-labelledby="delete-title"><h2 id="delete-title">删除这{remove.kind==='doc'?'份讲义':'条讨论'}？</h2><p className="delete-name">{remove.name}</p><p>{remove.kind==='doc'?'这份讲义及其全部讨论和课程记忆将被删除。':'这条讨论及其课程记忆将被删除。'}此操作无法撤销。</p><div className="dialog-actions"><button disabled={deleting} onClick={()=>setRemove(null)}>保留</button><button className="danger-button" disabled={deleting} onClick={()=>void confirmDelete()}>{deleting?'正在删除…':'确认删除'}</button></div></section></div>}

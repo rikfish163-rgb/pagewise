@@ -959,3 +959,18 @@ test('renaming a legacy project preserves its material and moving is required be
   s.ctx.owner='bob';
   assert.equal((await manage({action:'delete',project:'目标项目'})).status,404);
 });
+
+test('moving one document into an empty project keeps its original project and discussion',async()=>{
+  const s=setup();
+  const doc=await s.doc('原项目');
+  const thread=await s.thread(doc);
+  const route='docs/'+doc+'/organize';
+  assert.equal((await s.req(route,'POST',{course:'已移除的目标',existingProject:true})).status,409);
+  assert.deepEqual((await s.req('state')).data.projects,[]);
+  await s.req('projects','POST',{name:'目标项目'});
+  assert.equal((await s.req(route,'POST',{course:'目标项目',existingProject:true})).status,200);
+  const state=(await s.req('state')).data;
+  assert.deepEqual(state.projects.sort(),['原项目','目标项目'].sort());
+  assert.equal(state.docs[0].course,'目标项目');
+  assert.deepEqual(state.threads.map(t=>[t.id,t.docId]),[[thread,doc]]);
+});

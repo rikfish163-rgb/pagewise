@@ -222,9 +222,28 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
     if(path[0]==='docs'&&path[1]) {
       const doc=await getDoc(path[1]);if(!doc)return json({error:'找不到这份资料。'},404);
       if(path.length===3 && path[2]==='organize' && request.method==='POST'){
-        const v=await request.json() as {pinned?:boolean;course?:string;visit?:boolean};
+        const v=await request.json() as {pinned?:boolean;course?:string;visit?:boolean;existingProject?:boolean};
         await shelf(db);
-        if(typeof v.course==='string' && v.course.trim() && v.course.length<=100)await db.prepare('UPDATE documents SET course=? WHERE id=? AND owner=?').bind(v.course.trim(),doc.id,owner).run();
+        if(v.course!==undefined){
+          const target=projectName(v.course);
+          if(!target)return json({error:'请选择有效的目标项目。'},400);
+          if(target!==doc.course){
+            const [,,updated]=await db.batch([
+              db.prepare(`INSERT INTO study_projects(owner,name)
+                SELECT ?,? WHERE (?=0 OR EXISTS(SELECT 1 FROM documents WHERE owner=? AND course=?))
+                AND EXISTS(SELECT 1 FROM documents WHERE owner=? AND id=?)
+                ON CONFLICT(owner,name) DO NOTHING`).bind(owner,target,Number(v.existingProject===true),owner,target,owner,doc.id),
+              db.prepare(`INSERT INTO study_projects(owner,name)
+                SELECT owner,course FROM documents WHERE owner=? AND id=?
+                AND EXISTS(SELECT 1 FROM study_projects WHERE owner=? AND name=?)
+                ON CONFLICT(owner,name) DO NOTHING`).bind(owner,doc.id,owner,target),
+              db.prepare(`UPDATE documents SET course=? WHERE owner=? AND id=?
+                AND EXISTS(SELECT 1 FROM study_projects WHERE owner=? AND name=?)`).bind(target,owner,doc.id,owner,target)
+            ]);
+            const changes=updated.meta?.changes??(updated as unknown as {changes:number}).changes;
+            if(!changes)return json({error:'资料或目标项目已变更，请刷新后重试。'},409);
+          }
+        }
         if(typeof v.pinned==='boolean')await db.prepare('INSERT INTO shelf(doc,pinned) VALUES(?,?) ON CONFLICT(doc) DO UPDATE SET pinned=excluded.pinned').bind(doc.id,Number(v.pinned)).run();
         if(v.visit===true)await db.prepare('INSERT INTO shelf(doc,visited) VALUES(?,?) ON CONFLICT(doc) DO UPDATE SET visited=excluded.visited').bind(doc.id,Date.now()).run();
         return json({ok:true});
