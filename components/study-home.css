@@ -5,3 +5,15 @@
 .study-home .sh-document-toolbar{display:flex;justify-content:flex-end;margin-bottom:8px}.study-home .sh-sort{max-width:100%;min-height:36px;padding:6px 10px;border:1px solid var(--line);border-radius:6px;background:var(--paper);color:var(--ink);font:inherit;font-size:12px;cursor:pointer}.study-home .sh-sort:focus-visible{outline:3px solid var(--accent-ink);outline-offset:3px}@media(max-width:700px){.study-home .sh-sort{min-height:44px}}
 
 .study-home .sh-resume-button:hover{background:var(--accent-hover);color:var(--ink)}
+
+.study-home .sh-project-heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px;padding:16px 10px 7px;color:var(--muted);font-size:12px}
+.study-home .sh-create{display:inline-flex;align-items:center;gap:4px;min-height:34px;padding:4px 7px;background:transparent;border-radius:6px;color:var(--accent-ink)}
+.study-home .sh-create:hover{background:var(--accent-soft)}
+.study-home .sh-create-dialog{width:min(420px,calc(100% - 32px));padding:24px;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:12px}
+.study-home .sh-create-dialog::backdrop{background:#201b165c}
+.study-home .sh-create-dialog form{display:grid;gap:12px}
+.study-home .sh-create-dialog h2{font-size:22px;font-weight:500}
+.study-home .sh-create-dialog input{width:100%;padding:8px 12px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--ink)}
+.study-home .sh-create-actions{display:flex;justify-content:flex-end;align-items:center;gap:12px;margin-top:4px}
+.study-home .sh-create-actions button:disabled{opacity:.5}
+.study-home .sh-create-error{color:var(--error)}

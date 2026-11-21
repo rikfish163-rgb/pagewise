@@ -101,3 +101,8 @@ export const adminCreditAdjustments = sqliteTable('admin_credit_adjustments', {
 ]);
 
 export * from './site-accounts';
+
+export const studyProjects = sqliteTable('study_projects', {
+  owner: text('owner').notNull(),
+  name: text('name').notNull(),
+}, t => [primaryKey({columns:[t.owner,t.name]})]);

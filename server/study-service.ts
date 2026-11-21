@@ -174,13 +174,21 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
       }
       return json({error:'找不到这个操作。'},404);
     }
+    if(path.join('/')==='projects'&&request.method==='POST') {
+      const body=await request.json() as {name?:unknown}|null;
+      const name=typeof body?.name==='string'?body.name.trim():'';
+      if(!name||name.length>100||/[\x00-\x1f\x7f]/.test(name))return json({error:'请输入 1 到 100 字的项目名称。'},400);
+      await db.prepare('INSERT INTO study_projects(owner,name) VALUES(?,?) ON CONFLICT(owner,name) DO NOTHING').bind(owner,name).run();
+      return json({name});
+    }
     if(path.join('/')==='state'&&request.method==='GET') {
       await shelf(db);
       const docs=await db.prepare('SELECT id,name,kind,course,coalesce(s.pinned,0) pinned,coalesce(nullif(s.visited,0),created) visited FROM documents LEFT JOIN shelf s ON s.doc=id WHERE owner=? ORDER BY visited DESC').bind(owner).all<Pick<Doc,'id'|'name'|'kind'|'course'>>();
       await ensureMastery();
       const threads=await db.prepare('SELECT t.*, '+masteryColumn+' FROM threads t WHERE owner=? ORDER BY created').bind(owner).all<Thread>();
       const courses=new Map(docs.results.map(doc=>[doc.id,doc.course]));
-      return json({docs:docs.results,threads:threads.results.map(thread=>{
+      const saved=await db.prepare('SELECT name FROM study_projects WHERE owner=? ORDER BY name').bind(owner).all<{name:string}>();
+      return json({projects:saved.results.map(row=>row.name),docs:docs.results,threads:threads.results.map(thread=>{
         const parsed=parseThread(thread);
         if(!parsed.refs.length)return parsed;
         const question=lastAnsweredQuestion(parsed.messages);

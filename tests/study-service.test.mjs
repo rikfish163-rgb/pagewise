@@ -62,13 +62,13 @@ test('owner scoped upload, state, binary and selective deletion', async()=>{
   const s=setup();const d=await s.doc();const t=await s.thread(d);
   assert.equal((await s.req('state')).data.docs.length,1);
   assert.match((await s.req(`docs/${d}/file`)).data,/%PDF/);
-  s.ctx.owner='bob';assert.deepEqual((await s.req('state')).data,{docs:[],threads:[]});
+  s.ctx.owner='bob';assert.deepEqual((await s.req('state')).data,{projects:[],docs:[],threads:[]});
   assert.equal((await s.req(`docs/${d}/file`)).status,404);
   assert.equal((await s.req(`threads/${t}`,'DELETE')).status,404);
   s.ctx.owner='alice';assert.equal((await s.req(`threads/${t}`,'DELETE')).status,200);
   assert.equal((await s.req('state')).data.docs.length,1);
   await s.thread(d);await s.req(`docs/${d}`,'DELETE');
-  assert.deepEqual((await s.req('state')).data,{docs:[],threads:[]});assert.equal(s.objects.size,0);
+  assert.deepEqual((await s.req('state')).data,{projects:[],docs:[],threads:[]});assert.equal(s.objects.size,0);
 });
 
 test('only relevant same-course owner memory enters tutor; missing keys retain question', async()=>{
@@ -926,4 +926,14 @@ test('completed site response with no verifiable cost does not produce a free an
   assert.equal((await s.req('account')).data.totalSpent,0);
   assert(!JSON.stringify((await s.req('state')).data).includes('缺少用量的答案'));
   assert.equal(auditedCalls(s.sql,requestId).length,1);
+});
+
+test('an empty project persists for its owner and repeated creation keeps one entry',async()=>{
+  const s=setup();
+  assert.equal((await s.req('projects','POST',{name:'  '})).status,400);
+  assert.deepEqual((await s.req('projects','POST',{name:'  数字信号处理  '})).data,{name:'数字信号处理'});
+  assert.equal((await s.req('projects','POST',{name:'数字信号处理'})).status,200);
+  assert.deepEqual((await s.req('state')).data,{projects:['数字信号处理'],docs:[],threads:[]});
+  s.ctx.owner='bob';
+  assert.deepEqual((await s.req('state')).data.projects,[]);
 });

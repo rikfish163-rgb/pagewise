@@ -43,6 +43,13 @@
       "when": 1795260599114,
       "tag": "0005_site_accounts_admin_credits",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1795261826155,
+      "tag": "0006_study_projects",
+      "breakpoints": true
     }
   ]
 }
