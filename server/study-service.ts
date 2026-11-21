@@ -1,3 +1,4 @@
+import {learningAccount,persistWithCredit} from './learning-credits.ts';
 import {makeSearchTask, memoryMatches, memoryPromptData, type ModelTask, type MemorySourceRef} from '../lib/learning-memory.ts';
 import {ProjectMemory, memorySourceRefs} from './project-memory.ts';
 import {notebook,shelf} from './study-organizer.ts';
@@ -9,7 +10,7 @@ import type { TutorInput, TutorAnswer } from './tutor.ts';
 import { lastAnsweredQuestion, memoryContent, difficultyQuestions, projectLearningContext, retrieveMemories } from './memory-retrieval.ts';
 
 type Message = { role: string; content: string; processing?:TutorProcessing; createdAt?:number; page?:number; excerpt?:string; memorySources?:MemorySourceRef[] };
-type Context = { diagnose?:typeof probePersonal; probe?:typeof probeVision; db:D1Database|undefined; bucket:R2Bucket|undefined; owner:string; key?:string; answer:(input:TutorInput)=>Promise<string|TutorAnswer>; models?:(key:string)=>Promise<TutorModelDiscovery> };
+type Context = { diagnose?:typeof probePersonal; probe?:typeof probeVision; db:D1Database|undefined; bucket:R2Bucket|undefined; owner:string; displayName?:string|null; key?:string; answer:(input:TutorInput)=>Promise<string|TutorAnswer>; models?:(key:string)=>Promise<TutorModelDiscovery> };
 type Doc = {id:string; owner:string; name:string; kind:string; course:string; object_key:string};
 type Thread = {mastered?:string;id:string; created:number; owner:string; doc_id:string; page:number; selection_text:string|null; image:string|null; rect:string|null; messages:string; refs:string};
 const json=(data:unknown,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
@@ -57,6 +58,11 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
   if(path.join('/')==='models'&&request.method==='GET') {
     if(!ctx.key||!ctx.models)return json({status:'unavailable',models:[],message:'管理员尚未配置模型列表查询。'},503);
     return json(await ctx.models(ctx.key));
+  }
+  if(path.join('/')==='account'&&request.method==='GET') {
+    if(!ctx.db)return json({error:'学习账户存储尚未配置。'},503);
+    try {return json({displayName:ctx.displayName??null,...await learningAccount(ctx.db,ctx.owner)});}
+    catch {return json({error:'学习账户暂时不可用，请稍后重试。'},503);}
   }
   if(!ctx.db||!ctx.bucket)return json({error:'学习资料存储尚未配置。'},503);
   const {db,bucket,owner}=ctx;
@@ -261,7 +267,7 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
           }
         }
         history.push(questionMessage(question,sourcePage,excerpt),{role:'assistant',content:answer,...(memorySources?.length?{memorySources}:{})});
-        const result=await db.prepare('UPDATE threads SET messages=? WHERE id=? AND owner=? AND messages=?').bind(JSON.stringify(history),thread.id,owner,thread.messages).run();
+        const result=await persistWithCredit(db,db.prepare('UPDATE threads SET messages=? WHERE id=? AND owner=? AND messages=?').bind(JSON.stringify(history),thread.id,owner,thread.messages),owner,'discussion_completed',thread.id);
         return (result.meta?.changes??(result as unknown as {changes:number}).changes)?json({answer,refs:[],memorySources}):json({error:'讨论已更新，请刷新'},409);
       }
       if(path.length===3&&path[2]==='ask'&&request.method==='POST') {
@@ -309,7 +315,7 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
           const input={text,image:v.attachment??image,question,history:history.slice(-20),memories,learningContext:matching?undefined:learningContext,studyTopics:matching?memoryPromptData(matching):undefined};
           const result=personal?await askPersonal(personal,input):await ctx.answer({...input,key:ctx.key!,...settings});
           const {answer,processing}=typeof result==='string'?{answer:result,processing:undefined}:result;
-          updated.push({role:'assistant',content:answer,...(processing?{processing}:{}),...(memorySources?{memorySources}:{})});const finished=await db.prepare('UPDATE threads SET messages=?,refs=? WHERE id=? AND owner=? AND messages=?').bind(JSON.stringify(updated),JSON.stringify(refs),thread.id,owner,pending).run();
+          updated.push({role:'assistant',content:answer,...(processing?{processing}:{}),...(memorySources?{memorySources}:{})});const finished=await persistWithCredit(db,db.prepare('UPDATE threads SET messages=?,refs=? WHERE id=? AND owner=? AND messages=?').bind(JSON.stringify(updated),JSON.stringify(refs),thread.id,owner,pending),owner,'discussion_completed',thread.id,!!answer.trim());
           if((finished.meta?.changes??(finished as unknown as {changes:number}).changes)===0)return json({error:'线程在回答期间发生变更，问题仍已保存，请刷新后重试。'},409);
           return json({answer,refs,...(processing?{processing}:{}),...(memorySources?{memorySources}:{})});
         }catch(error){

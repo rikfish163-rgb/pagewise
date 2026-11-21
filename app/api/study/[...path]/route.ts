@@ -11,6 +11,6 @@ async function handle(request:Request,context:{params:Promise<{path:string[]}>})
   if(request.method!=='GET') {
     if(!sameOriginWrite(request))return Response.json({error:'跨站请求已拒绝。'},{status:403});
   }
-  return handleStudy(request,(await context.params).path,{db:bindings.DB,bucket:bindings.BUCKET,owner:user?.userId??'',key:projectKey(bindings),answer:answerSelectionWithMetadata,models:discoverTutorModels});
+  return handleStudy(request,(await context.params).path,{db:bindings.DB,bucket:bindings.BUCKET,owner:user?.userId??'',displayName:user?.displayName??null,key:projectKey(bindings),answer:answerSelectionWithMetadata,models:discoverTutorModels});
 }
 export {handle as GET,handle as POST,handle as DELETE};

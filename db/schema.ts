@@ -1,4 +1,5 @@
-import { sqliteTable, text, integer, index, primaryKey } from 'drizzle-orm/sqlite-core';
+import { sql } from 'drizzle-orm';
+import { sqliteTable, text, integer, index, primaryKey, uniqueIndex, check } from 'drizzle-orm/sqlite-core';
 
 export const documents = sqliteTable('documents', {
   id: text('id').primaryKey(), owner: text('owner').notNull(),
@@ -37,3 +38,10 @@ export const memoryJobs = sqliteTable('memory_jobs', {
   owner: text('owner').notNull(), course: text('course').notNull(),
   token: text('token').notNull(), expiresAt: integer('expires_at').notNull(), samples: text('samples').notNull(),
 }, t => [primaryKey({columns:[t.owner,t.course]})]);
+
+export const learningCredits = sqliteTable('learning_credits', {
+  id: text('id').primaryKey(), owner: text('owner').notNull(), kind: text('kind').notNull(),
+  credits: integer('credits').notNull(), studyDate: text('study_date').notNull(),
+  createdAt: integer('created_at').notNull(), sourceId: text('source_id').notNull(),
+}, t => [uniqueIndex('learning_credits_daily').on(t.owner,t.studyDate,t.kind),
+  check('learning_credits_positive',sql`${t.credits} > 0`)]);

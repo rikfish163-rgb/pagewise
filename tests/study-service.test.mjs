@@ -2,13 +2,15 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
+import { learningAccount, persistWithCredit } from '../server/learning-credits.ts';
 import { handleStudy, sameOriginWrite } from '../server/study-service.ts';
 
 function setup() {
   const sql = new DatabaseSync(':memory:');
   sql.exec(readFileSync(new URL('../drizzle/0000_study.sql', import.meta.url), 'utf8'));
   sql.exec(readFileSync(new URL('../drizzle/0001_project_memory.sql', import.meta.url), 'utf8'));
-  const db = { prepare(query) { let values=[]; return { bind(...v) { values=v; return this; }, async all() { return {results:sql.prepare(query).all(...values)}; }, async first() { return sql.prepare(query).get(...values) ?? null; }, async run() { return sql.prepare(query).run(...values); } }; } };
+  sql.exec(readFileSync(new URL('../drizzle/0002_sharp_sunset_bain.sql', import.meta.url), 'utf8'));
+  const db = { async batch(statements) {sql.exec('BEGIN');try {const results=[];for(const statement of statements)results.push(await statement.run());sql.exec('COMMIT');return results;}catch(error){sql.exec('ROLLBACK');throw error;}}, prepare(query) { let values=[]; return { bind(...v) { values=v; return this; }, async all() { return {results:sql.prepare(query).all(...values)}; }, async first() { return sql.prepare(query).get(...values) ?? null; }, async run() { return sql.prepare(query).run(...values); } }; } };
   const objects = new Map();
   const bucket = { async put(k,v) { objects.set(k,v); return {etag:"local"}; }, async get(k) { const v=objects.get(k); return v ? { etag:"local", body:v, async arrayBuffer(){return v instanceof ArrayBuffer?v:v.buffer.slice(v.byteOffset,v.byteOffset+v.byteLength);} } : null; }, async delete(k) { for(const key of Array.isArray(k)?k:[k])objects.delete(key); } };
   let seen;
@@ -376,4 +378,89 @@ test('historical page mentions override the old reader position in memory eviden
  assert.equal(card.evidence[0].page,8);
  const reply=await s.req('threads/'+current+'/local-answer','POST',{question:'怎么联系起来？',answer:'回答',previous:0,memoryKeys:[card.key]});
  assert.equal(reply.data.memorySources[0].page,8);
+});
+
+test('learning credits reward persisted actions once per owner and day without model access checks',async()=>{
+ const s=setup(),d=await s.doc(),id=await s.thread(d);
+ assert.equal((await s.req('account')).data.balance,0);
+ s.ctx.displayName='学习者';
+ assert.equal((await s.req('account?owner=bob&displayName=forged')).data.displayName,'学习者');
+ s.ctx.key=undefined;
+ assert.equal((await s.req(`threads/${id}/ask`,'POST',{question:'保存失败的问答'})).status,503);
+ assert.equal((await s.req('account')).data.balance,0);
+ const save=async previous=>s.req(`threads/${id}/local-answer`,'POST',{question:'真实问题',answer:'真实回答',previous});
+ assert.equal((await save(1)).status,200);
+ assert.equal((await save(1)).status,409);
+ assert.equal((await save(3)).status,200);
+ assert.equal((await s.req('account')).data.balance,5);
+ assert.equal((await s.req('notebook','POST',{body:'   ',revision:0})).status,200);
+ assert.equal((await s.req('account')).data.balance,5);
+ assert.equal((await s.req('notebook','POST',{body:'我的笔记',revision:1})).status,200);
+ assert.equal((await s.req('notebook','POST',{body:'过期笔记',revision:1})).status,409);
+ assert.equal((await s.req('notebook','POST',{body:'我的笔记',revision:2})).status,200);
+ const account=(await s.req('account')).data;
+ assert.equal(account.balance,7);assert.equal(account.today.earned,7);assert.equal(account.ledger.length,2);
+ assert.ok(account.rules.every(rule=>rule.earnedToday));assert.ok(account.ledger.every(row=>row.label&&row.createdAt&&row.studyDate));
+ assert.equal(account.modelAccess,'unrestricted');
+ s.ctx.owner='bob';assert.equal((await save(5)).status,404);assert.equal((await s.req('account?owner=alice')).data.balance,0);
+ await s.req('notebook','POST',{body:'另一个人的笔记',revision:0});assert.equal((await s.req('account')).data.balance,2);
+ s.ctx.owner='alice';await s.req(`docs/${d}`,'DELETE');assert.equal((await s.req('account')).data.balance,7);
+ s.ctx.bucket=undefined;assert.equal((await s.req('account')).status,200);
+ s.ctx.owner='';assert.equal((await s.req('account')).status,401);
+});
+
+test('credits use Shanghai midnight, reject unchanged notes on next day and preserve lifetime totals',async(t)=>{
+ const s=setup();let now=Date.parse('2026-11-21T15:59:59.999Z');t.mock.method(Date,'now',()=>now);
+ await s.req('notebook','POST',{body:'笔记',revision:0});
+ assert.equal((await s.req('account')).data.today.date,'2026-11-21');
+ now++;
+ assert.equal((await s.req('account')).data.today.date,'2026-11-22');
+ await s.req('notebook','POST',{body:'笔记',revision:1});
+ assert.equal((await s.req('account')).data.today.earned,0);
+ await s.req('notebook','POST',{body:'新笔记',revision:2});
+ const account=(await s.req('account')).data;
+ assert.equal(account.balance,4);assert.equal(account.today.earned,2);
+ assert.deepEqual(account.ledger.map(row=>row.studyDate),['2026-11-22','2026-11-21']);
+});
+
+test('credit uniqueness survives repeated database statements and rolls back failed reward writes',async()=>{
+ const s=setup(),db=s.ctx.db;
+ const action=()=>db.prepare('INSERT OR REPLACE INTO notebooks(owner,body,revision) VALUES(?,?,?)').bind('alice','saved',1);
+ await s.req('notebook');
+ const now=Date.parse('2026-11-21T16:00:00Z');
+ await persistWithCredit(db,action(),'alice','note_saved','notebook',true,now);
+ // Sequential retry also proves the database uniqueness independently of application checks.
+ await persistWithCredit(db,action(),'alice','note_saved','notebook',true,now);
+ assert.equal((await learningAccount(db,'alice',now)).balance,2);
+ s.sql.exec("CREATE TRIGGER fail_credit BEFORE INSERT ON learning_credits WHEN NEW.kind='discussion_completed' BEGIN SELECT RAISE(ABORT,'fixture failure'); END");
+ await assert.rejects(persistWithCredit(db,db.prepare("UPDATE notebooks SET body='must roll back' WHERE owner='alice'"),'alice','discussion_completed','thread',true,now));
+ assert.equal(s.sql.prepare("SELECT body FROM notebooks WHERE owner='alice'").get().body,'saved');
+});
+
+test('credit migration can follow a pre-existing compatible table and can be rerun',()=>{
+ const sql=new DatabaseSync(':memory:');
+ sql.exec('CREATE TABLE learning_credits(id TEXT PRIMARY KEY,owner TEXT NOT NULL,kind TEXT NOT NULL,credits INTEGER NOT NULL CHECK(credits>0),study_date TEXT NOT NULL,created_at INTEGER NOT NULL,source_id TEXT NOT NULL,UNIQUE(owner,study_date,kind))');
+ const migration=readFileSync(new URL('../drizzle/0002_sharp_sunset_bain.sql',import.meta.url),'utf8');
+ sql.exec(migration);sql.exec(migration);
+ sql.prepare('INSERT INTO learning_credits VALUES(?,?,?,?,?,?,?)').run('one','alice','note_saved',2,'2026-11-21',1,'notebook');
+ assert.throws(()=>sql.prepare('INSERT INTO learning_credits VALUES(?,?,?,?,?,?,?)').run('two','alice','note_saved',2,'2026-11-21',1,'notebook'));
+});
+
+test('discussion rewards reset at Shanghai midnight and lifetime balance includes older ledger pages',async(t)=>{
+ const s=setup();let now=Date.parse('2026-11-21T15:59:59.999Z');t.mock.method(Date,'now',()=>now);
+ const id=await s.thread(await s.doc());
+ const ask=()=>s.req(`threads/${id}/ask`,'POST',{question:'问题'});
+ assert.equal((await ask()).status,200);now++;
+ assert.equal((await ask()).status,200);
+ assert.equal((await s.req('account')).data.balance,10);
+ for(let i=1;i<=30;i++){
+  const date=new Date(now-i*86400000).toISOString().slice(0,10);
+  s.sql.prepare('INSERT OR IGNORE INTO learning_credits VALUES(?,?,?,?,?,?,?)').run('old'+i,'alice','note_saved',2,date,now-i*86400000,'notebook');
+  s.sql.prepare('INSERT OR IGNORE INTO learning_credits VALUES(?,?,?,?,?,?,?)').run('discussion'+i,'alice','discussion_completed',5,date,now-i*86400000,'old-thread');
+ }
+ const response=await handleStudy(new Request('https://test/api/study/account'),['account'],s.ctx);
+ assert.match(response.headers.get('cache-control'),/private, no-store/);
+ const account=await response.json();
+ assert.equal(account.ledger.length,50);assert.equal(account.balance,220);assert.equal(account.totalEarned,220);
+ assert.equal(account.today.earned,5);assert.equal(account.rules[0].earnedToday,true);
 });

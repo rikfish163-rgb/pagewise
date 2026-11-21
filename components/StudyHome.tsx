@@ -1,0 +1,65 @@
+'use client';
+
+import { useId, useState } from 'react';
+import { ArrowRight, BookOpen, ChevronRight, FileText, FolderOpen, History, Plus, Search, X } from 'lucide-react';
+import type { Discussion, StudyDoc } from '../lib/workspace-model';
+import './study-home.css';
+
+export type StudyHomeProps = {
+  docs: StudyDoc[];
+  threads?: Discussion[];
+  onOpenDoc: (doc: StudyDoc, page?: number, threadId?: string) => void;
+  onImport: (course?: string) => void;
+  onSample?: () => void;
+  loading?: boolean;
+  error?: string;
+};
+
+function dateLabel(value?: number) {
+  return value && Number.isFinite(value) ? new Intl.DateTimeFormat('zh-CN', { month: 'short', day: 'numeric' }).format(value) : '尚未阅读';
+}
+const title = (doc: StudyDoc) => doc.name.replace(/\.(pdf|pptx)$/i, '');
+
+export default function StudyHome({ docs, threads = [], onOpenDoc, onImport, onSample, loading = false, error }: StudyHomeProps) {
+  const [query, setQuery] = useState('');
+  const [project, setProject] = useState<string | null>(null);
+  const [sort, setSort] = useState<'recent' | 'name'>('recent');
+  const searchId = useId();
+  const projects = [...new Set(docs.map(doc => doc.course))];
+  const activeProject = project !== null && projects.includes(project) ? project : null;
+  const search = query.trim().toLocaleLowerCase();
+  const ordered = [...docs].sort((a, b) => (b.visited || 0) - (a.visited || 0) || a.name.localeCompare(b.name, 'zh-CN'));
+  const recent = ordered.find(doc => !!doc.visited);
+  const visible = ordered.filter(doc => (activeProject === null || doc.course === activeProject) && (!search ||
+    `${doc.name} ${doc.course}`.toLocaleLowerCase().includes(search) || threads.some(thread => thread.docId === doc.id && thread.messages.some(message => message.role === 'user' && message.content.toLocaleLowerCase().includes(search)))));
+  const sortedVisible = sort === 'name'
+    ? [...visible].sort((a, b) => a.name.localeCompare(b.name, 'zh-CN', { numeric: true, sensitivity: 'base' }) || a.id.localeCompare(b.id))
+    : visible;
+  const openDocument = (doc: StudyDoc) => onOpenDoc(doc);
+
+  return <section className="study-home" aria-label="学习项目首页" aria-busy={loading}>
+    <aside className="sh-sidebar" aria-label="项目导航">
+      <div className="sh-space"><span className="sh-space-icon"><BookOpen size={20} /></span><div><strong>我的学习空间</strong></div></div>
+      <button type="button" className="sh-nav-item" aria-current={activeProject === null ? 'page' : undefined} onClick={() => setProject(null)}><FolderOpen size={18} /><span>全部项目</span><small>{projects.length}</small></button>
+      <div className="sh-nav-heading">我的项目</div>
+      <nav aria-label="选择学习项目">{projects.map((name, index) => <button type="button" className="sh-nav-item" aria-current={activeProject === name ? 'page' : undefined} key={name} onClick={() => setProject(name)}><span className="sh-project-dot" data-tone={index % 4} /><span>{name || '未分类项目'}</span><small>{docs.filter(doc => doc.course === name).length}</small></button>)}</nav>
+    </aside>
+    <div className="sh-main">
+      <header className="sh-header"><h1>{activeProject ?? '学习首页'}</h1><button type="button" className="sh-primary" onClick={() => onImport(activeProject ?? undefined)}><Plus size={17} />导入资料</button></header>
+      {error && <div className="sh-error" role="alert"><strong>资料暂时未能完整载入</strong><span>{error}</span><span>请刷新页面后重试。</span></div>}
+      {loading ? <div className="sh-loading" role="status"><BookOpen size={26} /><p>正在载入你的学习项目…</p></div> : !docs.length ? !error && <div className="sh-empty">
+        <span className="sh-empty-icon"><BookOpen size={36} strokeWidth={1.3} /></span><h2>还没有学习资料</h2><p>从右上角导入 PDF 或 PPTX，按课程建立项目。</p><small>单份不超过 20 MiB</small>{onSample && <button type="button" className="sh-sample" onClick={onSample}>打开示例讲义<ArrowRight size={16} /></button>}
+      </div> : <>
+        {recent && activeProject === null && !search && <section className="sh-resume" aria-labelledby="sh-resume-title"><div className="sh-resume-body"><span className="sh-resume-label"><History size={15} />继续学习</span><p className="sh-resume-course">{recent.course}</p><h2 id="sh-resume-title">{title(recent)}</h2><p><span className="sh-resume-date">上次打开 {dateLabel(recent.visited)}</span></p><button type="button" onClick={() => onOpenDoc(recent)} className="sh-resume-button">继续阅读<ArrowRight size={17} /></button></div><div className="sh-page-motif" aria-hidden="true"><FileText size={53} strokeWidth={1} /><span>{recent.kind.toUpperCase()}</span></div></section>}
+        <div className="sh-section-heading"><div><h2>{activeProject === null ? '我的项目' : '项目资料'}</h2><span>{activeProject === null ? `${projects.length} 个项目` : `${docs.filter(doc => doc.course === activeProject).length} 份资料`}</span></div><label className="sh-search" htmlFor={searchId}><Search size={17} /><span className="sh-sr-only">搜索项目、资料或提问</span><input id={searchId} type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="搜索项目、资料或提问" />{query && <button type="button" aria-label="清除搜索" onClick={() => setQuery('')}><X size={15} /></button>}</label></div>
+        {search && <p className="sh-search-status" role="status">{activeProject !== null ? `在「${activeProject}」中` : '全部项目中'}找到 {visible.length} 份相关资料</p>}
+        {!search && activeProject === null && <div className="sh-projects">{projects.map((name, index) => { const projectDocs = docs.filter(doc => doc.course === name); const ids = new Set(projectDocs.map(doc => doc.id)); const count = threads.filter(thread => ids.has(thread.docId) && thread.messages.length).length; return <button type="button" key={name} className="sh-project-card" onClick={() => setProject(name)}><span className="sh-folder" data-tone={index % 4}><FolderOpen size={23} strokeWidth={1.5} /></span><h3>{name || '未分类项目'}</h3><p>{projectDocs.length} 份资料<span>{count} 条讨论</span></p><span className="sh-project-open">进入项目<ChevronRight size={16} /></span></button>; })}</div>}
+        {(search || activeProject !== null || ordered.some(doc => !!doc.visited)) && <section className="sh-documents" aria-label={search ? '搜索结果' : activeProject !== null ? '项目资料' : '最近阅读'}>
+          {!search && activeProject === null ? <h2>最近阅读</h2> : <div className="sh-document-toolbar"><select className="sh-sort" aria-label="文件排序方式" value={sort} onChange={event => setSort(event.target.value === 'name' ? 'name' : 'recent')}><option value="recent">最近打开</option><option value="name">文件名称</option></select></div>}
+          {(activeProject === null && !search ? visible.filter(doc => !!doc.visited).slice(0, 5) : sortedVisible).map(doc => { const matched = search ? threads.filter(thread => thread.docId === doc.id).find(thread => thread.messages.some(message => message.role === 'user' && message.content.toLocaleLowerCase().includes(search))) : undefined; const question = matched?.messages.find(message => message.role === 'user' && message.content.toLocaleLowerCase().includes(search)); return <button type="button" className="sh-document" key={doc.id} onClick={() => matched ? onOpenDoc(doc, question?.page ?? matched.page, matched.id) : openDocument(doc)}><span className="sh-file"><FileText size={20} /><small>{doc.kind.toUpperCase()}</small></span><span className="sh-document-copy"><strong>{title(doc)}</strong><span>{doc.course}{question ? ` · 匹配提问：${question.content}` : ''}</span></span><time>{dateLabel(doc.visited)}</time><ChevronRight size={17} /></button>; })}
+        </section>}
+        {!visible.length && <div className="sh-no-results"><Search size={25} /><h3>没有找到相关资料</h3><p>试试课程名、文件名，或曾经提问中的关键词。</p><button type="button" onClick={() => setQuery('')}>清除搜索</button>{activeProject !== null && <button type="button" onClick={() => setProject(null)}>搜索全部项目</button>}</div>}
+      </>}
+    </div>
+  </section>;
+}

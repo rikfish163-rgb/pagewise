@@ -13,7 +13,7 @@ const fontFamilies: Record<string,string> = {
 };
 const preferencesKey='pagewise:note-typography:v1';
 type Layout='continuous'|'standard'|'wide';
-type Preferences={font:string;size:number;layout:Layout};
+type Preferences={font:string;size:number;layout:Layout;spacing?:string};
 const defaults:Preferences={font:'系统黑体',size:12,layout:'standard'};
 
 export default function Notebook({visible,insert}:{visible:boolean;insert:{text:string;id:number}|null}){
@@ -60,7 +60,7 @@ export default function Notebook({visible,insert}:{visible:boolean;insert:{text:
    }).join('\n'));
  }
  const font=fontFamilies[prefs.font]||(`"${prefs.font.replace(/["\\]/g,'')}", system-ui, sans-serif`);
- const style={'--note-font':font,'--note-size':prefs.size+'pt','--slide-ratio-number':prefs.layout==='wide'?16/9:4/3,'--slide-ratio':prefs.layout==='wide'?'16 / 9':'4 / 3'} as CSSProperties;
+ const style={'--note-font':font,'--note-size':prefs.size+'pt','--note-leading':prefs.spacing==='compact'?1.45:1.75,'--slide-ratio-number':prefs.layout==='wide'?16/9:4/3,'--slide-ratio':prefs.layout==='wide'?'16 / 9':'4 / 3'} as CSSProperties;
  const slide=prefs.layout!=='continuous';
  function previewContent(){
    const content=slide?pages[index]||'':body;
@@ -85,11 +85,12 @@ export default function Notebook({visible,insert}:{visible:boolean;insert:{text:
        <button aria-pressed={preview} onClick={()=>setPreview(true)}><Eye size={16}/>预览</button>
        {preview&&<button className="nb-expand" aria-label="放大预览" title="放大预览" onClick={()=>{setExpanded(true);stage.current?.showModal()}}><Maximize2 size={15}/></button>}
      </div>
-     <div className="nb-typebar">
+     <details className="nb-typography"><summary>排版<span>{prefs.font||'自定义字体'} · {prefs.size} pt · {prefs.spacing==='compact'?'紧凑':'宽松'}</span></summary><div className="nb-typebar">
        <label>字体<select aria-label="笔记字体" value={Object.hasOwn(fontFamilies,prefs.font)?prefs.font:'custom'} onChange={e=>preference({font:e.target.value==='custom'?'':e.target.value})}>{Object.keys(fontFamilies).map(f=><option key={f}>{f}</option>)}<option value="custom">自定义字体</option></select></label>
        <label>字号<span className="nb-number"><input aria-label="笔记字号" type="number" min={8} max={72} key={prefs.size} defaultValue={prefs.size} onBlur={e=>{const n=e.target.valueAsNumber;if(Number.isFinite(n))preference({size:Math.min(72,Math.max(8,Math.round(n)))});e.target.value=String(Number.isFinite(n)?Math.min(72,Math.max(8,Math.round(n))):prefs.size)}} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur()}}/><span>pt</span></span></label>
+       <label>行距<select aria-label="笔记行距" value={prefs.spacing??'normal'} onChange={e=>preference({spacing:e.target.value})}><option value="normal">宽松</option><option value="compact">紧凑</option></select></label>
        {!Object.hasOwn(fontFamilies,prefs.font)&&<input className="nb-custom" aria-label="本机字体名称" placeholder="输入本机已安装的字体名" maxLength={100} value={prefs.font} onChange={e=>preference({font:e.target.value})}/>}
-     </div>
+     </div></details>
      {preview?<div className="nb-layout"><label>版式 <select value={prefs.layout} aria-label="预览版式" onChange={e=>{setPage(0);preference({layout:e.target.value as Layout})}}><option value="continuous">连续文档</option><option value="standard">标准幻灯片 · 4:3</option><option value="wide">宽屏幻灯片 · 16:9</option></select></label>{slide&&navigation()}</div>:<fieldset className="nb-format" aria-label="Markdown 格式" disabled={revision<0}>
        <select aria-label="插入标题" value="" onChange={e=>wrap('#'.repeat(Number(e.target.value))+' ','',true)}><option value="" disabled>标题</option>{[1,2,3,4,5,6].map(n=><option value={n} key={n}>H{n}</option>)}</select>
        {tool('加粗',Bold,()=>wrap('**','**'))}{tool('高亮',Highlighter,()=>wrap('==','=='))}{tool('公式',Sigma,()=>wrap('$','$'))}{tool('列表',List,()=>wrap('- ','',true))}{tool('插入幻灯片分页线',SplitSquareVertical,()=>wrap('\n\n---\n\n',''))}{tool('规范排版',SpellCheck,normalize)}
