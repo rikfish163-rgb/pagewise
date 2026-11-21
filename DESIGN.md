@@ -4,7 +4,7 @@ A Chinese learning workspace, not a chat landing page. The actual lecture is the
 
 ## Direction
 
-Codex Absolutely light: opaque warm surface `#f5f3ee`, ink `#1d1b16`, accent `#da7756`, contrast setting 60. Use darker terracotta for small text and ink on filled accent buttons. The UI uses Figtree and Noto Sans CJK SC; reading text uses Source Serif 4 with Chinese fallback, and code uses JetBrains Mono. Font assets and licenses ship with the Site; PDF/PPT typography and KaTeX math fonts are independent of the interface theme.
+Codex Absolutely light: opaque warm surface `#f5f3ee`, ink `#1d1b16`, accent `#da7756`, contrast setting 60. Use darker terracotta for small text and ink on filled accent buttons. The masthead, controls, inputs and discussion text share the handwritten rhythm of LXGW WenKai; use its medium cut for emphasis rather than synthetic bold. Self-hosted WOFF2 files cover the interface first and load additional glyphs on demand. Code retains JetBrains Mono for alignment; original PDF/PPT pages and KaTeX equations keep their own typography.
 
 The desktop is a 208px course shelf, flexible document stage and 360px discussion margin. At tablet widths the shelf becomes a drawer. On mobile the document remains full width, with an explicit discussion switch and return control. Native select keeps every discussion accessible without overflowing a tab row.
 

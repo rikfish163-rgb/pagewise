@@ -8,5 +8,9 @@
 @font-face{font-family:"JetBrains Mono";font-style:italic;font-weight:400;font-display:swap;src:url("/fonts/absolutely/JetBrainsMono-400-Italic.ttf") format("truetype")}
 @font-face{font-family:"JetBrains Mono";font-style:normal;font-weight:700;font-display:swap;src:url("/fonts/absolutely/JetBrainsMono-700.ttf") format("truetype")}
 @font-face{font-family:"JetBrains Mono";font-style:italic;font-weight:700;font-display:swap;src:url("/fonts/absolutely/JetBrainsMono-700-Italic.ttf") format("truetype")}
-@font-face{font-family:"Noto Sans CJK SC";font-style:normal;font-weight:400;font-display:swap;src:local("Noto Sans CJK SC"),url("/fonts/absolutely/NotoSansCJKSC-400.woff2") format("woff2")}
-@font-face{font-family:"Noto Sans CJK SC";font-style:normal;font-weight:700;font-display:swap;src:local("Noto Sans CJK SC Bold"),url("/fonts/absolutely/NotoSansCJKSC-700.woff2") format("woff2")}
+/* Load the interface glyphs first; lecture text can use the full WenKai repertoire. */
+@font-face{font-family:"Pagewise WenKai";font-style:normal;font-weight:100 500;font-display:swap;src:url("/fonts/wenkai/ui-regular.woff2") format("woff2")}
+@font-face{font-family:"Pagewise WenKai";font-style:normal;font-weight:501 900;font-display:swap;src:url("/fonts/wenkai/ui-medium.woff2") format("woff2")}
+@font-face{font-family:"WenKai Common";font-style:normal;font-weight:100 500;font-display:swap;src:url("/fonts/wenkai/common-regular.woff2") format("woff2")}
+@font-face{font-family:"WenKai Common";font-style:normal;font-weight:501 900;font-display:swap;src:url("/fonts/wenkai/common-medium.woff2") format("woff2")}
+@font-face{font-family:"WenKai Extended";font-style:normal;font-weight:100 900;font-display:swap;src:url("/fonts/wenkai/extended-regular.woff2") format("woff2")}
