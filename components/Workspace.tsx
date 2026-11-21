@@ -458,7 +458,7 @@ export default function Workspace({showAdmin=false,accountSource='chatgpt'}:{sho
      <p className="delete-name">{movingDoc.name}</p>
      <label htmlFor="move-document-target">目标项目</label>
      <select id="move-document-target" value={moveTarget} onChange={event=>setMoveTarget(event.target.value)} required disabled={moving}>
-       <option value="">选择目标项目</option>
+       <option value="" disabled hidden>选择目标项目</option>
        {[...new Set([...docs.map(item=>item.course),...savedProjects])].filter(name=>name&&name!==movingDoc.course).map(name=><option key={name}>{name}</option>)}
      </select>
      {![...docs.map(item=>item.course),...savedProjects].some(name=>name&&name!==movingDoc.course)&&<p>请先在学习首页新建目标项目。</p>}

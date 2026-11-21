@@ -143,7 +143,7 @@ export default function StudyHome({ docs, savedProjects = [], onCreateProject, o
             <p>项目里有 {fileCount} 份资料。请选择移入的项目，资料和讨论会一起保留。</p>
             <label htmlFor={manageId}>移入项目</label>
             <select id={manageId} required disabled={creating} value={destination} onChange={event=>setDestination(event.target.value)}>
-              <option value="">选择目标项目</option>
+              <option value="" disabled hidden>选择目标项目</option>
               {projects.filter(name=>name&&name!==manage.project).map(name=><option key={name} value={name}>{name}</option>)}
             </select>
             {projects.filter(name=>name&&name!==manage.project).length===0&&<p>请先新建一个目标项目，再回来移资料。</p>}
