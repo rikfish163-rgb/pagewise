@@ -30,6 +30,12 @@
 .thread-add:hover{background:var(--wash)}
 .thread-add:focus-visible{outline:2px solid var(--accent-ink);outline-offset:2px}
 .thread-picker{position:relative;min-width:0}
-.thread-picker>svg{position:absolute;right:4px;top:50%;transform:translateY(-50%) rotate(90deg);pointer-events:none}
-.workspace .thread-strip select{width:100%;min-width:0;appearance:none;padding-inline:20px;text-align:center;text-align-last:center;text-overflow:ellipsis}
+.thread-picker summary{list-style:none;display:grid;grid-template-columns:16px minmax(0,1fr) 16px;align-items:center;min-height:32px;text-align:center;cursor:pointer;font-size:12px}
+.thread-picker summary::-webkit-details-marker{display:none}
+.thread-picker summary span{grid-column:2}
+.thread-picker summary svg{transform:rotate(90deg)}
+.thread-picker summary span,.thread-options button{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.thread-options{position:absolute;z-index:10;top:100%;inset-inline:0;max-height:240px;overflow:auto;background:var(--paper);border:1px solid var(--line);border-radius:5px;box-shadow:0 5px 16px #2920181a}
+.thread-options button{display:block;width:100%;padding:8px;text-align:left;font-size:12px}
+.thread-options button:hover,.thread-options button[aria-current=true]{background:var(--accent-soft)}
 .thread-strip>.icon-button{justify-self:end}

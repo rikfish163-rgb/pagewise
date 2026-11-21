@@ -23,8 +23,12 @@ export function questionTime(timestamp?: number): string {
 }
 
 export function discussionTitle(discussion: Discussion): string {
-  const firstQuestion = discussion.messages.find(message => message.role === 'user');
-  const time = questionTime(firstQuestion?.createdAt ?? discussion.createdAt);
-  const title = firstQuestion?.content.trim().replace(/\s+/g, ' ') || '未发送的问题';
+  const latestQuestion = discussion.messages.findLast(message => message.role === 'user');
+  const time = questionTime(latestQuestion?.createdAt ?? discussion.createdAt);
+  const title = latestQuestion?.content.trim().replace(/\s+/g, ' ') || '未发送的问题';
   return time ? `${time} · ${title}` : title;
+}
+
+export function latestQuestionTime(discussion: Discussion): number {
+  return discussion.messages.findLast(message => message.role === 'user')?.createdAt ?? discussion.createdAt ?? 0;
 }
