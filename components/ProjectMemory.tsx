@@ -1,7 +1,7 @@
 'use client';
 
 import {useEffect,useState} from 'react';
-import {stageLabels, type Evidence, type MemoryStage, type ProjectMemoryView, type TopicCard} from '../lib/learning-memory';
+import {evidencePageLabel, stageLabels, type Evidence, type MemoryStage, type ProjectMemoryView, type TopicCard} from '../lib/learning-memory';
 
 export type MemoryRun = {loading:boolean; error?:string; busy?:boolean};
 const stages:MemoryStage[]=['review','practice','mastered'];
@@ -96,13 +96,13 @@ export default function ProjectMemory(props:Props){
             <h4>{card.topic}</h4>
             <p>{focus.detail}</p>
             <button type="button" className="memory-source" title={focus.question} onClick={()=>props.openSource(focus)}>
-              <span>{focus.file} · 第 {focus.page} 页</span><span>回看</span>
+              <span>{focus.file} · {evidencePageLabel(focus)}</span><span>回看</span>
             </button>
             <details className="learning-evidence">
               <summary>提问记录{card.count>1?' · '+card.count:''}</summary>
               {card.evidence.map((source,i)=><div key={source.threadId+i}>
                 <p>{source.question}</p>
-                <button type="button" className="text-button" onClick={()=>props.openSource(source)}>{source.file} · 第 {source.page} 页</button>
+                <button type="button" className="text-button" onClick={()=>props.openSource(source)}>{source.file} · {evidencePageLabel(source)}</button>
               </div>)}
             </details>
             <div className="learning-actions">

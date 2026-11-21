@@ -5,6 +5,7 @@ export type Evidence = {
   threadId: string;
   file: string;
   page: number;
+  pages?: number[];
   question: string;
   askedAt: number;
   detail: string;
@@ -91,12 +92,16 @@ export function memoryMatches(output:string, candidates:TopicCard[]): TopicCard[
   return [...new Set<number>(matches)].slice(0,4).map(id=>candidates[id-1]);
 }
 
+export function evidencePageLabel(source: Pick<Evidence,'page'|'pages'>) {
+  return `第 ${(source.pages??[source.page]).join('、')} 页`;
+}
+
 export function memoryPromptData(cards:TopicCard[]) {
   return cards.map(card=>({
     主题:card.topic,状态:stageLabels[card.stage],
     线索:card.evidence.slice(0,2).map(evidence=>({
-      讲义:evidence.file,页:evidence.page,提问:evidence.question.slice(0,280),学习观察:evidence.detail,
-      类型:({gap:'曾卡住',practice:'练习过',progress:'学生给出了推理'})[evidence.kind],
+      讲义:evidence.file,页:evidence.pages??[evidence.page],提问:evidence.question.slice(0,280),学习观察:evidence.detail,
+      类型:({gap:'曾有卡点，当前理解未确认',practice:'曾提问，理解程度未确认',progress:'曾展示局部推理，整体掌握未确认'})[evidence.kind],
     })),
   }));
 }

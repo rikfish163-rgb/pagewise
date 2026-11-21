@@ -363,3 +363,17 @@ test('Magpie indexes leased batches once and merges progress into an existing to
  assert.equal(cards[0].stage,'practice');
  assert.deepEqual(new Set(cards[0].evidence.map(item=>item.threadId)),new Set([a,b]));
 });
+
+test('historical page mentions override the old reader position in memory evidence and citation links',async()=>{
+ const s=setup(),course='页码回归',oldDoc=await s.doc(course),newDoc=await s.doc(course);
+ const old=await s.thread(oldDoc),current=await s.thread(newDoc);
+ await s.req('threads/'+old+'/local-answer','POST',{question:'第八页和第 12 页怎么看？',answer:'旧问答',previous:0});
+ const {job}= (await s.req('memory/start','POST',{course})).data;
+ assert.equal(JSON.parse(job.task.input).samples[0].page,8);
+ await s.req('memory/finish','POST',{course,token:job.token,output:JSON.stringify({records:[{n:1,kind:'practice',topic:'对照',detail:'比较两页'}]})});
+ const card=(await s.req('memory?course='+encodeURIComponent(course))).data.cards[0];
+ assert.deepEqual(card.evidence[0].pages,[8,12]);
+ assert.equal(card.evidence[0].page,8);
+ const reply=await s.req('threads/'+current+'/local-answer','POST',{question:'怎么联系起来？',answer:'回答',previous:0,memoryKeys:[card.key]});
+ assert.equal(reply.data.memorySources[0].page,8);
+});

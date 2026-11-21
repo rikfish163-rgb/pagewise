@@ -1,3 +1,4 @@
+import { requestedPages } from '../lib/page-references.ts';
 import {makeIndexTask, readModelObject, type Evidence, type IndexJob, type IndexSample, type MemoryKind, type MemorySourceRef, type TopicCard} from '../lib/learning-memory.ts';
 
 const batchSize=5;
@@ -21,6 +22,14 @@ const unindexedFrom = `
     AND json_extract(t.messages,'$['||(msg.key-1)||'].role')='user'`;
 
 const affected=(result:D1Result)=>result.meta?.changes??(result as unknown as {changes:number}).changes;
+
+function evidencePages(question:string,fallback:number):number[]{
+  try {
+    const named=requestedPages(question);
+    if(named.length)return named;
+  } catch { /* Keep the recorded page for invalid or unsupported page ranges. */ }
+  return [fallback];
+}
 
 export class ProjectMemory {
   private db:D1Database;
@@ -51,7 +60,8 @@ export class ProjectMemory {
     const groups=new Map<string,TopicCard>();
     const decided=new Set<string>();
     for(const row of stored.results){
-      const evidence:Evidence={threadId:row.threadId,file:row.file,page:row.page,question:row.question,askedAt:row.askedAt,detail:row.detail,kind:row.kind};
+      const pages=evidencePages(row.question,row.page);
+      const evidence:Evidence={pages,threadId:row.threadId,file:row.file,page:pages[0],question:row.question,askedAt:row.askedAt,detail:row.detail,kind:row.kind};
       const card=groups.get(row.topicKey)??{key:row.topicKey,topic:row.topic,stage:'practice',count:0,evidence:[]};
       groups.set(row.topicKey,card);
       card.count++;
@@ -110,7 +120,7 @@ export class ProjectMemory {
       WHERE memory_jobs.expires_at<=?`)
       .bind(this.owner,course,token,now+75_000,JSON.stringify(snapshot),now).run();
     if(!affected(lease))return {job:null,busy:true};
-    return {job:{token,task:makeIndexTask(results,cards)}};
+    return {job:{token,task:makeIndexTask(results.map(sample=>({...sample,page:evidencePages(sample.question,sample.page)[0]})),cards)}};
   }
 
   async cancel(course:string,token:string) {
