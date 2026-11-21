@@ -1,5 +1,33 @@
 import type {Selection} from '../lib/workspace-model';
-export type PageReader = (page:number)=>Promise<Selection>;
+export type PageReader = {
+ count:number;
+ read:(page:number,includeImage?:boolean)=>Promise<Selection>;
+};
+
+export function isOverview(question:string){
+ return /大纲|提纲|纲要|概览|全文|整份|整篇|全书|整本|知识框架|主要(内容|讲了什么)|总结.{0,10}(课件|讲义|资料|文档|ppt)|(?:课件|讲义|资料|文档|ppt).{0,8}(总结|讲了什么)/i.test(question);
+}
+
+function evenlySpaced(count:number,limit:number){
+ const length=Math.min(count,limit);
+ return Array.from({length},(_,i)=>length===1?1:1+Math.round(i*(count-1)/(length-1)));
+}
+
+export async function documentOverview(reader:PageReader){
+ const pages=evenlySpaced(reader.count,120);
+ const budget=Math.floor(30000/pages.length);
+ const summary=[`资料共 ${reader.count} 页，以下为 ${pages.length} 页的正文摘录。`];
+ const scanned:number[]=[];
+ for(const n of pages){
+   const page=await reader.read(n,false);
+   if(page.text?.trim())summary.push(`第 ${n} 页：${page.text.trim().slice(0,budget)}`);
+   else scanned.push(n);
+ }
+ const images:Selection[]=[];
+ for(const i of evenlySpaced(scanned.length,6))images.push(await reader.read(scanned[i-1]));
+ if(scanned.length)summary.push(`${scanned.length} 个抽取页面无可读文字，附代表页：${images.map(s=>s.page).join('、')}。请标明覆盖范围。`);
+ return {text:summary.join('\n'),images};
+}
 export function requestedPages(question:string){
  const result=new Set<number>();
  const numberText=question.normalize('NFKC').replace(/[零〇一二两三四五六七八九十百千]+/g,token=>{
@@ -8,7 +36,7 @@ export function requestedPages(question:string){
    return String(total+value);
  });
  const normalized=numberText.replace(/(\d)\s*页\s*([至到\-–~])\s*第?\s*(?=\d)/g,'$1$2');
- for(const match of normalized.matchAll(/第\s*(\d+(?:\s*[、,，至到\-–~和及]\s*\d+)*)\s*页/g)){
+ for(const match of normalized.matchAll(/(?:第\s*)?(\d+(?:\s*[、,，至到\-–~和及]\s*\d+)*)\s*页/g)){
   for(const part of match[1].split(/[、,，和及]/)){
    const pair=part.trim().split(/[至到\-–~]/).map(Number);
    if(pair.some(n=>!Number.isSafeInteger(n)||n<1))throw Error('请输入有效的页码。');

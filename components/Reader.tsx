@@ -154,15 +154,17 @@ export default function Reader({lookup,url,kind,page,onPage,onSelect,onDismiss,f
   },[pdf,deck,current]);
 
   useEffect(()=>{
-    lookup.current=async n=>{
+    if(!pdf&&!deck)return;
+    lookup.current={count,read:async(n,includeImage=true)=>{
       if(!pdf&&!deck)throw Error('课件正在加载，请稍后重试。');
       if(n<1||n>count)throw Error(`讲义共 ${count} 页，找不到第 ${n} 页。`);
-      let image:string,content:string;
+      let image:string|undefined,content:string;
       if(pdf){const p=await pdf.getPage(n);const data=await p.getTextContent();content=data.items.map(item=>'str' in item?item.str:'').join(' ');
+        if(!includeImage)return {page:n,text:content.slice(0,4500)};
         const viewport=p.getViewport({scale:Math.min(1.5,1200/p.getViewport({scale:1}).width)});const c=document.createElement('canvas');c.width=viewport.width;c.height=viewport.height;await p.render({canvas:c,viewport}).promise;image=c.toDataURL('image/jpeg',.75);
-      }else{const {renderSlideToSvg}=await import('@office-kit/pptx-preview');const markup=await safeSvg(renderSlideToSvg(deck!.pres,deck!.slides[n-1],{textLayout:'svg',eastAsianFamily:'sans-serif'}));content=Array.from(new DOMParser().parseFromString(markup,'image/svg+xml').querySelectorAll('text'),t=>t.textContent).join(' ');image='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(markup);}
+      }else{const {renderSlideToSvg}=await import('@office-kit/pptx-preview');const markup=await safeSvg(renderSlideToSvg(deck!.pres,deck!.slides[n-1],{textLayout:'svg',eastAsianFamily:'sans-serif'}));content=Array.from(new DOMParser().parseFromString(markup,'image/svg+xml').querySelectorAll('text'),t=>t.textContent).join(' ');if(includeImage)image='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(markup);}
       return {page:n,text:content.slice(0,4500),image};
-    };
+    }};
     return ()=>{lookup.current=null};
   },[pdf,deck,count,lookup]);
 

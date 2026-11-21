@@ -25,3 +25,12 @@ test('named page questions handle Chinese numerals, ranges and multiple referenc
  assert.throws(()=>requestedPages('第999999999999999999页'));
  assert.throws(()=>requestedPages('第1到9页'));
 });
+
+test('overview uses page-labelled excerpts and samples pages without text for vision',async()=>{
+ const {documentOverview,isOverview,requestedPages}=await import('../components/study-context.ts');
+ assert.equal(isOverview('梳理整份课件的大纲'),true);
+ assert.deepEqual(requestedPages('2页到4页的公式'),[2,3,4]);
+ const reader={count:4,async read(page,image=true){return {page,text:page===2?'':`内容${page}`,image:image?'image':undefined}}};
+ const result=await documentOverview(reader);
+ assert.match(result.text,/第 4 页：内容4/);assert.deepEqual(result.images.map(s=>s.page),[2]);
+});
