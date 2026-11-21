@@ -1,8 +1,8 @@
-import { resolveTutorSettings } from '../lib/tutor-models.ts';
+import { resolveTutorSettings, type TutorModelDiscovery } from '../lib/tutor-models.ts';
 import type { TutorInput } from './tutor.ts';
 
 type Message = { role: string; content: string };
-type Context = { db:D1Database|undefined; bucket:R2Bucket|undefined; owner:string; key?:string; answer:(input:TutorInput)=>Promise<string> };
+type Context = { db:D1Database|undefined; bucket:R2Bucket|undefined; owner:string; key?:string; answer:(input:TutorInput)=>Promise<string>; models?:(key:string)=>Promise<TutorModelDiscovery> };
 type Doc = {id:string; owner:string; name:string; kind:string; course:string; object_key:string};
 type Thread = {id:string; owner:string; doc_id:string; page:number; selection_text:string|null; image:string|null; rect:string|null; messages:string; refs:string};
 const json=(data:unknown,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
@@ -48,6 +48,10 @@ const features=(s:string)=>new Set<string>([...(s.toLowerCase().match(/[a-z0-9]{
 /** Request identity is provided exclusively by the Sites server auth helper. */
 export async function handleStudy(request:Request,path:string[],ctx:Context):Promise<Response> {
   if(!ctx.owner)return json({error:'请先使用 ChatGPT 登录。'},401);
+  if(path.join('/')==='models'&&request.method==='GET') {
+    if(!ctx.key||!ctx.models)return json({status:'unavailable',models:[],message:'管理员尚未配置模型列表查询。'},503);
+    return json(await ctx.models(ctx.key));
+  }
   if(!ctx.db||!ctx.bucket)return json({error:'学习资料存储尚未配置。'},503);
   const {db,bucket,owner}=ctx;
   const getDoc=(id:string)=>db.prepare('SELECT * FROM documents WHERE id=? AND owner=?').bind(id,owner).first<Doc>();

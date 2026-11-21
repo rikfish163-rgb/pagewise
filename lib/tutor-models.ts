@@ -1,13 +1,42 @@
-// Official text + image input models. Account-level model access is checked by OpenAI.
-// https://developers.openai.com/api/docs/models/gpt-5.4-mini
-// https://developers.openai.com/api/docs/models/gpt-5.4
-export const REASONING_EFFORTS = ['none', 'low', 'medium', 'high', 'xhigh'] as const;
+// Curated from the official model pages on 2026-11-21. This is a capability
+// directory, not an account-access list; the server intersects it with /v1/models.
+// https://developers.openai.com/api/docs/models
+// https://developers.openai.com/api/docs/guides/reasoning#reasoning-effort
+export const REASONING_EFFORTS = ['none', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
 export type ReasoningEffort = typeof REASONING_EFFORTS[number];
-export const TUTOR_MODELS = [
-  { id: 'gpt-5.4-mini', label: 'GPT-5.4 mini', description: '更快，适合翻译与日常讲解', reasoningEfforts: REASONING_EFFORTS },
-  { id: 'gpt-5.4', label: 'GPT-5.4', description: '更强，适合复杂推导与图表', reasoningEfforts: REASONING_EFFORTS },
-] as const;
-export type TutorModelId = typeof TUTOR_MODELS[number]['id'];
+const fifthGeneration = ['none', 'low', 'medium', 'high', 'xhigh'] as const;
+const reasoningOnly = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
+export type TutorModel = {
+  id: string;
+  label: string;
+  description: string;
+  reasoningEfforts: readonly ReasoningEffort[];
+  documentation: string;
+  snapshots: readonly string[];
+  deprecated?: boolean;
+};
+function model(id:string,label:string,description:string,reasoningEfforts:readonly ReasoningEffort[],snapshots:readonly string[]=[],deprecated=false):TutorModel {
+  return { id,label,description,reasoningEfforts,snapshots,deprecated,documentation:`https://developers.openai.com/api/docs/models/${id}` };
+}
+// Exclude audio/image-generation/Cyber/Pro-only models: every entry here has
+// documented Responses + text/image input support and configurable reasoning.
+export const TUTOR_MODELS: readonly TutorModel[] = [
+  model('gpt-6.2-astra','GPT-6.2 Astra','旗舰 · 复杂推理',reasoningOnly),
+  model('gpt-6.2-sol','GPT-6.2 Sol','通用 · 能力与成本均衡',reasoningOnly),
+  model('gpt-6.1-sol','GPT-6.1 Sol','复杂任务',reasoningOnly),
+  model('gpt-6.1-terra','GPT-6.1 Terra','视觉理解',REASONING_EFFORTS),
+  model('gpt-6-astra','GPT-6 Astra','深度推理',reasoningOnly),
+  model('gpt-6-sol','GPT-6 Sol','通用任务',REASONING_EFFORTS),
+  model('gpt-6-luna','GPT-6 Luna','轻量 · 高效低成本',REASONING_EFFORTS),
+  model('gpt-5.6-sol','GPT-5.6 Sol','通用任务',REASONING_EFFORTS,['gpt-5.6']),
+  model('gpt-5.6-terra','GPT-5.6 Terra','均衡任务',REASONING_EFFORTS),
+  model('gpt-5.6-luna','GPT-5.6 Luna','轻量任务',REASONING_EFFORTS),
+  model('gpt-5.5','GPT-5.5','复杂任务',fifthGeneration,['gpt-5.5-2026-04-23']),
+  model('gpt-5.4','GPT-5.4','复杂推导与图表',fifthGeneration,['gpt-5.4-2026-03-05']),
+  model('gpt-5.4-mini','GPT-5.4 mini','翻译与日常讲解',fifthGeneration,['gpt-5.4-mini-2026-03-17']),
+  model('gpt-5.4-nano','GPT-5.4 nano','轻量任务 · 官方已弃用',fifthGeneration,['gpt-5.4-nano-2026-03-17'],true),
+];
+export type TutorModelId = string;
 export type TutorSettings = { model: TutorModelId; reasoningEffort: ReasoningEffort };
 export const DEFAULT_TUTOR_MODEL: TutorModelId = 'gpt-5.4-mini';
 export const DEFAULT_REASONING_EFFORT: ReasoningEffort = 'low';
@@ -15,11 +44,38 @@ export const DEFAULT_REASONING_EFFORT: ReasoningEffort = 'low';
 /** Omission preserves the original mini/low contract; malformed values never silently downgrade. */
 export function resolveTutorSettings(input: { model?: unknown; reasoningEffort?: unknown }): TutorSettings {
   const model = input.model === undefined ? DEFAULT_TUTOR_MODEL : input.model;
-  const configuration = TUTOR_MODELS.find(item => item.id === model);
+  const configuration = TUTOR_MODELS.find(item => item.id === model || item.snapshots.includes(model as string));
   if (!configuration) throw new Error('请选择受支持的讲解模型。');
   const reasoningEffort = input.reasoningEffort === undefined ? DEFAULT_REASONING_EFFORT : input.reasoningEffort;
   if (!configuration.reasoningEfforts.some(effort => effort === reasoningEffort)) {
     throw new Error('请选择该模型支持的思考强度。');
   }
-  return { model: configuration.id, reasoningEffort: reasoningEffort as ReasoningEffort };
+  return { model: model as string, reasoningEffort: reasoningEffort as ReasoningEffort };
 }
+
+/** Prefer a canonical alias, or a documented snapshot if only that ID is listed. */
+export function intersectTutorModels(ids:readonly string[]):TutorModel[] {
+  const available = new Set(ids);
+  return TUTOR_MODELS.flatMap(item => {
+    const id = [item.id,...item.snapshots].find(id => available.has(id));
+    return id ? [{...item,id}] : [];
+  });
+}
+
+export function reconcileTutorSettings(settings:TutorSettings,models:readonly TutorModel[]):TutorSettings|null {
+  const configuration = models.find(item=>item.id===settings.model)
+    ?? models.find(item=>item.id===DEFAULT_TUTOR_MODEL)
+    ?? models[0];
+  if (!configuration) return null;
+  return {
+    model: configuration.id,
+    reasoningEffort: configuration.reasoningEfforts.includes(settings.reasoningEffort)
+      ? settings.reasoningEffort : DEFAULT_REASONING_EFFORT,
+  };
+}
+
+export type TutorModelDiscovery = {
+  status: 'ready'|'empty'|'unavailable';
+  models: TutorModel[];
+  message: string;
+};

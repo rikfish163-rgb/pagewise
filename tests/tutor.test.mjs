@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { answerSelection, projectKey } from '../server/tutor.ts';
+import { TUTOR_MODELS } from '../lib/tutor-models.ts';
 
 test('the hosted Secret and the standard local binding both supply the tutor',()=>{
  assert.equal(projectKey({hts01:'host-fixture'}),'host-fixture');
@@ -23,12 +24,13 @@ test('incomplete and unavailable upstream do not become explanations or leak ups
 });
 
 test('each whitelisted model and reasoning effort reaches Responses with a usable output budget',async()=>{
- const budgets={none:1800,low:1800,medium:8192,high:25000,xhigh:32768};
- for(const model of ['gpt-5.4-mini','gpt-5.4'])for(const [reasoningEffort,budget] of Object.entries(budgets)) {
-  await answerSelection({...base,model,reasoningEffort},async(_url,options)=>{
+ const budgets={none:1800,low:1800,medium:8192,high:25000,xhigh:32768,max:32768};
+ for(const configuration of TUTOR_MODELS)for(const reasoningEffort of configuration.reasoningEfforts) {
+  const model=configuration.id;
+  await answerSelection({...base,model,reasoningEffort,image:'data:image/png;base64,AAAA'},async(_url,options)=>{
    const body=JSON.parse(options.body);
    assert.equal(body.model,model);assert.equal(body.reasoning.effort,reasoningEffort);
-   assert.equal(body.max_output_tokens,budget);
+   assert.equal(body.max_output_tokens,budgets[reasoningEffort]);assert.match(JSON.stringify(body.input),/input_image/);
    return Response.json({status:'completed',output:[{type:'message',content:[{type:'output_text',text:'ok'}]}]});
   });
  }

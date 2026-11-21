@@ -68,6 +68,17 @@ test('write origin must be exact and present',()=>{
  for(const origin of [undefined,'https://evil','null'])assert.equal(sameOriginWrite(new Request('https://test/api',{headers:origin?{origin}:{}})),false);
 });
 
+test('model metadata route is owner-authenticated, private, and independent of document storage',async()=>{
+ const s=setup();let queried=0;
+ s.ctx.db=undefined;s.ctx.bucket=undefined;
+ s.ctx.models=async key=>{queried++;assert.equal(key,'test-not-a-real-key');return {status:'ready',models:[{id:'gpt-6.2-astra'}],message:'已筛选'};};
+ s.ctx.owner='';assert.equal((await s.req('models')).status,401);assert.equal(queried,0);
+ s.ctx.owner='alice';const response=await handleStudy(new Request('https://test/api/study/models'),['models'],s.ctx);
+ assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'private, no-store');
+ assert.equal((await response.json()).models[0].id,'gpt-6.2-astra');assert.equal(queried,1);
+ s.ctx.key=undefined;assert.equal((await s.req('models')).data.status,'unavailable');assert.equal(queried,1);
+});
+
 test('per-question model settings are validated before persistence and forwarded without sticky state',async()=>{
  const s=setup();const t=await s.thread(await s.doc());
  for(const settings of [{model:'arbitrary'},{model:''},{model:null},{reasoningEffort:'minimal'},{reasoningEffort:42},{reasoningEffort:null}]) {

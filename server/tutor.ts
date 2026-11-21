@@ -15,6 +15,7 @@ const budgets = {
   medium: { tokens: 8192, timeout: 120000 },
   high: { tokens: 25000, timeout: 180000 },
   xhigh: { tokens: 32768, timeout: 240000 },
+  max: { tokens: 32768, timeout: 240000 },
 } as const;
 
 /** Isolated server adapter: it has no file store, document lookup or tools. */
