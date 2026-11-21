@@ -25,8 +25,11 @@
 .margin-panel[data-empty-question=true]>.citation-tools{margin-top:10px;border-top:0}
 .margin-panel[data-empty-question=true]>.composer{margin-top:4px}
 
-.workspace .thread-strip{display:grid;grid-template-columns:44px minmax(0,1fr) 30px;gap:8px;padding-inline:10px}
+.workspace .thread-strip{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;gap:8px;padding-inline:10px}
 .thread-add{display:grid;place-items:center;width:44px;height:32px;border-radius:5px;color:var(--accent-ink);background:var(--accent-soft)}
 .thread-add:hover{background:var(--wash)}
 .thread-add:focus-visible{outline:2px solid var(--accent-ink);outline-offset:2px}
-.workspace .thread-strip select{width:100%;min-width:0;padding-inline:2px;text-overflow:ellipsis}
+.thread-picker{position:relative;min-width:0}
+.thread-picker>svg{position:absolute;right:4px;top:50%;transform:translateY(-50%) rotate(90deg);pointer-events:none}
+.workspace .thread-strip select{width:100%;min-width:0;appearance:none;padding-inline:20px;text-align:center;text-align-last:center;text-overflow:ellipsis}
+.thread-strip>.icon-button{justify-self:end}
