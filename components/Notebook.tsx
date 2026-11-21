@@ -1,7 +1,7 @@
 'use client';
 import {useEffect,useMemo,useRef,useState,type CSSProperties,type KeyboardEvent as ReactKeyboardEvent} from 'react';
-import { Bold, Check, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, Eye, FileText, Highlighter, List, Maximize2, PencilLine, Sigma, SpellCheck, SplitSquareVertical } from 'lucide-react';
-import {DropdownMenu} from 'radix-ui';
+import { Bold, Check, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, Eye, SlidersHorizontal, Highlighter, List, Maximize2, PencilLine, Sigma, SpellCheck, SplitSquareVertical } from 'lucide-react';
+import {DropdownMenu, Popover} from 'radix-ui';
 import {notebookNavigation} from '../lib/markdown';
 import './notebook.css';
 import MarkdownAnswer from './MarkdownAnswer';
@@ -138,13 +138,7 @@ export default function Notebook({visible,inserts,onAppend}:{visible:boolean;ins
    return <button type="button" title={label} aria-label={label} onMouseDown={e=>e.preventDefault()} onClick={act}><Icon size={15} strokeWidth={1.7}/></button>;
  }
  return <section className="nb" hidden={!visible} style={style} aria-label="我的学习笔记">
-   <header className="nb-header"><div className="nb-title"><FileText size={17} aria-hidden="true"/><strong>学习笔记</strong></div>
-     <div className="nb-actions" ref={actions}><button className="nb-more" title="文件操作" aria-label="文件操作" aria-expanded={menu} onClick={()=>setMenu(!menu)}><Ellipsis size={18}/></button>
-       {menu&&<div className="nb-menu"><button disabled={revision<0} onClick={()=>{setMenu(false);importFile.current?.click()}}>导入 Markdown</button><button onClick={()=>{setMenu(false);download()}}>导出 Markdown</button><button disabled={blocked||revision<0} onClick={()=>{setMenu(false);retry(n=>n+1)}}>保存笔记</button></div>}
-       <input hidden ref={importFile} type="file" accept=".md,.markdown,text/markdown" onChange={async e=>{const f=e.target.files?.[0];e.target.value='';if(!f)return;if(f.size>750000){setStatus('文件过大');return}try{const imported=await f.text();setBody(v=>[v,imported].filter(Boolean).join('\n\n'));setPreview(false)}catch{setStatus('文件读取失败')}}}/>
-     </div>
-   </header>
-   <div className="nb-editor" ref={editor}>
+   <header className="nb-header">
      <div className="nb-modes" role="group" aria-label="笔记视图">
        <button aria-pressed={!preview} onClick={()=>setPreview(false)}><PencilLine size={15}/>编辑</button>
        <button aria-pressed={preview} onClick={()=>{
@@ -153,12 +147,22 @@ export default function Notebook({visible,inserts,onAppend}:{visible:boolean;ins
        }}><Eye size={16}/>预览</button>
        {preview&&<button className="nb-expand" aria-label="放大预览" title="放大预览" onClick={()=>{setExpanded(true);stage.current?.showModal()}}><Maximize2 size={15}/></button>}
      </div>
-     <details className="nb-typography"><summary>排版设置</summary><div className="nb-typebar">
+     <Popover.Root>
+       <Popover.Trigger className="nb-style-trigger" aria-label="排版设置" title="排版设置"><SlidersHorizontal size={15}/><span>排版</span></Popover.Trigger>
+       <Popover.Content className="nb-style-panel" align="end" sideOffset={6} collisionPadding={8} aria-label="排版设置"><div className="nb-typebar">
        <label>字体<select aria-label="笔记字体" value={Object.hasOwn(fontFamilies,prefs.font)?prefs.font:'custom'} onChange={e=>preference({font:e.target.value==='custom'?'':e.target.value})}>{Object.keys(fontFamilies).map(f=><option key={f}>{f}</option>)}<option value="custom">自定义字体</option></select></label>
        <label>字号<span className="nb-number"><input aria-label="笔记字号" type="number" min={8} max={72} key={prefs.size} defaultValue={prefs.size} onBlur={e=>{const n=e.target.valueAsNumber;if(Number.isFinite(n))preference({size:Math.min(72,Math.max(8,Math.round(n)))});e.target.value=String(Number.isFinite(n)?Math.min(72,Math.max(8,Math.round(n))):prefs.size)}} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur()}}/><span>pt</span></span></label>
        <label>行距<select aria-label="笔记行距" value={prefs.spacing??'normal'} onChange={e=>preference({spacing:e.target.value})}><option value="normal">宽松</option><option value="compact">紧凑</option></select></label>
        {!Object.hasOwn(fontFamilies,prefs.font)&&<input className="nb-custom" aria-label="本机字体名称" placeholder="输入本机已安装的字体名" maxLength={100} value={prefs.font} onChange={e=>preference({font:e.target.value})}/>}
-     </div></details>
+     </div></Popover.Content>
+     </Popover.Root>
+     <div className="nb-actions" ref={actions}><button className="nb-more" title="文件操作" aria-label="文件操作" aria-expanded={menu} onClick={()=>setMenu(!menu)}><Ellipsis size={18}/></button>
+       {menu&&<div className="nb-menu"><button disabled={revision<0} onClick={()=>{setMenu(false);importFile.current?.click()}}>导入 Markdown</button><button onClick={()=>{setMenu(false);download()}}>导出 Markdown</button><button disabled={blocked||revision<0} onClick={()=>{setMenu(false);retry(n=>n+1)}}>保存笔记</button></div>}
+       <input hidden ref={importFile} type="file" accept=".md,.markdown,text/markdown" onChange={async e=>{const f=e.target.files?.[0];e.target.value='';if(!f)return;if(f.size>750000){setStatus('文件过大');return}try{const imported=await f.text();setBody(v=>[v,imported].filter(Boolean).join('\n\n'));setPreview(false)}catch{setStatus('文件读取失败')}}}/>
+     </div>
+   </header>
+   <div className="nb-editor" ref={editor}>
+
      {preview?<div className="nb-layout"><label>版式 <select value={prefs.layout} aria-label="预览版式" onChange={e=>{setPage(0);preference({layout:e.target.value as Layout})}}><option value="continuous">连续文档</option><option value="standard">标准幻灯片 · 4:3</option><option value="wide">宽屏幻灯片 · 16:9</option></select></label>{outline()}{slide&&navigation()}</div>:<fieldset className="nb-format" aria-label="Markdown 格式" disabled={revision<0}>
        <select aria-label="插入标题" value="" onChange={e=>wrap('#'.repeat(Number(e.target.value))+' ','',true)}><option value="" disabled>标题</option>{[1,2,3,4,5,6].map(n=><option value={n} key={n}>H{n}</option>)}</select>
        {tool('加粗',Bold,()=>wrap('**','**'))}{tool('高亮',Highlighter,()=>wrap('==','=='))}{tool('公式',Sigma,()=>wrap('$','$'))}{tool('列表',List,()=>wrap('- ','',true))}{tool('插入幻灯片分页线',SplitSquareVertical,()=>wrap('\n\n---\n\n',''))}{tool('规范排版',SpellCheck,normalize)}

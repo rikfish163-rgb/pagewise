@@ -172,3 +172,42 @@
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+
+.nb .nb-header { min-height: 48px; gap: 6px; }
+.nb .nb-modes {
+  gap: 2px;
+  height: auto;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.nb .nb-modes button { height: 28px; padding-inline: 8px; font-size: 13px; }
+.workspace .nb .nb-modes button[aria-pressed=true] {
+  background: var(--paper);
+  color: var(--accent-ink);
+  box-shadow: 0 1px 3px #39261920;
+}
+.nb .nb-style-trigger { margin-inline-start: auto; padding: 5px; color: var(--muted); }
+.nb-style-panel, .nb .nb-menu {
+  z-index: 8;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+  box-shadow: 0 6px 22px #39261920;
+}
+.nb-style-panel { width: min(208px, 85vw); }
+.nb-style-panel .nb-typebar { display: grid; gap: 10px; padding: 6px; }
+.nb-typebar label { justify-content: space-between; }
+.nb .nb-format, .nb .nb-layout {
+  min-height: 36px;
+  gap: 3px;
+  padding: 3px 6px;
+  background: var(--surface);
+}
+.nb .nb-format select { background: transparent; border-inline-end: 1px solid var(--line); border-radius: 0; }
+.nb .nb-format button { width: 26px; color: var(--muted); }
+.nb .nb-format button:hover { color: var(--accent-ink); }
+.nb .nb-status { font-family: var(--font-sans); font-variant-numeric: tabular-nums; }
+.nb textarea:focus-visible { box-shadow: inset 2px 0 var(--accent-soft); }
