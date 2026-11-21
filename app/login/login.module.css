@@ -254,19 +254,3 @@ button.method:disabled {
     font-size: 14px;
   }
 }
-
-.content h1 { letter-spacing: .025em; }
-.panel {
-  border-radius: 12px;
-  box-shadow: 0 2px 4px #38291506, 0 10px 30px #38291506;
-}
-.method { border-radius: 8px; }
-.identity > svg {
-  box-sizing: content-box;
-  padding: 9px;
-  margin: 0;
-  border-radius: 10px;
-  background: var(--accent-soft);
-}
-.secondary { margin-top: 26px; }
-.secondaryAction:not(:disabled) { background: var(--paper); }

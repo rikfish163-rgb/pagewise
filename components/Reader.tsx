@@ -1,17 +1,15 @@
 'use client';
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, GalleryVerticalEnd, PanelsTopLeft, Scan, TextSelect, ZoomIn, ZoomOut } from 'lucide-react';
-import { Popover } from 'radix-ui';
+import { ChevronLeft, ChevronRight, Scan, TextSelect, ZoomIn, ZoomOut } from 'lucide-react';
 import { normalizedRect, pixelRect, pageWithin, type Rect } from './reader-geometry';
 import 'pdfjs-dist/web/pdf_viewer.css';
 import './reader.css';
-import './reader-redesign.css';
 import {readProgress,recentReader,saveProgress,type ReadingProgress} from './reading-progress';
 
 export type ReaderSelection = { page: number; text?: string; image?: string; rect?: number[]; captureId?:string };
 export type ReaderAnnotation = {id:string;page:number;label:string;rect?:number[]};
-export type Props = { documentId:string; navigation:{resume:boolean;revision:number}; lookup: React.RefObject<import('./study-context').PageReader|null>; url: string; kind: 'pdf'|'pptx'; page: number; onPage: (page:number)=>void; onSelect: (s:ReaderSelection,action?:'ask'|'add'|'save')=>void; onCrop:(s:ReaderSelection)=>boolean; onCropStart:()=>string; onCropState:(pending:boolean,captureId:string)=>void; onDismiss:()=>void; focusRect?: number[]; focusPage?: number; annotations?:ReaderAnnotation[]; onOpenAnnotation?:(id:string,page:number)=>void };
+export type Props = { documentId:string; navigation:{resume:boolean;revision:number}; lookup: React.RefObject<import('./study-context').PageReader|null>; url: string; kind: 'pdf'|'pptx'; page: number; onSelect: (s:ReaderSelection,action?:'ask'|'add'|'save')=>void; onCrop: (s:ReaderSelection)=>boolean; onCropStart:()=>string; onCropState:(pending:boolean,captureId:string)=>void; onPage: (page:number)=>void; onDismiss:()=>void; onReady?:()=>void; focusRect?: number[]; focusPage?: number; annotations?:ReaderAnnotation[]; onOpenAnnotation?:(id:string,page:number)=>void };
 type PdfDocument = import('pdfjs-dist').PDFDocumentProxy;
 type Deck = { pres: Awaited<ReturnType<typeof import('@office-kit/pptx').loadPresentation>>; slides: ReturnType<typeof import('@office-kit/pptx').getSlides> };
 
@@ -55,7 +53,7 @@ function addSlideTextLayer(layer: HTMLDivElement) {
   });
 }
 
-export default function Reader({documentId,navigation,lookup:lookupRef,url,kind,page,onPage,onSelect,onCrop,onCropStart,onCropState,onDismiss,focusRect,focusPage,annotations=[],onOpenAnnotation}: Props) {
+export default function Reader({documentId,navigation,lookup:lookupRef,url,kind,page,onPage,onSelect,onCrop,onCropStart,onCropState,onDismiss,onReady,focusRect,focusPage,annotations=[],onOpenAnnotation}: Props) {
   const [pdf, setPdf] = useState<PdfDocument|null>(null);
   const [deck, setDeck] = useState<Deck|null>(null);
   const [count,setCount] = useState(0), [busy,setBusy] = useState(true), [error,setError] = useState('');
@@ -70,9 +68,9 @@ export default function Reader({documentId,navigation,lookup:lookupRef,url,kind,
   const scroll=useRef<HTMLDivElement>(null);
   const stack=useRef<HTMLDivElement>(null);
   const current=pageWithin(page,count);
-  const layoutSeen=useRef(layout);
   const reported=useRef(0);
   const navigationSeen=useRef(-1);
+  const layoutSeen=useRef(layout);
   const restoring=useRef<ReadingProgress|null>(null);
   const observer=useRef<ResizeObserver|null>(null);
   const programmaticScroll=useRef<number|null>(null);
@@ -186,9 +184,8 @@ export default function Reader({documentId,navigation,lookup:lookupRef,url,kind,
   useEffect(()=>{
     function dismiss(e:KeyboardEvent) {
       if(e.key!=='Escape'||e.defaultPrevented||e.isComposing||document.querySelector('dialog[open], [aria-modal="true"]')) return;
-      if(e.target instanceof Element && e.target.closest('#discussion-panel,.reader-view-menu,.reader-view-trigger'))return;
       setSelectionAction(null);
-      if(mode==='crop') {setMode('text');return;}
+      if(mode==='crop') { setMode('text'); return; }
       setMode('text');
       const range=window.getSelection();
       if(range?.anchorNode && scroll.current?.contains(range.anchorNode)) range.removeAllRanges();
@@ -204,7 +201,7 @@ export default function Reader({documentId,navigation,lookup:lookupRef,url,kind,
       if(!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(event.key))return;
       if(event.defaultPrevented||event.isComposing||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return;
       const target=event.target;
-      if(target instanceof HTMLElement&&(target.isContentEditable||target.closest('#discussion-panel,.reader-view-menu,input,textarea,select,[role="textbox"],[role="slider"],[role="menu"]')))return;
+      if(target instanceof HTMLElement&&(target.isContentEditable||target.closest('input,textarea,select,[role="textbox"],[role="slider"],[role="menu"]')))return;
       if(document.querySelector('dialog[open], [aria-modal="true"]'))return;
       if(event.key==='ArrowUp'||event.key==='ArrowDown'){
         const reader=scroll.current;
@@ -249,7 +246,7 @@ export default function Reader({documentId,navigation,lookup:lookupRef,url,kind,
   },[url,kind,revision]);
 
 
-  useEffect(()=>{
+  useLayoutEffect(()=>{
     if(!pdf&&!deck)return;
     lookupRef.current={count,getLocation:()=>{const saved=readProgress(documentId);return {page:current,scrollTop:scroll.current?.scrollTop??0,anchorPage:saved?.anchorPage??current,fraction:saved?.fraction??0,layout}},restoreLocation:location=>{
       setLayout(location.layout);reported.current=location.page;onPage(location.page);
@@ -264,15 +261,16 @@ export default function Reader({documentId,navigation,lookup:lookupRef,url,kind,
       }else{const {renderSlideToSvg}=await import('@office-kit/pptx-preview');const markup=await safeSvg(renderSlideToSvg(deck!.pres,deck!.slides[n-1],{textLayout:'svg',eastAsianFamily:'sans-serif'}));content=Array.from(new DOMParser().parseFromString(markup,'image/svg+xml').querySelectorAll('text'),t=>t.textContent).join(' ');if(includeImage)image='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(markup);}
       return {page:n,text:content.slice(0,4500),image};
     }};
+    onReady?.();
     return ()=>{lookupRef.current=null};
-  },[pdf,deck,count,lookupRef,documentId,current,layout,onPage,saveLocation]);
+  },[pdf,deck,count,lookupRef,documentId,current,layout,onPage,onReady,saveLocation]);
 
 
   const visiblePages=layout==='single'?[current]:Array.from({length:count},(_,index)=>index+1);
   const thumbnailPages=Array.from({length:count},(_,index)=>index+1).slice(Math.max(0,current-3),Math.min(count,current+2));
   return <section className="document-reader" aria-label="文档阅读器">
     {selectionAction&&<div className="reader-selection-actions" role="group" aria-label="选区操作"><span title={selectionAction.text||'已框选图片'}>{selectionAction.text||'图表选区'} · 第 {selectionAction.page} 页</span><button type="button" onClick={()=>{onSelect(selectionAction,'ask');setSelectionAction(null)}}>提问</button><button type="button" onClick={()=>{onSelect(selectionAction,'add');setSelectionAction(null)}}>加入当前问题</button>{selectionAction.text&&<button type="button" onClick={()=>{onSelect(selectionAction,'save');setSelectionAction(null)}}>存为摘录</button>}<button type="button" aria-label="取消选区操作" onClick={()=>setSelectionAction(null)}>取消</button></div>}
-    <div className="reader-toolbar" role="group" aria-label="讲义工具">
+    <div className="reader-toolbar">
       <div><button aria-label="上一页" disabled={current<=1 || !count} onClick={()=>goToPage(current-1)}><ChevronLeft size={17}/></button>
       <form className="reader-jump" onSubmit={e=>{
         e.preventDefault();const input=e.currentTarget.elements.namedItem('page') as HTMLInputElement;
@@ -281,37 +279,19 @@ export default function Reader({documentId,navigation,lookup:lookupRef,url,kind,
         const target=pageWithin(Number(raw),count);
         input.value=String(target);goToPage(target);
       }}>
-        <label><input key={current} name="page" aria-label="目标页码" inputMode="numeric" pattern="[0-9]*" maxLength={9} defaultValue={current} disabled={!count} onFocus={e=>e.currentTarget.select()}/></label>
-        <span>/ {count || '—'}</span>
+        <label>第 <input key={current} name="page" aria-label="目标页码" inputMode="numeric" pattern="[0-9]*" maxLength={9} defaultValue={current} disabled={!count} onFocus={e=>e.currentTarget.select()}/></label>
+        <span>/ {count || '—'} 页</span>
         <button type="submit" disabled={!count}>跳转</button>
       </form>
       <button aria-label="下一页" disabled={current>=count} onClick={()=>goToPage(current+1)}><ChevronRight size={17}/></button></div>
-      <details className="reader-thumbnails"
-        onBlur={event=>{if(!event.currentTarget.contains(event.relatedTarget))event.currentTarget.open=false}}
-        onKeyDown={event=>{if(event.key==='Escape'&&event.currentTarget.open){event.preventDefault();event.currentTarget.open=false;event.currentTarget.querySelector('summary')?.focus()}}}>
-        <summary aria-label="打开页面缩略图" title="页面缩略图"><GalleryVerticalEnd size={16}/></summary><div role="listbox" aria-label="选择页面">{thumbnailPages.map(number=><button type="button" role="option" aria-selected={current===number} key={number} onClick={event=>{
-          goToPage(number);
-          const list=event.currentTarget.closest('details');
-          if(list){list.open=false;list.querySelector('summary')?.focus();}
-        }}><span>第 {number} 页</span><div className="reader-thumbnail"><ContinuousPage current={number} pdf={pdf} deck={deck} kind={kind} zoom={1} mode="text" onSelect={()=>{}} onCrop={()=>false} onCropStart={()=>''} onCropState={()=>{}} feedback={null} priority focusRect={undefined}/></div></button>)}</div></details>
-      <div className="reader-tool-end">
-        <button aria-label="选文字" title="选文字" aria-pressed={mode==='text'} onClick={()=>setMode('text')}><TextSelect size={16}/><span>选文字</span></button>
-        <button aria-label="框选图片" title="框选图片" aria-pressed={mode==='crop'} onClick={()=>setMode('crop')}><Scan size={16}/><span>框选图片</span></button>
-        <Popover.Root>
-          <Popover.Trigger className="reader-view-trigger" aria-label="阅读视图" title="阅读视图"><PanelsTopLeft size={16}/></Popover.Trigger>
-          <Popover.Content className="reader-view-menu" align="end" sideOffset={6} collisionPadding={8} aria-label="阅读视图">
-            <div className="reader-view-row"><span>版式</span>
-              <button aria-pressed={layout==='continuous'} onClick={()=>setLayout('continuous')}>连续</button>
-              <button aria-pressed={layout==='single'} onClick={()=>setLayout('single')}>单页</button>
-            </div>
-            <div className="reader-view-row"><span>缩放</span>
-              <button aria-label="缩小" disabled={zoom<=0.75} onClick={()=>setZoom(z=>Math.max(.75,z-.25))}><ZoomOut size={16}/></button>
-              <output>{Math.round(zoom*100)}%</output>
-              <button aria-label="放大" disabled={zoom>=2} onClick={()=>setZoom(z=>Math.min(2,z+.25))}><ZoomIn size={16}/></button>
-            </div>
-          </Popover.Content>
-        </Popover.Root>
-      </div>
+      <details className="reader-thumbnails"><summary aria-label="打开页面缩略图">缩略图</summary><div role="listbox" aria-label="选择页面">{thumbnailPages.map(number=><button type="button" role="option" aria-selected={current===number} key={number} onClick={()=>goToPage(number)}><span>第 {number} 页</span><div className="reader-thumbnail"><ContinuousPage current={number} pdf={pdf} deck={deck} kind={kind} zoom={1} mode="text" onSelect={()=>{}} onCrop={()=>false} onCropStart={()=>''} onCropState={()=>{}} feedback={null} priority focusRect={undefined}/></div></button>)}</div></details>
+      {annotations.some(item=>item.page===current)&&<details className="reader-annotation-list"><summary>本页批注 · {annotations.filter(item=>item.page===current).length}</summary><div>{annotations.filter(item=>item.page===current).map(item=><button type="button" key={item.id} onClick={()=>onOpenAnnotation?.(item.id,item.page)}>{item.label}</button>)}</div></details>}
+      <div><button aria-pressed={mode==='text'} onClick={()=>setMode('text')}><TextSelect size={16}/>选文字</button>
+      <button aria-pressed={mode==='crop'} onClick={()=>setMode('crop')}><Scan size={16}/>框选图片</button>
+      <button aria-pressed={layout==='continuous'} onClick={()=>setLayout('continuous')}>连续</button>
+      <button aria-pressed={layout==='single'} onClick={()=>setLayout('single')}>单页</button>
+      <button aria-label="缩小" disabled={zoom<=0.75} onClick={()=>setZoom(z=>Math.max(.75,z-.25))}><ZoomOut size={17}/></button>
+      <button aria-label="放大" disabled={zoom>=2} onClick={()=>setZoom(z=>Math.min(2,z+.25))}><ZoomIn size={17}/></button></div>
     </div>
     {error && <div className="reader-error" role="alert">{error} <button onClick={()=>setRevision(r=>r+1)}>重新加载</button></div>}
     <div className="reader-scroll" data-layout={layout} ref={scroll} tabIndex={0} role="region" aria-label="讲义页面" onScroll={syncScroll} onWheel={stopRestoring} onTouchStart={stopRestoring} onPointerDown={stopRestoring}
@@ -326,7 +306,8 @@ export default function Reader({documentId,navigation,lookup:lookupRef,url,kind,
           return added;
         }} onCropStart={onCropStart} onCropState={onCropState} feedback={cropFeedback?.page===pageNumber?cropFeedback:null}
         priority={Math.abs(pageNumber-current)<=1}
-        focusRect={(focusPage??current)===pageNumber?focusRect:undefined}/>{annotations.filter(item=>item.page===pageNumber).map((item,index)=><button type="button" className="reader-page-annotation" key={item.id} title={item.label} style={item.rect?{left:`${item.rect[0]*100}%`,top:`${item.rect[1]*100}%`}:{right:8,top:8+index*38}} onClick={()=>onOpenAnnotation?.(item.id,item.page)}>{item.label}</button>)}</div>)}</div>
+        focusRect={(focusPage??current)===pageNumber?focusRect:undefined}
+        annotations={annotations.filter(item=>item.page===pageNumber)} onOpenAnnotation={onOpenAnnotation}/></div>)}</div>
     </div>
     {count>0&&<div className="reader-pagination">
       <span aria-hidden="true">1</span>
@@ -337,12 +318,12 @@ export default function Reader({documentId,navigation,lookup:lookupRef,url,kind,
   </section>;
 }
 
-type ContinuousPageProps=Pick<Props,'kind'|'onSelect'|'focusRect'> & {
+type ContinuousPageProps=Pick<Props,'kind'|'onSelect'|'focusRect'|'annotations'|'onOpenAnnotation'> & {
   onCrop:(selection:ReaderSelection)=>boolean;onCropStart:()=>string;onCropState:(pending:boolean,captureId:string)=>void;feedback:{message:string;rect:number[];page:number}|null;
   current:number;zoom:number;mode:'text'|'crop';pdf:PdfDocument|null;deck:Deck|null;priority:boolean;
 };
 
-function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,onSelect,onCrop,onCropStart,onCropState,feedback,focusRect}:ContinuousPageProps){
+function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,onSelect,onCrop,onCropStart,onCropState,feedback,focusRect,annotations=[],onOpenAnnotation}:ContinuousPageProps){
   const [busy,setBusy]=useState(true),[error,setError]=useState('');
   const [ratio,setRatio]=useState(kind==='pdf'?1.414:16/9);
   const [visible,setVisible]=useState(false);
@@ -475,5 +456,6 @@ function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,onSelect,onCro
         {error&&nearby&&<div className="reader-error" role="alert">{error}</div>}
         {(highlight) && <div className="reader-highlight" style={{left:`${highlight[0]*100}%`,top:`${highlight[1]*100}%`,width:`${highlight[2]*100}%`,height:`${highlight[3]*100}%`}}/>}
         {feedback&&<div className="reader-crop-feedback" role="status" aria-live="polite" style={{left:`${Math.min(72,Math.max(4,feedback.rect[0]*100))}%`,top:`${Math.min(82,Math.max(4,(feedback.rect[1]+feedback.rect[3])*100+2))}%`}}>{feedback.message}</div>}
+        {annotations.map((annotation,index)=><button type="button" className="reader-page-annotation" key={annotation.id} title={annotation.label} style={annotation.rect?{left:`${annotation.rect[0]*100}%`,top:`${annotation.rect[1]*100}%`}:{right:8,top:8+index*38}} onClick={()=>onOpenAnnotation?.(annotation.id,annotation.page)}>{annotation.label}</button>)}
       </div>;
 }

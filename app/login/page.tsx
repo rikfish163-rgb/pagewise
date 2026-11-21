@@ -9,6 +9,7 @@ import {
   Smartphone,
 } from "lucide-react";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { chatGPTSignInPath } from "@/app/chatgpt-auth";
 import { externalLoginReady, getSiteAccount } from "@/app/site-account";
 import styles from "./login.module.css";
@@ -70,10 +71,10 @@ export default async function LoginPage({
   return (
     <div className={styles.shell}>
       <aside className={styles.sidebar}>
-        <a className={styles.brand} href="/" aria-label="页边首页">
+        <Link className={styles.brand} href="/" aria-label="页边首页">
           <span className={styles.brandMark}><BookOpen size={20} aria-hidden="true" /></span>
           <span>页边</span>
-        </a>
+        </Link>
         <nav className={styles.nav} aria-label="页边导航">
           <a className={styles.navItem} href={readerPath}>
             <BookOpen size={16} aria-hidden="true" /> 我的阅读器
@@ -86,7 +87,7 @@ export default async function LoginPage({
 
       <main className={styles.main}>
         <div className={styles.content}>
-          <h1 className="ink-heading">{account ? "我的账号" : "登录页边"}</h1>
+          <h1>{account ? "我的账号" : "登录页边"}</h1>
           <p className={styles.intro}>
             {account ? "你已登录，可以继续阅读。" : "登录或创建账号，进入你的私人阅读器。"}
           </p>
@@ -101,7 +102,7 @@ export default async function LoginPage({
                     {account.email && account.email !== account.displayName && <p>{account.email}</p>}
                   </div>
                 </div>
-                <a className={`${styles.primary} paper-action`} href={readerPath}>
+                <a className={styles.primary} href={readerPath}>
                   继续阅读 <ArrowRight size={16} aria-hidden="true" />
                 </a>
               </section>
@@ -147,7 +148,7 @@ export default async function LoginPage({
               <section className={styles.secondary} aria-labelledby="legacy-login-title">
                 <h2 id="legacy-login-title">受邀使用过页边？</h2>
                 <p>用原账号登录，继续访问已有的资料和笔记。</p>
-                <a className={ready ? styles.secondaryAction : `${styles.primary} paper-action`} href={chatGPTSignInPath(readerPath)} target="_top">
+                <a className={styles.secondaryAction} href={chatGPTSignInPath(readerPath)} target="_top">
                   使用 ChatGPT 登录 <ArrowRight size={16} aria-hidden="true" />
                 </a>
               </section>
