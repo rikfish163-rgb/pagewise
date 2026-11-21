@@ -20,7 +20,13 @@
 .workspace .document-heading>div{flex:1;gap:10px}
 .workspace .document-heading h1{flex:0 1 auto;font-weight:550}
 .document-course{min-width:0;max-width:32%;flex:0 2 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-inline-start:10px;border-inline-start:1px solid var(--line);font-size:.75rem;color:var(--muted)}
-.document-heading .file-type,.thread-strip>.text-button{flex:none;white-space:nowrap}
+.document-heading .file-type{flex:none;white-space:nowrap}
 .margin-panel[data-empty-question=true]>.conversation{display:none}
 .margin-panel[data-empty-question=true]>.citation-tools{margin-top:10px;border-top:0}
 .margin-panel[data-empty-question=true]>.composer{margin-top:4px}
+
+.workspace .thread-strip{display:grid;grid-template-columns:44px minmax(0,1fr) 30px;gap:8px;padding-inline:10px}
+.thread-add{display:grid;place-items:center;width:44px;height:32px;border-radius:5px;color:var(--accent-ink);background:var(--accent-soft)}
+.thread-add:hover{background:var(--wash)}
+.thread-add:focus-visible{outline:2px solid var(--accent-ink);outline-offset:2px}
+.workspace .thread-strip select{width:100%;min-width:0;padding-inline:2px;text-overflow:ellipsis}
