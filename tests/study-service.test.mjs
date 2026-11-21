@@ -9,9 +9,9 @@ function setup() {
   sql.exec(readFileSync(new URL('../drizzle/0000_study.sql', import.meta.url), 'utf8'));
   const db = { prepare(query) { let values=[]; return { bind(...v) { values=v; return this; }, async all() { return {results:sql.prepare(query).all(...values)}; }, async first() { return sql.prepare(query).get(...values) ?? null; }, async run() { return sql.prepare(query).run(...values); } }; } };
   const objects = new Map();
-  const bucket = { async put(k,v) { objects.set(k,v); }, async get(k) { const v=objects.get(k); return v ? { body:v, async arrayBuffer(){return v instanceof ArrayBuffer?v:v.buffer.slice(v.byteOffset,v.byteOffset+v.byteLength);} } : null; }, async delete(k) { for(const key of Array.isArray(k)?k:[k])objects.delete(key); } };
+  const bucket = { async put(k,v) { objects.set(k,v); return {etag:"local"}; }, async get(k) { const v=objects.get(k); return v ? { etag:"local", body:v, async arrayBuffer(){return v instanceof ArrayBuffer?v:v.buffer.slice(v.byteOffset,v.byteOffset+v.byteLength);} } : null; }, async delete(k) { for(const key of Array.isArray(k)?k:[k])objects.delete(key); } };
   let seen;
-  const ctx = { db, bucket, owner:'alice', key:'test-not-a-real-key', async answer(v) { seen=v; return '有依据的讲解'; } };
+  const ctx = { db, bucket, probe:async()=>false, owner:'alice', key:'test-not-a-real-key', async answer(v) { seen=v; return '有依据的讲解'; } };
   const req = async (path, method='GET', value) => {
     const init={method};
     if(value instanceof FormData) init.body=value;
@@ -137,4 +137,39 @@ test('selection images live in R2, authorized image URL serves bytes, tutor alon
  const next=(await s.req('threads','POST',{docId:d,page:1,image})).data.id;
  const nextKey=s.sql.prepare('SELECT image FROM threads WHERE id=?').get(next).image;
  await s.req(`docs/${d}`,'DELETE');assert.ok(!s.objects.has(nextKey));assert.equal(s.objects.size,0);
+});
+
+test('personal configurations cannot cross accounts or silently fall back when changed',async()=>{
+ const s=setup(),t=await s.thread(await s.doc());
+ const config={base:'https://api.example.com/v1',model:'example',protocol:'chat',key:'not-a-real-secret',vision:false};
+ const saved=await s.req('personal-api','POST',config);assert.equal(saved.status,200);assert.equal(saved.data.profile.key,undefined);
+ assert.deepEqual((await s.req('personal-api')).data,saved.data);
+ const changed=await s.req('personal-api','POST',config);assert.notEqual(changed.data.profile.revision,saved.data.profile.revision);
+ assert.equal((await s.req('threads/'+t+'/ask','POST',{question:'解释',source:'personal',revision:saved.data.profile.revision})).status,409);
+ s.ctx.owner='bob';assert.equal((await s.req('personal-api')).data.profile,null);await s.req('personal-api','DELETE');
+ s.ctx.owner='alice';assert.deepEqual((await s.req('personal-api')).data,changed.data);
+ await s.req('personal-api','DELETE');assert.equal((await s.req('personal-api')).data.profile,null);assert.equal(s.seen(),undefined);
+});
+
+test('personal ask uses saved owner configuration when site key is absent, persists answer, never uses site adapter',async(t)=>{
+ const s=setup(),id=await s.thread(await s.doc());s.ctx.key=undefined;
+ const {data:{profile}}=await s.req('personal-api','POST',{base:'https://api.openai.com/v1',model:'personal-model',protocol:'chat',key:'test-private-bearer'});
+ let calls=0;
+ t.mock.method(globalThis,'fetch',async(url,init)=>{
+  if(url.startsWith('https://cloudflare-dns.com/'))return Response.json({Status:0,Answer:[{type:1,data:'8.8.8.8'}]});
+  calls++;assert.equal(url,'https://api.openai.com/v1/chat/completions');assert.equal(init.headers.Authorization,'Bearer test-private-bearer');
+  return Response.json({choices:[{message:{content:'个人回复'},finish_reason:'stop'}]});
+ });
+ const reply=await s.req('threads/'+id+'/ask','POST',{source:'personal',revision:profile.revision,question:'解释'});
+ assert.equal(reply.data.answer,'个人回复');assert.equal(calls,1);assert.equal(s.seen(),undefined);
+ assert.equal((await s.req('state')).data.threads[0].messages.at(-1).content,'个人回复');
+});
+
+test('vision flag is probed on save and can be rechecked using own stored key',async()=>{
+ const s=setup();let success=false;
+ s.ctx.probe=async(p)=>{assert.equal(p.key,'fixture-key');return success;};
+ const {data:{profile}}=await s.req('personal-api','POST',{model:'my-vision',base:'https://api.example.com/v1',protocol:'responses',key:'fixture-key',vision:true});
+ assert.equal(profile.vision,false);
+ success=true;const result=await s.req('personal-api/vision','POST',{revision:profile.revision});assert.equal(result.data.profile.vision,true);
+ s.ctx.owner='other';assert.equal((await s.req('personal-api/vision','POST',{revision:profile.revision})).status,404);
 });

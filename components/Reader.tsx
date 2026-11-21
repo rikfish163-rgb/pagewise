@@ -63,7 +63,7 @@ export default function Reader({url,kind,page,onPage,onSelect,onDismiss,focusRec
   const gesture=useRef(0), cancelled=useRef(false);
   useEffect(()=>{
     function dismiss(e:KeyboardEvent) {
-      if(e.key!=='Escape'||e.defaultPrevented||e.isComposing||document.querySelector('[aria-modal="true"]')) return;
+      if(e.key!=='Escape'||e.defaultPrevented||e.isComposing||document.querySelector('dialog[open], [aria-modal="true"]')) return;
       gesture.current++;cancelled.current=true;start.current=null;setDrag(null);setMode('text');
       const range=window.getSelection();
       if(range?.anchorNode && surface.current?.contains(range.anchorNode)) range.removeAllRanges();

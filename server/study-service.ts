@@ -1,9 +1,11 @@
+import {probeVision} from './vision-probe.ts';
+import { askPersonal, personalModels, checkRuntimeEndpoint, profileFrom, profilePath, publicProfile, loadProfile, PersonalError, type PersonalProfile } from './personal-api.ts';
 import { resolveTutorSettings, type TutorModelDiscovery, type TutorProcessing } from '../lib/tutor-models.ts';
 import type { TutorInput, TutorAnswer } from './tutor.ts';
 import { lastAnsweredQuestion, memoryContent, retrieveMemories } from './memory-retrieval.ts';
 
 type Message = { role: string; content: string; processing?:TutorProcessing };
-type Context = { db:D1Database|undefined; bucket:R2Bucket|undefined; owner:string; key?:string; answer:(input:TutorInput)=>Promise<string|TutorAnswer>; models?:(key:string)=>Promise<TutorModelDiscovery> };
+type Context = { probe?:typeof probeVision; db:D1Database|undefined; bucket:R2Bucket|undefined; owner:string; key?:string; answer:(input:TutorInput)=>Promise<string|TutorAnswer>; models?:(key:string)=>Promise<TutorModelDiscovery> };
 type Doc = {id:string; owner:string; name:string; kind:string; course:string; object_key:string};
 type Thread = {id:string; owner:string; doc_id:string; page:number; selection_text:string|null; image:string|null; rect:string|null; messages:string; refs:string};
 const json=(data:unknown,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
@@ -61,6 +63,22 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
       const body=await boundedBody(request,path.join('/')==='docs'?MAX_FILE+128*1024:3_100_000);
       if(!body)return json({error:'请求过大，请缩小文件或选区。'},413);
       request=new Request(request.url,{method:request.method,headers:request.headers,body:body as BodyInit});
+    }
+    if(path.join('/')==='personal-api/vision'&&request.method==='POST'){
+      const object=await bucket.get(profilePath(owner));if(!object)return json({error:'尚未配置自带 API。'},404);
+      const p=JSON.parse(new TextDecoder().decode(await object.arrayBuffer())) as PersonalProfile;
+      const v=await request.json() as {revision?:string};if(v.revision!==p.revision)return json({error:'配置已更新，请重新打开模型来源。'},409);
+      checkRuntimeEndpoint(p,request.url);p.vision=await (ctx.probe??probeVision)(p);
+      const result=await bucket.put(profilePath(owner),new TextEncoder().encode(JSON.stringify(p)),{onlyIf:{etagMatches:object.etag}});
+      if(!result)return json({error:'配置已更新，请重新打开模型来源。'},409);return json({profile:publicProfile(p)});
+    }
+    if(path.join('/')==='personal-api/models'&&request.method==='POST'){
+      const p=profileFrom({...await request.json() as object,model:'list'});checkRuntimeEndpoint(p,request.url);return json({models:await personalModels(p)});
+    }
+    if(path.join('/')==='personal-api'){
+      if(request.method==='GET'){const p=await loadProfile(bucket,owner);return json({profile:p?publicProfile(p):null});}
+      if(request.method==='DELETE'){await bucket.delete(profilePath(owner));return json({profile:null});}
+      if(request.method==='POST'){const p=profileFrom(await request.json());checkRuntimeEndpoint(p,request.url);p.vision=await (ctx.probe??probeVision)(p);await bucket.put(profilePath(owner),new TextEncoder().encode(JSON.stringify(p)));return json({profile:publicProfile(p)});}
     }
     if(path.join('/')==='state'&&request.method==='GET') {
       const docs=await db.prepare('SELECT id,name,kind,course FROM documents WHERE owner=? ORDER BY created').bind(owner).all<Pick<Doc,'id'|'name'|'kind'|'course'>>();
@@ -139,16 +157,19 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
         await db.prepare('DELETE FROM threads WHERE id=? AND owner=?').bind(thread.id,owner).run();return json({ok:true});
       }
       if(path.length===3&&path[2]==='ask'&&request.method==='POST') {
-        const v=await request.json() as {question?:unknown; model?:unknown; reasoningEffort?:unknown; speed?:unknown};const question=typeof v.question==='string'?v.question.trim():'';
+        const v=await request.json() as {source?:unknown; revision?:unknown; question?:unknown; model?:unknown; reasoningEffort?:unknown; speed?:unknown};const question=typeof v.question==='string'?v.question.trim():'';
         if(!question||question.length>4000)return json({error:'问题不能为空，且不超过 4000 字。'},400);
+        let personal:PersonalProfile|null=null;
+        if(v.source!==undefined&&v.source!=='personal')return json({error:'模型来源无效。'},400);
+        if(v.source==='personal'){personal=await loadProfile(bucket,owner);if(!personal||personal.revision!==v.revision)return json({error:'自带 API 配置已变更，请重新打开模型来源。'},409);checkRuntimeEndpoint(personal,request.url);if(thread.image&&!personal.vision)return json({error:'自带模型未启用图片输入。'},400);}
         let settings;
-        try { settings=resolveTutorSettings(v); }
+        try { settings=personal?{}:resolveTutorSettings(v); }
         catch(error) { return json({error:(error as Error).message},400); }
         const history:Message[]=JSON.parse(thread.messages);const updated=[...history,{role:'user',content:question}];
         const pending=JSON.stringify(updated);
         const saved=await db.prepare('UPDATE threads SET messages=? WHERE id=? AND owner=? AND messages=?').bind(pending,thread.id,owner,thread.messages).run();
         if((saved.meta?.changes??(saved as unknown as {changes:number}).changes)===0)return json({error:'线程刚刚更新，请刷新后重新提问。'},409);
-        if(!ctx.key)return json({error:'问题已保存。管理员尚未配置 OpenAI API 密钥，请稍后重试。'},503);
+        if(!personal&&!ctx.key)return json({error:'问题已保存。管理员尚未配置 OpenAI API 密钥，请稍后重试。'},503);
         const doc=await getDoc(thread.doc_id);if(!doc)return json({error:'资料已删除。'},404);
         const candidates=await db.prepare('SELECT t.* FROM threads t JOIN documents d ON d.id=t.doc_id WHERE t.owner=? AND d.owner=? AND d.course=? AND t.id<>? ORDER BY t.created DESC LIMIT 100').bind(owner,owner,doc.course,thread.id).all<Thread>();
         const relevant=retrieveMemories({selection:thread.selection_text,question},candidates.results);
@@ -160,12 +181,14 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
             if(!object)return json({error:'问题已保存，但图片选区不可用，请重新框选。'},404);
             image=imageDataUri(thread.image,await object.arrayBuffer());
           }
-          const result=await ctx.answer({text:thread.selection_text??undefined,image,question,history:history.slice(-20),memories,key:ctx.key,...settings});
+          const input={text:thread.selection_text??undefined,image,question,history:history.slice(-20),memories};
+          const result=personal?await askPersonal(personal,input):await ctx.answer({...input,key:ctx.key!,...settings});
           const {answer,processing}=typeof result==='string'?{answer:result,processing:undefined}:result;
           updated.push({role:'assistant',content:answer,...(processing?{processing}:{})});const finished=await db.prepare('UPDATE threads SET messages=?,refs=? WHERE id=? AND owner=? AND messages=?').bind(JSON.stringify(updated),JSON.stringify(refs),thread.id,owner,pending).run();
           if((finished.meta?.changes??(finished as unknown as {changes:number}).changes)===0)return json({error:'线程在回答期间发生变更，问题仍已保存，请刷新后重试。'},409);
           return json({answer,refs,...(processing?{processing}:{})});
         }catch(error){
+          if(personal)return json({error:'问题已保存。'+(error instanceof PersonalError?error.message:'自带 API 连接失败，请检查地址、接口格式或稍后重试。')},502);
           const status=error instanceof Error?error.message.match(/^OpenAI 未完成讲解（(\d{3})）/)?.[1]:undefined;
           const message=status==='401'||status==='403'?'问题已保存。请管理员检查 OpenAI 密钥及模型权限。':status==='429'?'问题已保存。API 配额或速率受限，请检查余额或稍后重试。':'问题已保存，但 AI 暂时无法回答。请稍后重试。';
           return json({error:message},502);
@@ -174,6 +197,7 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
     }
     return json({error:'找不到这个操作。'},404);
   } catch(error) {
+    if(error instanceof PersonalError)return json({error:error.message},400);
     if(error instanceof SyntaxError||error instanceof TypeError)return json({error:'请求内容无效。'},400);
     return json({error:'资料服务暂时不可用，请稍后重试。'},503);
   }
