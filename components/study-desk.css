@@ -23,6 +23,17 @@
 .document-heading .file-type{flex:none;white-space:nowrap}
 .margin-panel[data-empty-question=true]>.conversation{display:none}
 .margin-panel[data-empty-question=true]>.citation-tools{margin-top:10px;border-top:0}
+.conversation:has(.start-discussion) .selected-passage{display:none}
+.screenshot-attachments{display:flex;gap:8px;width:100%;overflow-x:auto;padding:5px 2px 9px;scrollbar-width:thin}
+.screenshot-attachments figure{position:relative;flex:0 0 88px;display:grid;grid-template-rows:64px auto;gap:4px;margin:0;padding:4px;border:1px solid var(--line);border-radius:7px;background:var(--paper)}
+.screenshot-attachments img{width:100%;height:64px;object-fit:contain;background:#fff;border-radius:4px}
+.screenshot-attachments figcaption{overflow:hidden;color:var(--muted);font-size:11px;text-align:center;text-overflow:ellipsis;white-space:nowrap}
+.reader-draft-entry{min-height:34px;padding:5px 10px;border:1px solid var(--line);border-radius:7px;background:var(--accent-soft);color:var(--accent-ink);font-size:.8rem}
+.workspace .reader-column>.reader-hint:has(.reader-draft-entry){display:flex;align-items:center;gap:8px;min-height:36px;padding:2px 8px}
+.workspace .reader-draft-entry:hover,.workspace .reader-draft-entry:focus-visible{background:var(--accent);color:var(--ink)}
+.reader-crop-feedback{position:absolute;z-index:12;max-width:min(280px,80%);padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);font-size:12px;box-shadow:0 5px 18px #201b1620;pointer-events:none;animation:selection-arrive 130ms ease-out}
+@media(max-width:650px){.screenshot-attachments figure{flex-basis:76px;grid-template-rows:54px auto}.screenshot-attachments img{height:54px}.workspace .reader-column>.reader-hint:has(.reader-draft-entry){justify-content:space-between}}
+@media(prefers-reduced-motion:reduce){.reader-crop-feedback{animation:none}}
 .margin-panel[data-empty-question=true]>.composer{margin-top:4px}
 
 .workspace .thread-strip{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;gap:8px;padding-inline:10px}

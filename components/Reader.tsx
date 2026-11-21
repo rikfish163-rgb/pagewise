@@ -9,9 +9,9 @@ import './reader.css';
 import './reader-redesign.css';
 import {readProgress,recentReader,saveProgress,type ReadingProgress} from './reading-progress';
 
-export type ReaderSelection = { page: number; text?: string; image?: string; rect?: number[] };
+export type ReaderSelection = { page: number; text?: string; image?: string; rect?: number[]; captureId?:string };
 export type ReaderAnnotation = {id:string;page:number;label:string;rect?:number[]};
-export type Props = { documentId:string; navigation:{resume:boolean;revision:number}; lookup: React.RefObject<import('./study-context').PageReader|null>; url: string; kind: 'pdf'|'pptx'; page: number; onPage: (page:number)=>void; onSelect: (s:ReaderSelection,action?:'ask'|'add'|'save')=>void; onDismiss:()=>void; focusRect?: number[]; focusPage?: number; annotations?:ReaderAnnotation[]; onOpenAnnotation?:(id:string,page:number)=>void };
+export type Props = { documentId:string; navigation:{resume:boolean;revision:number}; lookup: React.RefObject<import('./study-context').PageReader|null>; url: string; kind: 'pdf'|'pptx'; page: number; onPage: (page:number)=>void; onSelect: (s:ReaderSelection,action?:'ask'|'add'|'save')=>void; onCrop:(s:ReaderSelection)=>boolean; onCropStart:()=>string; onCropState:(pending:boolean,captureId:string)=>void; onDismiss:()=>void; focusRect?: number[]; focusPage?: number; annotations?:ReaderAnnotation[]; onOpenAnnotation?:(id:string,page:number)=>void };
 type PdfDocument = import('pdfjs-dist').PDFDocumentProxy;
 type Deck = { pres: Awaited<ReturnType<typeof import('@office-kit/pptx').loadPresentation>>; slides: ReturnType<typeof import('@office-kit/pptx').getSlides> };
 
@@ -55,7 +55,7 @@ function addSlideTextLayer(layer: HTMLDivElement) {
   });
 }
 
-export default function Reader({documentId,navigation,lookup:lookupRef,url,kind,page,onPage,onSelect,onDismiss,focusRect,focusPage,annotations=[],onOpenAnnotation}: Props) {
+export default function Reader({documentId,navigation,lookup:lookupRef,url,kind,page,onPage,onSelect,onCrop,onCropStart,onCropState,onDismiss,focusRect,focusPage,annotations=[],onOpenAnnotation}: Props) {
   const [pdf, setPdf] = useState<PdfDocument|null>(null);
   const [deck, setDeck] = useState<Deck|null>(null);
   const [count,setCount] = useState(0), [busy,setBusy] = useState(true), [error,setError] = useState('');
@@ -63,6 +63,9 @@ export default function Reader({documentId,navigation,lookup:lookupRef,url,kind,
   const [layout,setLayout]=useState<'continuous'|'single'>(kind==='pptx'?'single':'continuous');
   const [selectionAction,setSelectionAction]=useState<ReaderSelection|null>(null);
   const queueSelection=(selection:ReaderSelection)=>setSelectionAction(selection);
+  const [cropFeedback,setCropFeedback]=useState<{message:string;rect:number[];page:number}|null>(null);
+  const feedbackTimer=useRef<number|null>(null);
+  useEffect(()=>()=>{if(feedbackTimer.current!==null)window.clearTimeout(feedbackTimer.current);},[]);
   const [revision,setRevision] = useState(0);
   const scroll=useRef<HTMLDivElement>(null);
   const stack=useRef<HTMLDivElement>(null);
@@ -185,6 +188,7 @@ export default function Reader({documentId,navigation,lookup:lookupRef,url,kind,
       if(e.key!=='Escape'||e.defaultPrevented||e.isComposing||document.querySelector('dialog[open], [aria-modal="true"]')) return;
       if(e.target instanceof Element && e.target.closest('#discussion-panel,.reader-view-menu,.reader-view-trigger'))return;
       setSelectionAction(null);
+      if(mode==='crop') {setMode('text');return;}
       setMode('text');
       const range=window.getSelection();
       if(range?.anchorNode && scroll.current?.contains(range.anchorNode)) range.removeAllRanges();
@@ -192,7 +196,7 @@ export default function Reader({documentId,navigation,lookup:lookupRef,url,kind,
     }
     document.addEventListener('keydown',dismiss);
     return ()=>document.removeEventListener('keydown',dismiss);
-  },[onDismiss]);
+  },[mode,onDismiss]);
 
   useEffect(()=>{
     if(!count||error)return;
@@ -289,7 +293,7 @@ export default function Reader({documentId,navigation,lookup:lookupRef,url,kind,
           goToPage(number);
           const list=event.currentTarget.closest('details');
           if(list){list.open=false;list.querySelector('summary')?.focus();}
-        }}><span>第 {number} 页</span><div className="reader-thumbnail"><ContinuousPage current={number} pdf={pdf} deck={deck} kind={kind} zoom={1} mode="text" onSelect={()=>{}} priority focusRect={undefined}/></div></button>)}</div></details>
+        }}><span>第 {number} 页</span><div className="reader-thumbnail"><ContinuousPage current={number} pdf={pdf} deck={deck} kind={kind} zoom={1} mode="text" onSelect={()=>{}} onCrop={()=>false} onCropStart={()=>''} onCropState={()=>{}} feedback={null} priority focusRect={undefined}/></div></button>)}</div></details>
       <div className="reader-tool-end">
         <button aria-label="选文字" title="选文字" aria-pressed={mode==='text'} onClick={()=>setMode('text')}><TextSelect size={16}/><span>选文字</span></button>
         <button aria-label="框选图片" title="框选图片" aria-pressed={mode==='crop'} onClick={()=>setMode('crop')}><Scan size={16}/><span>框选图片</span></button>
@@ -314,7 +318,13 @@ export default function Reader({documentId,navigation,lookup:lookupRef,url,kind,
       onKeyDown={event=>{if(['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(event.key))stopRestoring();}}>
       {!count&&busy && <div role="status" className="reader-loading">正在解析文档…</div>}
       <div ref={stack} className="reader-page-stack">{visiblePages.map(pageNumber=><div className="reader-annotated-page" key={pageNumber}><ContinuousPage current={pageNumber} pdf={pdf} deck={deck}
-        kind={kind} zoom={zoom} mode={mode} onSelect={queueSelection}
+        kind={kind} zoom={zoom} mode={mode} onSelect={queueSelection} onCrop={selection=>{
+          const added=onCrop(selection);
+          setCropFeedback({message:added?`已加入问题草稿 · 第 ${selection.page} 页`:'引用已满，请在提问框删除后再添加',rect:selection.rect??[],page:selection.page});
+          if(feedbackTimer.current!==null)window.clearTimeout(feedbackTimer.current);
+          feedbackTimer.current=window.setTimeout(()=>setCropFeedback(null),2400);
+          return added;
+        }} onCropStart={onCropStart} onCropState={onCropState} feedback={cropFeedback?.page===pageNumber?cropFeedback:null}
         priority={Math.abs(pageNumber-current)<=1}
         focusRect={(focusPage??current)===pageNumber?focusRect:undefined}/>{annotations.filter(item=>item.page===pageNumber).map((item,index)=><button type="button" className="reader-page-annotation" key={item.id} title={item.label} style={item.rect?{left:`${item.rect[0]*100}%`,top:`${item.rect[1]*100}%`}:{right:8,top:8+index*38}} onClick={()=>onOpenAnnotation?.(item.id,item.page)}>{item.label}</button>)}</div>)}</div>
     </div>
@@ -328,10 +338,11 @@ export default function Reader({documentId,navigation,lookup:lookupRef,url,kind,
 }
 
 type ContinuousPageProps=Pick<Props,'kind'|'onSelect'|'focusRect'> & {
+  onCrop:(selection:ReaderSelection)=>boolean;onCropStart:()=>string;onCropState:(pending:boolean,captureId:string)=>void;feedback:{message:string;rect:number[];page:number}|null;
   current:number;zoom:number;mode:'text'|'crop';pdf:PdfDocument|null;deck:Deck|null;priority:boolean;
 };
 
-function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,onSelect,focusRect}:ContinuousPageProps){
+function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,onSelect,onCrop,onCropStart,onCropState,feedback,focusRect}:ContinuousPageProps){
   const [busy,setBusy]=useState(true),[error,setError]=useState('');
   const [ratio,setRatio]=useState(kind==='pdf'?1.414:16/9);
   const [visible,setVisible]=useState(false);
@@ -339,6 +350,7 @@ function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,onSelect,focus
   const [drag,setDrag]=useState<Rect|null>(null);
   const surface=useRef<HTMLDivElement>(null),canvas=useRef<HTMLCanvasElement>(null),text=useRef<HTMLDivElement>(null);
   const start=useRef<number[]|null>(null),svg=useRef(''),rendered=useRef(0);
+  const cropId=useRef<string|null>(null);
   const gesture=useRef(0),cancelled=useRef(false);
   useEffect(()=>{
     const element=surface.current;
@@ -351,7 +363,20 @@ function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,onSelect,focus
   useEffect(()=>{
     if(mode==='crop')return;
     gesture.current++;cancelled.current=true;start.current=null;
-  },[mode]);
+    if(cropId.current){onCropState(false,cropId.current);cropId.current=null;}
+  },[mode,onCropState]);
+  useEffect(()=>{
+    function cancelGesture(event:KeyboardEvent){
+      if(event.key!=='Escape'||!start.current)return;
+      start.current=null;setDrag(null);
+      if(cropId.current){onCropState(false,cropId.current);cropId.current=null;}
+    }
+    document.addEventListener('keydown',cancelGesture);
+    return ()=>{
+      document.removeEventListener('keydown',cancelGesture);
+      if(cropId.current){onCropState(false,cropId.current);cropId.current=null;}
+    };
+  },[onCropState]);
   useEffect(()=> {
     if(!nearby||!surface.current) return;
     const resize = new ResizeObserver(()=> {
@@ -409,7 +434,7 @@ function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,onSelect,focus
     return ()=>{stopped=true;task?.cancel();};
   },[pdf,deck,current,nearby]);
 
-  async function crop(rect:Rect) {
+  async function crop(rect:Rect,captureId:string) {
     const token=gesture.current;
     try {
       if(rendered.current!==current) return;
@@ -420,20 +445,23 @@ function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,onSelect,focus
         try { image.src=object;await image.decode(); } finally { URL.revokeObjectURL(object); }
         width=image.naturalWidth;height=image.naturalHeight;source=image;
       }
-      const [x,y,w,h]=pixelRect(rect,width,height), output=document.createElement('canvas');
+      const [x,y,w,h]=pixelRect(rect,width,height);
+      if(w<12||h<12){setError('选区太小，请重新框选更大的区域。');return;}
+      const output=document.createElement('canvas');
       output.width=w;output.height=h;output.getContext('2d')!.drawImage(source,x,y,w,h,0,0,w,h);
-      if(token===gesture.current) onSelect({page:selectedPage,image:output.toDataURL('image/png'),rect});
+      if(token===gesture.current) onCrop({page:selectedPage,image:output.toDataURL('image/png'),rect,captureId});
     } catch {setError('选区图片生成失败，请重新框选或将文档导出为 PDF 后重试。');}
+    finally {onCropState(false,captureId);}
   }
 
   const highlight=(mode==='crop'?drag:null)??focusRect;
   return <div ref={surface} data-page={current} className={`reader-page ${kind==='pdf'?'reader-pdf':'reader-pptx'} ${mode==='crop'?'reader-cropping':''}`} style={{width:`${zoom*100}%`,aspectRatio:ratio}}
-        onPointerDown={e=>{cancelled.current=false;gesture.current++;if(mode==='crop' && nearby && !busy){start.current=[e.clientX,e.clientY];e.currentTarget.setPointerCapture(e.pointerId);e.preventDefault();}}}
+        onPointerDown={e=>{cancelled.current=false;gesture.current++;if(mode==='crop' && nearby && !busy){cropId.current=onCropStart();onCropState(true,cropId.current);start.current=[e.clientX,e.clientY];e.currentTarget.setPointerCapture(e.pointerId);e.preventDefault();}}}
         onPointerMove={e=>{if(start.current) setDrag(normalizedRect(start.current,[e.clientX,e.clientY],e.currentTarget.getBoundingClientRect()));}}
-        onPointerCancel={()=>{start.current=null;setDrag(null);}}
+        onPointerCancel={()=>{if(cropId.current)onCropState(false,cropId.current);cropId.current=null;start.current=null;setDrag(null);}}
         onPointerUp={e=>{
           if(cancelled.current){window.getSelection()?.removeAllRanges();return;}
-          if(start.current) {const rect=normalizedRect(start.current,[e.clientX,e.clientY],e.currentTarget.getBoundingClientRect());start.current=null;setDrag(null);if(rect) void crop(rect);return;}
+          if(start.current) {const rect=normalizedRect(start.current,[e.clientX,e.clientY],e.currentTarget.getBoundingClientRect());const captureId=cropId.current;start.current=null;cropId.current=null;setDrag(null);if(rect&&captureId) void crop(rect,captureId);else if(captureId)onCropState(false,captureId);return;}
           if(mode!=='text'||busy||!nearby)return;
           const selected=window.getSelection();if(!selected?.rangeCount || selected.isCollapsed)return;
           const range=selected.getRangeAt(0);if(!surface.current?.contains(range.commonAncestorContainer))return;
@@ -446,5 +474,6 @@ function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,onSelect,focus
         </>}
         {error&&nearby&&<div className="reader-error" role="alert">{error}</div>}
         {(highlight) && <div className="reader-highlight" style={{left:`${highlight[0]*100}%`,top:`${highlight[1]*100}%`,width:`${highlight[2]*100}%`,height:`${highlight[3]*100}%`}}/>}
+        {feedback&&<div className="reader-crop-feedback" role="status" aria-live="polite" style={{left:`${Math.min(72,Math.max(4,feedback.rect[0]*100))}%`,top:`${Math.min(82,Math.max(4,(feedback.rect[1]+feedback.rect[3])*100+2))}%`}}>{feedback.message}</div>}
       </div>;
 }
