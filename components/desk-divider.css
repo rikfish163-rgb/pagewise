@@ -6,3 +6,6 @@
 .desk-divider:hover::after,.desk-divider:focus-visible::after,.desk[data-resizing] .desk-divider::after{background:var(--accent-ink)}
 .desk[data-resizing]{user-select:none;cursor:col-resize}
 @media(max-width:650px){.desk-divider{display:none}}
+
+.shelf-divider{right:auto;left:calc(var(--shelf) - 6px)}
+@media(max-width:950px){.shelf-divider{display:none}}
