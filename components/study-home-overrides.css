@@ -100,7 +100,12 @@
   border-radius: 9px 9px 0 0;
 }
 
-.sh-material-row:last-child { border-radius: 0 0 9px 9px; }
+.study-home .sh-material-row:last-child {
+  border-bottom: 1px solid var(--line);
+  border-end-start-radius: 9px;
+  border-end-end-radius: 9px;
+}
+.study-home .sh-material-row:last-child .sh-document { border-bottom: 0; }
 .study-home .sh-material-row:hover, .study-home .sh-material-row:focus-within { background: var(--wash); }
 .study-home .sh-document { background: transparent; }
 .study-home .sh-file { color: var(--accent-ink); }
