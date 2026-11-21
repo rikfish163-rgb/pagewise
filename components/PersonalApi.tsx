@@ -159,7 +159,7 @@ export default function PersonalApi({ active, onChange, connection, gatewayActiv
     catch (reason) { if (!abort.signal.aborted) setError(reason instanceof Error ? reason.message : '配置暂时无法读取。'); }
     finally { if (!abort.signal.aborted) setLoading(false); }
   }
-  return <><button className="source-trigger" type="button" onClick={() => void open()}>模型来源</button><dialog ref={dialog} className="personal-dialog" aria-labelledby="personal-title" onCancel={event => { if (busy) event.preventDefault(); }} onClose={() => { setOpened(false); setSaved(null); loadingRequest.current?.abort(); }}>
+  return <><button className="import-button source-trigger" type="button" onClick={() => void open()}>模型来源</button><dialog ref={dialog} className="personal-dialog" aria-labelledby="personal-title" onCancel={event => { if (busy) event.preventDefault(); }} onClose={() => { setOpened(false); setSaved(null); loadingRequest.current?.abort(); }}>
     <header className="personal-header"><div><h2 id="personal-title">模型来源</h2><p>为你的学习空间连接模型</p></div><button type="button" className="personal-close" aria-label="关闭模型来源" disabled={busy} onClick={close}>×</button></header>
     <div className="personal-tabs" role="tablist" aria-label="模型来源" onKeyDown={event => {
       if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
