@@ -5,9 +5,10 @@ import { ChevronLeft, ChevronRight, Scan, TextSelect, ZoomIn, ZoomOut } from 'lu
 import { normalizedRect, pixelRect, pageWithin, type Rect } from './reader-geometry';
 import 'pdfjs-dist/web/pdf_viewer.css';
 import './reader.css';
+import {readProgress,recentReader,saveProgress,type ReadingProgress} from './reading-progress';
 
 export type ReaderSelection = { page: number; text?: string; image?: string; rect?: number[] };
-type Props = { lookup: React.RefObject<import('./study-context').PageReader|null>; url: string; kind: 'pdf'|'pptx'; page: number; onPage: (page:number)=>void; onSelect: (s:ReaderSelection)=>void; onDismiss:()=>void; focusRect?: number[]; focusPage?: number };
+type Props = { documentId:string; navigation:{resume:boolean;revision:number}; lookup: React.RefObject<import('./study-context').PageReader|null>; url: string; kind: 'pdf'|'pptx'; page: number; onPage: (page:number)=>void; onSelect: (s:ReaderSelection)=>void; onDismiss:()=>void; focusRect?: number[]; focusPage?: number };
 type PdfDocument = import('pdfjs-dist').PDFDocumentProxy;
 type Deck = { pres: Awaited<ReturnType<typeof import('@office-kit/pptx').loadPresentation>>; slides: ReturnType<typeof import('@office-kit/pptx').getSlides> };
 
@@ -51,49 +52,123 @@ function addSlideTextLayer(layer: HTMLDivElement) {
   });
 }
 
-export default function Reader({lookup,url,kind,page,onPage,onSelect,onDismiss,focusRect,focusPage}: Props) {
+export default function Reader({documentId,navigation,lookup,url,kind,page,onPage,onSelect,onDismiss,focusRect,focusPage}: Props) {
   const [pdf, setPdf] = useState<PdfDocument|null>(null);
   const [deck, setDeck] = useState<Deck|null>(null);
   const [count,setCount] = useState(0), [busy,setBusy] = useState(true), [error,setError] = useState('');
   const [zoom,setZoom] = useState(1), [mode,setMode] = useState<'text'|'crop'>('text');
   const [revision,setRevision] = useState(0);
-  const scroll = useRef<HTMLDivElement>(null);
+  const scroll=useRef<HTMLDivElement>(null);
+  const stack=useRef<HTMLDivElement>(null);
   const current=pageWithin(page,count);
   const reported=useRef(0);
+  const navigationSeen=useRef(-1);
+  const restoring=useRef<ReadingProgress|null>(null);
+  const observer=useRef<ResizeObserver|null>(null);
   const programmaticScroll=useRef<number|null>(null);
   const scrollFrame=useRef(0);
 
+  function stopRestoring(){
+    restoring.current=null;
+    observer.current?.disconnect();
+    observer.current=null;
+  }
+
+  function jump(reader:HTMLDivElement,pages:HTMLDivElement,targetPage:number,fraction=0){
+    const anchor=pages.children[targetPage-1] as HTMLElement|undefined;
+    const first=pages.children[0] as HTMLElement|undefined;
+    if(!first||!anchor)return;
+    const next=pages.children[targetPage] as HTMLElement|undefined;
+    const span=next?next.offsetTop-anchor.offsetTop:anchor.offsetHeight;
+    reader.scrollTop=anchor.offsetTop-first.offsetTop+fraction*span;
+    programmaticScroll.current=reader.scrollTop;
+  }
+
+  function saveLocation(reader:HTMLDivElement,pages:HTMLDivElement,visiblePage:number){
+    const first=(pages.children[0] as HTMLElement).offsetTop;
+    let low=0,high=pages.children.length-1;
+    while(low<high){
+      const mid=Math.ceil((low+high)/2);
+      if((pages.children[mid] as HTMLElement).offsetTop-first<=reader.scrollTop)low=mid;
+      else high=mid-1;
+    }
+    const anchor=pages.children[low] as HTMLElement;
+    const next=pages.children[low+1] as HTMLElement|undefined;
+    const span=next?next.offsetTop-anchor.offsetTop:anchor.offsetHeight;
+    const offset=reader.scrollTop-(anchor.offsetTop-first);
+    saveProgress(documentId,{page:visiblePage,anchorPage:low+1,fraction:Math.max(0,Math.min(1,offset/Math.max(1,span)))});
+  }
+
+  function readScroll(){
+    const reader=scroll.current,pages=stack.current;
+    if(!reader||!pages||!count||pages.children.length!==count||restoring.current||reader.scrollTop===programmaticScroll.current)return;
+    programmaticScroll.current=null;
+    const line=reader.getBoundingClientRect().top+Math.min(72,reader.clientHeight*.2);
+    let first=0,last=count-1;
+    while(first<last){
+      const middle=(first+last)>>>1;
+      if(pages.children[middle].getBoundingClientRect().bottom<=line)first=middle+1;
+      else last=middle;
+    }
+    const atEnd=reader.scrollHeight>reader.clientHeight&&reader.scrollTop+reader.clientHeight>=reader.scrollHeight-2;
+    const selected=atEnd?count:first+1;
+    saveLocation(reader,pages,selected);
+    if(selected!==current){reported.current=selected;onPage(selected);}
+  }
+
   function syncScroll(){
     if(scrollFrame.current)return;
-    scrollFrame.current=requestAnimationFrame(()=>{
-      scrollFrame.current=0;
-      const reader=scroll.current;
-      if(!reader||!count||reader.children.length!==count||reader.scrollTop===programmaticScroll.current)return;
-      programmaticScroll.current=null;
-      const line=reader.getBoundingClientRect().top+Math.min(72,reader.clientHeight*.2);
-      // Page shells are ordered vertically. Locate the first whose bottom passes the reading line.
-      let first=0,last=count-1;
-      while(first<last){
-        const middle=(first+last)>>>1;
-        if(reader.children[middle].getBoundingClientRect().bottom<=line)first=middle+1;
-        else last=middle;
-      }
-      const atEnd=reader.scrollHeight>reader.clientHeight&&reader.scrollTop+reader.clientHeight>=reader.scrollHeight-2;
-      const selected=atEnd?count:first+1;
-      if(selected!==current){reported.current=selected;onPage(selected);}
-    });
+    scrollFrame.current=requestAnimationFrame(()=>{scrollFrame.current=0;readScroll();});
   }
-  useEffect(()=>()=>cancelAnimationFrame(scrollFrame.current),[]);
+
+  function goToPage(next:number){
+    stopRestoring();
+    const reader=scroll.current,pages=stack.current;
+    if(reader&&pages){
+      jump(reader,pages,next);
+      saveLocation(reader,pages,next);
+    }
+    reported.current=next;
+    onPage(next);
+  }
 
   useLayoutEffect(()=>{
-    const reader=scroll.current;
-    if(!reader||!count||reported.current===current)return;
-    const target=reader.children[current-1] as HTMLElement|undefined;
-    if(!target)return;
-    reader.scrollTop=target.offsetTop-(reader.children[0] as HTMLElement).offsetTop;
-    programmaticScroll.current=reader.scrollTop;
+    recentReader(documentId);
+    return ()=>{cancelAnimationFrame(scrollFrame.current);stopRestoring();};
+  },[documentId]);
+
+  useLayoutEffect(()=>{
+    const reader=scroll.current,pages=stack.current;
+    if(!reader||!pages||!count)return;
+    const explicit=navigationSeen.current!==navigation.revision;
+    if(!explicit&&reported.current===current)return;
+    navigationSeen.current=navigation.revision;
+    stopRestoring();
+    const position=explicit&&navigation.resume?readProgress(documentId):null;
     reported.current=current;
-  },[count,current]);
+    if(position){
+      restoring.current=position;
+      const restore=()=>{
+        const saved=restoring.current;
+        if(saved)jump(reader,pages,pageWithin(saved.anchorPage,count),saved.fraction);
+      };
+      restore();
+      // The page shells resize when PDF canvases and slides acquire their actual dimensions.
+      observer.current=new ResizeObserver(restore);
+      observer.current.observe(pages);
+      const anchor=pages.children[pageWithin(position.anchorPage,count)-1];
+      if(anchor)observer.current.observe(anchor);
+    }else{
+      jump(reader,pages,current);
+      saveLocation(reader,pages,current);
+    }
+  },[count,current,documentId,navigation.revision,navigation.resume]);
+
+  useEffect(()=>{
+    function flush(){if(scrollFrame.current){cancelAnimationFrame(scrollFrame.current);scrollFrame.current=0;readScroll();}}
+    window.addEventListener('pagehide',flush);
+    return ()=>window.removeEventListener('pagehide',flush);
+  });
 
   useEffect(()=>{
     function dismiss(e:KeyboardEvent) {
@@ -118,11 +193,11 @@ export default function Reader({lookup,url,kind,page,onPage,onSelect,onDismiss,f
       const next=pageWithin(current+(event.key==='ArrowLeft'?-1:1),count);
       if(next===current)return;
       event.preventDefault();
-      onPage(next);
+      goToPage(next);
     }
     document.addEventListener('keydown',turnPage);
     return ()=>document.removeEventListener('keydown',turnPage);
-  },[count,current,error,onPage]);
+  });
 
   useEffect(() => {
     let stopped = false; const abort = new AbortController(); let document: PdfDocument|undefined;
@@ -168,35 +243,36 @@ export default function Reader({lookup,url,kind,page,onPage,onSelect,onDismiss,f
 
   return <section className="document-reader" aria-label="文档阅读器">
     <div className="reader-toolbar">
-      <div><button aria-label="上一页" disabled={current<=1 || !count} onClick={()=>onPage(current-1)}><ChevronLeft size={17}/></button>
+      <div><button aria-label="上一页" disabled={current<=1 || !count} onClick={()=>goToPage(current-1)}><ChevronLeft size={17}/></button>
       <form className="reader-jump" onSubmit={e=>{
         e.preventDefault();const input=e.currentTarget.elements.namedItem('page') as HTMLInputElement;
         const raw=input.value.trim();
         if(!count||!/^\d+$/.test(raw)){input.value=String(current);return;}
         const target=pageWithin(Number(raw),count);
-        input.value=String(target);if(target!==current)onPage(target);
+        input.value=String(target);goToPage(target);
       }}>
         <label>第 <input key={current} name="page" aria-label="目标页码" inputMode="numeric" pattern="[0-9]*" maxLength={9} defaultValue={current} disabled={!count} onFocus={e=>e.currentTarget.select()}/></label>
         <span>/ {count || '—'} 页</span>
         <button type="submit" disabled={!count}>跳转</button>
       </form>
-      <button aria-label="下一页" disabled={current>=count} onClick={()=>onPage(current+1)}><ChevronRight size={17}/></button></div>
+      <button aria-label="下一页" disabled={current>=count} onClick={()=>goToPage(current+1)}><ChevronRight size={17}/></button></div>
       <div><button aria-pressed={mode==='text'} onClick={()=>setMode('text')}><TextSelect size={16}/>选文字</button>
       <button aria-pressed={mode==='crop'} onClick={()=>setMode('crop')}><Scan size={16}/>框选图片</button>
       <button aria-label="缩小" disabled={zoom<=0.75} onClick={()=>setZoom(z=>Math.max(.75,z-.25))}><ZoomOut size={17}/></button>
       <button aria-label="放大" disabled={zoom>=2} onClick={()=>setZoom(z=>Math.min(2,z+.25))}><ZoomIn size={17}/></button></div>
     </div>
     {error && <div className="reader-error" role="alert">{error} <button onClick={()=>setRevision(r=>r+1)}>重新加载</button></div>}
-    <div className="reader-scroll" ref={scroll} onScroll={syncScroll}>
+    <div className="reader-scroll" ref={scroll} onScroll={syncScroll} onWheel={stopRestoring} onTouchStart={stopRestoring} onPointerDown={stopRestoring}
+      onKeyDown={event=>{if(['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(event.key))stopRestoring();}}>
       {!count&&busy && <div role="status" className="reader-loading">正在解析文档…</div>}
-      {Array.from({length:count},(_,i)=><ContinuousPage key={i+1} current={i+1} pdf={pdf} deck={deck}
+      <div ref={stack} className="reader-page-stack">{Array.from({length:count},(_,i)=><ContinuousPage key={i+1} current={i+1} pdf={pdf} deck={deck}
         kind={kind} zoom={zoom} mode={mode} onSelect={onSelect}
         priority={Math.abs(i+1-current)<=1}
-        focusRect={(focusPage??current)===i+1?focusRect:undefined}/>)}
+        focusRect={(focusPage??current)===i+1?focusRect:undefined}/>)}</div>
     </div>
     {count>0&&<div className="reader-pagination">
       <span aria-hidden="true">1</span>
-      <input type="range" aria-label="拖动跳页" aria-valuetext={`第 ${current} 页，共 ${count} 页`} min={1} max={count} step={1} value={current} disabled={count===1} onChange={e=>onPage(e.currentTarget.valueAsNumber)}/>
+      <input type="range" aria-label="拖动跳页" aria-valuetext={`第 ${current} 页，共 ${count} 页`} min={1} max={count} step={1} value={current} disabled={count===1} onChange={e=>goToPage(e.currentTarget.valueAsNumber)}/>
       <span aria-hidden="true">{count}</span>
     </div>}
     <p className="reader-hint">{mode==='crop'?'拖动框选图表，按 Esc 取消选区。':'划选文字开始讨论，按 Esc 取消选区。'}{kind==='pptx'?' PPTX 为静态预览，复杂版式建议使用 PDF。':''}</p>
