@@ -74,6 +74,23 @@ export default function Reader({lookup,url,kind,page,onPage,onSelect,onDismiss,f
     return ()=>document.removeEventListener('keydown',dismiss);
   },[onDismiss]);
 
+  useEffect(()=>{
+    if(kind!=='pdf'||count<2||error)return;
+    function turnPage(event:KeyboardEvent){
+      if(event.key!=='ArrowLeft'&&event.key!=='ArrowRight')return;
+      if(event.defaultPrevented||event.isComposing||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return;
+      const target=event.target;
+      if(target instanceof HTMLElement&&(target.isContentEditable||target.closest('input,textarea,select,[role="textbox"],[role="slider"],[role="menu"]')))return;
+      if(document.querySelector('dialog[open], [aria-modal="true"]'))return;
+      const next=pageWithin(current+(event.key==='ArrowLeft'?-1:1),count);
+      if(next===current)return;
+      event.preventDefault();
+      onPage(next);
+    }
+    document.addEventListener('keydown',turnPage);
+    return ()=>document.removeEventListener('keydown',turnPage);
+  },[kind,count,current,error,onPage]);
+
   useEffect(()=> {
     if(!surface.current) return;
     const resize = new ResizeObserver(()=> {
