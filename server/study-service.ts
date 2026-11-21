@@ -9,7 +9,7 @@ import { lastAnsweredQuestion, memoryContent, retrieveMemories } from './memory-
 type Message = { role: string; content: string; processing?:TutorProcessing };
 type Context = { diagnose?:typeof probePersonal; probe?:typeof probeVision; db:D1Database|undefined; bucket:R2Bucket|undefined; owner:string; key?:string; answer:(input:TutorInput)=>Promise<string|TutorAnswer>; models?:(key:string)=>Promise<TutorModelDiscovery> };
 type Doc = {id:string; owner:string; name:string; kind:string; course:string; object_key:string};
-type Thread = {id:string; owner:string; doc_id:string; page:number; selection_text:string|null; image:string|null; rect:string|null; messages:string; refs:string};
+type Thread = {id:string; created:number; owner:string; doc_id:string; page:number; selection_text:string|null; image:string|null; rect:string|null; messages:string; refs:string};
 const json=(data:unknown,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
 const MAX_FILE=20*1024*1024;
 export function sameOriginWrite(request:Request) {
@@ -47,7 +47,7 @@ function imageDataUri(key:string,buffer:ArrayBuffer):string {
   for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
   return `data:${imageMime(key)};base64,${btoa(binary)}`;
 }
-const parseThread=(t:Thread)=>({id:t.id,docId:t.doc_id,page:t.page,text:t.selection_text??undefined,image:t.image?`/api/study/threads/${t.id}/image`:undefined,rect:t.rect?JSON.parse(t.rect):undefined,messages:JSON.parse(t.messages),refs:JSON.parse(t.refs)});
+const parseThread=(t:Thread)=>({id:t.id,createdAt:t.created,docId:t.doc_id,page:t.page,text:t.selection_text??undefined,image:t.image?`/api/study/threads/${t.id}/image`:undefined,rect:t.rect?JSON.parse(t.rect):undefined,messages:JSON.parse(t.messages),refs:JSON.parse(t.refs)});
 
 /** Request identity is provided exclusively by the Sites server auth helper. */
 export async function handleStudy(request:Request,path:string[],ctx:Context):Promise<Response> {
@@ -159,7 +159,7 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
         const history=JSON.parse(thread.messages);
         if(typeof question!=='string'||typeof answer!=='string'||!answer.trim()||!question.trim()||answer.length>100000||question.length>4000)return json({error:'问答长度无效'},400);
         if(previous!==history.length)return json({error:'讨论已更新，请刷新'},409);
-        history.push({role:'user',content:question},{role:'assistant',content:answer});
+        history.push({role:'user',content:question,createdAt:Date.now()},{role:'assistant',content:answer});
         const result=await db.prepare('UPDATE threads SET messages=? WHERE id=? AND owner=? AND messages=?').bind(JSON.stringify(history),thread.id,owner,thread.messages).run();
         return (result.meta?.changes??(result as unknown as {changes:number}).changes)?json({answer,refs:[]}):json({error:'讨论已更新，请刷新'},409);
       }
@@ -175,7 +175,7 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
         let settings;
         try { settings=personal?{}:resolveTutorSettings(v); }
         catch(error) { return json({error:(error as Error).message},400); }
-        const history:Message[]=JSON.parse(thread.messages);const updated=[...history,{role:'user',content:question}];
+        const history:Message[]=JSON.parse(thread.messages);const updated=[...history,{role:'user',content:question,createdAt:Date.now()}];
         const pending=JSON.stringify(updated);
         const saved=await db.prepare('UPDATE threads SET messages=? WHERE id=? AND owner=? AND messages=?').bind(pending,thread.id,owner,thread.messages).run();
         if((saved.meta?.changes??(saved as unknown as {changes:number}).changes)===0)return json({error:'线程刚刚更新，请刷新后重新提问。'},409);
