@@ -1,10 +1,10 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Reader from './Reader';
 import Notebook from './Notebook';
 import Shelf from './Shelf';
-import {MagpieModelPicker,localAnswer,type Gateway} from './Magpie';
+import {MagpieModelPicker,localAnswer,localMemoryTask,type Gateway} from './Magpie';
 import {combineImages,documentOverview,isOverview,requestedPages,type PageReader} from './study-context';
 import './study-desk.css';
 import PersonalModelPicker from './PersonalModelPicker';
@@ -12,7 +12,8 @@ import PersonalApi,{type PublicProfile} from './PersonalApi';
 import DeskDivider from './DeskDivider';
 import type { TutorProcessing } from '@/lib/tutor-models';
 import MarkdownAnswer from './MarkdownAnswer';
-import {difficultyQuestions} from '@/server/memory-retrieval';
+import ProjectMemory, {type MemoryRun} from './ProjectMemory';
+import {makeSearchTask,memoryMatches,memoryPromptData,type Evidence,type IndexJob,type MemorySourceRef,type ProjectMemoryView,type TopicCard} from '@/lib/learning-memory';
 import 'katex/dist/katex.min.css';
 import './markdown-answer.css';
 import { TutorControls, useTutorSettings } from './TutorControls';
@@ -29,6 +30,8 @@ async function request<T>(url:string, init?:RequestInit):Promise<T> {
  if(!res.ok) throw new Error(typeof data.error==='string'?data.error:data.error?.message||data.message||'操作失败，请重试。'); return data as T;
 }
 const json=(body:unknown)=>({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+const loadProjectMemory=(project:string)=>request<ProjectMemoryView>('/memory?course='+encodeURIComponent(project));
+const memoryPreference='pagewise:automatic-memory';
 export default function Workspace(){
  const [personal,setPersonal]=useState<PublicProfile|null>(null);
  const [personalChoice,choosePersonal]=useState({revision:'',model:''});
@@ -43,6 +46,54 @@ export default function Workspace(){
  const lookup=useRef<PageReader|null>(null);
  const [connection,setConnection]=useState<Gateway|null>(null),[gatewayActive,setGatewayActive]=useState(false),[collapsed,collapse]=useState(false);
  const gateway=gatewayActive?connection:null;
+ const [memoryProject,setMemoryProject]=useState<string|null>(null);
+ const [automaticMemory,setAutomaticMemory]=useState(true);
+ const [memoryRevision,refreshMemory]=useState(0);
+ const [memoryRuns,setMemoryRuns]=useState<Record<string,MemoryRun>>({});
+ const memoryInFlight=useRef(new Set<string>());
+ const automaticMemoryRef=useRef(true);
+ useEffect(()=>{
+   try{automaticMemoryRef.current=localStorage.getItem(memoryPreference)!=='off';}catch{ /* Use the session preference when storage is unavailable. */ }
+   setAutomaticMemory(automaticMemoryRef.current);
+ },[]);
+ function toggleAutomaticMemory(){
+   automaticMemoryRef.current=!automaticMemoryRef.current;
+   try{localStorage.setItem(memoryPreference,automaticMemoryRef.current?'on':'off');}catch{ /* The current session still updates. */ }
+   setAutomaticMemory(automaticMemoryRef.current);
+ }
+ const personalRevision=personal?.revision;
+ const memoryReady=!!(gateway||personalRevision||availability.ready);
+ const indexProject=useCallback(async(project:string,priorityThread?:string)=>{
+   if(!memoryReady||memoryInFlight.current.has(project))return;
+   memoryInFlight.current.add(project);
+   setMemoryRuns(runs=>({...runs,[project]:{loading:true}}));
+   let token:string|undefined;
+   try{
+     let busy=false;
+     if(gateway){
+       const result=await request<{job:IndexJob|null;busy?:boolean}>('/memory/start',json({course:project,threadId:priorityThread}));
+       busy=!!result.busy;
+       if(result.job){
+         token=result.job.token;
+         const output=await localMemoryTask(gateway,result.job.task);
+         await request('/memory/finish',json({course:project,token,output}));
+       }
+     }else{
+       const result=await request<{busy:boolean}>('/memory/index',json({
+         course:project,threadId:priorityThread,
+         ...(personalRevision?{source:'personal',revision:personalRevision,model:personalModel}:settings),
+       }));
+       busy=result.busy;
+     }
+     setMemoryRuns(runs=>({...runs,[project]:{loading:false,busy}}));
+   }catch(error){
+     if(token)void request('/memory/cancel',json({course:project,token})).catch(()=>{});
+     setMemoryRuns(runs=>({...runs,[project]:{loading:false,error:(error as Error).message}}));
+   }finally{
+     memoryInFlight.current.delete(project);
+     refreshMemory(value=>value+1);
+   }
+ },[gateway,memoryReady,personalRevision,personalModel,settings]);
  const [insert,setInsert]=useState<{id:number;text:string}|null>(null);
  const [extras,setExtras]=useState<Record<string,Selection[]>>({});
  const citations=extras[active]||[];
@@ -51,7 +102,7 @@ export default function Workspace(){
  function addCitation(id:string,selection:Selection){setExtras(v=>({...v,[id]:[...(v[id]||[]),selection].slice(0,12)}));}
  async function organize(d:StudyDoc,v:{course?:string;pinned?:boolean;visit?:boolean}){
    if(d.id==='sample')return;
-   try{await request('/docs/'+d.id+'/organize',json(v));setDocs(all=>all.map(item=>item.id!==d.id?item:{...item,course:v.course??item.course,pinned:v.pinned===undefined?item.pinned:Number(v.pinned),visited:v.visit?Date.now():item.visited}));}catch(e){setError((e as Error).message);}
+   try{await request('/docs/'+d.id+'/organize',json(v));setDocs(all=>all.map(item=>item.id!==d.id?item:{...item,course:v.course??item.course,pinned:v.pinned===undefined?item.pinned:Number(v.pinned),visited:v.visit?Date.now():item.visited}));if(v.course)refreshMemory(value=>value+1);}catch(e){setError((e as Error).message);}
  }
  function dropped(f:File,c?:string){if(!/\.(pdf|pptx)$/i.test(f.name)||f.size>20*1024*1024){setError('请选择 20 MiB 以内的 PDF 或 PPTX');return}setError('');setFile(f);if(c)setCourse(c);setUpload(true);}
  const samplePromise=useRef<Promise<string>|null>(null), savedDoc=useRef(''), bottom=useRef<HTMLDivElement>(null);
@@ -74,7 +125,7 @@ export default function Workspace(){
    }
    setTab('discussions');setMobilePanel(true);
  }
- function openThread(t:Discussion){setDocId(t.docId);setPage(t.page);setActive(t.id);setTab('discussions');setMobilePanel(true);}
+ function openThread(t:Discussion,sourcePage=t.page){setDocId(t.docId);setPage(sourcePage);setActive(t.id);setTab('discussions');setMobilePanel(true);}
  async function ensureSample(){if(savedDoc.current)return savedDoc.current;if(!samplePromise.current){samplePromise.current=(async()=>{const response=await fetch('/lesson.pdf');if(!response.ok)throw new Error('示例讲义未能载入，请上传自己的讲义。');const form=new FormData();form.append('file',new File([await response.blob()],sample.name,{type:'application/pdf'}));form.append('course',sample.course);const result=await request<{id:string}>('/docs',{method:'POST',body:form});savedDoc.current=result.id;setDocs(v=>[...v,{...sample,id:result.id}]);setThreads(v=>v.map(t=>t.docId==='sample'?{...t,docId:result.id}:t));setDocId(current=>current==='sample'?result.id:current);return result.id;})().catch(e=>{samplePromise.current=null;throw e;});}return samplePromise.current;}
  async function ask(value=question){if(!ready||!value.trim()||pending[thread.id])return;const snapshot=thread, key=snapshot.id, q=value.trim();setQuestion('');setPending(v=>({...v,[key]:true}));setErrors(v=>({...v,[key]:''}));let id=key;
  const primaryText=omitPrimary[key]?undefined:snapshot.text;
@@ -93,33 +144,50 @@ export default function Workspace(){
  if(outline)extracts.push(...outline.images);
  const references=[...citations,...extracts];
  const context=[outline?.text,...references.map(s=>'第 '+s.page+' 页 · '+(s.text||'图片'))].filter(Boolean).join('\n').slice(0,39500);
+ const sourcePage=pages[0]??(hasSelection?snapshot.page:page);
  const pictures=references.flatMap(s=>s.image?[s.image]:[]);
  const attachment=await combineImages([...(primaryImage&&(pictures.length||gateway)?[primaryImage]:[]),...pictures]);
  if(personal&&!gateway&&!personalVision&&attachment&&(citations.some(s=>s.image)||extracts.some(s=>!s.text?.trim())))throw Error('请选用支持图片输入的模型。');
  const visual=personal&&!gateway&&!personalVision?undefined:attachment;
  const documentId=snapshot.docId==='sample'?await ensureSample():snapshot.docId;if(key.startsWith('draft-')){const created=await request<{id:string}>('/threads',json({docId:documentId,page:snapshot.page,text:primaryText,unanchored:!primaryText&&!primaryImage,image:primaryImage,rect:primaryImage||(!snapshot.image&&primaryText)?snapshot.rect:undefined}));id=created.id;setThreads(v=>updateThread(v,key,t=>({...t,id,text:primaryText,image:primaryImage,rect:primaryImage||(!t.image&&primaryText)?t.rect:undefined,docId:documentId})));setActive(v=>v===key?id:v);setPending(v=>({...v,[key]:false,[id]:true}));}
  setThreads(v=>updateThread(v,id,t=>({...t,messages:[...t.messages,{role:'user',content:q,createdAt:Date.now()}]})));
- let reply:{answer:string;refs:string[];processing?:TutorProcessing};
+ let reply:{answer:string;refs:string[];processing?:TutorProcessing;memorySources?:MemorySourceRef[]};
  if(gateway){
-   const {learningContext}=await request<{learningContext:Parameters<typeof localAnswer>[5]}>('/threads/'+id+'/project-memory',json({question:q,omitPrimaryText:!!omitPrimary[key]}));
-   const answer=await localAnswer(gateway,q,[primaryText,context].filter(Boolean).join('\n'),visual,snapshot.messages,learningContext);
-   reply=await request('/threads/'+id+'/local-answer',json({question:q,answer,previous:snapshot.messages.length}));
- }else reply=await request('/threads/'+id+'/ask',json({question:q,context,omitPrimaryText:!!omitPrimary[key],omitPrimaryImage:!!omitImage[key],attachment:visual,...(personal?{source:'personal',revision:personal.revision,model:personalModel}:settings)}));
- setExtras(v=>({...v,[key]:[],[id]:[]}));setThreads(v=>updateThread(v,id,t=>({...t,messages:[...t.messages,{role:'assistant',content:reply.answer,processing:reply.processing}],refs:reply.refs})));
+   const {learningContext,catalog}=await request<{learningContext:Parameters<typeof localAnswer>[5];catalog:TopicCard[]}>('/threads/'+id+'/project-memory',json({question:q,context,omitPrimaryText:!!omitPrimary[key]}));
+   const excerpt=[primaryText,context].filter(Boolean).join('\n');
+   let matches:TopicCard[]|undefined;
+   if(catalog?.length){
+     try{
+       const task=makeSearchTask(q,excerpt,snapshot.messages.findLast(message=>message.role==='user')?.content??'',catalog);
+       matches=memoryMatches(await localMemoryTask(gateway,task),catalog);
+     }catch { /* Fall back to existing project context if retrieval is unavailable. */ }
+   }
+   const answer=await localAnswer(gateway,q,excerpt,visual,snapshot.messages,matches?[]:learningContext,matches?memoryPromptData(matches):undefined);
+   reply=await request('/threads/'+id+'/local-answer',json({
+     question:q,answer,previous:snapshot.messages.length,sourcePage,excerpt,
+     memoryKeys:matches?.map(card=>card.key),
+   }));
+ }else reply=await request('/threads/'+id+'/ask',json({question:q,context,sourcePage,omitPrimaryText:!!omitPrimary[key],omitPrimaryImage:!!omitImage[key],attachment:visual,...(personal?{source:'personal',revision:personal.revision,model:personalModel}:settings)}));
+ setExtras(v=>({...v,[key]:[],[id]:[]}));setThreads(v=>updateThread(v,id,t=>({...t,messages:[...t.messages,{role:'assistant',content:reply.answer,processing:reply.processing,memorySources:reply.memorySources}],refs:reply.refs})));
+ if(automaticMemoryRef.current)void indexProject(doc.course,id);
+ else refreshMemory(value=>value+1);
  }catch(e){setQuestions(v=>({...v,[id]:v[id]||q}));if(id!==key)setExtras(v=>({...v,[id]:citations}));setErrors(v=>({...v,[id]:e instanceof Error?e.message:'发送失败，请重试。'}));}finally{setPending(v=>({...v,[key]:false,[id]:false}));}}
  async function uploadFile(e:React.FormEvent){e.preventDefault();if(!file||!course.trim())return;setUploading(true);setError('');try{const form=new FormData();form.append('file',file);form.append('course',course.trim());const r=await request<{id:string}>('/docs',{method:'POST',body:form});const d:StudyDoc={id:r.id,name:file.name,course:course.trim(),kind:file.name.toLowerCase().endsWith('.pptx')?'pptx':'pdf'};setDocs(v=>[...v,d]);setDocId(r.id);setPage(1);newQuestion();setUpload(false);setLibrary(false);setFile(null);}catch(e){setError(e instanceof Error?e.message:'上传失败');}finally{setUploading(false);}}
- async function confirmDelete(){if(!remove)return;setDeleting(true);try{if(!remove.id.startsWith('draft-'))await request(`/${remove.kind==='doc'?'docs':'threads'}/${remove.id}`,{method:'DELETE'});if(remove.kind==='doc'){if(remove.id===savedDoc.current){savedDoc.current='';samplePromise.current=null;}setDocs(v=>v.filter(d=>d.id!==remove.id));setThreads(v=>v.filter(t=>t.docId!==remove.id));if(docId===remove.id){setDocId('sample');newQuestion();setPage(1);}}else{setThreads(v=>v.filter(t=>t.id!==remove.id));if(active===remove.id)newQuestion();}setRemove(null);}catch(e){setError(e instanceof Error?e.message:'删除失败');}finally{setDeleting(false);}}
- const [memoryProject,setMemoryProject]=useState<string|null>(null);
- const memoryEntries=[...threads].reverse().flatMap(discussion=>{
-   const source=docs.find(d=>d.id===discussion.docId);
-   if(!source||source.course!==(memoryProject??doc.course))return [];
-   return difficultyQuestions(discussion.messages).map(question=>({discussion,source,question,mastered:discussion.mastered?.includes(question)??false}));
- }).sort((a,b)=>Number(a.mastered)-Number(b.mastered));
- async function setMastered(discussion:Discussion,question:string,mastered:boolean){
-   try{
-     await request('/threads/'+discussion.id+'/mastery',json({question,mastered}));
-     setThreads(items=>updateThread(items,discussion.id,item=>({...item,mastered:mastered?[...new Set([...(item.mastered??[]),question])]:(item.mastered??[]).filter(q=>q!==question)})));
-   }catch(e){setError((e as Error).message)}
+ async function confirmDelete(){if(!remove)return;setDeleting(true);try{if(!remove.id.startsWith('draft-'))await request(`/${remove.kind==='doc'?'docs':'threads'}/${remove.id}`,{method:'DELETE'});if(remove.kind==='doc'){if(remove.id===savedDoc.current){savedDoc.current='';samplePromise.current=null;}setDocs(v=>v.filter(d=>d.id!==remove.id));setThreads(v=>v.filter(t=>t.docId!==remove.id));if(docId===remove.id){setDocId('sample');newQuestion();setPage(1);}}else{setThreads(v=>v.filter(t=>t.id!==remove.id));if(active===remove.id)newQuestion();}setRemove(null);refreshMemory(value=>value+1);}catch(e){setError(e instanceof Error?e.message:'删除失败');}finally{setDeleting(false);}}
+ const projects=[...new Set([doc.course,...docs.map(item=>item.course)])];
+ const openProject=memoryProject&&projects.includes(memoryProject)?memoryProject:doc.course;
+ function openMemorySource(source:Pick<Evidence,'threadId'|'page'>){
+   const discussion=threads.find(item=>item.id===source.threadId);
+   if(discussion)openThread(discussion,source.page);
+   else setError('这条对话已移除，请重新打开项目记忆。');
+ }
+ function startMemoryReview(card:TopicCard){
+   const source=card.evidence.find(item=>item.kind==='gap')??card.evidence[0];
+   const discussion=threads.find(item=>item.id===source.threadId);
+   if(!discussion){setError('这条对话已移除，请重新打开项目记忆。');return;}
+   const draft='draft-'+crypto.randomUUID();
+   setDocId(discussion.docId);setPage(source.page);setActive(draft);setTab('discussions');setMobilePanel(true);
+   setQuestions(values=>({...values,[draft]:`请围绕「${card.topic}」给我一道自测题，重点检查「${source.detail}」。等我作答后再给提示和解析。`}));
  }
  const allDocs=docs.length?docs:[sample];
  return <main className="workspace">
@@ -130,21 +198,17 @@ export default function Workspace(){
  <aside id="study-library" className={`library ${library?'is-open':''}`} aria-label="资料库"><div className="library-heading"><span>我的资料库</span><button className="icon-button mobile-only" aria-label="关闭资料库" onClick={()=>setLibrary(false)}><Icon name="close"/></button></div><Shelf docs={allDocs} current={doc.id} organize={organize} drop={dropped} remove={d=>setRemove({kind:'doc',id:d.id,name:d.name})} open={d=>{setDocId(d.id);setPage(1);newQuestion();setLibrary(false);setMobilePanel(false);void organize(d,{visit:true})}}/><button className="add-document" onClick={()=>setUpload(true)}><Icon name="plus" size={16}/>添加课程资料</button></aside>
  <DeskDivider side="left"/><section className="reader-column" aria-label="讲义阅读区"><div className="document-heading"><div><h1>{doc.name.replace(/\.(pdf|pptx)$/i,'')}</h1><span className="document-course" title={doc.course}>{doc.course}</span></div><span className="file-type">{doc.kind.toUpperCase()}</span></div><div className="reader-hint"><button className="mobile-only text-button" onClick={()=>setMobilePanel(true)}>页边讨论{items.length?` · ${items.length}`:''}</button></div><div className="reader-stage"><Reader lookup={lookup} key={doc.id} url={doc.id==='sample'?'/lesson.pdf':`/api/study/docs/${doc.id}/file`} kind={doc.kind} page={page} onPage={setPage} onSelect={select} onDismiss={()=>{setThreads(v=>dismissSelection(v,active,currentPending,question));newQuestion();setMobilePanel(false);}} focusRect={thread?.docId===doc.id&&thread.page===page&&!omitImage[active]?thread.rect:undefined}/></div></section>
  <DeskDivider/><aside id="discussion-panel" data-empty-question={!thread.messages.length&&!primaryImage&&!primaryTextVisible&&!citations.length&&!currentPending&&!errors[active]} className={`margin-panel ${mobilePanel?'is-open':''}`} aria-label="页边讨论"><div className="margin-header"><div className="panel-tabs"><button className={tab==='discussions'?'active':''} onClick={()=>setTab('discussions')}>页边讨论<span>{items.length}</span></button><button className={tab==='memory'?'active':''} onClick={()=>{setMemoryProject(doc.course);setTab('memory')}}>项目记忆</button><button className={tab==='note'?'active':''} onClick={()=>setTab('note')}>笔记</button></div><button className="icon-button mobile-only" aria-label="返回讲义" onClick={()=>setMobilePanel(false)}><Icon name="close"/></button></div>
- <Notebook visible={tab==='note'} insert={insert}/>{tab==='note'?null:tab==='memory'?<div className="memory-list project-memory">
- <label>项目 <select value={memoryProject??doc.course} onChange={e=>setMemoryProject(e.target.value)}>{[...new Set([doc.course,...docs.map(d=>d.course)])].map(project=><option key={project}>{project}</option>)}</select></label>
- {memoryEntries.length===0&&<p className="empty-memory">这个项目还没有记录到你明确表示没懂的问题。</p>}
- {memoryEntries.map(({discussion,source,question,mastered})=><article key={discussion.id+question}>
-   <small>{source.name} · 第 {discussion.page} 页</small>
-   <p>{question}</p>
-   <div><button className="text-button" onClick={()=>openThread(discussion)}>回看对话</button><button className="memory-status" type="button" aria-pressed={mastered} onClick={()=>void setMastered(discussion,question,!mastered)}>{mastered?'✓ 已掌握':'标记为已掌握'}</button></div>
- </article>)}
- </div>:<>{items.length>0&&<div className="thread-strip"><button type="button" className="thread-add" aria-label="新提问" title="新提问" onClick={newQuestion}><Icon name="plus" size={18}/></button><details className="thread-picker" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))e.currentTarget.open=false}} onKeyDown={e=>{if(e.key==='Escape'&&e.currentTarget.open){e.stopPropagation();e.currentTarget.open=false;e.currentTarget.querySelector('summary')?.focus()}}}>
+ <Notebook visible={tab==='note'} insert={insert}/>{tab==='note'?null:tab==='memory'?<ProjectMemory key={openProject} course={openProject} courses={projects} changeCourse={setMemoryProject}
+   automatic={automaticMemory} toggleAutomatic={toggleAutomaticMemory} canAnalyze={memoryReady}
+   run={memoryRuns[openProject]} revision={memoryRevision} load={loadProjectMemory}
+   analyze={indexProject} mark={async(project,card,mastered)=>{await request('/memory/status',json({course:project,topic:card.key,mastered}));}}
+   openSource={openMemorySource} startReview={startMemoryReview}/>:<>{items.length>0&&<div className="thread-strip"><button type="button" className="thread-add" aria-label="新提问" title="新提问" onClick={newQuestion}><Icon name="plus" size={18}/></button><details className="thread-picker" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))e.currentTarget.open=false}} onKeyDown={e=>{if(e.key==='Escape'&&e.currentTarget.open){e.stopPropagation();e.currentTarget.open=false;e.currentTarget.querySelector('summary')?.focus()}}}>
  <summary title={existing?discussionTitle(existing):undefined}><span>{existing?discussionTitle(existing):'历史对话'}</span><Icon name="chevron" size={13}/></summary>
  <div className="thread-options" aria-label="历史对话">
   {[...items].sort((a,b)=>latestQuestionTime(b)-latestQuestionTime(a)).map(t=><button type="button" key={t.id} title={discussionTitle(t)} aria-current={active===t.id} onClick={e=>{const picker=e.currentTarget.closest('details');if(picker){picker.open=false;picker.querySelector('summary')?.focus()}openThread(t)}}>{pending[t.id]?'回答中 · ':''}{discussionTitle(t)}</button>)}
  </div>
  </details><button className="icon-button" aria-label="删除当前讨论" disabled={!existing||currentPending} onClick={()=>thread&&setRemove({kind:'thread',id:thread.id,name:selectionLabel(thread)})}><Icon name="trash" size={15}/></button></div>}
- <div className="conversation">{primaryImage&&<div className="selected-passage"><div><span>第 {thread.page} 页 · 图像选区</span><button className="text-button" onClick={()=>{setPage(thread.page);setMobilePanel(false);}}>定位原文<Icon name="chevron" size={12}/></button><button type="button" className="image-remove" disabled={currentPending} onClick={removePrimaryImage} aria-label="移除首次框选的图片" title="移除图片">×</button></div><img src={primaryImage} alt={`第 ${thread.page} 页框选内容`}/></div>}{thread.messages.length===0&&(primaryImage||citations.length>0||(primaryTextVisible))&&<div className="start-discussion"><p>这段内容，你想弄懂什么？</p><div className="quick-actions"><button disabled={currentPending||!ready} onClick={()=>ask('请结合讲义上下文，解释这个选区的内容，并给出直观例子。')}>解释一下</button><button disabled={currentPending||!ready} onClick={()=>ask('请把选区内容翻译成中文；如果原文已经是中文，请翻译成英文。保留公式与术语。')}>翻译选区</button></div></div>}{thread.messages.map((m,i)=><div className={`message ${m.role==='user'?'user-message':'assistant-message'}`} key={i}><span className="message-label">{m.role==='user'?['我的问题',questionTime(m.createdAt)].filter(Boolean).join(' · '):'页边'}</span>{m.role==='assistant'?<><div onMouseUp={e=>{const sel=window.getSelection();if(sel?.rangeCount&&e.currentTarget.contains(sel.getRangeAt(0).commonAncestorContainer)&&sel.toString().trim()){setQuote(sel.toString().trim().slice(0,5000));}}}><MarkdownAnswer content={m.content}/></div>{m.processing&&<small className="processing-receipt">{m.processing.message}</small>}</>:<div>{m.content}</div>}</div>)}{currentPending&&<div className="thinking" role="status"><span/><span/><span/>正在沿着你的问题思考</div>}{errors[active]&&<div className="thread-error" role="alert">{errors[active]}<button className="text-button" onClick={()=>setQuestion(thread.messages.filter(m=>m.role==='user').at(-1)?.content||'请解释选区内容。')}>重新编辑问题</button></div>}{!!thread.refs?.length&&<div className="references"><span>参考了你的课程记忆</span>{thread.refs.map(id=>{const ref=threads.find(t=>t.id===id);return ref?<button key={id} onClick={()=>openThread(ref)}><Icon name="chat" size={13}/>第 {ref.page} 页 · {selectionLabel(ref).slice(0,24)}<Icon name="chevron" size={12}/></button>:<span key={id}>历史讨论 {id.slice(0,8)}</span>;})}</div>}<div ref={bottom}/></div><div className="citation-tools">{quote&&<button onClick={()=>{addCitation(active,{page,text:'引自讲解：'+quote});setQuote('')}}>引用选中的回答</button>}{thread.messages.some(m=>m.role==='assistant')&&<button onClick={()=>{setInsert({id:Date.now(),text:'## '+doc.name+' · 第 '+thread.page+' 页\n\n'+thread.messages.map(m=>(m.role==='user'?'### 问题\n\n':'### 讲解\n\n')+m.content).join('\n\n')});setTab('note')}}>对话转笔记</button>}<label className="attach-file" title="支持 PNG、JPEG、WebP 图片">添加文件<input type="file" multiple accept="image/png,image/jpeg,image/webp" onChange={async e=>{const files=Array.from(e.target.files||[]);e.target.value='';for(const f of files.slice(0,12-citations.length)){if(f.size>8*1024*1024){setError('每张图片最多 8 MiB');continue}const r=new FileReader();r.onload=()=>addCitation(active,{page,image:String(r.result),text:f.name});r.readAsDataURL(f)}}}/></label>{((thread.text&&!omitPrimary[active]&&thread.text!=='按页提问')||primaryImage||citations.length>0)&&<div className="citation-list" aria-label="本次引用">
+ <div className="conversation">{primaryImage&&<div className="selected-passage"><div><span>第 {thread.page} 页 · 图像选区</span><button className="text-button" onClick={()=>{setPage(thread.page);setMobilePanel(false);}}>定位原文<Icon name="chevron" size={12}/></button><button type="button" className="image-remove" disabled={currentPending} onClick={removePrimaryImage} aria-label="移除首次框选的图片" title="移除图片">×</button></div><img src={primaryImage} alt={`第 ${thread.page} 页框选内容`}/></div>}{thread.messages.length===0&&(primaryImage||citations.length>0||(primaryTextVisible))&&<div className="start-discussion"><p>这段内容，你想弄懂什么？</p><div className="quick-actions"><button disabled={currentPending||!ready} onClick={()=>ask('请结合讲义上下文，解释这个选区的内容，并给出直观例子。')}>解释一下</button><button disabled={currentPending||!ready} onClick={()=>ask('请把选区内容翻译成中文；如果原文已经是中文，请翻译成英文。保留公式与术语。')}>翻译选区</button></div></div>}{thread.messages.map((m,i)=><div className={`message ${m.role==='user'?'user-message':'assistant-message'}`} key={i}><span className="message-label">{m.role==='user'?['我的问题',questionTime(m.createdAt)].filter(Boolean).join(' · '):'页边'}</span>{m.role==='assistant'?<><div onMouseUp={e=>{const sel=window.getSelection();if(sel?.rangeCount&&e.currentTarget.contains(sel.getRangeAt(0).commonAncestorContainer)&&sel.toString().trim()){setQuote(sel.toString().trim().slice(0,5000));}}}><MarkdownAnswer content={m.content}/></div>{!!m.memorySources?.length&&<div className="references"><span>参考的学习主题</span>{m.memorySources.map(source=><button type="button" key={source.topic} onClick={()=>openMemorySource(source)}>{source.topic} · 第 {source.page} 页</button>)}</div>}{m.processing&&<small className="processing-receipt">{m.processing.message}</small>}</>:<div>{m.content}</div>}</div>)}{currentPending&&<div className="thinking" role="status"><span/><span/><span/>正在沿着你的问题思考</div>}{errors[active]&&<div className="thread-error" role="alert">{errors[active]}<button className="text-button" onClick={()=>setQuestion(thread.messages.filter(m=>m.role==='user').at(-1)?.content||'请解释选区内容。')}>重新编辑问题</button></div>}{!!thread.refs?.length&&<div className="references"><span>参考了你的课程记忆</span>{thread.refs.map(id=>{const ref=threads.find(t=>t.id===id);return ref?<button key={id} onClick={()=>openThread(ref)}><Icon name="chat" size={13}/>第 {ref.page} 页 · {selectionLabel(ref).slice(0,24)}<Icon name="chevron" size={12}/></button>:<span key={id}>历史讨论 {id.slice(0,8)}</span>;})}</div>}<div ref={bottom}/></div><div className="citation-tools">{quote&&<button onClick={()=>{addCitation(active,{page,text:'引自讲解：'+quote});setQuote('')}}>引用选中的回答</button>}{thread.messages.some(m=>m.role==='assistant')&&<button onClick={()=>{setInsert({id:Date.now(),text:'## '+doc.name+' · 第 '+thread.page+' 页\n\n'+thread.messages.map(m=>(m.role==='user'?'### 问题\n\n':'### 讲解\n\n')+m.content).join('\n\n')});setTab('note')}}>对话转笔记</button>}<label className="attach-file" title="支持 PNG、JPEG、WebP 图片">添加文件<input type="file" multiple accept="image/png,image/jpeg,image/webp" onChange={async e=>{const files=Array.from(e.target.files||[]);e.target.value='';for(const f of files.slice(0,12-citations.length)){if(f.size>8*1024*1024){setError('每张图片最多 8 MiB');continue}const r=new FileReader();r.onload=()=>addCitation(active,{page,image:String(r.result),text:f.name});r.readAsDataURL(f)}}}/></label>{((thread.text&&!omitPrimary[active]&&thread.text!=='按页提问')||primaryImage||citations.length>0)&&<div className="citation-list" aria-label="本次引用">
  {thread.text&&!omitPrimary[active]&&thread.text!=='按页提问'&&<div className="citation-chip" title={thread.text}><button type="button" className="citation-locate" aria-label={`定位第 ${thread.page} 页：${thread.text}`} onClick={()=>{setPage(thread.page);setMobilePanel(false)}}><small>P{thread.page}</small><span>{thread.text}</span></button><button type="button" className="citation-remove" disabled={currentPending} aria-label={`移除引用：${thread.text}`} onClick={()=>setOmitPrimary(v=>({...v,[active]:true}))}>×</button></div>}
  {primaryImage&&<div className="citation-chip"><small>P{thread.page}</small><span>图片</span><button type="button" className="citation-remove" disabled={currentPending} onClick={removePrimaryImage} aria-label="移除引用：首次框选的图片">×</button></div>}
  {citations.map((c,i)=><div className="citation-chip" key={i} title={c.text||'图片'}><small>P{c.page}</small><span>{c.text||'图片'}</span><button type="button" className="citation-remove" disabled={currentPending} aria-label={`移除引用：${c.text||'图片'}`} onClick={()=>setExtras(v=>({...v,[active]:(v[active]||[]).filter((_,j)=>i!==j)}))}>×</button></div>)}</div>}</div><form className="composer" onSubmit={e=>{e.preventDefault();void ask();}}><label className="sr-only" htmlFor="question">向课件提问</label><textarea id="question" value={question} onChange={e=>setQuestion(e.target.value)} placeholder={thread.messages.length?'继续追问，或换一种角度…':'输入问题，例如「第 3、5 页有什么联系？」或「梳理整份课件的大纲」'} rows={3}/><div className="composer-actions">{gateway?<MagpieModelPicker gateway={gateway} choose={model=>setConnection({...gateway,model})}/>:personal&&personalModel?<PersonalModelPicker profile={personal} model={personalModel} choose={model=>choosePersonal({model,revision:personal.revision})} image={!!primaryImage||citations.some(c=>!!c.image)}/>:<TutorControls value={settings} onChange={changeSettings} availability={availability}/>}<button title="发送问题" className="send-button" disabled={!question.trim()||currentPending||!ready} aria-label="发送问题" type="submit"><Icon name="send" size={17}/></button></div></form></>}

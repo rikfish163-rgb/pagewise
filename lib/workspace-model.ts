@@ -1,6 +1,7 @@
+import type {MemorySourceRef} from './learning-memory';
 import type { TutorProcessing } from './tutor-models';
 export type Selection = { page: number; text?: string; image?: string; rect?: number[] };
-export type Message = { role: string; content: string; createdAt?: number; processing?: TutorProcessing };
+export type Message = { role: string; content: string; createdAt?: number; processing?: TutorProcessing; memorySources?:MemorySourceRef[] };
 export type Discussion = Selection & { id: string; docId: string; createdAt?: number; messages: Message[]; refs?: string[]; mastered?: string[] };
 export type StudyDoc = { id: string; name: string; kind: 'pdf' | 'pptx'; course: string; pinned?:number; visited?:number };
 export function dismissSelection<T extends {id:string}>(threads:T[],id:string,pending:boolean,draft:string):T[] {

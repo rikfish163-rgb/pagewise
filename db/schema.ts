@@ -1,4 +1,4 @@
-import { sqliteTable, text, integer, index } from 'drizzle-orm/sqlite-core';
+import { sqliteTable, text, integer, index, primaryKey } from 'drizzle-orm/sqlite-core';
 
 export const documents = sqliteTable('documents', {
   id: text('id').primaryKey(), owner: text('owner').notNull(),
@@ -14,3 +14,26 @@ export const threads = sqliteTable('threads', {
   messages: text('messages').notNull().default('[]'), refs: text('refs').notNull().default('[]'),
   created: integer('created').notNull(),
 }, t => [index('threads_owner_doc').on(t.owner,t.docId)]);
+
+export const memoryEvidence = sqliteTable('memory_evidence', {
+  owner: text('owner').notNull(),
+  threadId: text('thread_id').notNull().references(() => threads.id, {onDelete:'cascade'}),
+  turn: integer('turn').notNull(),
+  topicKey: text('topic_key'),
+  topic: text('topic'),
+  detail: text('detail'),
+  kind: text('kind'),
+  askedAt: integer('asked_at').notNull(),
+}, t => [
+  primaryKey({columns:[t.owner,t.threadId,t.turn]}),
+  index('memory_evidence_thread').on(t.threadId),
+]);
+
+export const memoryMastery = sqliteTable('memory_mastery', {
+  owner: text('owner').notNull(), course: text('course').notNull(), topicKey: text('topic_key').notNull(),
+}, t => [primaryKey({columns:[t.owner,t.course,t.topicKey]})]);
+
+export const memoryJobs = sqliteTable('memory_jobs', {
+  owner: text('owner').notNull(), course: text('course').notNull(),
+  token: text('token').notNull(), expiresAt: integer('expires_at').notNull(), samples: text('samples').notNull(),
+}, t => [primaryKey({columns:[t.owner,t.course]})]);

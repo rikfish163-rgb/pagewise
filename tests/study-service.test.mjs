@@ -7,6 +7,7 @@ import { handleStudy, sameOriginWrite } from '../server/study-service.ts';
 function setup() {
   const sql = new DatabaseSync(':memory:');
   sql.exec(readFileSync(new URL('../drizzle/0000_study.sql', import.meta.url), 'utf8'));
+  sql.exec(readFileSync(new URL('../drizzle/0001_project_memory.sql', import.meta.url), 'utf8'));
   const db = { prepare(query) { let values=[]; return { bind(...v) { values=v; return this; }, async all() { return {results:sql.prepare(query).all(...values)}; }, async first() { return sql.prepare(query).get(...values) ?? null; }, async run() { return sql.prepare(query).run(...values); } }; } };
   const objects = new Map();
   const bucket = { async put(k,v) { objects.set(k,v); return {etag:"local"}; }, async get(k) { const v=objects.get(k); return v ? { etag:"local", body:v, async arrayBuffer(){return v instanceof ArrayBuffer?v:v.buffer.slice(v.byteOffset,v.byteOffset+v.byteLength);} } : null; }, async delete(k) { for(const key of Array.isArray(k)?k:[k])objects.delete(key); } };
@@ -16,7 +17,7 @@ function setup() {
     const init={method};
     if(value instanceof FormData) init.body=value;
     else if(value) {init.body=JSON.stringify(value);init.headers={'content-type':'application/json'};}
-    const response=await handleStudy(new Request('https://test/api/study/'+path,init),path.split('/'),ctx);
+    const response=await handleStudy(new Request('https://test/api/study/'+path,init),path.split('?')[0].split('/'),ctx);
     return {status:response.status, data:response.headers.get('content-type')?.includes('application/json')?await response.json():await response.text()};
   };
   const doc=async(course='信号处理')=>{ const form=new FormData();form.set('course',course);form.set('file',new File(['%PDF-1.7\ncontent'],'notes.pdf',{type:'application/pdf'}));return (await req('docs','POST',form)).data.id; };
@@ -297,4 +298,68 @@ test('a mastered difficulty persists and stops being a project review cue',async
  assert.equal((await getMemory()).data.learningContext[0].已掌握,true);
  await s.req('threads/'+t+'/mastery','POST',{question,mastered:false});
  assert.equal((await getMemory()).data.learningContext[0].曾表示困惑,question);
+});
+
+test('model index groups learning evidence across files and semantic search supplies source links',async()=>{
+ const s=setup(),first=await s.doc('信号'),second=await s.doc('信号'),other=await s.doc('另一个项目');
+ const a=await s.thread(first,'采样'),b=await s.thread(second,'数字频谱'),c=await s.thread(other,'线性代数');
+ const q='为什么取样之后不同频率看起来一样？';
+ const modelTasks=[];
+ s.ctx.answer=async input=>{
+   if(!input.modelTask)return '先比较它们在离散时间上的相位增量。';
+   const task=JSON.parse(input.modelTask.input);
+   modelTasks.push(task);
+   if(task.samples)return JSON.stringify({records:task.samples.map(sample=>({
+     n:sample.n,topic:'频谱混叠',detail:'把离散采样结果相同误当作原信号相同',kind:'gap',
+   }))});
+   return JSON.stringify({matches:[1]});
+ };
+ const ask=(id,question)=>s.req('threads/'+id+'/ask','POST',{question,sourcePage:4});
+ await ask(a,q);
+ await ask(c,'推导特征向量');
+ const course='信号';
+ assert.equal((await s.req('memory?course='+encodeURIComponent(course))).data.remaining,1);
+ const indexed=await s.req('memory/index','POST',{course});
+ assert.deepEqual(indexed.data,{indexed:true});
+ const view=()=>s.req('memory?course='+encodeURIComponent(course));
+ const [card]=(await view()).data.cards;
+ assert.equal(card.stage,'review');assert.equal(card.evidence[0].page,4);assert.equal(card.evidence[0].question,q);
+ assert.equal((await view()).data.remaining,0);
+ assert.equal((await s.req('memory/index','POST',{course})).data.indexed,false);
+ const answer=await ask(b,'低频和高频在这里为什么分不出来？');
+ assert.deepEqual(answer.data.memorySources,[{topic:'频谱混叠',page:4,threadId:a}]);
+ assert.equal(modelTasks.at(-1).candidates.length,1);
+ assert.equal(modelTasks.at(-1).candidates[0].topic,'频谱混叠');
+ assert.equal((await s.req('memory/status','POST',{course,topic:card.key,mastered:true})).status,200);
+ assert.equal((await view()).data.cards[0].stage,'mastered');
+ const local=await s.req('threads/'+b+'/project-memory','POST',{question:'重复谱线'});
+ assert.equal(local.data.catalog[0].stage,'mastered');
+ s.ctx.owner='bob';assert.deepEqual((await view()).data,{cards:[],remaining:0,indexed:0});
+ assert.equal((await s.req('memory/status','POST',{course,topic:card.key,mastered:false})).status,404);
+});
+
+test('Magpie indexes leased batches once and merges progress into an existing topic',async()=>{
+ const s=setup(),course='电路',d1=await s.doc(course),d2=await s.doc(course);
+ const a=await s.thread(d1),b=await s.thread(d2);
+ const save=(id,question)=>s.req('threads/'+id+'/local-answer','POST',{question,answer:'讲解',previous:0});
+ await save(a,'输出相位是不是永远一样？');
+ const start=()=>s.req('memory/start','POST',{course});
+ const finish=(job,record)=>s.req('memory/finish','POST',{course,token:job.token,output:JSON.stringify({records:[record]})});
+ const view=()=>s.req('memory?course='+encodeURIComponent(course));
+ let first=(await start()).data.job;
+ assert.equal((await start()).data.busy,true);
+ assert.equal((await finish(first,{n:2,kind:'skip'})).status,422);
+ assert.equal((await view()).data.remaining,1);
+ first=(await start()).data.job;
+ assert.equal((await finish(first,{n:1,kind:'gap',topic:'相位差',detail:'把不同频率的相位差看作常数'})).status,200);
+ assert.equal((await finish(first,{n:1,kind:'skip'})).status,422);
+ await save(b,'我用角频率差乘时间算相位差，这样推对吗？');
+ const second=(await start()).data.job;
+ const existing=JSON.parse(second.task.input).existing;
+ assert.equal(existing[0].topic,'相位差');
+ assert.equal((await finish(second,{n:1,kind:'progress',existing:1,detail:'能自己用角频率之差算相位差'})).status,200);
+ const {cards,remaining,indexed}=(await view()).data;
+ assert.equal(remaining,0);assert.equal(indexed,2);assert.equal(cards.length,1);
+ assert.equal(cards[0].stage,'practice');
+ assert.deepEqual(new Set(cards[0].evidence.map(item=>item.threadId)),new Set([a,b]));
 });

@@ -1,12 +1,14 @@
+import {makeSearchTask, memoryMatches, memoryPromptData, type ModelTask, type MemorySourceRef} from '../lib/learning-memory.ts';
+import {ProjectMemory, memorySourceRefs} from './project-memory.ts';
 import {notebook,shelf} from './study-organizer.ts';
 import {handleProviderSettings,selectedPersonalModel} from './provider-settings.ts';
 import type {probeVision} from './vision-probe.ts';
 import { askPersonal, type probePersonal, checkRuntimeEndpoint, loadProfile, PersonalError, type PersonalProfile } from './personal-api.ts';
-import { resolveTutorSettings, type TutorModelDiscovery, type TutorProcessing } from '../lib/tutor-models.ts';
+import { resolveTutorSettings, type TutorModelDiscovery, type TutorProcessing, type TutorSettings } from '../lib/tutor-models.ts';
 import type { TutorInput, TutorAnswer } from './tutor.ts';
 import { lastAnsweredQuestion, memoryContent, difficultyQuestions, projectLearningContext, retrieveMemories } from './memory-retrieval.ts';
 
-type Message = { role: string; content: string; processing?:TutorProcessing };
+type Message = { role: string; content: string; processing?:TutorProcessing; createdAt?:number; page?:number; excerpt?:string; memorySources?:MemorySourceRef[] };
 type Context = { diagnose?:typeof probePersonal; probe?:typeof probeVision; db:D1Database|undefined; bucket:R2Bucket|undefined; owner:string; key?:string; answer:(input:TutorInput)=>Promise<string|TutorAnswer>; models?:(key:string)=>Promise<TutorModelDiscovery> };
 type Doc = {id:string; owner:string; name:string; kind:string; course:string; object_key:string};
 type Thread = {mastered?:string;id:string; created:number; owner:string; doc_id:string; page:number; selection_text:string|null; image:string|null; rect:string|null; messages:string; refs:string};
@@ -64,7 +66,30 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
   const ensureMastery=()=>db.prepare('CREATE TABLE IF NOT EXISTS study_mastery (owner TEXT NOT NULL, thread_id TEXT NOT NULL, question TEXT NOT NULL, PRIMARY KEY(owner, thread_id, question), FOREIGN KEY(thread_id) REFERENCES threads(id) ON DELETE CASCADE)').run();
   async function projectCandidates(thread:Thread,course:string){
     await ensureMastery();
-    return (await db.prepare('SELECT t.*, '+masteryColumn+', d.name AS document_name FROM threads t JOIN documents d ON d.id=t.doc_id WHERE t.owner=? AND d.owner=? AND d.course=? AND t.id<>? ORDER BY t.created DESC LIMIT 100').bind(owner,owner,course,thread.id).all<Thread & {document_name:string}>()).results;
+    return (await db.prepare('SELECT t.*, '+masteryColumn+', d.name AS document_name FROM threads t JOIN documents d ON d.id=t.doc_id WHERE t.owner=? AND d.owner=? AND d.course=? AND t.id<>? AND NOT EXISTS (SELECT 1 FROM memory_evidence e WHERE e.owner=t.owner AND e.thread_id=t.id) ORDER BY t.created DESC LIMIT 100').bind(owner,owner,course,thread.id).all<Thread & {document_name:string}>()).results;
+  }
+  const projectMemory=new ProjectMemory(db,owner);
+  async function personalFor(source:unknown,revision:unknown,model:unknown){
+    if(source===undefined)return null;
+    if(source!=='personal')throw new PersonalError('模型来源无效。');
+    const profile=await loadProfile(bucket,owner);
+    if(!profile||profile.revision!==revision)throw new PersonalError('自带 API 配置已变更，请重新打开模型来源。',409);
+    const selected=selectedPersonalModel(profile,model);
+    checkRuntimeEndpoint(selected,request.url);
+    return selected;
+  }
+  async function runMemoryModel(task:ModelTask,personal:PersonalProfile|null,settings:Partial<TutorSettings>){
+    const input={question:'整理项目学习记录',history:[],memories:[],modelTask:task};
+    if(personal)return askPersonal(personal,input);
+    if(!ctx.key)throw Error('站点模型未配置。');
+    const result=await ctx.answer({...input,key:ctx.key,model:settings.model,reasoningEffort:'low'});
+    return typeof result==='string'?result:result.answer;
+  }
+  function questionMessage(question:string,page:unknown,excerpt:unknown):Message{
+    return {role:'user',content:question,createdAt:Date.now(),
+      ...(typeof page==='number'&&Number.isSafeInteger(page)&&page>0?{page}:{}),
+      ...(typeof excerpt==='string'?{excerpt:excerpt.slice(0,700)}:{}),
+    };
   }
   try {
     if(request.method==='POST') {
@@ -74,6 +99,47 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
     }
     if(path.join('/')==='notebook' && ['GET','POST'].includes(request.method))return notebook(request,db,owner);
     if(path[0]==='personal-api')return await handleProviderSettings(request,path,{bucket,owner,probe:ctx.probe,diagnose:ctx.diagnose});
+    if(path[0]==='memory') {
+      const payload=request.method==='POST' ? await request.json() as {
+        course?:string; threadId?:string; token?:string; output?:string; topic?:string; mastered?:boolean;
+        source?:unknown; revision?:unknown; model?:unknown; reasoningEffort?:unknown; speed?:unknown;
+      } : undefined;
+      const course=payload?.course??new URL(request.url).searchParams.get('course');
+      if(typeof course!=='string'||!course||course.length>100)return json({error:'请选择项目。'},400);
+      await ensureMastery();
+      if(path.length===1&&request.method==='GET')return json(await projectMemory.view(course));
+      if(payload&&path.length===2&&request.method==='POST'){
+        if(path[1]==='status'&&typeof payload.topic==='string'&&typeof payload.mastered==='boolean'){
+          const updated=await projectMemory.setMastered(course,payload.topic,payload.mastered);
+          return updated?json({ok:true}):json({error:'找不到这个学习主题。'},404);
+        }
+        if(path[1]==='start')return json(await projectMemory.start(course,typeof payload.threadId==='string'?payload.threadId:undefined));
+        if(path[1]==='index'){
+          const personal=await personalFor(payload.source,payload.revision,payload.model);
+          if(!personal&&!ctx.key)return json({error:'请先选择可用的模型来整理记忆。'},503);
+          const settings=personal?{}:resolveTutorSettings(payload);
+          const {job,busy}=await projectMemory.start(course,typeof payload.threadId==='string'?payload.threadId:undefined);
+          if(!job)return json({indexed:false,busy:!!busy});
+          try{
+            const output=await runMemoryModel(job.task,personal,settings);
+            await projectMemory.finish(course,job.token,output);
+            return json({indexed:true});
+          }catch{
+            await projectMemory.cancel(course,job.token);
+            return json({error:'当前模型未能完成整理，可以稍后重试。'},502);
+          }
+        }
+        if(typeof payload.token==='string'&&payload.token.length<=40) {
+          if(path[1]==='cancel'){await projectMemory.cancel(course,payload.token);return json({ok:true});}
+          if(path[1]==='finish'&&typeof payload.output==='string'&&payload.output.length<=24_000){
+            try{await projectMemory.finish(course,payload.token,payload.output);}
+            catch(error){return json({error:error instanceof Error?error.message:'未能整理记忆。'},422);}
+            return json({ok:true});
+          }
+        }
+      }
+      return json({error:'找不到这个操作。'},404);
+    }
     if(path.join('/')==='state'&&request.method==='GET') {
       await shelf(db);
       const docs=await db.prepare('SELECT id,name,kind,course,coalesce(s.pinned,0) pinned,coalesce(nullif(s.visited,0),created) visited FROM documents LEFT JOIN shelf s ON s.doc=id WHERE owner=? ORDER BY visited DESC').bind(owner).all<Pick<Doc,'id'|'name'|'kind'|'course'>>();
@@ -169,35 +235,47 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
         return json({ok:true});
       }
       if(path.length===3&&path[2]==='project-memory'&&request.method==='POST'){
-        const {question,omitPrimaryText}=await request.json() as {question?:string;omitPrimaryText?:boolean};
+        const {question,omitPrimaryText,context}=await request.json() as {question?:string;omitPrimaryText?:boolean;context?:string};
         if(typeof question!=='string'||question.length>4000)return json({error:'问题长度无效'},400);
         const doc=await getDoc(thread.doc_id);if(!doc)return json({error:'资料已删除。'},404);
         const candidates=await projectCandidates(thread,doc.course);
         const preferred=retrieveMemories({selection:omitPrimaryText?null:thread.selection_text,question},candidates);
-        return json({learningContext:projectLearningContext(candidates,preferred)});
+        const excerpt=[omitPrimaryText?null:thread.selection_text,typeof context==='string'?context.slice(0,3000):''].filter(Boolean).join('\n');
+        const catalog=await projectMemory.searchCatalog(doc.course,question+' '+excerpt,thread.id);
+        return json({learningContext:projectLearningContext(candidates,preferred),catalog});
       }
       if(path.length===3&&path[2]==='local-answer'&&request.method==='POST'){
-        const {question,answer,previous}=await request.json() as {question:string;answer:string;previous:number};
+        const {question,answer,previous,sourcePage,excerpt,memoryKeys}=await request.json() as {question:string;answer:string;previous:number;sourcePage?:number;excerpt?:string;memoryKeys?:string[]};
         const history=JSON.parse(thread.messages);
         if(typeof question!=='string'||typeof answer!=='string'||!answer.trim()||!question.trim()||answer.length>100000||question.length>4000)return json({error:'问答长度无效'},400);
         if(previous!==history.length)return json({error:'讨论已更新，请刷新'},409);
-        history.push({role:'user',content:question,createdAt:Date.now()},{role:'assistant',content:answer});
+        let memorySources:MemorySourceRef[]|undefined;
+        if(Array.isArray(memoryKeys)&&memoryKeys.length&&memoryKeys.length<=4){
+          const doc=await getDoc(thread.doc_id);
+          if(doc){await ensureMastery();const cards=await projectMemory.topics(doc.course);
+            const matched=cards.filter(card=>memoryKeys.includes(card.key)).flatMap(card=>{
+              const evidence=card.evidence.filter(source=>source.threadId!==thread.id);
+              return evidence.length?[{...card,evidence}]:[];
+            });
+            memorySources=memorySourceRefs(matched);
+          }
+        }
+        history.push(questionMessage(question,sourcePage,excerpt),{role:'assistant',content:answer,...(memorySources?.length?{memorySources}:{})});
         const result=await db.prepare('UPDATE threads SET messages=? WHERE id=? AND owner=? AND messages=?').bind(JSON.stringify(history),thread.id,owner,thread.messages).run();
-        return (result.meta?.changes??(result as unknown as {changes:number}).changes)?json({answer,refs:[]}):json({error:'讨论已更新，请刷新'},409);
+        return (result.meta?.changes??(result as unknown as {changes:number}).changes)?json({answer,refs:[],memorySources}):json({error:'讨论已更新，请刷新'},409);
       }
       if(path.length===3&&path[2]==='ask'&&request.method==='POST') {
-        const v=await request.json() as {omitPrimaryImage?:boolean; omitPrimaryText?:boolean; context?:string; attachment?:string; source?:unknown; revision?:unknown; question?:unknown; model?:unknown; reasoningEffort?:unknown; speed?:unknown};const question=typeof v.question==='string'?v.question.trim():'';
+        const v=await request.json() as {sourcePage?:number;omitPrimaryImage?:boolean; omitPrimaryText?:boolean; context?:string; attachment?:string; source?:unknown; revision?:unknown; question?:unknown; model?:unknown; reasoningEffort?:unknown; speed?:unknown};const question=typeof v.question==='string'?v.question.trim():'';
         if(!question||question.length>4000)return json({error:'问题不能为空，且不超过 4000 字。'},400);
         if(v.context!==undefined&&(typeof v.context!=='string'||v.context.length>40000))return json({error:'引用过长，请减少页数。'},400);
         if(v.attachment!==undefined&&(typeof v.attachment!=='string'||v.attachment.length>2800000||!/^data:image\/(jpeg|png|webp);base64,[a-zA-Z0-9+/=]+$/.test(v.attachment)))return json({error:'附图格式无效'},400);
         const primaryImage=v.omitPrimaryImage===true?null:thread.image;
-        let personal:PersonalProfile|null=null;
-        if(v.source!==undefined&&v.source!=='personal')return json({error:'模型来源无效。'},400);
-        if(v.source==='personal'){personal=await loadProfile(bucket,owner);if(!personal||personal.revision!==v.revision)return json({error:'自带 API 配置已变更，请重新打开模型来源。'},409);personal=selectedPersonalModel(personal,v.model);checkRuntimeEndpoint(personal,request.url);if((primaryImage||v.attachment)&&!personal.vision)return json({error:'自带模型未启用图片输入。'},400);}
+        const personal=await personalFor(v.source,v.revision,v.model);
+        if(personal&&(primaryImage||v.attachment)&&!personal.vision)return json({error:'自带模型未启用图片输入。'},400);
         let settings;
         try { settings=personal?{}:resolveTutorSettings(v); }
         catch(error) { return json({error:(error as Error).message},400); }
-        const history:Message[]=JSON.parse(thread.messages);const updated=[...history,{role:'user',content:question,createdAt:Date.now()}];
+        const history:Message[]=JSON.parse(thread.messages);const updated=[...history,questionMessage(question,v.sourcePage,v.context??(v.omitPrimaryText?'':thread.selection_text))];
         const pending=JSON.stringify(updated);
         const saved=await db.prepare('UPDATE threads SET messages=? WHERE id=? AND owner=? AND messages=?').bind(pending,thread.id,owner,thread.messages).run();
         if((saved.meta?.changes??(saved as unknown as {changes:number}).changes)===0)return json({error:'线程刚刚更新，请刷新后重新提问。'},409);
@@ -209,7 +287,18 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
         const learningContext=projectLearningContext(candidates,relevant);
         const difficulty=candidates.find(t=>t.doc_id===doc.id&&!relevant.some(r=>r.id===t.id)&&difficultyQuestions(JSON.parse(t.messages)).some(q=>!JSON.parse(t.mastered??'[]').includes(q)));
         if(difficulty && relevant.length<3)relevant.push(difficulty);
-        const refs=relevant.map(t=>t.id);const memories=relevant.map(memoryContent);
+        const text=[primaryText,v.context].filter(Boolean).join("\n")||undefined;
+        let matching:ReturnType<typeof memoryMatches>|undefined;
+        try{
+          const catalog=await projectMemory.searchCatalog(doc.course,question+' '+(text??''),thread.id);
+          if(catalog.length){
+            const task=makeSearchTask(question,text??'',history.findLast(message=>message.role==='user')?.content??'',catalog);
+            matching=memoryMatches(await runMemoryModel(task,personal,settings),catalog);
+          }
+        }catch{ /* A failed search leaves the existing project context available. */ }
+        const refs=matching?[]:relevant.map(t=>t.id);
+        const memories=matching?[]:relevant.map(memoryContent);
+        const memorySources=matching?.length?memorySourceRefs(matching):undefined;
         try {
           let image:string|undefined;
           if(primaryImage&&!v.attachment) {
@@ -217,12 +306,12 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
             if(!object)return json({error:'问题已保存，但图片选区不可用，请重新框选。'},404);
             image=imageDataUri(primaryImage,await object.arrayBuffer());
           }
-          const input={text:[primaryText,v.context].filter(Boolean).join("\n")||undefined,image:v.attachment??image,question,history:history.slice(-20),memories,learningContext};
+          const input={text,image:v.attachment??image,question,history:history.slice(-20),memories,learningContext:matching?undefined:learningContext,studyTopics:matching?memoryPromptData(matching):undefined};
           const result=personal?await askPersonal(personal,input):await ctx.answer({...input,key:ctx.key!,...settings});
           const {answer,processing}=typeof result==='string'?{answer:result,processing:undefined}:result;
-          updated.push({role:'assistant',content:answer,...(processing?{processing}:{})});const finished=await db.prepare('UPDATE threads SET messages=?,refs=? WHERE id=? AND owner=? AND messages=?').bind(JSON.stringify(updated),JSON.stringify(refs),thread.id,owner,pending).run();
+          updated.push({role:'assistant',content:answer,...(processing?{processing}:{}),...(memorySources?{memorySources}:{})});const finished=await db.prepare('UPDATE threads SET messages=?,refs=? WHERE id=? AND owner=? AND messages=?').bind(JSON.stringify(updated),JSON.stringify(refs),thread.id,owner,pending).run();
           if((finished.meta?.changes??(finished as unknown as {changes:number}).changes)===0)return json({error:'线程在回答期间发生变更，问题仍已保存，请刷新后重试。'},409);
-          return json({answer,refs,...(processing?{processing}:{})});
+          return json({answer,refs,...(processing?{processing}:{}),...(memorySources?{memorySources}:{})});
         }catch(error){
           if(personal)return json({error:'问题已保存。'+(error instanceof PersonalError?error.message:'自带 API 连接失败，请检查地址、接口格式或稍后重试。')},502);
           const status=error instanceof Error?error.message.match(/^OpenAI 未完成讲解（(\d{3})）/)?.[1]:undefined;
@@ -233,7 +322,7 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
     }
     return json({error:'找不到这个操作。'},404);
   } catch(error) {
-    if(error instanceof PersonalError)return json({error:error.message},400);
+    if(error instanceof PersonalError)return json({error:error.message},error.status===409?409:400);
     if(error instanceof SyntaxError||error instanceof TypeError)return json({error:'请求内容无效。'},400);
     return json({error:'资料服务暂时不可用，请稍后重试。'},503);
   }
