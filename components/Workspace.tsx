@@ -111,7 +111,7 @@ export default function Workspace(){
  const rateLabel=pricing?`每 1 美元折合 ${creditNumber.format(pricing.creditsPerUsd)} 分`:'';
  const newAnswerPrice=freeQuestion?`${sourceLabel} · 0.000 站内积分`:credits.account?'':pricePending;
  const memoryPriceLabel=freeQuestion?`${sourceLabel}整理 · 0.000 站内积分`:availability.status==='empty'?availability.message:pricing?
-   `站点整理按实报费用计费（${rateLabel}）。当前每批最多 ${creditNumber.format(memoryLimit)} 分。` :pricePending;
+   `站点整理按实际用量和 OpenAI 官方单价计费（${rateLabel}）。当前每批最多 ${creditNumber.format(memoryLimit)} 分。` :pricePending;
  const automaticPriceLabel=pricing?
    `自动整理单独计费，每批最多 ${creditNumber.format(pricing.memoryCap)} 分，以整理时的可用余额为限。`:'';
  const refreshQuote=credits.refresh;

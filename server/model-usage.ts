@@ -7,6 +7,9 @@ export type ModelUsage = {
   outputTokens?: number;
   totalTokens?: number;
   cachedTokens?: number;
+  cacheWriteTokens?: number;
+  cacheWrite30mTokens?: number;
+  cacheWrite12hTokens?: number;
   reasoningTokens?: number;
   costUsd?: number;
 };
@@ -14,6 +17,7 @@ export type ModelCallMetadata = {
   provider?: 'openai';
   model?: string;
   responseId?: string;
+  serviceTier?: string;
   usage?: ModelUsage;
 };
 
@@ -92,7 +96,12 @@ export function readModelCallMetadata(response: unknown): ModelCallMetadata {
   if (raw.total_tokens == null && inputTokens !== undefined && outputTokens !== undefined) {
     totalTokens = tokens(inputTokens + outputTokens);
   }
-  const cachedTokens = tokens(record(raw.input_tokens_details).cached_tokens);
+  const details=record(raw.input_tokens_details);
+  const writes=record(details.cache_write_tokens_details);
+  const cachedTokens=tokens(details.cached_tokens);
+  const cacheWriteTokens=tokens(details.cache_write_tokens);
+  const cacheWrite30mTokens=tokens(writes.ttl_30m_tokens);
+  const cacheWrite12hTokens=tokens(writes.ttl_12h_tokens);
   const reasoningTokens = tokens(record(raw.output_tokens_details).reasoning_tokens);
   const costUsd = reportedFee(raw);
   const usage: ModelUsage = {};
@@ -100,12 +109,17 @@ export function readModelCallMetadata(response: unknown): ModelCallMetadata {
   if (outputTokens !== undefined) usage.outputTokens = outputTokens;
   if (totalTokens !== undefined) usage.totalTokens = totalTokens;
   if (cachedTokens !== undefined) usage.cachedTokens = cachedTokens;
+  if (cacheWriteTokens !== undefined) usage.cacheWriteTokens = cacheWriteTokens;
+  if (cacheWrite30mTokens !== undefined) usage.cacheWrite30mTokens = cacheWrite30mTokens;
+  if (cacheWrite12hTokens !== undefined) usage.cacheWrite12hTokens = cacheWrite12hTokens;
   if (reasoningTokens !== undefined) usage.reasoningTokens = reasoningTokens;
   if (costUsd !== undefined) usage.costUsd = costUsd;
 
   const metadata: ModelCallMetadata = {provider: 'openai'};
   const model = identifier(data.model);
   const responseId = identifier(data.id);
+  const serviceTier=identifier(data.service_tier);
+  if (serviceTier) metadata.serviceTier=serviceTier;
   if (model) metadata.model = model;
   if (responseId) metadata.responseId = responseId;
   if (Object.keys(usage).length) metadata.usage = usage;
@@ -118,6 +132,7 @@ export type MeteredModelCall = ModelUsage & {
   modelSource: 'reported' | 'requested';
   provider?: 'openai';
   responseId?: string;
+  serviceTier?: string;
   meteredCredits: number;
 };
 
@@ -138,8 +153,9 @@ export function meterModelCall(
   };
   if (metadata.provider === 'openai') call.provider = metadata.provider;
   if (metadata.responseId) call.responseId = metadata.responseId;
+  if (metadata.serviceTier) call.serviceTier=metadata.serviceTier;
   if (costUsd !== undefined) call.costUsd = costUsd;
-  for (const field of ['inputTokens', 'outputTokens', 'totalTokens', 'cachedTokens', 'reasoningTokens'] as const) {
+  for (const field of ['inputTokens', 'outputTokens', 'totalTokens', 'cachedTokens', 'cacheWriteTokens', 'cacheWrite30mTokens', 'cacheWrite12hTokens', 'reasoningTokens'] as const) {
     const count = tokens(usage[field]);
     if (count !== undefined) call[field] = count;
   }

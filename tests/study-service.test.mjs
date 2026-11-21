@@ -882,3 +882,50 @@ test('paused site model rejects new answers and indexing before inference and pr
   assert.equal(s.sql.prepare('SELECT COUNT(*) n FROM memory_jobs').get().n,0);
   assert.equal((await s.req(`threads/${thread}/local-answer`,'POST',{question:'Magpie 提问',answer:'本地回答',previous:2})).status,200);
 });
+
+test('OpenAI token billing uses returned tier and caches, settles atomically, and replays once', async () => {
+  const s=setup(), thread=await s.thread(await s.doc()), route=`threads/${thread}/ask`;
+  s.ctx.siteUsagePricing=true;
+  let calls=0;
+  s.ctx.answer=input=>answerSelectionWithMetadata(input,async (_url,options)=>{
+    calls++;
+    assert.equal(JSON.parse(options.body).service_tier,'fast');
+    return Response.json({
+      object:'response',id:'resp_token_billing',status:'completed',
+      model:'gpt-6.1-sol',service_tier:'default',
+      output:[{type:'message',content:[{type:'output_text',text:'完成'}]}],
+      usage:{input_tokens:2_000,output_tokens:400,total_tokens:2_400,
+        input_tokens_details:{cached_tokens:400,cache_write_tokens:500,
+          cache_write_tokens_details:{ttl_30m_tokens:300,ttl_12h_tokens:200}},
+        output_tokens_details:{reasoning_tokens:200}},
+    });
+  });
+  const body={requestId:crypto.randomUUID(),question:'按实际用量',model:'gpt-6.1-sol',speed:'fast'};
+  const response=await s.req(route,'POST',body);
+  assert.equal(response.status,200,JSON.stringify(response.data));
+  // 1,100 regular at $2; 400 cached at $0.10; writes at $2.50/$5; 400 output at $10.
+  assert.equal(response.data.creditsCharged,.799);
+  assert.deepEqual(await s.req(route,'POST',body),response);
+  assert.equal(calls,1);
+  const account=(await s.req('account')).data;
+  const ledger=account.ledger.find(row=>row.kind==='site_answer');
+  assert.equal(ledger.credits,-.799);
+  assert.equal(ledger.detail.calls[0].costUsd,undefined);
+  assert.equal(ledger.detail.calls[0].usagePricing.tier,'default');
+  assert.equal(ledger.detail.calls[0].usagePricing.usd,.00799);
+  assert.equal(account.balance,14.201);
+  assert.equal(auditedCalls(s.sql,body.requestId)[0].usagePricing.usd,.00799);
+});
+
+test('completed site response with no verifiable cost does not produce a free answer or a debit',async()=>{
+  const s=setup(), thread=await s.thread(await s.doc());
+  s.ctx.siteUsagePricing=true;
+  s.ctx.answer=async()=>({answer:'缺少用量的答案',model:'gpt-6.1-sol',serviceTier:'default'});
+  const requestId=crypto.randomUUID();
+  const result=await s.req(`threads/${thread}/ask`,'POST',{requestId,question:'调用没有用量'});
+  assert.equal(result.status,502);
+  assert.match(result.data.error,/无法核算用量/);
+  assert.equal((await s.req('account')).data.totalSpent,0);
+  assert(!JSON.stringify((await s.req('state')).data).includes('缺少用量的答案'));
+  assert.equal(auditedCalls(s.sql,requestId).length,1);
+});

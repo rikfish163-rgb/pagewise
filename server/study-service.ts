@@ -1,5 +1,5 @@
 import {learningAccount,persistWithCredit,parseCreditCursor,validRequestId,requestFingerprint,claimCreditRequest,releaseCreditRequest,creditQuote,sitePricing,settleSiteMemory,settleSiteAnswer} from './learning-credits.ts';
-import {holdForOperation,openSiteOperation,runSiteCall,siteReceipt,type SiteOperation} from './site-billing.ts';
+import {holdForOperation,openSiteOperation,runSiteCall,siteReceipt,UnpricedSiteUsage,type SiteOperation} from './site-billing.ts';
 import {makeSearchTask, memoryMatches, memoryPromptData, type ModelTask, type MemorySourceRef} from '../lib/learning-memory.ts';
 import {ProjectMemory, memorySourceRefs} from './project-memory.ts';
 import {notebook,shelf} from './study-organizer.ts';
@@ -11,7 +11,7 @@ import type { TutorInput, TutorAnswer } from './tutor.ts';
 import { lastAnsweredQuestion, memoryContent, difficultyQuestions, projectLearningContext, retrieveMemories } from './memory-retrieval.ts';
 
 type Message = { requestId?:string; role: string; content: string; processing?:TutorProcessing; createdAt?:number; page?:number; excerpt?:string; memorySources?:MemorySourceRef[] };
-type Context = { diagnose?:typeof probePersonal; probe?:typeof probeVision; db:D1Database|undefined; bucket:R2Bucket|undefined; owner:string; displayName?:string|null; key?:string; siteModelPause?:string; answer:(input:TutorInput)=>Promise<string|TutorAnswer>; models?:(key:string)=>Promise<TutorModelDiscovery> };
+type Context = { diagnose?:typeof probePersonal; probe?:typeof probeVision; db:D1Database|undefined; bucket:R2Bucket|undefined; owner:string; displayName?:string|null; key?:string; siteModelPause?:string; siteUsagePricing?:boolean; answer:(input:TutorInput)=>Promise<string|TutorAnswer>; models?:(key:string)=>Promise<TutorModelDiscovery> };
 type Doc = {id:string; owner:string; name:string; kind:string; course:string; object_key:string};
 type Thread = {mastered?:string;id:string; created:number; owner:string; doc_id:string; page:number; selection_text:string|null; image:string|null; rect:string|null; messages:string; refs:string};
 const json=(data:unknown,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
@@ -91,7 +91,7 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
     const input={question:'整理项目学习记录',history:[],memories:[],modelTask:task};
     if(personal)return askPersonal(personal,input);
     if(!ctx.key||!operation)throw Error('站点模型未配置。');
-    const result=await runSiteCall(db!,owner,operation,purpose,{...input,key:ctx.key,model:settings.model,reasoningEffort:'low'},ctx.answer);
+    const result=await runSiteCall(db!,owner,operation,purpose,{...input,key:ctx.key,siteUsagePricing:ctx.siteUsagePricing,model:settings.model,reasoningEffort:'low'},ctx.answer);
     return typeof result==='string'?result:result.answer;
   }
   function questionMessage(question:string,page:unknown,excerpt:unknown):Message{
@@ -155,7 +155,8 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
             const settled=await settleSiteMemory(db,{owner,requestId:operation.id,token:operation.token,charge:usage.creditsCharged,
               sourceId:course,detail,response:JSON.stringify(response),action});
             return settled?json(response):json({error:'整理状态已变更，本次未扣费，请重试。'},409);
-          }catch{
+          }catch(error){
+            if(error instanceof UnpricedSiteUsage)return json({error:'站点模型本次无法核算用量，整理未保存，未扣积分。'},502);
             return json({error:'当前模型未能完成整理，可以稍后重试。'},502);
           }finally{
             if(jobToken)await projectMemory.cancel(course,jobToken);
@@ -380,7 +381,7 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
               image=imageDataUri(primaryImage,await object.arrayBuffer());
             }
             const input={text,image:v.attachment??image,question,history:history.slice(-20),memories,learningContext:matching?undefined:learningContext,studyTopics:matching?memoryPromptData(matching):undefined};
-            const result=personal?await askPersonal(personal,input):await runSiteCall(db,owner,operation!,'answer',{...input,key:ctx.key!,...settings},ctx.answer);
+            const result=personal?await askPersonal(personal,input):await runSiteCall(db,owner,operation!,'answer',{...input,key:ctx.key!,siteUsagePricing:ctx.siteUsagePricing,...settings},ctx.answer);
             const {answer,processing}=typeof result==='string'?{answer:result,processing:undefined}:result;
             if(typeof answer!=='string'||!answer.trim())throw new Error('Empty answer');
             updated.push({role:'assistant',content:answer,...(processing?{processing}:{}),...(memorySources?{memorySources}:{})});
@@ -396,6 +397,7 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
             return json(response);
           }catch(error){
             if(personal)return json({error:'问题已保存。'+(error instanceof PersonalError?error.message:'自带 API 连接失败，请检查地址、接口格式或稍后重试。')},502);
+            if(error instanceof UnpricedSiteUsage)return json({error:'问题已保存。站点模型本次无法核算用量，回答未保存，未扣积分。'},502);
             const status=error instanceof Error?error.message.match(/^OpenAI 未完成讲解（(\d{3})）/)?.[1]:undefined;
             const message=status==='401'||status==='403'?'问题已保存。请管理员检查站点密钥及模型权限。':status==='429'?'问题已保存。API 配额或速率受限，请检查余额或稍后重试。':'问题已保存，但 AI 暂时无法回答。请稍后重试。';
             return json({error:message},502);

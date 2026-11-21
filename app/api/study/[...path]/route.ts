@@ -11,6 +11,6 @@ async function handle(request:Request,context:{params:Promise<{path:string[]}>})
   if(request.method!=='GET') {
     if(!sameOriginWrite(request))return Response.json({error:'跨站请求已拒绝。'},{status:403});
   }
-  return handleStudy(request,(await context.params).path,{db:bindings.DB,bucket:bindings.BUCKET,owner:user?.userId??'',displayName:user?.displayName??null,siteModelPause:'站点模型暂时停用。供应商未提供逐笔费用，期间可使用 Magpie 或个人 API。',key:projectKey(bindings),answer:answerSelectionWithMetadata,models:discoverTutorModels});
+  return handleStudy(request,(await context.params).path,{db:bindings.DB,bucket:bindings.BUCKET,owner:user?.userId??'',displayName:user?.displayName??null,siteUsagePricing:true,key:projectKey(bindings),answer:answerSelectionWithMetadata,models:discoverTutorModels});
 }
 export {handle as GET,handle as POST,handle as DELETE};

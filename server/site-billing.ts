@@ -1,3 +1,4 @@
+import {priceOpenAiUsage} from './openai-usage-pricing.ts';
 import {sitePricing} from './site-pricing.ts';
 import {claimCreditRequest,requestFingerprint,reserveSiteBudget,validRequestId} from './learning-credits.ts';
 import {meterModelCall,ModelResponseError} from './model-usage.ts';
@@ -5,7 +6,11 @@ import type {TutorAnswer,TutorInput} from './tutor.ts';
 import {DEFAULT_TUTOR_MODEL} from '../lib/tutor-models.ts';
 
 type SitePurpose='answer'|'retrieval'|'index';
-type Call=ReturnType<typeof meterModelCall> & {chargeable:boolean};
+type Call=ReturnType<typeof meterModelCall> & {
+  chargeable:boolean;
+  usagePricing?:NonNullable<ReturnType<typeof priceOpenAiUsage>>;
+};
+export class UnpricedSiteUsage extends Error {}
 type AnswerFunction=(input:TutorInput)=>Promise<string|TutorAnswer>;
 export type SiteOperation={id:string;token:string;calls:Call[];cap:number};
 type Result={operation:SiteOperation;reply?:never}|{reply:Response;operation?:never};
@@ -35,19 +40,29 @@ export async function holdForOperation(db:D1Database,owner:string,op:SiteOperati
 
 export async function runSiteCall(db:D1Database,owner:string,op:SiteOperation,purpose:SitePurpose,input:TutorInput,answer:AnswerFunction){
   const model=input.model??DEFAULT_TUTOR_MODEL;
+  function describe(result:Parameters<typeof meterModelCall>[0],success:boolean):Call {
+    const call=meterModelCall(result,model,purpose);
+    const pricing=input.siteUsagePricing&&call.modelSource==='reported'
+      ?priceOpenAiUsage(call.model,call.serviceTier,call):undefined;
+    return {...call,
+      ...(pricing?{usagePricing:pricing,meteredCredits:pricing.usd*sitePricing.creditsPerUsd}:{}),
+      chargeable:success};
+  }
   let result:string|TutorAnswer;
   try {
     result=await answer(input);
   } catch(error) {
-    const metadata=meterModelCall(error instanceof ModelResponseError?error:'',model,purpose);
-    const call={...metadata,chargeable:false};
+    const call=describe(error instanceof ModelResponseError?error:'',false);
     op.calls.push(call);
     await recordCall(db,owner,op.id,call,'failed');
     throw error;
   }
-  const call={...meterModelCall(result,model,purpose),chargeable:true};
+  const call=describe(result,true);
+  const unpriced=input.siteUsagePricing&&!call.usagePricing&&call.costUsd===undefined;
+  if(unpriced)call.chargeable=false;
   op.calls.push(call);
   await recordCall(db,owner,op.id,call,'completed');
+  if(unpriced)throw new UnpricedSiteUsage('本次调用的用量无法核价，请稍后重试。');
   return result;
 }
 async function recordCall(db:D1Database,owner:string,id:string,call:Call,outcome:'completed'|'failed'){
@@ -56,7 +71,7 @@ async function recordCall(db:D1Database,owner:string,id:string,call:Call,outcome
 }
 export function siteReceipt(op:SiteOperation){
   const creditsPerUsd=sitePricing.creditsPerUsd;
-  const costUsd=op.calls.reduce((sum,call)=>sum+(call.chargeable?(call.costUsd??0):0),0);
+  const costUsd=op.calls.reduce((sum,call)=>sum+(call.chargeable?(call.usagePricing?.usd??call.costUsd??0):0),0);
   // Round once across all calls in this operation. The ledger stores thousandths of a point.
   const milli=Math.round((costUsd*creditsPerUsd+Number.EPSILON)*1000);
   const charged=Math.min(milli,Math.round(op.cap*1000));

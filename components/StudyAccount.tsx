@@ -12,6 +12,15 @@ type ExpenseCall = {
   outputTokens?: number;
   totalTokens?: number;
   costUsd?: number;
+  cachedTokens?: number;
+  cacheWrite30mTokens?: number;
+  cacheWrite12hTokens?: number;
+  usagePricing?: {
+    usd: number;
+    tier: string;
+    rateVersion: string;
+    rates: { input: number; output: number; cached: number; write30m: number; write12h: number };
+  };
   meteredCredits: number;
   chargeable: boolean;
 };
@@ -51,6 +60,22 @@ const callsByPurpose: Record<string, string> = { answer: '生成回答', retriev
 const usdNumber = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 17 });
 const tokenCount = (count?: number) => count == null ? '未回传' : count.toLocaleString('zh-CN');
 
+const tierLabels: Record<string,string> = {default:'标准', fast:'Fast', ultrafast:'Ultrafast', flex:'Flex'};
+
+function CallCharge({ call }: { call: ExpenseCall }) {
+  const price=call.usagePricing;
+  if(!price&&call.costUsd==null)return <p>未回传费用，本次免计（0.000 分）</p>;
+  const usd=price?.usd??call.costUsd??0;
+  return <>
+    <p>{price ? `按用量结算 · ${tierLabels[price.tier]??price.tier}档` : '服务商回传费用'} · US${usdNumber.format(usd)}
+      {' · 折合 '}{creditNumber.format(call.meteredCredits)} 分{!call.chargeable&&' · 本次免计（0.000 分）'}</p>
+    {price&&<p>官方单价（美元／百万 token） · 输入 {price.rates.input} · 缓存读取 {price.rates.cached} · 输出 {price.rates.output}
+      {!!call.cacheWrite30mTokens&&` · 30 分钟写入 ${price.rates.write30m}`}
+      {!!call.cacheWrite12hTokens&&` · 12 小时写入 ${price.rates.write12h}`}
+      {' · '}{price.rateVersion} 版</p>}
+  </>;
+}
+
 function ExpenseUsage({ entry }: { entry: LedgerEntry }) {
   const detail = entry.detail;
   const charged = detail?.creditsCharged ?? Math.abs(entry.credits);
@@ -65,9 +90,11 @@ function ExpenseUsage({ entry }: { entry: LedgerEntry }) {
     </p>
     {detail?.calls?.length ? detail.calls.map((call, i) => <div className="study-account__call" key={i}>
       <p><strong>{callsByPurpose[call.purpose] ?? call.purpose}</strong> · {call.model || '型号未回传'}{call.modelSource === 'requested' && '（请求型号）'}</p>
-      <p>{call.costUsd == null ? '未回传费用，本次免计（0.000 分）' :
-        <>服务商费用 US${usdNumber.format(call.costUsd)} · 折合 {creditNumber.format(call.meteredCredits)} 分{!call.chargeable && ' · 本次免计（0.000 分）'}</>}</p>
-      <p>Token 参考 · 输入 {tokenCount(call.inputTokens)} · 输出 {tokenCount(call.outputTokens)} · 合计 {tokenCount(call.totalTokens)}</p>
+      <CallCharge call={call}/>
+      <p>Token 用量 · 输入 {tokenCount(call.inputTokens)} · 输出 {tokenCount(call.outputTokens)} · 合计 {tokenCount(call.totalTokens)}
+        {call.usagePricing&&call.cachedTokens!=null&&` · 缓存读取 ${tokenCount(call.cachedTokens)}`}
+        {!!call.cacheWrite30mTokens&&` · 30 分钟写入 ${tokenCount(call.cacheWrite30mTokens)}`}
+        {!!call.cacheWrite12hTokens&&` · 12 小时写入 ${tokenCount(call.cacheWrite12hTokens)}`}</p>
     </div>) : <p>这笔记录未提供逐次调用的费用与用量。</p>}
   </div>;
 }
@@ -185,8 +212,9 @@ export default function StudyAccount({ onClose }: { onClose: () => void }) {
         <details className="study-account__disclosure">
           <summary id={pricingId}>积分使用规则</summary>
           <div className="study-account__disclosure-body" aria-labelledby={pricingId}>
-            {hasPricing(account.pricing) ? <p>按服务商回传的美元费用折算，每 1 美元计 {creditNumber.format(account.pricing.creditsPerUsd)} 分。每次回答最多 {creditNumber.format(account.pricing.answerCap)} 分，记忆整理另计，每批最多 {creditNumber.format(account.pricing.memoryCap)} 分。两项均以可用积分为限。</p> : <p>当前站点报价暂不可用。</p>}
-            <p>Token 用量仅供核对。调用未回传费用时免计该次调用。超过本次上限的部分由站点承担。</p>
+            {hasPricing(account.pricing) ? <p>按实际 token 和 OpenAI 官方单价计费，每 1 美元折算为 {creditNumber.format(account.pricing.creditsPerUsd)} 分。每次回答最多 {creditNumber.format(account.pricing.answerCap)} 分，记忆整理另计，每批最多 {creditNumber.format(account.pricing.memoryCap)} 分。两项均以可用积分为限。</p> : <p>当前站点报价暂不可用。</p>}
+            <p>问答的记忆检索和生成回答分别核价，合计后结算。超过本次上限的部分由站点承担。</p>
+            <p><a href="https://developers.openai.com/api/docs/pricing" target="_blank" rel="noreferrer">OpenAI 官方价格表</a></p>
             <p>个人 API 与 Magpie 使用自己的模型额度，问答和记忆整理均为 0.000 站内积分。</p>
           </div>
         </details>
