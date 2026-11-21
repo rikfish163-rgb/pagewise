@@ -110,7 +110,7 @@ export default function Workspace(){
  const pricePending=credits.loading?'正在读取积分报价…':credits.error;
  const rateLabel=pricing?`每 1 美元折合 ${creditNumber.format(pricing.creditsPerUsd)} 分`:'';
  const newAnswerPrice=freeQuestion?`${sourceLabel} · 0.000 站内积分`:credits.account?'':pricePending;
- const memoryPriceLabel=freeQuestion?`${sourceLabel}整理 · 0.000 站内积分`:pricing?
+ const memoryPriceLabel=freeQuestion?`${sourceLabel}整理 · 0.000 站内积分`:availability.status==='empty'?availability.message:pricing?
    `站点整理按实报费用计费（${rateLabel}）。当前每批最多 ${creditNumber.format(memoryLimit)} 分。` :pricePending;
  const automaticPriceLabel=pricing?
    `自动整理单独计费，每批最多 ${creditNumber.format(pricing.memoryCap)} 分，以整理时的可用余额为限。`:'';
@@ -395,7 +395,7 @@ export default function Workspace(){
  <Notebook visible={tab==='note'} insert={insert}/>{tab==='note'?null:tab==='memory'?<ProjectMemory key={openProject} course={openProject} courses={projects} changeCourse={setMemoryProject}
    automatic={automaticMemory} toggleAutomatic={toggleAutomaticMemory} canAnalyze={memoryReady}
    site={!freeQuestion} priceLabel={memoryPriceLabel} automaticPriceLabel={automaticPriceLabel}
-   canEnableAutomatic={freeQuestion||!!(pricing&&!credits.loading&&memoryLimit>0)} retryQuote={!freeQuestion&&credits.error?refreshQuote:undefined}
+   canEnableAutomatic={memoryReady} retryQuote={!freeQuestion&&credits.error?refreshQuote:undefined}
    run={projectRun} revision={memoryRevision} load={loadProjectMemory}
    analyze={indexProject} mark={async(project,card,mastered)=>{await request('/memory/status',json({course:project,topic:card.key,mastered}));}}
    openSource={openMemorySource} startReview={startMemoryReview}/>:<>{items.length>0&&<div className="thread-strip"><button type="button" className="thread-add" aria-label="新提问" title="新提问" onClick={newQuestion}><Icon name="plus" size={18}/></button><details className="thread-picker" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))e.currentTarget.open=false}} onKeyDown={e=>{if(e.key==='Escape'&&e.currentTarget.open){e.stopPropagation();e.currentTarget.open=false;e.currentTarget.querySelector('summary')?.focus()}}}>

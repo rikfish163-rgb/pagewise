@@ -861,3 +861,24 @@ test('personal indexing, retrieval and answer work at zero available credits', a
   assert.equal(s.sql.prepare('SELECT COUNT(*) n FROM site_model_usage').get().n, 0);
   assert.equal(s.sql.prepare('SELECT COUNT(*) n FROM model_credit_expenses').get().n, 1);
 });
+
+test('paused site model rejects new answers and indexing before inference and preserves settled replays', async () => {
+  const s=setup(), doc=await s.doc(), thread=await s.thread(doc);
+  const path=`threads/${thread}/ask`;
+  const first={requestId:crypto.randomUUID(),question:'已结算的问题'};
+  const settled=await s.req(path,'POST',first);
+  assert.equal(settled.status,200);
+  s.ctx.siteModelPause='站点模型暂时停用。';
+  s.ctx.answer=()=>assert.fail('paused site model must not invoke Responses');
+  s.ctx.models=()=>assert.fail('paused catalog must not call the provider');
+  assert.deepEqual((await s.req('models')).data,{status:'empty',models:[],message:s.ctx.siteModelPause});
+  assert.deepEqual(await s.req(path,'POST',first),settled);
+  const next=await s.req(path,'POST',{requestId:crypto.randomUUID(),question:'新问题'});
+  assert.equal(next.status,503);
+  assert.equal(next.data.code,'site_model_paused');
+  const index=await s.req('memory/index','POST',{course:'信号处理',threadId:thread,requestId:crypto.randomUUID()});
+  assert.equal(index.status,503);
+  assert.equal(index.data.code,'site_model_paused');
+  assert.equal(s.sql.prepare('SELECT COUNT(*) n FROM memory_jobs').get().n,0);
+  assert.equal((await s.req(`threads/${thread}/local-answer`,'POST',{question:'Magpie 提问',answer:'本地回答',previous:2})).status,200);
+});

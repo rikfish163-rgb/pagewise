@@ -11,10 +11,11 @@ import type { TutorInput, TutorAnswer } from './tutor.ts';
 import { lastAnsweredQuestion, memoryContent, difficultyQuestions, projectLearningContext, retrieveMemories } from './memory-retrieval.ts';
 
 type Message = { requestId?:string; role: string; content: string; processing?:TutorProcessing; createdAt?:number; page?:number; excerpt?:string; memorySources?:MemorySourceRef[] };
-type Context = { diagnose?:typeof probePersonal; probe?:typeof probeVision; db:D1Database|undefined; bucket:R2Bucket|undefined; owner:string; displayName?:string|null; key?:string; answer:(input:TutorInput)=>Promise<string|TutorAnswer>; models?:(key:string)=>Promise<TutorModelDiscovery> };
+type Context = { diagnose?:typeof probePersonal; probe?:typeof probeVision; db:D1Database|undefined; bucket:R2Bucket|undefined; owner:string; displayName?:string|null; key?:string; siteModelPause?:string; answer:(input:TutorInput)=>Promise<string|TutorAnswer>; models?:(key:string)=>Promise<TutorModelDiscovery> };
 type Doc = {id:string; owner:string; name:string; kind:string; course:string; object_key:string};
 type Thread = {mastered?:string;id:string; created:number; owner:string; doc_id:string; page:number; selection_text:string|null; image:string|null; rect:string|null; messages:string; refs:string};
 const json=(data:unknown,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
+const pausedSiteModel=(message:string)=>json({error:message,code:'site_model_paused'},503);
 const MAX_FILE=20*1024*1024;
 export function sameOriginWrite(request:Request) {
   return request.headers.get('origin')===new URL(request.url).origin&&request.headers.get('sec-fetch-site')!=='cross-site';
@@ -57,6 +58,7 @@ const parseThread=(t:Thread)=>({id:t.id,createdAt:t.created,docId:t.doc_id,page:
 export async function handleStudy(request:Request,path:string[],ctx:Context):Promise<Response> {
   if(!ctx.owner)return json({error:'请先使用 ChatGPT 登录。'},401);
   if(path.join('/')==='models'&&request.method==='GET') {
+    if(ctx.siteModelPause)return json({status:'empty',models:[],message:ctx.siteModelPause});
     if(!ctx.key||!ctx.models)return json({status:'unavailable',models:[],message:'管理员尚未配置模型列表查询。'},503);
     return json(await ctx.models(ctx.key));
   }
@@ -133,6 +135,7 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
             operation=opened.operation;
           }
           try{
+            if(operation&&ctx.siteModelPause)return pausedSiteModel(ctx.siteModelPause);
             const {job,busy}=await projectMemory.start(course,priority);
             if(!job)return json({indexed:false,busy:!!busy,creditsCharged:0});
             jobToken=job.token;
@@ -335,6 +338,7 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
         }
         try {
           if(operation){
+            if(ctx.siteModelPause)return pausedSiteModel(ctx.siteModelPause);
             const rejected=await holdForOperation(db,owner,operation,v.maxCredits,sitePricing.answerCap);
             if(rejected)return rejected;
           }
