@@ -5,3 +5,6 @@
 .note-tools label{position:relative;cursor:pointer;font-size:.82rem;padding:4px 8px}.note-tools label input{position:absolute;inset:0;width:100%;opacity:0;cursor:pointer}
 @media(min-width:651px){.workspace .reader-column>.reader-hint{display:none}}
 .workspace .document-reader>.reader-hint{min-height:0;padding:3px 8px}.workspace .reader-pagination{padding-block:1px}
+.citation-list{display:flex;flex-wrap:wrap;align-items:center;gap:4px;width:100%}
+.citation-tools .citation-chip{display:inline-flex;align-items:center;gap:5px;max-width:100%;padding:2px 6px;background:var(--surface);border:1px solid var(--line);border-radius:5px;font-size:.8rem}
+.citation-chip small{color:var(--muted);font-variant-numeric:tabular-nums}.citation-chip span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:18ch}.citation-tools .citation-chip button{padding:0 3px}
