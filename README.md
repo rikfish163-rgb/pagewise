@@ -25,6 +25,6 @@ PAGEWISE_KEY_FILE=/absolute/path/to/private-key-file npm run dev:key -- --port 5
 - D1 保存资料索引、页码、归一化选区、问答和引用；R2 保存原件和截图。删除讨论同时清理其图片与记忆引用，删除讲义清理所属讨论。既有回答是当时的解释，不随引用删除而重写。
 - 课程记忆按词元匹配同用户、同课程的近期已答线程，最多引用三条，前端可点击回看。不是全库语义搜索。
 - 服务端通过官方 Responses API（`gpt-5.4-mini`）发送文本及选区图片，`store:false`。没有把整份课件提供给模型的工具。密钥或配额出错时保留问题并提示，不生成模拟回答。
-- 私有站点复用 `.openai/hosting.json` 中的项目 ID，绑定 `DB`、`BUCKET`；使用 Sites 的 Secret 设置 `OPENAI_API_KEY`，再部署版本使之生效。仅按名单加入查看者，不能为了调试开放公网。不要把本地预览的身份模拟用于托管。
+- 私有站点复用 `.openai/hosting.json` 中的项目 ID，绑定 `DB`、`BUCKET`。本站使用名为 `hts01` 的 Sites Secret；轮换密钥时更新同名 Secret，再部署使之生效。本机仍用 `OPENAI_API_KEY`。仅按名单加入查看者，不能为了调试开放公网。不要把本地预览的身份模拟用于托管。
 
 测试分别覆盖真实 SQLite 上的所有者隔离、图片权限、选区与对话持久化、记忆/删除，Responses 请求和异常，以及前端讨论状态与选区坐标。运行 `npx tsc --noEmit` 检查类型。开发时遵循先红后绿，服务端及 UI 测试不消耗模型额度。

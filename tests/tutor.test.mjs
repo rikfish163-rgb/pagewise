@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { answerSelection } from '../server/tutor.ts';
+import { answerSelection, projectKey } from '../server/tutor.ts';
+
+test('the hosted Secret and the standard local binding both supply the tutor',()=>{
+ assert.equal(projectKey({hts01:'host-fixture'}),'host-fixture');
+ assert.equal(projectKey({OPENAI_API_KEY:'local-fixture'}),'local-fixture');
+ assert.equal(projectKey({}),undefined);
+});
 
 const base={text:'sampling',question:'翻译',key:'fixture',history:[],memories:[]};
 test('only the selected material, bounded conversation and course memories enter Responses',async()=>{

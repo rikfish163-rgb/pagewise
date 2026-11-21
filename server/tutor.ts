@@ -1,4 +1,7 @@
 type Turn = { role: string; content: string };
+export function projectKey(env: { hts01?: string; OPENAI_API_KEY?: string }) {
+  return env.hts01 ?? env.OPENAI_API_KEY;
+}
 type Question = { key: string; text?: string; image?: string; question: string; history: Turn[]; memories: string[] };
 type OutputItem = { type: string; content?: {type:string; text?:string; refusal?:string}[] };
 
