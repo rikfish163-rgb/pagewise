@@ -1,13 +1,13 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Scan, TextSelect, ZoomIn, ZoomOut } from 'lucide-react';
 import { normalizedRect, pixelRect, pageWithin, type Rect } from './reader-geometry';
 import 'pdfjs-dist/web/pdf_viewer.css';
 import './reader.css';
 
 export type ReaderSelection = { page: number; text?: string; image?: string; rect?: number[] };
-type Props = { lookup: React.RefObject<import('./study-context').PageReader|null>; url: string; kind: 'pdf'|'pptx'; page: number; onPage: (page:number)=>void; onSelect: (s:ReaderSelection)=>void; onDismiss:()=>void; focusRect?: number[] };
+type Props = { lookup: React.RefObject<import('./study-context').PageReader|null>; url: string; kind: 'pdf'|'pptx'; page: number; onPage: (page:number)=>void; onSelect: (s:ReaderSelection)=>void; onDismiss:()=>void; focusRect?: number[]; focusPage?: number };
 type PdfDocument = import('pdfjs-dist').PDFDocumentProxy;
 type Deck = { pres: Awaited<ReturnType<typeof import('@office-kit/pptx').loadPresentation>>; slides: ReturnType<typeof import('@office-kit/pptx').getSlides> };
 
@@ -51,23 +51,56 @@ function addSlideTextLayer(layer: HTMLDivElement) {
   });
 }
 
-export default function Reader({lookup,url,kind,page,onPage,onSelect,onDismiss,focusRect}: Props) {
+export default function Reader({lookup,url,kind,page,onPage,onSelect,onDismiss,focusRect,focusPage}: Props) {
   const [pdf, setPdf] = useState<PdfDocument|null>(null);
   const [deck, setDeck] = useState<Deck|null>(null);
   const [count,setCount] = useState(0), [busy,setBusy] = useState(true), [error,setError] = useState('');
   const [zoom,setZoom] = useState(1), [mode,setMode] = useState<'text'|'crop'>('text');
-  const [drag,setDrag] = useState<Rect|null>(null), [revision,setRevision] = useState(0);
+  const [revision,setRevision] = useState(0);
   const scroll = useRef<HTMLDivElement>(null);
-  const surface = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), text = useRef<HTMLDivElement>(null);
-  const start = useRef<number[]|null>(null), svg = useRef(''), rendered = useRef(0);
-  const current = pageWithin(page,count);
-  const gesture=useRef(0), cancelled=useRef(false);
+  const current=pageWithin(page,count);
+  const reported=useRef(0);
+  const programmaticScroll=useRef<number|null>(null);
+  const scrollFrame=useRef(0);
+
+  function syncScroll(){
+    if(scrollFrame.current)return;
+    scrollFrame.current=requestAnimationFrame(()=>{
+      scrollFrame.current=0;
+      const reader=scroll.current;
+      if(!reader||!count||reader.children.length!==count||reader.scrollTop===programmaticScroll.current)return;
+      programmaticScroll.current=null;
+      const line=reader.getBoundingClientRect().top+Math.min(72,reader.clientHeight*.2);
+      // Page shells are ordered vertically. Locate the first whose bottom passes the reading line.
+      let first=0,last=count-1;
+      while(first<last){
+        const middle=(first+last)>>>1;
+        if(reader.children[middle].getBoundingClientRect().bottom<=line)first=middle+1;
+        else last=middle;
+      }
+      const atEnd=reader.scrollHeight>reader.clientHeight&&reader.scrollTop+reader.clientHeight>=reader.scrollHeight-2;
+      const selected=atEnd?count:first+1;
+      if(selected!==current){reported.current=selected;onPage(selected);}
+    });
+  }
+  useEffect(()=>()=>cancelAnimationFrame(scrollFrame.current),[]);
+
+  useLayoutEffect(()=>{
+    const reader=scroll.current;
+    if(!reader||!count||reported.current===current)return;
+    const target=reader.children[current-1] as HTMLElement|undefined;
+    if(!target)return;
+    reader.scrollTop=target.offsetTop-(reader.children[0] as HTMLElement).offsetTop;
+    programmaticScroll.current=reader.scrollTop;
+    reported.current=current;
+  },[count,current]);
+
   useEffect(()=>{
     function dismiss(e:KeyboardEvent) {
       if(e.key!=='Escape'||e.defaultPrevented||e.isComposing||document.querySelector('dialog[open], [aria-modal="true"]')) return;
-      gesture.current++;cancelled.current=true;start.current=null;setDrag(null);setMode('text');
+      setMode('text');
       const range=window.getSelection();
-      if(range?.anchorNode && surface.current?.contains(range.anchorNode)) range.removeAllRanges();
+      if(range?.anchorNode && scroll.current?.contains(range.anchorNode)) range.removeAllRanges();
       onDismiss();
     }
     document.addEventListener('keydown',dismiss);
@@ -91,22 +124,11 @@ export default function Reader({lookup,url,kind,page,onPage,onSelect,onDismiss,f
     return ()=>document.removeEventListener('keydown',turnPage);
   },[count,current,error,onPage]);
 
-  useEffect(()=> {
-    if(!surface.current) return;
-    const resize = new ResizeObserver(()=> {
-      if(kind==='pdf' && text.current && canvas.current?.width) {
-        const scale=surface.current!.getBoundingClientRect().width/canvas.current.width*1.5;
-        text.current.style.setProperty('--total-scale-factor',String(scale));
-      }
-    });
-    resize.observe(surface.current);return ()=>resize.disconnect();
-  },[kind,pdf,current]);
-
   useEffect(() => {
     let stopped = false; const abort = new AbortController(); let document: PdfDocument|undefined;
     // The external document changes here; reset its asynchronous loading state.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setBusy(true); setError(''); setCount(0); setPdf(null); setDeck(null); rendered.current = 0;
+    setBusy(true); setError(''); setCount(0); setPdf(null); setDeck(null); reported.current=0;
     (async () => {
       const response = await fetch(url,{signal:abort.signal});
       if (!response.ok) throw new Error(`读取文件失败（${response.status}）`);
@@ -116,28 +138,119 @@ export default function Reader({lookup,url,kind,page,onPage,onSelect,onDismiss,f
         lib.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
         document = await lib.getDocument({data:bytes, isEvalSupported:false,cMapUrl:'/pdfjs/cmaps/',cMapPacked:true,standardFontDataUrl:'/pdfjs/standard_fonts/',wasmUrl:'/pdfjs/wasm/'}).promise;
         if (stopped) { await document.destroy(); return; }
-        setPdf(document); setCount(document.numPages);
+        setPdf(document);setCount(document.numPages);setBusy(false);
       } else {
         const lib = await import('@office-kit/pptx');
         const pres = await lib.loadPresentation(bytes), slides = lib.getSlides(pres);
         if (!slides.length) throw new Error('这份 PPTX 没有可显示的幻灯片');
-        if (!stopped) {setDeck({pres,slides});setCount(slides.length);}
+        if (!stopped) {setDeck({pres,slides});setCount(slides.length);setBusy(false);}
       }
     })().catch(e=>{if(!stopped) {setError(e instanceof Error?e.message:'无法读取文件');setBusy(false);}});
     return () => { stopped=true;abort.abort();void document?.destroy(); };
   },[url,kind,revision]);
 
+
+  useEffect(()=>{
+    if(!pdf&&!deck)return;
+    lookup.current={count,read:async(n,includeImage=true)=>{
+      if(!pdf&&!deck)throw Error('课件正在加载，请稍后重试。');
+      if(n<1||n>count)throw Error(`讲义共 ${count} 页，找不到第 ${n} 页。`);
+      let image:string|undefined,content:string;
+      if(pdf){const p=await pdf.getPage(n);const data=await p.getTextContent();content=data.items.map(item=>'str' in item?item.str:'').join(' ');
+        if(!includeImage)return {page:n,text:content.slice(0,4500)};
+        const viewport=p.getViewport({scale:Math.min(1.5,1200/p.getViewport({scale:1}).width)});const c=document.createElement('canvas');c.width=viewport.width;c.height=viewport.height;await p.render({canvas:c,viewport}).promise;image=c.toDataURL('image/jpeg',.75);
+      }else{const {renderSlideToSvg}=await import('@office-kit/pptx-preview');const markup=await safeSvg(renderSlideToSvg(deck!.pres,deck!.slides[n-1],{textLayout:'svg',eastAsianFamily:'sans-serif'}));content=Array.from(new DOMParser().parseFromString(markup,'image/svg+xml').querySelectorAll('text'),t=>t.textContent).join(' ');if(includeImage)image='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(markup);}
+      return {page:n,text:content.slice(0,4500),image};
+    }};
+    return ()=>{lookup.current=null};
+  },[pdf,deck,count,lookup]);
+
+
+  return <section className="document-reader" aria-label="文档阅读器">
+    <div className="reader-toolbar">
+      <div><button aria-label="上一页" disabled={current<=1 || !count} onClick={()=>onPage(current-1)}><ChevronLeft size={17}/></button>
+      <form className="reader-jump" onSubmit={e=>{
+        e.preventDefault();const input=e.currentTarget.elements.namedItem('page') as HTMLInputElement;
+        const raw=input.value.trim();
+        if(!count||!/^\d+$/.test(raw)){input.value=String(current);return;}
+        const target=pageWithin(Number(raw),count);
+        input.value=String(target);if(target!==current)onPage(target);
+      }}>
+        <label>第 <input key={current} name="page" aria-label="目标页码" inputMode="numeric" pattern="[0-9]*" maxLength={9} defaultValue={current} disabled={!count} onFocus={e=>e.currentTarget.select()}/></label>
+        <span>/ {count || '—'} 页</span>
+        <button type="submit" disabled={!count}>跳转</button>
+      </form>
+      <button aria-label="下一页" disabled={current>=count} onClick={()=>onPage(current+1)}><ChevronRight size={17}/></button></div>
+      <div><button aria-pressed={mode==='text'} onClick={()=>setMode('text')}><TextSelect size={16}/>选文字</button>
+      <button aria-pressed={mode==='crop'} onClick={()=>setMode('crop')}><Scan size={16}/>框选图片</button>
+      <button aria-label="缩小" disabled={zoom<=0.75} onClick={()=>setZoom(z=>Math.max(.75,z-.25))}><ZoomOut size={17}/></button>
+      <button aria-label="放大" disabled={zoom>=2} onClick={()=>setZoom(z=>Math.min(2,z+.25))}><ZoomIn size={17}/></button></div>
+    </div>
+    {error && <div className="reader-error" role="alert">{error} <button onClick={()=>setRevision(r=>r+1)}>重新加载</button></div>}
+    <div className="reader-scroll" ref={scroll} onScroll={syncScroll}>
+      {!count&&busy && <div role="status" className="reader-loading">正在解析文档…</div>}
+      {Array.from({length:count},(_,i)=><ContinuousPage key={i+1} current={i+1} pdf={pdf} deck={deck}
+        kind={kind} zoom={zoom} mode={mode} onSelect={onSelect}
+        priority={Math.abs(i+1-current)<=1}
+        focusRect={(focusPage??current)===i+1?focusRect:undefined}/>)}
+    </div>
+    {count>0&&<div className="reader-pagination">
+      <span aria-hidden="true">1</span>
+      <input type="range" aria-label="拖动跳页" aria-valuetext={`第 ${current} 页，共 ${count} 页`} min={1} max={count} step={1} value={current} disabled={count===1} onChange={e=>onPage(e.currentTarget.valueAsNumber)}/>
+      <span aria-hidden="true">{count}</span>
+    </div>}
+    <p className="reader-hint">{mode==='crop'?'拖动框选图表，按 Esc 取消选区。':'划选文字开始讨论，按 Esc 取消选区。'}{kind==='pptx'?' PPTX 为静态预览，复杂版式建议使用 PDF。':''}</p>
+  </section>;
+}
+
+type ContinuousPageProps=Pick<Props,'kind'|'onSelect'|'focusRect'> & {
+  current:number;zoom:number;mode:'text'|'crop';pdf:PdfDocument|null;deck:Deck|null;priority:boolean;
+};
+
+function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,onSelect,focusRect}:ContinuousPageProps){
+  const [busy,setBusy]=useState(true),[error,setError]=useState('');
+  const [ratio,setRatio]=useState(kind==='pdf'?1.414:16/9);
+  const [visible,setVisible]=useState(false);
+  const nearby=priority||visible;
+  const [drag,setDrag]=useState<Rect|null>(null);
+  const surface=useRef<HTMLDivElement>(null),canvas=useRef<HTMLCanvasElement>(null),text=useRef<HTMLDivElement>(null);
+  const start=useRef<number[]|null>(null),svg=useRef(''),rendered=useRef(0);
+  const gesture=useRef(0),cancelled=useRef(false);
+  useEffect(()=>{
+    const element=surface.current;
+    if(!element)return;
+    const observer=new IntersectionObserver(([entry])=>setVisible(entry.isIntersecting),
+      {root:element.closest('.reader-scroll'),rootMargin:'240px 0px'});
+    observer.observe(element);
+    return ()=>observer.disconnect();
+  },[]);
+  useEffect(()=>{
+    if(mode==='crop')return;
+    gesture.current++;cancelled.current=true;start.current=null;
+  },[mode]);
   useEffect(()=> {
-    if (!pdf && !deck) return;
+    if(!nearby||!surface.current) return;
+    const resize = new ResizeObserver(()=> {
+      if(kind==='pdf' && text.current && canvas.current?.width) {
+        const scale=surface.current!.getBoundingClientRect().width/canvas.current.width*1.5;
+        text.current.style.setProperty('--total-scale-factor',String(scale));
+      }
+    });
+    resize.observe(surface.current);return ()=>resize.disconnect();
+  },[kind,pdf,current,nearby]);
+
+  useEffect(()=> {
+    if(!nearby||(!pdf&&!deck))return;
     let stopped=false; let task: {cancel:()=>void}|undefined;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- Reset status for this external renderer task.
     setBusy(true); setError(''); rendered.current=0; setDrag(null);
-    if(scroll.current)scroll.current.scrollTop=0;
-    const layer = text.current; if(layer) layer.replaceChildren();
+    const layer=text.current;
+    if(layer)layer.replaceChildren();
     (async()=> {
       if(pdf) {
         const lib = await import('pdfjs-dist'), p = await pdf.getPage(current);
         const viewport = p.getViewport({scale:1.5});
+        if(!stopped)setRatio(viewport.width/viewport.height);
         const buffer = document.createElement('canvas'); buffer.width=viewport.width;buffer.height=viewport.height;
         const render = p.render({canvas:buffer,viewport});task=render;
         await render.promise;
@@ -161,29 +274,16 @@ export default function Reader({lookup,url,kind,page,onPage,onSelect,onDismiss,f
         layer.innerHTML=markup;
         const element = layer.querySelector('svg')!;
         const view = element.viewBox.baseVal;
-        layer.style.aspectRatio=`${view.width || Number(element.getAttribute('width'))} / ${view.height || Number(element.getAttribute('height'))}`;
+        const width=view.width||Number(element.getAttribute('width'));
+        const height=view.height||Number(element.getAttribute('height'));
+        if(width>0&&height>0)setRatio(width/height);
         addSlideTextLayer(layer);
         svg.current=markup;
       }
       if(!stopped) {rendered.current=current;setBusy(false);}
     })().catch(e=> {if(!stopped){setError(e instanceof Error?e.message:'页面渲染失败');setBusy(false);}});
     return ()=>{stopped=true;task?.cancel();};
-  },[pdf,deck,current]);
-
-  useEffect(()=>{
-    if(!pdf&&!deck)return;
-    lookup.current={count,read:async(n,includeImage=true)=>{
-      if(!pdf&&!deck)throw Error('课件正在加载，请稍后重试。');
-      if(n<1||n>count)throw Error(`讲义共 ${count} 页，找不到第 ${n} 页。`);
-      let image:string|undefined,content:string;
-      if(pdf){const p=await pdf.getPage(n);const data=await p.getTextContent();content=data.items.map(item=>'str' in item?item.str:'').join(' ');
-        if(!includeImage)return {page:n,text:content.slice(0,4500)};
-        const viewport=p.getViewport({scale:Math.min(1.5,1200/p.getViewport({scale:1}).width)});const c=document.createElement('canvas');c.width=viewport.width;c.height=viewport.height;await p.render({canvas:c,viewport}).promise;image=c.toDataURL('image/jpeg',.75);
-      }else{const {renderSlideToSvg}=await import('@office-kit/pptx-preview');const markup=await safeSvg(renderSlideToSvg(deck!.pres,deck!.slides[n-1],{textLayout:'svg',eastAsianFamily:'sans-serif'}));content=Array.from(new DOMParser().parseFromString(markup,'image/svg+xml').querySelectorAll('text'),t=>t.textContent).join(' ');if(includeImage)image='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(markup);}
-      return {page:n,text:content.slice(0,4500),image};
-    }};
-    return ()=>{lookup.current=null};
-  },[pdf,deck,count,lookup]);
+  },[pdf,deck,current,nearby]);
 
   async function crop(rect:Rect) {
     const token=gesture.current;
@@ -202,52 +302,25 @@ export default function Reader({lookup,url,kind,page,onPage,onSelect,onDismiss,f
     } catch {setError('选区图片生成失败，请重新框选或将文档导出为 PDF 后重试。');}
   }
 
-  return <section className="document-reader" aria-label="文档阅读器">
-    <div className="reader-toolbar">
-      <div><button aria-label="上一页" disabled={current<=1 || !count} onClick={()=>onPage(current-1)}><ChevronLeft size={17}/></button>
-      <form className="reader-jump" onSubmit={e=>{
-        e.preventDefault();const input=e.currentTarget.elements.namedItem('page') as HTMLInputElement;
-        const raw=input.value.trim();
-        if(!count||!/^\d+$/.test(raw)){input.value=String(current);return;}
-        const target=pageWithin(Number(raw),count);
-        input.value=String(target);if(target!==current)onPage(target);
-      }}>
-        <label>第 <input key={current} name="page" aria-label="目标页码" inputMode="numeric" pattern="[0-9]*" maxLength={9} defaultValue={current} disabled={!count} onFocus={e=>e.currentTarget.select()}/></label>
-        <span>/ {count || '—'} 页</span>
-        <button type="submit" disabled={!count}>跳转</button>
-      </form>
-      <button aria-label="下一页" disabled={current>=count} onClick={()=>onPage(current+1)}><ChevronRight size={17}/></button></div>
-      <div><button aria-pressed={mode==='text'} onClick={()=>setMode('text')}><TextSelect size={16}/>选文字</button>
-      <button aria-pressed={mode==='crop'} onClick={()=>setMode('crop')}><Scan size={16}/>框选图片</button>
-      <button aria-label="缩小" disabled={zoom<=0.75} onClick={()=>setZoom(z=>Math.max(.75,z-.25))}><ZoomOut size={17}/></button>
-      <button aria-label="放大" disabled={zoom>=2} onClick={()=>setZoom(z=>Math.min(2,z+.25))}><ZoomIn size={17}/></button></div>
-    </div>
-    {error && <div className="reader-error" role="alert">{error} <button onClick={()=>setRevision(r=>r+1)}>重新加载</button></div>}
-    <div className="reader-scroll" ref={scroll}>
-      {busy && <div role="status" className="reader-loading">正在解析文档…</div>}
-      <div ref={surface} className={`reader-page ${kind==='pdf'?'reader-pdf':'reader-pptx'} ${mode==='crop'?'reader-cropping':''}`} style={{width:`${zoom*100}%`,visibility:busy?'hidden':'visible'}}
-        onPointerDown={e=>{cancelled.current=false;gesture.current++;if(mode==='crop' && !busy){start.current=[e.clientX,e.clientY];e.currentTarget.setPointerCapture(e.pointerId);e.preventDefault();}}}
+  const highlight=(mode==='crop'?drag:null)??focusRect;
+  return <div ref={surface} data-page={current} className={`reader-page ${kind==='pdf'?'reader-pdf':'reader-pptx'} ${mode==='crop'?'reader-cropping':''}`} style={{width:`${zoom*100}%`,aspectRatio:ratio}}
+        onPointerDown={e=>{cancelled.current=false;gesture.current++;if(mode==='crop' && nearby && !busy){start.current=[e.clientX,e.clientY];e.currentTarget.setPointerCapture(e.pointerId);e.preventDefault();}}}
         onPointerMove={e=>{if(start.current) setDrag(normalizedRect(start.current,[e.clientX,e.clientY],e.currentTarget.getBoundingClientRect()));}}
         onPointerCancel={()=>{start.current=null;setDrag(null);}}
         onPointerUp={e=>{
           if(cancelled.current){window.getSelection()?.removeAllRanges();return;}
           if(start.current) {const rect=normalizedRect(start.current,[e.clientX,e.clientY],e.currentTarget.getBoundingClientRect());start.current=null;setDrag(null);if(rect) void crop(rect);return;}
-          if(mode!=='text'||busy)return;
+          if(mode!=='text'||busy||!nearby)return;
           const selected=window.getSelection();if(!selected?.rangeCount || selected.isCollapsed)return;
           const range=selected.getRangeAt(0);if(!surface.current?.contains(range.commonAncestorContainer))return;
           const value=selected.toString().trim();if(!value)return;
           onSelect({page:current,text:value});selected.removeAllRanges();
         }}>
-        <canvas ref={canvas} hidden={kind!=='pdf'}/>
-        <div ref={text} className={kind==='pdf'?'textLayer':'slideLayer'}/>
-        {(drag || focusRect) && <div className="reader-highlight" style={{left:`${(drag||focusRect)![0]*100}%`,top:`${(drag||focusRect)![1]*100}%`,width:`${(drag||focusRect)![2]*100}%`,height:`${(drag||focusRect)![3]*100}%`}}/>}
-      </div>
-    </div>
-    {count>0&&<div className="reader-pagination">
-      <span aria-hidden="true">1</span>
-      <input type="range" aria-label="拖动跳页" aria-valuetext={`第 ${current} 页，共 ${count} 页`} min={1} max={count} step={1} value={current} disabled={count===1} onChange={e=>onPage(e.currentTarget.valueAsNumber)}/>
-      <span aria-hidden="true">{count}</span>
-    </div>}
-    <p className="reader-hint">{mode==='crop'?'拖动框选图表，按 Esc 取消选区。':'划选文字开始讨论，按 Esc 取消选区。'}{kind==='pptx'?' PPTX 为静态预览，复杂版式建议使用 PDF。':''}</p>
-  </section>;
+        {nearby&&<>
+          <canvas ref={canvas} hidden={kind!=='pdf'||busy}/>
+          <div ref={text} className={kind==='pdf'?'textLayer':'slideLayer'} style={{visibility:busy?'hidden':'visible'}}/>
+        </>}
+        {error&&nearby&&<div className="reader-error" role="alert">{error}</div>}
+        {(highlight) && <div className="reader-highlight" style={{left:`${highlight[0]*100}%`,top:`${highlight[1]*100}%`,width:`${highlight[2]*100}%`,height:`${highlight[3]*100}%`}}/>}
+      </div>;
 }
