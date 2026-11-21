@@ -87,3 +87,7 @@
 .study-account__usage{margin-top:10px;padding:4px 0 4px 12px;border-left:2px solid var(--line,#d9d4c9);font-variant-numeric:tabular-nums}
 .study-account__call{margin-top:8px}
 .study-account .study-account__usage strong{font-size:13px;color:var(--ink,#1d1b16)}
+
+.study-account__auth{display:flex;flex-wrap:wrap;gap:5px 18px;align-items:center;padding-top:12px;font-size:.875rem}
+.study-account__auth form{margin:0}
+.study-account__auth a,.study-account__auth button{display:inline-flex;align-items:center;min-height:36px;padding:0;color:var(--accent-ink);text-decoration:underline;text-underline-offset:3px}

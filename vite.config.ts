@@ -61,8 +61,11 @@ export default defineConfig(async ({ command }) => {
         inspectorPort: false,
         config: {
           ...localBindingConfig,
-          ...(command === "serve" && !managedLinux && process.env.OPENAI_API_KEY
-            ? { vars: { OPENAI_API_KEY: process.env.OPENAI_API_KEY } } : {}),
+          ...(command === "serve" && !managedLinux ? { vars: {
+            PAGEWISE_LEGACY_EMAILS: "seedy@sites.test",
+            PAGEWISE_ADMIN_EMAILS: "seedy@sites.test",
+            ...(process.env.OPENAI_API_KEY ? { OPENAI_API_KEY: process.env.OPENAI_API_KEY } : {}),
+          } } : {}),
           ...(command === "serve"
             ? {
                 services: [

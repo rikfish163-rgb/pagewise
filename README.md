@@ -35,7 +35,7 @@ PAGEWISE_KEY_FILE=/absolute/path/to/private-key-file npm run dev:key -- --port 5
 - D1 保存资料索引、页码、归一化选区、问答和引用；R2 保存原件和截图。删除讨论同时清理其图片与记忆引用，删除讲义清理所属讨论。既有回答是当时的解释，不随引用删除而重写。
 - 讨论会保留，但不一定被引用。只在本人同课程的近期已答讨论中匹配选区主题；纯图片讨论可按具体提问匹配。通用提示、助手回复和英文虚词不作为主题证据。匹配不足就不引用，最多三条，可点击回看。历史讨论也会重新筛选原有引用，不改写旧回答。
 - 服务端按本次选择的模型和强度调用官方 Responses API，发送文本及选区图片，`store:false`。没有把整份课件提供给模型的工具。密钥或配额出错时保留问题并提示，不生成模拟回答。
-- 私有站点复用 `.openai/hosting.json` 中的项目 ID，绑定 `DB`、`BUCKET`。本站使用名为 `hts01` 的 Sites Secret；轮换密钥时更新同名 Secret，再部署使之生效。本机仍用 `OPENAI_API_KEY`。仅按名单加入查看者，不能为了调试开放公网。不要把本地预览的身份模拟用于托管。
+- 站点复用 `.openai/hosting.json` 中的项目 ID，绑定 `DB`、`BUCKET`。本站使用名为 `hts01` 的 Sites Secret；轮换密钥时更新同名 Secret，再部署使之生效。本机仍用 `OPENAI_API_KEY`。本地预览的模拟身份只在本地开发服务中启用。
 
 测试分别覆盖真实 SQLite 上的所有者隔离、图片权限、选区与对话持久化、记忆/删除，Responses 请求和异常，以及前端讨论状态与选区坐标。运行 `npx tsc --noEmit` 检查类型。开发时遵循先红后绿，服务端及 UI 测试不消耗模型额度。
 
@@ -53,3 +53,11 @@ PAGEWISE_KEY_FILE=/absolute/path/to/private-key-file npm run dev:key -- --port 5
 
 重新打开页面后默认使用站点模型，可在模型来源中重新启用已保存配置。
 本机开发预览仅连接已知公网服务商；其他自定义公网 HTTPS 域名使用托管 Sites 版，不连接本机或内网模型。
+
+### 登录与管理员
+
+公开入口是 `/login`。阅读器、资料、问答、笔记和积分接口使用服务端验证后的身份。现有 ChatGPT 登录使用原有的用户 ID。通过管理员指定的身份服务登录时，新账号会创建独立资料库。已有用户先通过 ChatGPT 登录，再在「登录方式」中绑定外部账号。
+
+- `PAGEWISE_LEGACY_EMAILS` 保存仍可通过 ChatGPT 登录的邮件地址，逗号分隔。通过此通道进入的用户继续访问原有资料。
+- `PAGEWISE_ADMIN_EMAILS` 保存可操作「个人账户 → 积分管理」的原有 ChatGPT 账户。管理员调分会留下金额、原因、操作人和时间，并计入用户收支明细。
+- 外部账号使用托管 Authing OIDC。启用时，在身份服务里打开 Google、邮箱验证码、PC 微信扫码和短信验证码。在 Sites 环境设置 `AUTHING_ISSUER`（例如 `https://你的应用域名.authing.cn/oidc`）、`AUTHING_CLIENT_ID`、`AUTHING_CLIENT_SECRET` 和 `SITE_AUTH_ORIGIN`（页边的公开域名）。注册 `https://pagewise.shrewdcape8.chatgpt.site/api/auth/callback` 为回调地址，选择授权码、PKCE S256 和 RS256。验证码由身份服务发送和核验。PC 微信扫码需要获准的微信网站应用，邮件和短信通道也需分别启用。

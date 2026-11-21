@@ -1,25 +1,19 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import {
   availableCredits, claimCreditRequest, creditQuote, learningAccount, parseCreditCursor,
   persistWithCredit, releaseCreditRequest, reserveSiteBudget, settleSiteAnswer, settleSiteMemory, sitePricing,
 } from '../server/learning-credits.ts';
+import { applyMigrations, migration } from './sqlite-migrations.mjs';
 
-const migration = tag => readFileSync(new URL('../drizzle/' + tag + '.sql', import.meta.url), 'utf8');
 const fractional = '0004_fractional_credits';
-const journal = JSON.parse(readFileSync(new URL('../drizzle/meta/_journal.json', import.meta.url))).entries;
 const pricing = {creditsPerUsd:100, answerCap:4, memoryCap:1};
 
 function setup(t, legacy = false) {
   const sql = new DatabaseSync(':memory:');
   t.after(() => sql.close());
-  for (const {tag} of journal) {
-    if (legacy && tag === fractional) break;
-    sql.exec(migration(tag));
-    if (tag === fractional) break;
-  }
+  applyMigrations(sql,legacy?{to:4}:undefined);
   const db = {
     prepare(query) {
       const stmt = sql.prepare(query);
@@ -70,6 +64,7 @@ test('0004 preserves old receipts, cursor boundaries, owner balances, rewards an
   const before = changes.get().n;
   sql.exec(migration(fractional));
   assert.equal(changes.get().n,before);
+  applyMigrations(sql,{from:5});
   const account = await learningAccount(db,'alice',Date.now(),parseCreditCursor(cursor));
   assert.deepEqual(account.ledger.map(r=>[r.id,r.credits]),[['note',2],['grant',10]]);
   assert.deepEqual([account.balance,account.availableBalance,account.totalEarned,account.totalSpent],[11,10,12,1]);

@@ -27,6 +27,7 @@ type ExpenseCall = {
 type ExpenseDetail = {
   course?: string; documentId?: string; documentName?: string; threadId?: string;
   question?: string; model?: string; page?: number; source?: 'site';
+  reason?: string;
   operation?: 'answer' | 'index'; calls?: ExpenseCall[]; creditsPerUsd?: number;
   meteredCredits?: number; cap?: number; sponsoredCredits?: number; creditsCharged?: number;
 };
@@ -103,7 +104,9 @@ const timestamp = new Intl.DateTimeFormat('zh-CN', {
   timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
 });
 
-export default function StudyAccount({ onClose }: { onClose: () => void }) {
+export default function StudyAccount({ onClose, showAdmin = false, accountSource = 'chatgpt' }: {
+  onClose: () => void; showAdmin?: boolean; accountSource?: 'chatgpt' | 'oidc';
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const ledgerHeading = useRef<HTMLHeadingElement>(null);
@@ -175,6 +178,13 @@ export default function StudyAccount({ onClose }: { onClose: () => void }) {
       <button ref={closeButton} type="button" className="study-account__close" aria-label="关闭个人账户" onClick={onClose}><span aria-hidden="true">×</span></button>
     </header>
     <div className="study-account__scroll">
+      <nav className="study-account__auth" aria-label="账户操作">
+        <a href="/login">登录方式</a>
+        {showAdmin && <a href="/admin/credits">积分管理</a>}
+        {accountSource==='oidc'
+          ? <form method="post" action="/api/auth/logout"><button type="submit">退出登录</button></form>
+          : <a href="/signout-with-chatgpt?return_to=%2Flogin" target="_top">退出登录</a>}
+      </nav>
       <div className="study-account__toolbar"><span>学习积分</span><button type="button" disabled={loading} onClick={() => void load()}>{loading ? '正在读取…' : '刷新至最新'}</button></div>
       <p className="study-account__sr" role="status">{loading ? '正在读取账户和积分记录。' : account && !error ? `已显示第 ${cursors.length} 页，${account.ledger.length} 笔记录。` : ''}</p>
       {error && <div className="study-account__error" role="alert"><p>{error}</p>{account && <p>未切换页面，以下仍为上次读取的第 {cursors.length} 页记录。</p>}<button type="button" onClick={() => void load(retryCursors, !!account)} disabled={loading}>重试读取</button></div>}
@@ -192,13 +202,15 @@ export default function StudyAccount({ onClose }: { onClose: () => void }) {
           {account.ledger.length ? <ol key={cursors[cursors.length - 1] || 'latest'}>{account.ledger.map(entry => {
             const spent = entry.credits < 0 || entry.kind === 'site_answer' || entry.kind === 'site_memory';
             const detail = entry.detail;
+            const modelExpense=entry.kind==='site_answer'||entry.kind==='site_memory';
             const href = spent ? discussionLink(detail) : null;
             return <li key={entry.id}>
               <div className="study-account__entry">
                 <div className="study-account__entry-heading"><strong>{href ? <a href={href} onClick={onClose}>{detail?.question || entry.label}</a> : detail?.question || entry.label}</strong><span className={spent ? 'study-account__debit' : 'study-account__credit'}><span className="study-account__sr">{spent ? '支出' : '获得'}</span>{spent ? (entry.credits ? '−' : '') : '+'}{creditNumber.format(Math.abs(entry.credits))}<small> 分</small></span></div>
                 {(detail?.course || detail?.documentName) && <p className="study-account__context">{[detail.course, detail.documentName].filter(Boolean).join(' / ')}</p>}
                 <p className="study-account__entry-meta"><time dateTime={new Date(entry.createdAt).toISOString()}>{timestamp.format(entry.createdAt)}</time>{detail?.model && <span>{detail.model}</span>}{studyDay.format(entry.createdAt) !== entry.studyDate && <span>计分日 {entry.studyDate}</span>}</p>
-                {spent && <ExpenseUsage entry={entry}/>}
+                {detail?.reason && <p className="study-account__context">调整原因 · {detail.reason}</p>}
+                {modelExpense && <ExpenseUsage entry={entry}/>}
               </div>
             </li>;
           })}</ol> : <div className="study-account__empty"><p>{cursors.length > 1 ? '这一页没有记录' : '还没有收支记录'}</p><p>{cursors.length > 1 ? '返回上一页，或刷新至最新记录。' : '完成问答或修改并保存非空笔记后，可在这里查看学习奖励。'}</p></div>}

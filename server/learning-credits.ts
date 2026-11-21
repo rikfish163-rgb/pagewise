@@ -1,15 +1,16 @@
 import {sitePricing} from './site-pricing.ts';
 export {sitePricing};
 const milliPerPoint = 1000;
+const initialCreditGrant = 10;
 
-function toMilli(points:number) {
+export function toMilli(points:number) {
   const milli = Math.round(points * milliPerPoint);
   if (!Number.isSafeInteger(milli) || points < 0 || milli / milliPerPoint !== points) {
     throw new RangeError('Credits must be nonnegative points representable in integer milli-points');
   }
   return milli;
 }
-const toPoints = (milli:number) => milli / milliPerPoint;
+export const toPoints = (milli:number) => milli / milliPerPoint;
 
 export const creditRules = [
   {kind:'discussion_completed',label:'每日首次保存完整问答',credits:5,dailyLimit:1},
@@ -29,25 +30,39 @@ export async function persistWithCredit(db:D1Database,action:D1PreparedStatement
   const [saved]=await db.batch([action,award]);
   return saved;
 }
-const balanceSQL=`((SELECT COALESCE(SUM(credits),0) FROM learning_credits WHERE owner=?)
- + (SELECT COALESCE(SUM(credits),0) FROM credit_income WHERE owner=?)
- + (SELECT COALESCE(SUM(credits),0) FROM credit_expenses WHERE owner=?)) * ${milliPerPoint}
- + (SELECT COALESCE(SUM(credits_milli),0) FROM model_credit_expenses WHERE owner=?)`;
+// Pass only SQL expressions, never request data. The directory previews the
+// starter grant for known accounts that have yet to open their credit account.
+export function creditBalanceSQL(owner:string, previewInitialGrant=false) {
+  return `((SELECT COALESCE(SUM(credits),0) FROM learning_credits WHERE owner=${owner})
+    + (SELECT COALESCE(SUM(credits),${previewInitialGrant?initialCreditGrant:0}) FROM credit_income WHERE owner=${owner})
+    + (SELECT COALESCE(SUM(credits),0) FROM credit_expenses WHERE owner=${owner})) * ${milliPerPoint}
+    + (SELECT COALESCE(SUM(credits_milli),0) FROM model_credit_expenses WHERE owner=${owner})
+    + (SELECT COALESCE(SUM(delta_milli),0) FROM admin_credit_adjustments WHERE owner=${owner})`;
+}
+const balanceSQL=creditBalanceSQL('?');
 export const changed=(result:D1Result)=>Number(result.meta?.changes??(result as unknown as {changes:number}).changes??0)>0;
+export function creditAccountGrant(db:D1Database,owner:string,now:number,afterChange=false) {
+  return db.prepare(`INSERT INTO credit_income(id,owner,credits,created_at) SELECT ?,?,${initialCreditGrant},?
+    WHERE ${afterChange?'changes()>0':'1'} ON CONFLICT(owner) DO NOTHING`).bind(crypto.randomUUID(),owner,now);
+}
 export async function ensureCreditAccount(db:D1Database,owner:string,now=Date.now()) {
-  await db.prepare('INSERT OR IGNORE INTO credit_income(id,owner,credits,created_at) VALUES(?,?,10,?)').bind(crypto.randomUUID(),owner,now).run();
+  await creditAccountGrant(db,owner,now).run();
 }
 // The old Worker sets reserved=1 for a one-point hold. Metered reservations use
 // reserved_milli alone; a legacy flag, if present, represents exactly one hold.
 const requestHoldSQL=`(CASE WHEN reserved=1 THEN ${milliPerPoint} ELSE COALESCE(reserved_milli,0) END)`;
-const holdsSQL=`(SELECT COALESCE(SUM(${requestHoldSQL}),0) FROM credit_requests WHERE owner=? AND response IS NULL AND expires_at>?)`;
+export function creditHoldsSQL(owner:string,now:string) {
+  return `(SELECT COALESCE(SUM(${requestHoldSQL}),0) FROM credit_requests WHERE owner=${owner} AND response IS NULL AND expires_at>${now})`;
+}
+const holdsSQL=creditHoldsSQL('?','?');
 export async function availableCredits(db:D1Database,owner:string) {
   return (await creditQuote(db,owner)).availableBalance;
 }
 /** Small quote avoids downloading question history on frequent balance refreshes. */
 export async function creditQuote(db:D1Database,owner:string,now=Date.now()) {
   await ensureCreditAccount(db,owner,now);
-  const row=await db.prepare(`SELECT (${balanceSQL}) AS balance,${holdsSQL} AS held`).bind(owner,owner,owner,owner,owner,now).first<{balance:number;held:number}>();
+  // The numbered parameters share the owner (1) and timestamp (2).
+  const row=await db.prepare(`SELECT (${creditBalanceSQL('?1')}) AS balance,${creditHoldsSQL('?1','?2')} AS held`).bind(owner,now).first<{balance:number;held:number}>();
   return {balance:toPoints(row!.balance),availableBalance:toPoints(row!.balance-row!.held),pricing:sitePricing};
 }
 export const validRequestId=(id:unknown):id is string=>typeof id==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
@@ -70,11 +85,12 @@ export async function reserveSiteBudget(db:D1Database,owner:string,id:string,tok
   const cap=toMilli(capPoints);
   await ensureCreditAccount(db,owner);
   const now=Date.now();
-  const row=await db.prepare(`WITH budget AS MATERIALIZED (SELECT MIN(?,(${balanceSQL})-${holdsSQL}) AS amount)
+  // The cap (1), owner (2), timestamp (3), request ID (4), and token (5).
+  const row=await db.prepare(`WITH budget AS MATERIALIZED (SELECT MIN(?1,(${creditBalanceSQL('?2')})-${creditHoldsSQL('?2','?3')}) AS amount)
     UPDATE credit_requests SET reserved_milli=(SELECT amount FROM budget)
-    WHERE owner=? AND request_id=? AND token=? AND response IS NULL AND ${requestHoldSQL}=0 AND expires_at>?
+    WHERE owner=?2 AND request_id=?4 AND token=?5 AND response IS NULL AND ${requestHoldSQL}=0 AND expires_at>?3
     AND (SELECT amount FROM budget)>0 RETURNING reserved_milli`)
-    .bind(cap,owner,owner,owner,owner,owner,now,owner,id,token,now).first<{reserved_milli:number}>();
+    .bind(cap,owner,now,id,token).first<{reserved_milli:number}>();
   return toPoints(row?.reserved_milli??0);
 }
 export async function releaseCreditRequest(db:D1Database,owner:string,id:string,token:string) {
@@ -85,10 +101,11 @@ type UsageSettlement = {
 };
 
 // All comparisons and writes in a settlement use integer milli-points.
+// The guard binds five hold parameters, five ledger owners, and the charge.
 const canSettleSQL = `EXISTS(SELECT 1 FROM credit_requests WHERE owner=? AND request_id=? AND token=?
   AND response IS NULL AND expires_at>? AND ${requestHoldSQL}>=?) AND (${balanceSQL})>=?`;
 function settlementValues(args:UsageSettlement, now:number, milli:number) {
-  return [args.owner,args.requestId,args.token,now,Math.max(1,milli),args.owner,args.owner,args.owner,args.owner,milli];
+  return [args.owner,args.requestId,args.token,now,Math.max(1,milli),args.owner,args.owner,args.owner,args.owner,args.owner,milli];
 }
 
 function usageExpense(db:D1Database, args:UsageSettlement, kind:'site_answer'|'site_memory',
@@ -152,6 +169,7 @@ export async function learningAccount(db:D1Database,owner:string,now=Date.now(),
     UNION ALL SELECT id,'initial_grant',credits*${milliPerPoint},substr(datetime(created_at/1000,'unixepoch','+8 hours'),1,10),created_at,'account',NULL FROM credit_income WHERE owner=?
     UNION ALL SELECT id,'site_answer',credits*${milliPerPoint},study_date,created_at,source_id,detail FROM credit_expenses WHERE owner=?
     UNION ALL SELECT id,kind,credits_milli,study_date,created_at,source_id,detail FROM model_credit_expenses WHERE owner=?
+    UNION ALL SELECT id,'admin_adjustment',delta_milli,substr(datetime(created_at/1000,'unixepoch','+8 hours'),1,10),created_at,'account',json_object('reason',reason) FROM admin_credit_adjustments WHERE owner=?
   ) SELECT COALESCE(SUM(credits),0) AS balance,${holdsSQL} AS held,
     COALESCE(SUM(CASE WHEN credits>0 THEN credits ELSE 0 END),0) AS totalEarned,
     COALESCE(-SUM(CASE WHEN credits<0 THEN credits ELSE 0 END),0) AS totalSpent,
@@ -160,7 +178,7 @@ export async function learningAccount(db:D1Database,owner:string,now=Date.now(),
     EXISTS(SELECT 1 FROM ledger WHERE study_date=? AND kind='note_saved') AS note,
     (SELECT json_group_array(json_object('id',id,'kind',kind,'credits',credits,'studyDate',study_date,'createdAt',created_at,'sourceId',source_id,'detail',json(detail)))
       FROM (SELECT * FROM ledger WHERE (? IS NULL OR created_at<? OR (created_at=? AND id<?)) ORDER BY created_at DESC,id DESC LIMIT 51)) AS ledger
-    FROM ledger`).bind(owner,owner,owner,owner,owner,now,date,date,date,cursor?.createdAt??null,cursor?.createdAt??null,cursor?.createdAt??null,cursor?.id??null)
+    FROM ledger`).bind(owner,owner,owner,owner,owner,owner,now,date,date,date,cursor?.createdAt??null,cursor?.createdAt??null,cursor?.createdAt??null,cursor?.id??null)
     .first<{balance:number;held:number;totalEarned:number;totalSpent:number;today:number;discussion:number;note:number;ledger:string}>();
   const rows=JSON.parse(snapshot?.ledger??'[]') as {id:string;kind:string;credits:number;createdAt:number;detail?:unknown}[];
   const more=rows.length>50;const page=rows.slice(0,50),last=page.at(-1);
@@ -168,6 +186,6 @@ export async function learningAccount(db:D1Database,owner:string,now=Date.now(),
     totalEarned:toPoints(snapshot?.totalEarned??0),totalSpent:toPoints(snapshot?.totalSpent??0),pricing:sitePricing,
     today:{date,earned:toPoints(snapshot?.today??0),dailyLimit:7},timezone:'Asia/Shanghai',modelAccess:'credits',freeSources:['personal','magpie','local'],
     rules:creditRules.map(rule=>({...rule,earnedToday:!!(rule.kind==='note_saved'?snapshot?.note:snapshot?.discussion)})),
-    ledger:page.map(row=>({...row,credits:toPoints(row.credits),label:row.kind==='initial_grant'?'首次登录赠送':row.kind==='site_answer'?'站点模型问答':row.kind==='site_memory'?'站点记忆索引':creditRules.find(rule=>rule.kind===row.kind)?.label??'学习奖励'})),ledgerLimit:50,
+    ledger:page.map(row=>({...row,credits:toPoints(row.credits),label:row.kind==='initial_grant'?'首次登录赠送':row.kind==='site_answer'?'站点模型问答':row.kind==='site_memory'?'站点记忆索引':row.kind==='admin_adjustment'?'管理员调整':creditRules.find(rule=>rule.kind===row.kind)?.label??'学习奖励'})),ledgerLimit:50,
     ...(more&&last?{nextCursor:btoa(JSON.stringify({createdAt:last.createdAt,id:last.id}))}:{}),};
 }

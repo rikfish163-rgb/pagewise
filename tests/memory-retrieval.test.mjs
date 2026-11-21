@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { readFileSync } from 'node:fs';
 import { handleStudy } from '../server/study-service.ts';
+import { applyMigrations } from './sqlite-migrations.mjs';
 
 const explain = '请结合讲义上下文，解释这个选区的内容，并给出直观例子。';
 const translate = '请把选区内容翻译成中文；如果原文已经是中文，请翻译成英文。保留公式与术语。';
@@ -10,11 +10,7 @@ const image = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAw
 
 function setup() {
   const sql = new DatabaseSync(':memory:');
-  sql.exec(readFileSync(new URL('../drizzle/0000_study.sql', import.meta.url), 'utf8'));
-  sql.exec(readFileSync(new URL('../drizzle/0001_project_memory.sql', import.meta.url), 'utf8'));
-  sql.exec(readFileSync(new URL('../drizzle/0002_sharp_sunset_bain.sql', import.meta.url), 'utf8'));
-  sql.exec(readFileSync(new URL('../drizzle/0003_spendable_credits.sql', import.meta.url), 'utf8'));
-  sql.exec(readFileSync(new URL('../drizzle/0004_fractional_credits.sql', import.meta.url), 'utf8'));
+  applyMigrations(sql);
   const db = { async batch(statements) {sql.exec('BEGIN');try {const results=[];for(const statement of statements)results.push(await statement.run());sql.exec('COMMIT');return results;}catch(error){sql.exec('ROLLBACK');throw error;}}, prepare(query) { let values=[]; return { bind(...v) { values=v; return this; }, async all() { return {results:sql.prepare(query).all(...values)}; }, async first() { return sql.prepare(query).get(...values) ?? null; }, async run() { return sql.prepare(query).run(...values); } }; } };
   const objects = new Map();
   const bucket = { async put(k,v) { objects.set(k,v); }, async get(k) { const v=objects.get(k); return v ? {body:v,async arrayBuffer(){return v.buffer.slice(v.byteOffset,v.byteOffset+v.byteLength);}} : null; } };

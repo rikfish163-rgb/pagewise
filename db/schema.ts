@@ -83,3 +83,21 @@ export const siteModelUsage = sqliteTable('site_model_usage', {
   outcome:text('outcome', {enum:['completed','failed']}).notNull(), detail:text('detail').notNull(),
 }, t => [index('site_model_usage_owner_operation').on(t.owner,t.operationId),
   check('site_model_usage_outcome',sql`${t.outcome} IN ('completed','failed')`)]);
+
+export const adminCreditAdjustments = sqliteTable('admin_credit_adjustments', {
+  id: text('id').primaryKey(),
+  owner: text('owner').notNull(),
+  adminOwner: text('admin_owner').notNull(),
+  requestId: text('request_id').notNull(),
+  deltaMilli: integer('delta_milli').notNull(),
+  reason: text('reason').notNull(),
+  createdAt: integer('created_at').notNull(),
+}, t => [
+  uniqueIndex('admin_credit_adjustments_request').on(t.adminOwner,t.requestId),
+  index('admin_credit_adjustments_owner_date').on(t.owner,t.createdAt,t.id),
+  index('admin_credit_adjustments_date').on(t.createdAt,t.id),
+  check('admin_credit_adjustments_signed',sql`typeof(${t.deltaMilli}) = 'integer' AND ${t.deltaMilli} != 0 AND ${t.deltaMilli} BETWEEN -9007199254740991 AND 9007199254740991`),
+  check('admin_credit_adjustments_reason',sql`length(trim(${t.reason})) BETWEEN 1 AND 500`),
+]);
+
+export * from './site-accounts';

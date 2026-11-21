@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { learningAccount, persistWithCredit, claimCreditRequest, reserveSiteBudget, settleSiteAnswer, releaseCreditRequest } from '../server/learning-credits.ts';
 import { handleStudy, sameOriginWrite } from '../server/study-service.ts';
 import { answerSelectionWithMetadata } from '../server/tutor.ts';
+import { applyMigrations } from './sqlite-migrations.mjs';
 
 function seedModelExpense(sql, milliCredits) {
   sql.prepare(`INSERT INTO model_credit_expenses(id,owner,request_id,credits_milli,created_at,study_date,source_id,detail)
@@ -34,12 +35,9 @@ function auditedCalls(sql, operationId) {
 
 function setup({beforeFractionalMigration} = {}) {
   const sql = new DatabaseSync(':memory:');
-  sql.exec(readFileSync(new URL('../drizzle/0000_study.sql', import.meta.url), 'utf8'));
-  sql.exec(readFileSync(new URL('../drizzle/0001_project_memory.sql', import.meta.url), 'utf8'));
-  sql.exec(readFileSync(new URL('../drizzle/0002_sharp_sunset_bain.sql', import.meta.url), 'utf8'));
-  sql.exec(readFileSync(new URL('../drizzle/0003_spendable_credits.sql', import.meta.url), 'utf8'));
+  applyMigrations(sql,{to:4});
   beforeFractionalMigration?.(sql);
-  sql.exec(readFileSync(new URL('../drizzle/0004_fractional_credits.sql', import.meta.url), 'utf8'));
+  applyMigrations(sql,{from:4});
   const db = { async batch(statements) {sql.exec('BEGIN');try {const results=[];for(const statement of statements)results.push(await statement.run());sql.exec('COMMIT');return results;}catch(error){sql.exec('ROLLBACK');throw error;}}, prepare(query) { let values=[]; return { bind(...v) { values=v; return this; }, async all() { return {results:sql.prepare(query).all(...values)}; }, async first() { return sql.prepare(query).get(...values) ?? null; }, async run() { return sql.prepare(query).run(...values); } }; } };
   const objects = new Map();
   const bucket = { async put(k,v) { objects.set(k,v); return {etag:"local"}; }, async get(k) { const v=objects.get(k); return v ? { etag:"local", body:v, async arrayBuffer(){return v instanceof ArrayBuffer?v:v.buffer.slice(v.byteOffset,v.byteOffset+v.byteLength);} } : null; }, async delete(k) { for(const key of Array.isArray(k)?k:[k])objects.delete(key); } };
