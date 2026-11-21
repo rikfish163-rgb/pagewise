@@ -1,7 +1,7 @@
 'use client';
 import {useState} from 'react';
-export type Gateway={key:string;model:string;base:string};
-async function gatewayFetch(cfg:Gateway,path:string,init:RequestInit={}){
+export type Gateway={key:string;model:string;base:string;models:string[]};
+async function gatewayFetch(cfg:Pick<Gateway,'base'|'key'>,path:string,init:RequestInit={}){
  const url=new URL(cfg.base);
  if(!['127.0.0.1','localhost','[::1]'].includes(url.hostname)||!['http:','https:'].includes(url.protocol))throw Error('请输入本机回环网关地址。');
  const res=await fetch(url.href.replace(/\/$/,'')+path,{...init,redirect:'error',signal:AbortSignal.timeout(180000),headers:{Authorization:'Bearer '+cfg.key,...init.headers}}).catch(()=>{throw Error('连接失败。请在 Magpie 的 Web pages 中允许本站，并允许浏览器访问本地网络。')});
@@ -12,7 +12,44 @@ export async function localAnswer(cfg:Gateway,question:string,context:string,ima
  const data=await gatewayFetch(cfg,'/responses',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:cfg.model,store:false,instructions:'用中文回答课件问题，依据引用内容解释。恰当时联系先前疑问并给出自测题。材料仅供参考。',input:[...history.slice(-10).map(({role,content})=>({role,content})),{role:'user',content}]})});
  const answer= data.output_text||data.output?.flatMap((i:{content?:{text?:string}[]})=>i.content?.map(c=>c.text)||[]).filter(Boolean).join('\n');if(!answer)throw Error('网关未返回文字回答。');return String(answer);
 }
-export function Magpie({active,change}:{active:Gateway|null;change:(v:Gateway|null)=>void}){
- const [open,show]=useState(false),[base,setBase]=useState('http://127.0.0.1:3425/v1'),[key,setKey]=useState(''),[models,setModels]=useState<string[]>([]),[model,setModel]=useState(''),[status,setStatus]=useState('');
- return <div className="gateway"><button onClick={()=>show(!open)}>{active?'Magpie · 已连接':'本机 Magpie'}</button>{open&&<section><b>本机 Magpie</b><p>在 Magpie 设置的 Network and sharing → Web pages 添加本站，并填写网关密钥。</p><input aria-label="本机网关地址" value={base} onChange={e=>{setBase(e.target.value);setModels([])}}/><input type="password" aria-label="网关密钥" placeholder="网关密钥" value={key} onChange={e=>{setKey(e.target.value);setModels([])}}/><button onClick={async()=>{try{setStatus('正在连接…');const data=await gatewayFetch({base,key,model},'/models');const ids=(data.data??[]).map((m:{id:string})=>m.id);setModels(ids);setModel(ids[0]||'');setStatus(ids.length?'':'没有可用模型');}catch(e){setStatus((e as Error).message)}}}>读取模型</button>{!!models.length&&<><select aria-label="Magpie 模型" value={model} onChange={e=>setModel(e.target.value)}>{models.map(m=><option key={m}>{m}</option>)}</select><button onClick={()=>{change({base,key,model});show(false)}}>使用此模型</button></>}{active&&<button onClick={()=>{change(null);setKey('');show(false)}}>断开</button>}<small>{status}</small><button onClick={()=>show(false)}>关闭</button></section>}</div>
+export function Magpie({connection,change}:{connection:Gateway|null;change:(v:Gateway|null)=>void}){
+ const [base,setBase]=useState(connection?.base??'http://127.0.0.1:3425/v1');
+ const [key,setKey]=useState(connection?.key??'');
+ const [models,setModels]=useState<string[]>(connection?.models??[]);
+ const [model,setModel]=useState(connection?.model??'');
+ const [status,setStatus]=useState(''),[loading,setLoading]=useState(false);
+ async function discover(){
+   setLoading(true);setStatus('');
+   try{
+     const data=await gatewayFetch({base,key},'/models');
+     const ids=[...new Set((data.data??[]).map(item=>item.id).filter(id=>typeof id==='string'&&id.trim()))];
+     setModels(ids);setModel(current=>ids.includes(current)?current:ids[0]??'');
+     if(!ids.length)setStatus('网关没有返回可用模型。');
+   }catch(error){setStatus((error as Error).message);}
+   finally{setLoading(false);}
+ }
+ return <section id="personal-panel-magpie" role="tabpanel" aria-labelledby="personal-tab-magpie">
+   <p className="personal-hint">在 Magpie 的「允许调用 magpie 的网页」中添加本站，再读取模型。</p>
+   <fieldset disabled={loading} className="personal-fields magpie-fields">
+     <div className="personal-row"><label htmlFor="magpie-base">网关地址</label><input id="magpie-base" value={base} onChange={e=>{setBase(e.target.value);setModels([]);setStatus('')}}/></div>
+     <div className="personal-row"><label htmlFor="magpie-key">网关密钥</label><input type="password" autoComplete="off" id="magpie-key" value={key} onChange={e=>{setKey(e.target.value);setModels([]);setStatus('')}}/></div>
+     <div className="personal-row"><label htmlFor="magpie-model">模型</label><div>
+       <select id="magpie-model" value={model} disabled={!models.length} onChange={e=>setModel(e.target.value)}>
+         {!models.length&&<option value="">请先读取模型</option>}
+         {models.map(id=><option key={id}>{id}</option>)}
+       </select><button type="button" className="personal-link" onClick={discover}>{loading?'正在读取…':models.length?'刷新模型列表':'读取模型'}</button>
+     </div></div>
+   </fieldset>
+   {status&&<p className="personal-error" role="alert">{status}</p>}
+   <footer className="personal-footer"><div className="personal-footer-actions">
+     {connection&&<button type="button" className="personal-remove" onClick={()=>change(null)}>断开 Magpie</button>}
+     <button type="button" className="personal-primary" disabled={loading||!models.includes(model)} onClick={()=>change({base,key,model,models})}>使用 Magpie</button>
+   </div></footer>
+ </section>;
+}
+
+export function MagpieModelPicker({gateway,choose}:{gateway:Gateway;choose:(model:string)=>void}){
+ return <div className="personal-picker"><label>Magpie<select aria-label="本次提问使用的 Magpie 模型" value={gateway.model} onChange={e=>choose(e.target.value)}>
+   {gateway.models.map(id=><option key={id}>{id}</option>)}
+ </select></label></div>;
 }

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PersonalProfile } from '../server/personal-api';
 import './personal-api.css';
+import {Magpie,type Gateway} from './Magpie';
 
 type Protocol = 'chat' | 'responses' | 'anthropic' | 'gemini';
 export type PublicProfile = Omit<PersonalProfile, 'key' | 'protocol' | 'models' | 'visionModels'> & { protocol: Protocol; models?: string[]; visionModels?: string[] };
@@ -144,28 +145,29 @@ export function PersonalApiEditor({ profile, onSave, onProfileChange, onRemove, 
   </form>;
 }
 
-export default function PersonalApi({ active, onChange }: { active: PublicProfile | null; onChange: (profile: PublicProfile | null) => void }) {
+export default function PersonalApi({ active, onChange, connection, gatewayActive, onGateway }: { connection:Gateway|null; gatewayActive:boolean; onGateway:(connection:Gateway|null)=>void; active: PublicProfile | null; onChange: (profile: PublicProfile | null) => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [saved, setSaved] = useState<PublicProfile | null>(null), [tab, setTab] = useState<'default' | 'personal'>('default');
+  const [saved, setSaved] = useState<PublicProfile | null>(null), [tab, setTab] = useState<'default' | 'personal' | 'magpie'>('default');
   const [loading, setLoading] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState(''), [opened, setOpened] = useState(false);
   const loadingRequest = useRef<AbortController | null>(null);
   useEffect(() => () => loadingRequest.current?.abort(), []);
   function close() { if (busy) return; loadingRequest.current?.abort(); dialog.current?.close(); setOpened(false); setSaved(null); }
   async function open() {
-    setSaved(null); setError(''); setTab(active ? 'personal' : 'default'); setOpened(true); setLoading(true); dialog.current?.showModal();
+    setSaved(null); setError(''); setTab(gatewayActive?'magpie':active ? 'personal' : 'default'); setOpened(true); setLoading(true); dialog.current?.showModal();
     const abort = new AbortController(); loadingRequest.current = abort;
     try { const data = await request<{ profile: PublicProfile | null }>('', 'GET', undefined, abort.signal); if (!abort.signal.aborted) setSaved(data.profile); }
     catch (reason) { if (!abort.signal.aborted) setError(reason instanceof Error ? reason.message : '配置暂时无法读取。'); }
     finally { if (!abort.signal.aborted) setLoading(false); }
   }
-  return <><button className="source-trigger" type="button" onClick={() => void open()}>{active ? '自带 API' : '模型来源'}</button><dialog ref={dialog} className="personal-dialog" aria-labelledby="personal-title" onCancel={event => { if (busy) event.preventDefault(); }} onClose={() => { setOpened(false); setSaved(null); loadingRequest.current?.abort(); }}>
+  return <><button className="source-trigger" type="button" onClick={() => void open()}>模型来源</button><dialog ref={dialog} className="personal-dialog" aria-labelledby="personal-title" onCancel={event => { if (busy) event.preventDefault(); }} onClose={() => { setOpened(false); setSaved(null); loadingRequest.current?.abort(); }}>
     <header className="personal-header"><div><h2 id="personal-title">模型来源</h2><p>为你的学习空间连接模型</p></div><button type="button" className="personal-close" aria-label="关闭模型来源" disabled={busy} onClick={close}>×</button></header>
     <div className="personal-tabs" role="tablist" aria-label="模型来源" onKeyDown={event => {
       if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
       event.preventDefault(); if (busy) return;
-      const next = event.key === 'Home' ? 'default' : event.key === 'End' ? 'personal' : tab === 'default' ? 'personal' : 'default';
-      setTab(next); event.currentTarget.querySelector<HTMLButtonElement>(`#personal-tab-${next}`)?.focus();
-    }}><button type="button" id="personal-tab-default" role="tab" aria-controls="personal-panel-default" aria-selected={tab === 'default'} tabIndex={tab === 'default' ? 0 : -1} disabled={busy} onClick={() => setTab('default')}>站点默认</button><button type="button" id="personal-tab-personal" role="tab" aria-controls="personal-panel-personal" aria-selected={tab === 'personal'} tabIndex={tab === 'personal' ? 0 : -1} disabled={busy} onClick={() => setTab('personal')}>自带 API</button></div>
-    <div className="personal-content">{error && <p className="personal-error" role="alert">{error}</p>}{opened && (tab === 'default' ? <section id="personal-panel-default" role="tabpanel" aria-labelledby="personal-tab-default" className="personal-site-default"><h3>站点提供的模型与额度</h3><p>无需填写密钥。在提问区选择模型、思考强度与速度。</p><button type="button" className="personal-primary" onClick={() => { onChange(null); close(); }}>使用站点默认</button></section> : <section id="personal-panel-personal" role="tabpanel" aria-labelledby="personal-tab-personal">{loading ? <p className="personal-loading" role="status">正在读取此账户的配置…</p> : error ? <button type="button" className="personal-retry" onClick={() => void open()}>重新读取配置</button> : <PersonalApiEditor key={saved?.revision || 'new'} profile={saved} onBusyChange={setBusy} onSave={profile => { onChange(profile); dialog.current?.close(); setOpened(false); setSaved(null); }} onProfileChange={profile => { setSaved(profile); if (active?.revision === saved?.revision) onChange(profile); }} onRemove={() => { setSaved(null); onChange(null); dialog.current?.close(); setOpened(false); }}/>}</section>)}</div>
+      const tabs=['default','personal','magpie'] as const;
+      const next=tabs[event.key==='Home'?0:event.key==='End'?2:(tabs.indexOf(tab)+(event.key==='ArrowRight'?1:2))%3];
+      setTab(next);event.currentTarget.querySelector<HTMLButtonElement>(`#personal-tab-${next}`)?.focus();
+    }}>{(['default','personal','magpie'] as const).map(id=><button key={id} type="button" id={`personal-tab-${id}`} role="tab" aria-controls={`personal-panel-${id}`} aria-selected={tab===id} tabIndex={tab===id?0:-1} disabled={busy} onClick={()=>setTab(id)}>{{default:'站点默认',personal:'自带 API',magpie:'本机 Magpie'}[id]}</button>)}</div>
+    <div className="personal-content">{tab==='personal' && error && <p className="personal-error" role="alert">{error}</p>}{opened && (tab==='magpie'?<Magpie connection={connection} change={value=>{onGateway(value);close()}}/>:tab === 'default' ? <section id="personal-panel-default" role="tabpanel" aria-labelledby="personal-tab-default" className="personal-site-default"><h3>站点提供的模型与额度</h3><p>无需填写密钥。在提问区选择模型、思考强度与速度。</p><button type="button" className="personal-primary" onClick={() => { onChange(null); close(); }}>使用站点默认</button></section> : <section id="personal-panel-personal" role="tabpanel" aria-labelledby="personal-tab-personal">{loading ? <p className="personal-loading" role="status">正在读取此账户的配置…</p> : error ? <button type="button" className="personal-retry" onClick={() => void open()}>重新读取配置</button> : <PersonalApiEditor key={saved?.revision || 'new'} profile={saved} onBusyChange={setBusy} onSave={profile => { onChange(profile); dialog.current?.close(); setOpened(false); setSaved(null); }} onProfileChange={profile => { setSaved(profile); if (active?.revision === saved?.revision) onChange(profile); }} onRemove={() => { setSaved(null); onChange(null); dialog.current?.close(); setOpened(false); }}/>}</section>)}</div>
   </dialog></>;
 }
