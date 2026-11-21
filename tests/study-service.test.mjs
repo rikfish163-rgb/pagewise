@@ -270,3 +270,18 @@ test('omitting the first crop preserves the remaining references independently',
  assert.equal((await ask(extra)).status,200);assert.equal(s.seen().image,extra);assert.match(s.seen().text,/保留文字\n追加文字/);
  assert.equal((await ask()).status,200);assert.equal(s.seen().image,undefined);
 });
+
+test('site and Magpie get the same project context even without a shared keyword',async()=>{
+ const s=setup(), first=await s.doc('化学'), second=await s.doc('化学'), other=await s.doc('其他');
+ const earlier=await s.thread(first,'亲核体'), unrelated=await s.thread(other,'不相关资料');
+ await s.req('threads/'+earlier+'/ask','POST',{question:'我分不清谁提供电子对'});
+ await s.req('threads/'+unrelated+'/ask','POST',{question:'这个概念我没懂'});
+ const current=await s.thread(second,'路易斯碱');
+ const question='这个反应从哪里开始';
+ const local=await s.req('threads/'+current+'/project-memory','POST',{question});
+ assert.equal(local.status,200);
+ assert.deepEqual(local.data.learningContext.map(entry=>entry.曾表示困惑),['我分不清谁提供电子对']);
+ await s.req('threads/'+current+'/ask','POST',{question});
+ assert.deepEqual(s.seen().learningContext,local.data.learningContext);
+ s.ctx.owner='bob';assert.equal((await s.req('threads/'+current+'/project-memory','POST',{question})).status,404);
+});

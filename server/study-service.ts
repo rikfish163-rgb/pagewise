@@ -4,7 +4,7 @@ import type {probeVision} from './vision-probe.ts';
 import { askPersonal, type probePersonal, checkRuntimeEndpoint, loadProfile, PersonalError, type PersonalProfile } from './personal-api.ts';
 import { resolveTutorSettings, type TutorModelDiscovery, type TutorProcessing } from '../lib/tutor-models.ts';
 import type { TutorInput, TutorAnswer } from './tutor.ts';
-import { lastAnsweredQuestion, memoryContent, retrieveMemories } from './memory-retrieval.ts';
+import { lastAnsweredQuestion, memoryContent, projectLearningContext, retrieveMemories } from './memory-retrieval.ts';
 
 type Message = { role: string; content: string; processing?:TutorProcessing };
 type Context = { diagnose?:typeof probePersonal; probe?:typeof probeVision; db:D1Database|undefined; bucket:R2Bucket|undefined; owner:string; key?:string; answer:(input:TutorInput)=>Promise<string|TutorAnswer>; models?:(key:string)=>Promise<TutorModelDiscovery> };
@@ -60,6 +60,9 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
   const {db,bucket,owner}=ctx;
   const getDoc=(id:string)=>db.prepare('SELECT * FROM documents WHERE id=? AND owner=?').bind(id,owner).first<Doc>();
   const getThread=(id:string)=>db.prepare('SELECT * FROM threads WHERE id=? AND owner=?').bind(id,owner).first<Thread>();
+  async function projectCandidates(thread:Thread,course:string){
+    return (await db.prepare('SELECT t.*, d.name AS document_name FROM threads t JOIN documents d ON d.id=t.doc_id WHERE t.owner=? AND d.owner=? AND d.course=? AND t.id<>? ORDER BY t.created DESC LIMIT 100').bind(owner,owner,course,thread.id).all<Thread & {document_name:string}>()).results;
+  }
   try {
     if(request.method==='POST') {
       const body=await boundedBody(request,path.join('/')==='docs'?MAX_FILE+128*1024:path[0]==='personal-api'?64*1024:3_100_000);
@@ -154,6 +157,14 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
         await db.prepare('UPDATE threads SET refs=(SELECT json_group_array(value) FROM json_each(threads.refs) WHERE value<>?) WHERE owner=?').bind(thread.id,owner).run();
         await db.prepare('DELETE FROM threads WHERE id=? AND owner=?').bind(thread.id,owner).run();return json({ok:true});
       }
+      if(path.length===3&&path[2]==='project-memory'&&request.method==='POST'){
+        const {question,omitPrimaryText}=await request.json() as {question?:string;omitPrimaryText?:boolean};
+        if(typeof question!=='string'||question.length>4000)return json({error:'问题长度无效'},400);
+        const doc=await getDoc(thread.doc_id);if(!doc)return json({error:'资料已删除。'},404);
+        const candidates=await projectCandidates(thread,doc.course);
+        const preferred=retrieveMemories({selection:omitPrimaryText?null:thread.selection_text,question},candidates);
+        return json({learningContext:projectLearningContext(candidates,preferred)});
+      }
       if(path.length===3&&path[2]==='local-answer'&&request.method==='POST'){
         const {question,answer,previous}=await request.json() as {question:string;answer:string;previous:number};
         const history=JSON.parse(thread.messages);
@@ -181,10 +192,11 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
         if((saved.meta?.changes??(saved as unknown as {changes:number}).changes)===0)return json({error:'线程刚刚更新，请刷新后重新提问。'},409);
         if(!personal&&!ctx.key)return json({error:'问题已保存。管理员尚未配置 OpenAI API 密钥，请稍后重试。'},503);
         const doc=await getDoc(thread.doc_id);if(!doc)return json({error:'资料已删除。'},404);
-        const candidates=await db.prepare('SELECT t.* FROM threads t JOIN documents d ON d.id=t.doc_id WHERE t.owner=? AND d.owner=? AND d.course=? AND t.id<>? ORDER BY t.created DESC LIMIT 100').bind(owner,owner,doc.course,thread.id).all<Thread>();
+        const candidates=await projectCandidates(thread,doc.course);
         const primaryText=v.omitPrimaryText===true?null:thread.selection_text;
-        const relevant=retrieveMemories({selection:primaryText,question},candidates.results);
-        const difficulty=candidates.results.find(t=>t.doc_id===doc.id&&!relevant.some(r=>r.id===t.id)&&/没懂|不懂|不会|不理解|搞不清|困惑/.test(lastAnsweredQuestion(JSON.parse(t.messages))??''));
+        const relevant=retrieveMemories({selection:primaryText,question},candidates);
+        const learningContext=projectLearningContext(candidates,relevant);
+        const difficulty=candidates.find(t=>t.doc_id===doc.id&&!relevant.some(r=>r.id===t.id)&&/没懂|不懂|不会|不理解|搞不清|困惑/.test(lastAnsweredQuestion(JSON.parse(t.messages))??''));
         if(difficulty && relevant.length<3)relevant.push(difficulty);
         const refs=relevant.map(t=>t.id);const memories=relevant.map(memoryContent);
         try {
@@ -194,7 +206,7 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
             if(!object)return json({error:'问题已保存，但图片选区不可用，请重新框选。'},404);
             image=imageDataUri(primaryImage,await object.arrayBuffer());
           }
-          const input={text:[primaryText,v.context].filter(Boolean).join("\n")||undefined,image:v.attachment??image,question,history:history.slice(-20),memories};
+          const input={text:[primaryText,v.context].filter(Boolean).join("\n")||undefined,image:v.attachment??image,question,history:history.slice(-20),memories,learningContext};
           const result=personal?await askPersonal(personal,input):await ctx.answer({...input,key:ctx.key!,...settings});
           const {answer,processing}=typeof result==='string'?{answer:result,processing:undefined}:result;
           updated.push({role:'assistant',content:answer,...(processing?{processing}:{})});const finished=await db.prepare('UPDATE threads SET messages=?,refs=? WHERE id=? AND owner=? AND messages=?').bind(JSON.stringify(updated),JSON.stringify(refs),thread.id,owner,pending).run();

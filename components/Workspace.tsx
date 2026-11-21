@@ -101,8 +101,8 @@ export default function Workspace(){
  setThreads(v=>updateThread(v,id,t=>({...t,messages:[...t.messages,{role:'user',content:q,createdAt:Date.now()}]})));
  let reply:{answer:string;refs:string[];processing?:TutorProcessing};
  if(gateway){
-   const memory=threads.filter(t=>t.id!==snapshot.id&&docs.find(d=>d.id===t.docId)?.course===doc.course&&t.messages.some(m=>m.role==='assistant')).slice(-3).map(t=>('第 '+t.page+' 页 '+t.messages.filter(m=>m.role==='user').at(-1)?.content)).join('\n');
-   const answer=await localAnswer(gateway,q,[primaryText,context].filter(Boolean).join('\n'),visual,snapshot.messages,memory);
+   const {learningContext}=await request<{learningContext:Parameters<typeof localAnswer>[5]}>('/threads/'+id+'/project-memory',json({question:q,omitPrimaryText:!!omitPrimary[key]}));
+   const answer=await localAnswer(gateway,q,[primaryText,context].filter(Boolean).join('\n'),visual,snapshot.messages,learningContext);
    reply=await request('/threads/'+id+'/local-answer',json({question:q,answer,previous:snapshot.messages.length}));
  }else reply=await request('/threads/'+id+'/ask',json({question:q,context,omitPrimaryText:!!omitPrimary[key],omitPrimaryImage:!!omitImage[key],attachment:visual,...(personal?{source:'personal',revision:personal.revision,model:personalModel}:settings)}));
  setExtras(v=>({...v,[key]:[],[id]:[]}));setThreads(v=>updateThread(v,id,t=>({...t,messages:[...t.messages,{role:'assistant',content:reply.answer,processing:reply.processing}],refs:reply.refs})));

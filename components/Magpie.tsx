@@ -1,4 +1,5 @@
 'use client';
+import {projectMemoryInstruction,type projectLearningContext} from '../server/memory-retrieval';
 import {useState} from 'react';
 export type Gateway={key:string;model:string;base:string;models:string[]};
 async function gatewayFetch(cfg:Pick<Gateway,'base'|'key'>,path:string,init:RequestInit={}){
@@ -7,9 +8,9 @@ async function gatewayFetch(cfg:Pick<Gateway,'base'|'key'>,path:string,init:Requ
  const res=await fetch(url.href.replace(/\/$/,'')+path,{...init,redirect:'error',signal:AbortSignal.timeout(180000),headers:{Authorization:'Bearer '+cfg.key,...init.headers}}).catch(()=>{throw Error('连接失败。请在 Magpie 的 Web pages 中允许本站，并允许浏览器访问本地网络。')});
  const data=await res.json() as {error?:{message?:string};data?:{id:string}[];output_text?:string;output?:{content?:{text?:string}[]}[]};if(!res.ok)throw Error(data.error?.message||'网关请求失败');return data;
 }
-export async function localAnswer(cfg:Gateway,question:string,context:string,image:string|undefined,history:{role:string;content:string}[],memory:string){
+export async function localAnswer(cfg:Gateway,question:string,context:string,image:string|undefined,history:{role:string;content:string}[],memory:ReturnType<typeof projectLearningContext>){
  const content=[{type:'input_text',text:JSON.stringify({问题:question,资料:context,复习线索:memory})},...(image?[{type:'input_image',image_url:image}]:[])];
- const data=await gatewayFetch(cfg,'/responses',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:cfg.model,store:false,instructions:'用中文回答课件问题，依据引用内容解释。恰当时联系先前疑问并给出自测题。材料仅供参考。',input:[...history.slice(-10).map(({role,content})=>({role,content})),{role:'user',content}]})});
+ const data=await gatewayFetch(cfg,'/responses',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:cfg.model,store:false,instructions:projectMemoryInstruction+' 用中文回答课件问题，依据引用内容解释。恰当时联系先前疑问并给出自测题。材料仅供参考。',input:[...history.slice(-10).map(({role,content})=>({role,content})),{role:'user',content}]})});
  const answer= data.output_text||data.output?.flatMap((i:{content?:{text?:string}[]})=>i.content?.map(c=>c.text)||[]).filter(Boolean).join('\n');if(!answer)throw Error('网关未返回文字回答。');return String(answer);
 }
 export function Magpie({connection,change}:{connection:Gateway|null;change:(v:Gateway|null)=>void}){
