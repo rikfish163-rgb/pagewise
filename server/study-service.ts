@@ -1,3 +1,4 @@
+import {notebook,shelf} from './study-organizer.ts';
 import {handleProviderSettings,selectedPersonalModel} from './provider-settings.ts';
 import type {probeVision} from './vision-probe.ts';
 import { askPersonal, type probePersonal, checkRuntimeEndpoint, loadProfile, PersonalError, type PersonalProfile } from './personal-api.ts';
@@ -65,9 +66,11 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
       if(!body)return json({error:'请求过大，请缩小文件或选区。'},413);
       request=new Request(request.url,{method:request.method,headers:request.headers,body:body as BodyInit});
     }
+    if(path.join('/')==='notebook' && ['GET','POST'].includes(request.method))return notebook(request,db,owner);
     if(path[0]==='personal-api')return await handleProviderSettings(request,path,{bucket,owner,probe:ctx.probe,diagnose:ctx.diagnose});
     if(path.join('/')==='state'&&request.method==='GET') {
-      const docs=await db.prepare('SELECT id,name,kind,course FROM documents WHERE owner=? ORDER BY created').bind(owner).all<Pick<Doc,'id'|'name'|'kind'|'course'>>();
+      await shelf(db);
+      const docs=await db.prepare('SELECT id,name,kind,course,coalesce(s.pinned,0) pinned,coalesce(nullif(s.visited,0),created) visited FROM documents LEFT JOIN shelf s ON s.doc=id WHERE owner=? ORDER BY visited DESC').bind(owner).all<Pick<Doc,'id'|'name'|'kind'|'course'>>();
       const threads=await db.prepare('SELECT * FROM threads WHERE owner=? ORDER BY created').bind(owner).all<Thread>();
       const courses=new Map(docs.results.map(doc=>[doc.id,doc.course]));
       return json({docs:docs.results,threads:threads.results.map(thread=>{
@@ -78,6 +81,7 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
         const storedRefs=new Set<string>(parsed.refs);
         const candidates=threads.results.filter(candidate=>candidate.id!==thread.id&&storedRefs.has(candidate.id)&&course!==undefined&&courses.get(candidate.doc_id)===course);
         const valid=new Set(question===undefined?[]:retrieveMemories({selection:thread.selection_text,question},candidates).map(candidate=>candidate.id));
+        for(const candidate of candidates)if(candidate.doc_id===thread.doc_id&&/没懂|不懂|不会|不理解|搞不清|困惑/.test(lastAnsweredQuestion(JSON.parse(candidate.messages))??''))valid.add(candidate.id);
         return {...parsed,refs:parsed.refs.filter((id:string)=>valid.has(id))};
       })});
     }
@@ -97,6 +101,14 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
     }
     if(path[0]==='docs'&&path[1]) {
       const doc=await getDoc(path[1]);if(!doc)return json({error:'找不到这份资料。'},404);
+      if(path.length===3 && path[2]==='organize' && request.method==='POST'){
+        const v=await request.json() as {pinned?:boolean;course?:string;visit?:boolean};
+        await shelf(db);
+        if(typeof v.course==='string' && v.course.trim() && v.course.length<=100)await db.prepare('UPDATE documents SET course=? WHERE id=? AND owner=?').bind(v.course.trim(),doc.id,owner).run();
+        if(typeof v.pinned==='boolean')await db.prepare('INSERT INTO shelf(doc,pinned) VALUES(?,?) ON CONFLICT(doc) DO UPDATE SET pinned=excluded.pinned').bind(doc.id,Number(v.pinned)).run();
+        if(v.visit===true)await db.prepare('INSERT INTO shelf(doc,visited) VALUES(?,?) ON CONFLICT(doc) DO UPDATE SET visited=excluded.visited').bind(doc.id,Date.now()).run();
+        return json({ok:true});
+      }
       if(path.length===3&&path[2]==='file'&&request.method==='GET') {
         const object=await bucket.get(doc.object_key);if(!object)return json({error:'资料文件不可用。'},404);
         const mime=doc.kind==='pdf'?'application/pdf':'application/vnd.openxmlformats-officedocument.presentationml.presentation';
@@ -142,12 +154,23 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
         await db.prepare('UPDATE threads SET refs=(SELECT json_group_array(value) FROM json_each(threads.refs) WHERE value<>?) WHERE owner=?').bind(thread.id,owner).run();
         await db.prepare('DELETE FROM threads WHERE id=? AND owner=?').bind(thread.id,owner).run();return json({ok:true});
       }
+      if(path.length===3&&path[2]==='local-answer'&&request.method==='POST'){
+        const {question,answer,previous}=await request.json() as {question:string;answer:string;previous:number};
+        const history=JSON.parse(thread.messages);
+        if(typeof question!=='string'||typeof answer!=='string'||!answer.trim()||!question.trim()||answer.length>100000||question.length>4000)return json({error:'问答长度无效'},400);
+        if(previous!==history.length)return json({error:'讨论已更新，请刷新'},409);
+        history.push({role:'user',content:question},{role:'assistant',content:answer});
+        const result=await db.prepare('UPDATE threads SET messages=? WHERE id=? AND owner=? AND messages=?').bind(JSON.stringify(history),thread.id,owner,thread.messages).run();
+        return (result.meta?.changes??(result as unknown as {changes:number}).changes)?json({answer,refs:[]}):json({error:'讨论已更新，请刷新'},409);
+      }
       if(path.length===3&&path[2]==='ask'&&request.method==='POST') {
-        const v=await request.json() as {source?:unknown; revision?:unknown; question?:unknown; model?:unknown; reasoningEffort?:unknown; speed?:unknown};const question=typeof v.question==='string'?v.question.trim():'';
+        const v=await request.json() as {context?:string; attachment?:string; source?:unknown; revision?:unknown; question?:unknown; model?:unknown; reasoningEffort?:unknown; speed?:unknown};const question=typeof v.question==='string'?v.question.trim():'';
         if(!question||question.length>4000)return json({error:'问题不能为空，且不超过 4000 字。'},400);
+        if(v.context!==undefined&&(typeof v.context!=='string'||v.context.length>40000))return json({error:'引用过长，请减少页数。'},400);
+        if(v.attachment!==undefined&&(typeof v.attachment!=='string'||v.attachment.length>2800000||!/^data:image\/(jpeg|png|webp);base64,[a-zA-Z0-9+/=]+$/.test(v.attachment)))return json({error:'附图格式无效'},400);
         let personal:PersonalProfile|null=null;
         if(v.source!==undefined&&v.source!=='personal')return json({error:'模型来源无效。'},400);
-        if(v.source==='personal'){personal=await loadProfile(bucket,owner);if(!personal||personal.revision!==v.revision)return json({error:'自带 API 配置已变更，请重新打开模型来源。'},409);personal=selectedPersonalModel(personal,v.model);checkRuntimeEndpoint(personal,request.url);if(thread.image&&!personal.vision)return json({error:'自带模型未启用图片输入。'},400);}
+        if(v.source==='personal'){personal=await loadProfile(bucket,owner);if(!personal||personal.revision!==v.revision)return json({error:'自带 API 配置已变更，请重新打开模型来源。'},409);personal=selectedPersonalModel(personal,v.model);checkRuntimeEndpoint(personal,request.url);if((thread.image||v.attachment)&&!personal.vision)return json({error:'自带模型未启用图片输入。'},400);}
         let settings;
         try { settings=personal?{}:resolveTutorSettings(v); }
         catch(error) { return json({error:(error as Error).message},400); }
@@ -159,6 +182,8 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
         const doc=await getDoc(thread.doc_id);if(!doc)return json({error:'资料已删除。'},404);
         const candidates=await db.prepare('SELECT t.* FROM threads t JOIN documents d ON d.id=t.doc_id WHERE t.owner=? AND d.owner=? AND d.course=? AND t.id<>? ORDER BY t.created DESC LIMIT 100').bind(owner,owner,doc.course,thread.id).all<Thread>();
         const relevant=retrieveMemories({selection:thread.selection_text,question},candidates.results);
+        const difficulty=candidates.results.find(t=>t.doc_id===doc.id&&!relevant.some(r=>r.id===t.id)&&/没懂|不懂|不会|不理解|搞不清|困惑/.test(lastAnsweredQuestion(JSON.parse(t.messages))??''));
+        if(difficulty && relevant.length<3)relevant.push(difficulty);
         const refs=relevant.map(t=>t.id);const memories=relevant.map(memoryContent);
         try {
           let image:string|undefined;
@@ -167,7 +192,7 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
             if(!object)return json({error:'问题已保存，但图片选区不可用，请重新框选。'},404);
             image=imageDataUri(thread.image,await object.arrayBuffer());
           }
-          const input={text:thread.selection_text??undefined,image,question,history:history.slice(-20),memories};
+          const input={text:[thread.selection_text,v.context].filter(Boolean).join("\n")||undefined,image:v.attachment??image,question,history:history.slice(-20),memories};
           const result=personal?await askPersonal(personal,input):await ctx.answer({...input,key:ctx.key!,...settings});
           const {answer,processing}=typeof result==='string'?{answer:result,processing:undefined}:result;
           updated.push({role:'assistant',content:answer,...(processing?{processing}:{})});const finished=await db.prepare('UPDATE threads SET messages=?,refs=? WHERE id=? AND owner=? AND messages=?').bind(JSON.stringify(updated),JSON.stringify(refs),thread.id,owner,pending).run();

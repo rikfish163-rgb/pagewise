@@ -219,3 +219,36 @@ test('editing a v8 root endpoint does not move it under /v1',async()=>{
  assert.equal(result.status,200);assert.equal(result.data.profile.base,old.base);
  assert.equal(JSON.parse(new TextDecoder().decode(s.objects.get('personal-api/alice.json'))).endpointVersion,undefined);
 });
+
+test('private notebook survives document deletion and rejects stale saves',async()=>{
+ const s=setup();const d=await s.doc();
+ assert.equal((await s.req('notebook','POST',{body:'我的公式 $x^2$',revision:0})).status,200);
+ assert.equal((await s.req('notebook','POST',{body:'旧草稿',revision:0})).status,409);
+ s.ctx.owner='bob';assert.deepEqual((await s.req('notebook')).data,{body:'',revision:0});
+ s.ctx.owner='alice';await s.req('docs/'+d,'DELETE');assert.equal((await s.req('notebook')).data.body,'我的公式 $x^2$');
+});
+
+test('project moves, pins and page context are owner scoped',async()=>{
+ const s=setup();const d=await s.doc(),t=await s.thread(d);
+ await s.req('docs/'+d+'/organize','POST',{pinned:true,course:'复习',visit:true});
+ assert.equal((await s.req('state')).data.docs[0].pinned,1);
+ assert.equal((await s.req('state')).data.docs[0].course,'复习');
+ s.ctx.owner='bob';assert.equal((await s.req('docs/'+d+'/organize','POST',{course:'其他'})).status,404);
+ s.ctx.owner='alice';await s.req('threads/'+t+'/ask','POST',{question:'第 2 页和第 3 页怎么理解？',context:'第 2 页 单位圆\n第 3 页 正弦',attachment:'data:image/jpeg;base64,YQ=='});
+ assert.match(s.seen().text,/第 3 页 正弦/);assert.match(s.seen().image,/^data:image/);
+});
+
+test('an earlier stated difficulty can be reinforced in a later question on the same document',async()=>{
+ const s=setup(),d=await s.doc(),a=await s.thread(d,'抽样定理');
+ await s.req('threads/'+a+'/ask','POST',{question:'这个定义我不懂'});
+ const b=await s.thread(d,'复习题');const r=await s.req('threads/'+b+'/ask','POST',{question:'怎么开始解题'});
+ assert.deepEqual(r.data.refs,[a]);assert.match(s.seen().memories[0],/不懂/);
+});
+
+test('local gateway answers persist with optimistic concurrency',async()=>{
+ const s=setup(),d=await s.doc(),t=await s.thread(d);
+ const turn={question:'怎么推导？',answer:'本机讲解',previous:0};
+ assert.equal((await s.req('threads/'+t+'/local-answer','POST',turn)).status,200);
+ assert.equal((await s.req('threads/'+t+'/local-answer','POST',turn)).status,409);
+ s.ctx.owner='bob';assert.equal((await s.req('threads/'+t+'/local-answer','POST',turn)).status,404);
+});

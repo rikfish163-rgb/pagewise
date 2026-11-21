@@ -17,3 +17,11 @@ test('document discussion list cannot leak other documents',()=> {
  assert.deepEqual(documentThreads([{id:'a',docId:'x'},{id:'b',docId:'y'}],'x').map(t=>t.id),['a']);
 });
 test('image-only selection receives a readable label',()=>assert.equal(selectionLabel({page:3,image:'data:image/png;base64,x'}),'第 3 页 · 框选区域'));
+
+test('named page questions handle Chinese numerals, ranges and multiple references',async()=>{
+ const {requestedPages}=await import('../components/study-context.ts');
+ assert.deepEqual(requestedPages('第一页到第三页，还有第十二页我不会'),[1,2,3,12]);
+ assert.deepEqual(requestedPages('第 3、5、8 页'),[3,5,8]);
+ assert.throws(()=>requestedPages('第999999999999999999页'));
+ assert.throws(()=>requestedPages('第1到9页'));
+});

@@ -7,7 +7,7 @@ import 'pdfjs-dist/web/pdf_viewer.css';
 import './reader.css';
 
 export type ReaderSelection = { page: number; text?: string; image?: string; rect?: number[] };
-type Props = { url: string; kind: 'pdf'|'pptx'; page: number; onPage: (page:number)=>void; onSelect: (s:ReaderSelection)=>void; onDismiss:()=>void; focusRect?: number[] };
+type Props = { lookup: React.RefObject<import('./study-context').PageReader|null>; url: string; kind: 'pdf'|'pptx'; page: number; onPage: (page:number)=>void; onSelect: (s:ReaderSelection)=>void; onDismiss:()=>void; focusRect?: number[] };
 type PdfDocument = import('pdfjs-dist').PDFDocumentProxy;
 type Deck = { pres: Awaited<ReturnType<typeof import('@office-kit/pptx').loadPresentation>>; slides: ReturnType<typeof import('@office-kit/pptx').getSlides> };
 
@@ -51,7 +51,7 @@ function addSlideTextLayer(layer: HTMLDivElement) {
   });
 }
 
-export default function Reader({url,kind,page,onPage,onSelect,onDismiss,focusRect}: Props) {
+export default function Reader({lookup,url,kind,page,onPage,onSelect,onDismiss,focusRect}: Props) {
   const [pdf, setPdf] = useState<PdfDocument|null>(null);
   const [deck, setDeck] = useState<Deck|null>(null);
   const [count,setCount] = useState(0), [busy,setBusy] = useState(true), [error,setError] = useState('');
@@ -134,7 +134,7 @@ export default function Reader({url,kind,page,onPage,onSelect,onDismiss,focusRec
         const tl = new lib.TextLayer({textContentSource:content,container:temporary,viewport});
         await tl.render();
         if(stopped) {tl.cancel();return;}
-        layer.replaceChildren(...temporary.childNodes);layer.style.cssText=temporary.style.cssText;
+        layer.replaceChildren(...temporary.childNodes);layer.style.cssText=temporary.style.cssText;layer.style.width='100%';layer.style.height='100%';
         layer.style.setProperty('--total-scale-factor',String(surface.current!.getBoundingClientRect().width/buffer.width*1.5));
         svg.current='';
       } else if(deck && layer) {
@@ -152,6 +152,19 @@ export default function Reader({url,kind,page,onPage,onSelect,onDismiss,focusRec
     })().catch(e=> {if(!stopped){setError(e instanceof Error?e.message:'页面渲染失败');setBusy(false);}});
     return ()=>{stopped=true;task?.cancel();};
   },[pdf,deck,current]);
+
+  useEffect(()=>{
+    lookup.current=async n=>{
+      if(!pdf&&!deck)throw Error('课件正在加载，请稍后重试。');
+      if(n<1||n>count)throw Error(`讲义共 ${count} 页，找不到第 ${n} 页。`);
+      let image:string,content:string;
+      if(pdf){const p=await pdf.getPage(n);const data=await p.getTextContent();content=data.items.map(item=>'str' in item?item.str:'').join(' ');
+        const viewport=p.getViewport({scale:Math.min(1.5,1200/p.getViewport({scale:1}).width)});const c=document.createElement('canvas');c.width=viewport.width;c.height=viewport.height;await p.render({canvas:c,viewport}).promise;image=c.toDataURL('image/jpeg',.75);
+      }else{const {renderSlideToSvg}=await import('@office-kit/pptx-preview');const markup=await safeSvg(renderSlideToSvg(deck!.pres,deck!.slides[n-1],{textLayout:'svg',eastAsianFamily:'sans-serif'}));content=Array.from(new DOMParser().parseFromString(markup,'image/svg+xml').querySelectorAll('text'),t=>t.textContent).join(' ');image='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(markup);}
+      return {page:n,text:content.slice(0,4500),image};
+    };
+    return ()=>{lookup.current=null};
+  },[pdf,deck,count,lookup]);
 
   async function crop(rect:Rect) {
     const token=gesture.current;
@@ -204,9 +217,7 @@ export default function Reader({url,kind,page,onPage,onSelect,onDismiss,focusRec
           const selected=window.getSelection();if(!selected?.rangeCount || selected.isCollapsed)return;
           const range=selected.getRangeAt(0);if(!surface.current?.contains(range.commonAncestorContainer))return;
           const value=selected.toString().trim();if(!value)return;
-          const box=range.getBoundingClientRect(), pageBox=e.currentTarget.getBoundingClientRect();
-          const rect=normalizedRect([box.left,box.top],[box.right,box.bottom],pageBox);
-          onSelect({page:current,text:value,...(rect?{rect}:{})});
+          onSelect({page:current,text:value});selected.removeAllRanges();
         }}>
         <canvas ref={canvas} hidden={kind!=='pdf'}/>
         <div ref={text} className={kind==='pdf'?'textLayer':'slideLayer'}/>

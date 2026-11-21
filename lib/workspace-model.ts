@@ -2,7 +2,7 @@ import type { TutorProcessing } from './tutor-models';
 export type Selection = { page: number; text?: string; image?: string; rect?: number[] };
 export type Message = { role: string; content: string; processing?: TutorProcessing };
 export type Discussion = Selection & { id: string; docId: string; messages: Message[]; refs?: string[] };
-export type StudyDoc = { id: string; name: string; kind: 'pdf' | 'pptx'; course: string };
+export type StudyDoc = { id: string; name: string; kind: 'pdf' | 'pptx'; course: string; pinned?:number; visited?:number };
 export function dismissSelection<T extends {id:string}>(threads:T[],id:string,pending:boolean,draft:string):T[] {
   return id.startsWith('draft-') && !pending && !draft.trim() ? threads.filter(t=>t.id!==id) : threads;
 }

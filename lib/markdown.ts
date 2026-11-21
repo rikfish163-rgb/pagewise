@@ -15,6 +15,14 @@ const markdown = new MarkdownIt({ html: false, breaks: true, linkify: false })
     logger: () => 'ignore' as const,
   });
 
+markdown.inline.ruler.before('emphasis','highlight',(state,silent)=>{
+  if(!state.src.startsWith('==',state.pos))return false;
+  const end=state.src.indexOf('==',state.pos+2);
+  if(end<=state.pos+2||end>=state.posMax)return false;
+  if(!silent){state.push('mark_open','mark',1);state.push('text','',0).content=state.src.slice(state.pos+2,end);state.push('mark_close','mark',-1);}
+  state.pos=end+2;return true;
+});
+
 // Older answers padded their strong delimiters: `**标题 **` / `**解释。 **`.
 // Accept only a plain-text, same-line pair. The normal inline parser has already
 // consumed code, math and escapes before visiting an unescaped opening `**`.
