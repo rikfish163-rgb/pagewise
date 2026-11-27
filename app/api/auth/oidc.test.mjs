@@ -214,6 +214,7 @@ test("GitHub uses its own callback, PKCE, and a stable user ID without forwardin
   assert.equal(url.searchParams.get("redirect_uri"), "https://pagewise.htsjustin.com/api/auth/callback/github");
   assert.equal(url.searchParams.get("code_challenge_method"), "S256");
   assert.equal(url.searchParams.get("nonce"), null);
+  assert.equal(github.issuer, "https://github.com/login/oauth");
   const transaction = await consumeLoginTransaction(db, request(cookiePair(cookie)), url.searchParams.get("state"));
   assert(transaction);
 
@@ -234,7 +235,7 @@ test("GitHub uses its own callback, PKCE, and a stable user ID without forwardin
   await assert.rejects(exchangeExternalCode(config, "code", transaction), /provider mismatch/);
   assert.equal(fetches, 0);
   assert.deepEqual(await exchangeExternalCode(github, "code", transaction), {
-    issuer: "https://github.com", subject: "4382", displayName: "reader", email: null,
+    issuer: "https://github.com/login/oauth", subject: "4382", displayName: "reader", email: null,
   });
   assert.equal(fetches, 2);
 });

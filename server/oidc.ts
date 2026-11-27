@@ -24,9 +24,9 @@ type OidcConfig = {
   redirectUri: string;
 };
 
-const githubIssuer = "https://github.com";
-const githubAuthorization = githubIssuer + "/login/oauth/authorize";
-const githubToken = githubIssuer + "/login/oauth/access_token";
+const githubIssuer = "https://github.com/login/oauth";
+const githubAuthorization = githubIssuer + "/authorize";
+const githubToken = githubIssuer + "/access_token";
 const githubUser = "https://api.github.com/user";
 
 const googleIssuer = "https://accounts.google.com";
