@@ -55,7 +55,8 @@ export async function POST(request: Request): Promise<Response> {
     }
     const session = await createExternalSession(db, request, identity);
     return authRedirect(safeAuthReturnTo(challenge.return_to), session, clearEmailCookie());
-  } catch {
+  } catch (error) {
+    console.warn("[DEBUG-pagewise-auth] email route", error instanceof Error ? error.name : "unknown");
     return authRedirect("/login?auth=unavailable");
   }
 }

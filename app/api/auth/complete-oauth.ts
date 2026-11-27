@@ -26,7 +26,7 @@ export async function completeOAuth(request: Request, provider: OAuthProvider): 
   let consumed = false;
   try {
     const transaction = await consumeLoginTransaction(db, request, state);
-    if (!transaction) return status("failed");
+    if (!transaction) { console.warn("[DEBUG-pagewise-auth] OAuth transaction missing", provider); return status("failed"); }
     consumed = true;
     returnTo = safeAuthReturnTo(transaction.return_to);
     const clear = clearTransactionCookie();
@@ -52,7 +52,8 @@ export async function completeOAuth(request: Request, provider: OAuthProvider): 
     const identity = await exchangeExternalCode(config, code, transaction);
     const session = await createExternalSession(db, request, identity);
     return authRedirect(config.siteOrigin + returnTo, session, clear);
-  } catch {
+  } catch (error) {
+    console.warn("[DEBUG-pagewise-auth] OAuth callback", provider, error instanceof Error ? error.name : "unknown");
     return status("failed", ...(consumed ? [clearTransactionCookie()] : []));
   }
 }

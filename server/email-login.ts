@@ -65,7 +65,12 @@ export async function sendLoginEmail(
     redirect: "error",
     signal: AbortSignal.timeout(5000),
   });
-  if (!response.ok) throw new Error("Email delivery failed");
+  if (!response.ok) {
+    const payload = await response.json().catch(() => null) as { name?: string } | null;
+    const known = ["validation_error", "invalid_api_key", "missing_api_key", "restricted_api_key", "rate_limit_exceeded", "invalid_from_address", "not_found"];
+    console.warn("[DEBUG-pagewise-auth] Resend", response.status, payload?.name && known.includes(payload.name) ? payload.name : "other");
+    throw new Error("Email delivery failed");
+  }
   return authCookie(emailCookie, browser, lifetime);
 }
 
