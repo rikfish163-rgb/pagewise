@@ -166,11 +166,7 @@ async function requestJson(url: string | URL, init: RequestInit = {}): Promise<R
     cache: "no-store",
     signal: AbortSignal.timeout(requestTimeoutMs),
   });
-  const endpoint = new URL(url).host;
-  if (!response.ok) {
-    console.warn("[DEBUG-pagewise-auth]", endpoint, response.status, response.headers.get("Content-Type")?.split(";")[0]);
-    throw new Error("OAuth request failed");
-  }
+  if (!response.ok) throw new Error("OAuth request failed");
   const value: unknown = await response.json();
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid OAuth response");
   return value as Record<string, unknown>;
@@ -262,10 +258,6 @@ export async function exchangeExternalCode(
     method: "POST", headers, body: form.toString(),
   });
   if (github) {
-    if (typeof tokens.error === "string") {
-      const known = ["bad_verification_code", "incorrect_client_credentials", "redirect_uri_mismatch", "unverified_user_email", "invalid_grant", "bad_code_verifier"];
-      console.warn("[DEBUG-pagewise-auth] GitHub token", known.includes(tokens.error) ? tokens.error : "other");
-    }
     if (typeof tokens.access_token !== "string" || !/^[A-Za-z0-9_]{1,512}$/.test(tokens.access_token)) {
       throw new Error("Invalid GitHub access token");
     }

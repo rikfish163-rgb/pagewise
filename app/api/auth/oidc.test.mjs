@@ -251,7 +251,7 @@ test("email codes are kept out of D1, bound to the browser and owner, and consum
   let code;
   t.mock.method(globalThis, "fetch", async (endpoint, init) => {
     assert.equal(endpoint, "https://api.resend.com/emails");
-    assert.equal(init.redirect, "error");
+    assert.equal(init.redirect, "manual", "Sites Workers require manual redirects for external mail");
     const body = JSON.parse(init.body);
     assert.deepEqual(body.to, [email]);
     code = body.text.match(/\b\d{6}\b/)[0];
