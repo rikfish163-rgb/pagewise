@@ -8,6 +8,8 @@ export type OidcBindings = {
   RESEND_API_KEY?: string;
   AUTH_EMAIL_FROM?: string;
   SITE_AUTH_ORIGIN?: string;
+  TURNSTILE_SITE_KEY?: string;
+  TURNSTILE_SECRET_KEY?: string;
 };
 
 export type AuthBindings = OidcBindings & { DB?: D1Database };
@@ -65,7 +67,7 @@ function httpsUrl(value: string | undefined): URL | undefined {
   }
 }
 
-function siteOrigin(value: string | undefined): string | undefined {
+export function siteOrigin(value: string | undefined): string | undefined {
   const url = httpsUrl(value);
   if (url?.pathname === "/") return url.origin;
 }

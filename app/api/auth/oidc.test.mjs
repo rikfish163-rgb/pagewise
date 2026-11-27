@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { registerHooks } from "node:module";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
@@ -10,6 +11,9 @@ import {
   revokeExternalSession, safeAuthReturnTo, sameOriginAuthWrite, sessionCookieName,
   startExternalLogin, transactionCookieName,
 } from "../../../server/oidc.ts";
+import {
+  emailLoginConfig, normalizeLoginEmail, renderLoginEmail, sendLoginEmail, verifyHuman, verifyLoginEmail,
+} from "../../../server/email-login.ts";
 
 const bindings = {
   GOOGLE_CLIENT_ID: "fixture-client.apps.googleusercontent.com",
@@ -23,6 +27,13 @@ const tokenUrl = "https://oauth2.googleapis.com/token";
 const jwksUrl = "https://www.googleapis.com/oauth2/v3/certs";
 const request = (cookie) => new Request(config.redirectUri, { headers: cookie ? { Cookie: cookie } : {} });
 const cookiePair = (setCookie) => setCookie.split(";", 1)[0];
+const emailBindings = {
+  RESEND_API_KEY: "re_fixture",
+  AUTH_EMAIL_FROM: "login@mail.example.com",
+  SITE_AUTH_ORIGIN: bindings.SITE_AUTH_ORIGIN,
+  TURNSTILE_SITE_KEY: "fixture-site-key",
+  TURNSTILE_SECRET_KEY: "fixture-secret-key",
+};
 
 function database(t) {
   const sql = new DatabaseSync(":memory:");
@@ -242,10 +253,8 @@ test("GitHub uses its own callback, PKCE, and a stable user ID without forwardin
 
 test("email codes are kept out of D1, bound to the browser and owner, and consumed once", async (t) => {
   const { db, sql } = database(t);
-  const env = { RESEND_API_KEY: "re_fixture", AUTH_EMAIL_FROM: "login@mail.example.com" };
-  const { emailLoginConfig, normalizeLoginEmail, sendLoginEmail, verifyLoginEmail } =
-    await import("../../../server/email-login.ts");
-  const emailConfig = emailLoginConfig(env);
+  const emailConfig = emailLoginConfig(emailBindings);
+  assert(emailConfig);
   const email = normalizeLoginEmail(" Reader+Notes@Example.COM ");
   assert.equal(email, "reader+notes@example.com");
   let code;
@@ -284,4 +293,159 @@ test("email codes are kept out of D1, bound to the browser and owner, and consum
   assert.equal(await verifyLoginEmail(db, emailConfig, browser, wrong, "legacy"), null);
   assert.equal(await verifyLoginEmail(db, emailConfig, browser, code, "legacy"), null);
   assert.equal(sql.prepare("SELECT attempts FROM site_email_challenges").get().attempts, 5);
+});
+
+test("email sign-in rejects incomplete, malformed, and dummy production configuration", () => {
+  assert.equal(emailLoginConfig(emailBindings).hostname, "pagewise.htsjustin.com");
+  for (const invalid of [
+    { TURNSTILE_SITE_KEY: undefined }, { TURNSTILE_SECRET_KEY: undefined },
+    { SITE_AUTH_ORIGIN: undefined }, { SITE_AUTH_ORIGIN: "not a URL" },
+    { SITE_AUTH_ORIGIN: "http://pagewise.htsjustin.com" },
+    { SITE_AUTH_ORIGIN: "https://pagewise.htsjustin.com/login" },
+    { TURNSTILE_SITE_KEY: "1x00000000000000000000AA" },
+    { TURNSTILE_SITE_KEY: "3x00000000000000000000FF" },
+    { TURNSTILE_SECRET_KEY: "1x0000000000000000000000000000000AA" },
+  ]) {
+    assert.equal(emailLoginConfig({ ...emailBindings, ...invalid }), undefined);
+  }
+});
+
+test("human verification requires the exact hostname and action for each email operation", async (t) => {
+  const config = emailLoginConfig(emailBindings);
+  let proof = { success: true, hostname: config.hostname, action: "email_send" };
+  let calls = 0;
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    calls++;
+    assert.equal(url, "https://challenges.cloudflare.com/turnstile/v0/siteverify");
+    assert.equal(init.redirect, "manual");
+    const body = new URLSearchParams(init.body);
+    assert.equal(body.get("secret"), emailBindings.TURNSTILE_SECRET_KEY);
+    assert.equal(body.get("response"), "fixture-proof");
+    return Response.json(proof);
+  });
+  assert.equal(await verifyHuman(config, null, "send", request()), false);
+  assert.equal(await verifyHuman(config, "x".repeat(2049), "send", request()), false);
+  assert.equal(calls, 0);
+  assert.equal(await verifyHuman(config, "fixture-proof", "send", request()), true);
+  assert.equal(await verifyHuman(config, "fixture-proof", "verify", request()), false);
+  for (const invalid of [
+    { success: false, hostname: config.hostname, action: "email_send" },
+    { success: true, hostname: "attacker.example.com", action: "email_send" },
+    { success: true, hostname: config.hostname + ".attacker.example.com", action: "email_send" },
+    { success: true, hostname: config.hostname, action: "email_verify" },
+    { success: "true", hostname: config.hostname, action: "email_send" },
+    { success: true }, null, [],
+  ]) {
+    proof = invalid;
+    assert.equal(await verifyHuman(config, "fixture-proof", "send", request()), false);
+  }
+  proof = { success: true, hostname: config.hostname, action: "email_verify" };
+  assert.equal(await verifyHuman(config, "fixture-proof", "verify", request()), true);
+});
+
+test("the bilingual email presents the same six-digit code and expiry in HTML and plain text", () => {
+  const mail = renderLoginEmail("001234");
+  assert.match(mail.subject, /页边.*Pagewise/);
+  for (const content of [mail.text, mail.html]) {
+    assert.match(content, /001234/);
+    assert.match(content, /10 分钟/);
+    assert.match(content, /10 minutes/);
+  }
+  assert.match(mail.html, /lang="zh-CN"/);
+  assert.match(mail.html, /lang="en"/);
+  assert.match(mail.html, /你的登录验证码/);
+  assert.match(mail.html, /Your sign-in code/);
+});
+
+test("the email endpoint checks proof before sending or consuming a code and preserves recovery context", async (t) => {
+  const { db, sql } = database(t);
+  globalThis.__pagewiseEmailTestBindings = { ...emailBindings, DB: db };
+  const root = new URL("../../../", import.meta.url);
+  const hooks = registerHooks({
+    resolve(specifier, context, next) {
+      if (specifier === "cloudflare:workers") return {
+        url: "data:text/javascript,export const env = globalThis.__pagewiseEmailTestBindings;",
+        shortCircuit: true,
+      };
+      if (specifier === "@/app/site-account") return {
+        url: "data:text/javascript,export async function getLegacySiteAccount(){return null} export function registerSiteAccount(){throw new Error('Unexpected legacy registration')}",
+        shortCircuit: true,
+      };
+      if (specifier.startsWith("@/")) return {
+        url: new URL(specifier.slice(2) + ".ts", root).href, shortCircuit: true,
+      };
+      if (specifier === "../_shared") return {
+        url: new URL("../_shared.ts", context.parentURL).href, shortCircuit: true,
+      };
+      return next(specifier, context);
+    },
+  });
+  t.after(() => {
+    hooks.deregister();
+    delete globalThis.__pagewiseEmailTestBindings;
+  });
+  const { POST } = await import("./email/route.ts");
+  const email = "reader@example.com";
+  const returnTo = "/?document=abc&page=3#reader";
+  let proof = { success: true, hostname: "attacker.example.com", action: "email_send" };
+  let verificationUnavailable = false;
+  let verificationCalls = 0;
+  let sent = 0;
+  let code;
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    if (url === "https://challenges.cloudflare.com/turnstile/v0/siteverify") {
+      verificationCalls++;
+      if (verificationUnavailable) throw new Error("Fixture verification outage");
+      return Response.json(proof);
+    }
+    assert.equal(url, "https://api.resend.com/emails");
+    const mail = JSON.parse(init.body);
+    sent++;
+    code = mail.text.match(/\b\d{6}\b/)[0];
+    assert.match(mail.html, new RegExp(code));
+    return Response.json({ id: "fixture-mail" });
+  });
+  function post(values, cookie, origin = config.siteOrigin) {
+    return new Request(config.siteOrigin + "/api/auth/email", {
+      method: "POST",
+      headers: { Origin: origin, "Sec-Fetch-Site": "same-origin", ...(cookie ? { Cookie: cookie } : {}) },
+      body: new URLSearchParams(values),
+    });
+  }
+  const send = { action: "send", email, return_to: returnTo, "cf-turnstile-response": "fixture-proof" };
+  assert.equal((await POST(post(send, null, "https://attacker.example.com"))).status, 403);
+  assert.equal(verificationCalls, 0);
+  assert.equal((await POST(post({ ...send, action: "invalid" }))).status, 400);
+  assert.equal(verificationCalls, 0);
+  const duplicate = new URLSearchParams(send);
+  duplicate.append("cf-turnstile-response", "another-proof");
+  assert.match((await POST(post(duplicate))).headers.get("Location"), /auth=captcha_failed/);
+  assert.equal(verificationCalls, 0);
+  assert.match((await POST(post(send))).headers.get("Location"), /auth=captcha_failed/);
+  assert.equal(sent, 0);
+  assert.equal(sql.prepare("SELECT COUNT(*) AS count FROM site_email_challenges").get().count, 0);
+
+  proof = { success: true, hostname: emailLoginConfig(emailBindings).hostname, action: "email_send" };
+  const sentResponse = await POST(post(send));
+  assert.match(sentResponse.headers.get("Location"), /auth=email_sent/);
+  assert.equal(sent, 1);
+  const browser = cookiePair(sentResponse.headers.getSetCookie()[0]);
+  const verify = { action: "verify", code, return_to: returnTo, "cf-turnstile-response": "fixture-proof" };
+  const failedProof = await POST(post(verify, browser));
+  assert.match(failedProof.headers.get("Location"), /auth=email_verify_captcha_failed/);
+  assert.equal(sql.prepare("SELECT attempts FROM site_email_challenges").get().attempts, 0);
+  verificationUnavailable = true;
+  const unavailable = await POST(post(verify, browser));
+  const recovery = new URL(unavailable.headers.get("Location"), config.siteOrigin);
+  assert.equal(recovery.searchParams.get("auth"), "email_verify_unavailable");
+  assert.equal(recovery.searchParams.get("return_to"), returnTo);
+  assert.equal(sql.prepare("SELECT attempts FROM site_email_challenges").get().attempts, 0);
+
+  verificationUnavailable = false;
+  proof = { ...proof, action: "email_verify" };
+  const signedIn = await POST(post(verify, browser));
+  assert.equal(signedIn.headers.get("Location"), returnTo);
+  assert.match(signedIn.headers.getSetCookie()[0], /^__Host-pagewise_session=/);
+  assert.equal(sql.prepare("SELECT consumed FROM site_email_challenges").get().consumed, 1);
+  assert.equal(sql.prepare("SELECT COUNT(*) AS count FROM site_accounts").get().count, 1);
 });

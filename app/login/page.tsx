@@ -16,6 +16,9 @@ const authMessages = new Map([
   ["email_invalid", "请输入有效的邮箱地址。"],
   ["email_limited", "发送次数已达上限，请稍后再试。"],
   ["email_failed", "验证码无效或已过期。请重试或重新发送。"],
+  ["captcha_failed", "人机验证未通过，请完成后重试。"],
+  ["email_verify_captcha_failed", "人机验证未通过，请重新验证。你的验证码仍然有效。"],
+  ["email_verify_unavailable", "邮箱验证暂时不可用，请稍后重试。"],
   ["cancelled", "验证已取消。你可以重新选择登录方式。"],
   ["failed", "验证未成功，请重新尝试。"],
   ["unavailable", "外部登录暂时不可用，请稍后重试。"],
@@ -61,7 +64,7 @@ export default async function LoginPage({
   return <LoginScreen
     account={account ? { displayName: account.displayName, email: account.email, source: account.source } : null}
     ready={ready}
-    emailChallenge={status === "email_sent" || status === "email_failed"}
+    emailChallenge={["email_sent", "email_failed", "email_verify_captcha_failed", "email_verify_unavailable"].includes(status)}
     emailLink={query.email_link === "1"}
     returnTo={returnTo}
     readerPath={readerPath}
