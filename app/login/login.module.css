@@ -303,9 +303,3 @@
 @media (prefers-reduced-motion: reduce) {
   .shell :is(a, button, input) { transition: none; }
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .primary,
-  .method,
-  .shell input { transition: none; }
-}

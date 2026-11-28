@@ -8,12 +8,9 @@ import styles from '../app/login/login.module.css';
 
 type Turnstile = {
   render: (container: HTMLElement, options: Record<string, unknown>) => string;
-  execute: (container: HTMLElement) => void;
   reset: (widget: string) => void;
   remove: (widget: string) => void;
 };
-
-type SubmissionPhase = 'idle' | 'checking' | 'submitting';
 
 declare global {
   interface Window { turnstile?: Turnstile }
@@ -27,15 +24,14 @@ export default function EmailLoginForm({ ready, siteKey, link, challenge, return
   returnTo?: string;
 }) {
   const { t, locale } = useLocale();
-  const formRef = useRef<HTMLFormElement>(null);
   const widgetRef = useRef<HTMLDivElement>(null);
   const tokenRef = useRef<HTMLInputElement>(null);
   const widgetId = useRef<string | null>(null);
-  const timeoutId = useRef<number | null>(null);
-  const phaseRef = useRef<SubmissionPhase>('idle');
+  const submittingRef = useRef(false);
   const [scriptReady, setScriptReady] = useState(false);
   const [widgetReady, setWidgetReady] = useState(false);
-  const [phase, setPhase] = useState<SubmissionPhase>('idle');
+  const [verified, setVerified] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const action = challenge ? 'verify' : 'send';
 
@@ -45,42 +41,37 @@ export default function EmailLoginForm({ ready, siteKey, link, challenge, return
     const container = widgetRef.current;
     let active = true;
     setWidgetReady(false);
-    setPhase('idle');
+    setVerified(false);
+    setSubmitting(false);
     setError('');
     if (!api) {
       setError(t('人机验证加载失败，请刷新页面重试。'));
       return;
     }
     const fail = () => {
-      if (!active) return;
-      if (timeoutId.current !== null) window.clearTimeout(timeoutId.current);
-      timeoutId.current = null;
-      phaseRef.current = 'idle';
+      if (!active || submittingRef.current) return;
       if (tokenRef.current) tokenRef.current.value = '';
-      setPhase('idle');
+      setVerified(false);
       setError(t('人机验证未完成，请重试。'));
     };
     try {
       widgetId.current = api.render(container, {
         sitekey: siteKey,
         action: `email_${action}`,
-        execution: 'execute',
+        execution: 'render',
         appearance: 'always',
         size: 'flexible',
-        language: locale,
+        language: locale.toLowerCase(),
         theme: 'auto',
         'response-field': false,
         retry: 'never',
-        'refresh-expired': 'manual',
-        'refresh-timeout': 'manual',
+        'refresh-expired': 'auto',
+        'refresh-timeout': 'auto',
         callback(token: string) {
-          if (!active || phaseRef.current !== 'checking' || !formRef.current || !tokenRef.current) return;
-          if (timeoutId.current !== null) window.clearTimeout(timeoutId.current);
-          timeoutId.current = null;
+          if (!active || submittingRef.current || !tokenRef.current) return;
           tokenRef.current.value = token;
-          phaseRef.current = 'submitting';
-          setPhase('submitting');
-          HTMLFormElement.prototype.submit.call(formRef.current);
+          setVerified(Boolean(token));
+          setError('');
         },
         'error-callback': () => { fail(); return true; },
         'expired-callback': fail,
@@ -93,44 +84,42 @@ export default function EmailLoginForm({ ready, siteKey, link, challenge, return
     }
     return () => {
       active = false;
-      if (timeoutId.current !== null) window.clearTimeout(timeoutId.current);
-      timeoutId.current = null;
-      phaseRef.current = 'idle';
+      submittingRef.current = false;
       if (tokenRef.current) tokenRef.current.value = '';
-      if (widgetId.current && window.turnstile) window.turnstile.remove(widgetId.current);
+      if (widgetId.current) api.remove(widgetId.current);
       widgetId.current = null;
     };
   }, [action, locale, ready, scriptReady, siteKey, t]);
 
   function submit(event: React.FormEvent<HTMLFormElement>) {
-    if (phaseRef.current !== 'idle') { event.preventDefault(); return; }
+    if (submittingRef.current) {
+      event.preventDefault();
+      return;
+    }
     if (!ready || !widgetReady || !window.turnstile || !widgetRef.current) {
       event.preventDefault();
       setError(t('请等待人机验证加载完成。'));
       return;
     }
-    event.preventDefault();
-    phaseRef.current = 'checking';
-    setPhase('checking');
+    if (!tokenRef.current?.value) {
+      event.preventDefault();
+      setError(t('请完成人机验证'));
+      return;
+    }
+    submittingRef.current = true;
+    setSubmitting(true);
     setError('');
+  }
+
+  function retryVerification() {
+    if (submittingRef.current || !widgetId.current || !window.turnstile) return;
     if (tokenRef.current) tokenRef.current.value = '';
-    const api = window.turnstile;
-    timeoutId.current = window.setTimeout(() => {
-      timeoutId.current = null;
-      phaseRef.current = 'idle';
-      setPhase('idle');
-      if (widgetId.current) api.reset(widgetId.current);
-      setError(t('人机验证未完成，请重试。'));
-    }, 65_000);
+    setVerified(false);
+    setError('');
     try {
-      if (widgetId.current) api.reset(widgetId.current);
-      api.execute(widgetRef.current);
+      window.turnstile.reset(widgetId.current);
     } catch {
-      if (timeoutId.current !== null) window.clearTimeout(timeoutId.current);
-      timeoutId.current = null;
-      phaseRef.current = 'idle';
-      setPhase('idle');
-      setError(t('人机验证加载失败，请刷新页面重试。'));
+      setError(t('人机验证未完成，请重试。'));
     }
   }
 
@@ -147,8 +136,8 @@ export default function EmailLoginForm({ ready, siteKey, link, challenge, return
         onReady={() => setScriptReady(true)}
         onError={() => setError(t('人机验证加载失败，请刷新页面重试。'))}
       />}
-      <form ref={formRef} className={styles.emailForm} method="post" action="/api/auth/email"
-        onSubmit={submit} aria-busy={phase !== 'idle'}>
+      <form className={styles.emailForm} method="post" action="/api/auth/email"
+        onSubmit={submit} aria-busy={submitting}>
         <input type="hidden" name="action" value={action} />
         {returnTo && <input type="hidden" name="return_to" value={returnTo} />}
         {link && <input type="hidden" name="intent" value="link" />}
@@ -158,10 +147,10 @@ export default function EmailLoginForm({ ready, siteKey, link, challenge, return
         {challenge ? (
           <input id={`email-${action}`} className={styles.codeInput} name="code" inputMode="numeric"
             autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} placeholder="000000"
-            required autoFocus readOnly={phase !== 'idle'} aria-describedby="email-help" />
+            required autoFocus readOnly={submitting} aria-describedby="email-help" />
         ) : (
           <input id={`email-${action}`} type="email" name="email" autoComplete="email" maxLength={254}
-            placeholder="name@example.com" required disabled={!ready} readOnly={phase !== 'idle'}
+            placeholder="name@example.com" required disabled={!ready} readOnly={submitting}
             aria-describedby="email-help" />
         )}
         <p id="email-help" className={styles.fieldHelp}>
@@ -176,10 +165,11 @@ export default function EmailLoginForm({ ready, siteKey, link, challenge, return
         <p className={styles.formStatus} role={error ? 'alert' : 'status'} aria-live="polite">
           {error}
         </p>
-        <button className={styles.primary} type="submit" disabled={!ready || !widgetReady || phase !== 'idle'}
+        {error && widgetReady && <button className={styles.textAction} type="button"
+          onClick={retryVerification} disabled={submitting}>{t('重新加载人机验证')}</button>}
+        <button className={styles.primary} type="submit" disabled={!ready || !widgetReady || !verified || submitting}
           aria-live="polite">
-          {phase === 'checking' ? t('请完成人机验证')
-            : phase === 'submitting' ? t(challenge ? '正在登录…' : '正在发送…')
+          {submitting ? t(challenge ? '正在登录…' : '正在发送…')
             : t(challenge ? (link ? '验证并关联' : '验证并登录') : '发送验证码')}
         </button>
       </form>

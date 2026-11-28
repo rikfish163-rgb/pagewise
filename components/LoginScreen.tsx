@@ -1,7 +1,6 @@
 'use client';
 
 import { BookOpen, CircleUserRound, GitFork, Globe, LockKeyhole } from 'lucide-react';
-import Link from 'next/link';
 import type { SiteAccount } from '../app/site-account';
 import styles from '../app/login/login.module.css';
 import EmailLoginForm from './EmailLoginForm';
@@ -51,10 +50,10 @@ export default function LoginScreen({ account, ready, emailChallenge, emailLink,
   return (
     <div className={styles.shell}>
       <header className={styles.sidebar}>
-        <Link className={styles.brand} href="/" aria-label={t('页边首页')}>
+        <a className={styles.brand} href="/" aria-label={t('页边首页')}>
           <span className={styles.brandMark}><BookOpen size={20} aria-hidden="true" /></span>
           <span>{t('页边')}</span>
-        </Link>
+        </a>
         <nav className={styles.nav} aria-label={t('页边导航')}>
           <a className={styles.navItem} href={readerPath}><BookOpen size={16} aria-hidden="true" />{t('我的阅读器')}</a>
           <a className={styles.navItem} href={returnQuery ? `/login?${returnQuery}` : '/login'} aria-current="page">

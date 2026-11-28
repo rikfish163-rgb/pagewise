@@ -614,6 +614,7 @@ export const englishMessages: Readonly<Record<string, string>> = {
   "人机验证未完成，请重试。": "Verification wasn't completed. Please try again.",
   "请等待人机验证加载完成。": "Wait for verification to finish loading.",
   "请完成人机验证": "Complete verification",
+  "重新加载人机验证": "Reload verification",
   "正在登录…": "Signing in…",
   "正在发送…": "Sending…",
   "重新发送验证码": "Resend code",
