@@ -19,7 +19,7 @@ export function singleParam(params: URLSearchParams, key: string): string | null
   return values.length === 1 ? values[0] : null;
 }
 
-export async function linkForm(request: Request): Promise<URLSearchParams | undefined> {
+export async function linkForm(request: Request, maxBytes = 2048): Promise<URLSearchParams | undefined> {
   if (!request.body) return new URLSearchParams();
   if (!/^application\/x-www-form-urlencoded(?:\s*;|$)/i.test(request.headers.get("Content-Type") ?? "")) return;
   const reader = request.body.getReader();
@@ -30,7 +30,7 @@ export async function linkForm(request: Request): Promise<URLSearchParams | unde
     const { done, value } = await reader.read();
     if (done) return new URLSearchParams(input + decoder.decode());
     size += value.byteLength;
-    if (size > 2048) {
+    if (size > maxBytes) {
       await reader.cancel();
       return;
     }

@@ -47,9 +47,11 @@ export async function getSiteAccount():Promise<SiteAccount|null>{
 }
 
 export function loginMethodsReady(){
+  const email = env.DB && env.SITE_AUTH_ORIGIN ? emailLoginConfig(env) : undefined;
   return {
     google: Boolean(env.DB && oidcConfig(env, 'google')),
     github: Boolean(env.DB && oidcConfig(env, 'github')),
-    email: Boolean(env.DB && env.SITE_AUTH_ORIGIN && emailLoginConfig(env)),
+    email: Boolean(email),
+    emailTurnstileSiteKey: email?.siteKey ?? null,
   };
 }
