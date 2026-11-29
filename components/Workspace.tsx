@@ -23,7 +23,6 @@ import 'katex/dist/katex.min.css';
 import './markdown-answer.css';
 import { TutorControls, useTutorSettings } from './TutorControls';
 import StudyHome from './StudyHome';
-import StudyGuide, {GuideWelcome} from './StudyGuide';
 import {readProgress,recentReader} from './reading-progress';
 import StudyAccount from './StudyAccount';
 import LanguageSwitcher from './LanguageSwitcher';
@@ -109,21 +108,6 @@ export default function Workspace({showAdmin=false,accountSource='chatgpt',accou
  const sending=useRef(new Set<string>());
  const attempts=useRef(new Map<string,{requestId:string;question:string;signature:string;threadId?:string;body?:Record<string,unknown>;creation?:Record<string,unknown>;optimistic?:boolean;history?:Discussion['messages'];localBody?:Record<string,unknown>}>());
  const [home,setHome]=useState(true);
- const [welcome,setWelcome]=useState(false);
- const [guideOpen,setGuideOpen]=useState(false);
- const [savingGuide,setSavingGuide]=useState(false);
- const [guideError,setGuideError]=useState('');
- async function dismissGuide(){
-   if(!welcome){setGuideOpen(false);return true;}
-   if(savingGuide)return false;
-   setSavingGuide(true);setGuideError('');
-   try{
-     await request('/guide/dismiss',{method:'POST'});
-     setWelcome(false);setGuideOpen(false);return true;
-   }catch{
-     setGuideError('暂时无法保存引导进度，请重试。');return false;
-   }finally{setSavingGuide(false);}
- }
  const [notebookOpen,setNotebookOpen]=useState(false);
  const [notePanelHost,setNotePanelHost]=useState<HTMLDivElement|null>(null);
  const [noteView,setNoteView]=useState<NotebookView>({version:0});
@@ -477,8 +461,8 @@ export default function Workspace({showAdmin=false,accountSource='chatgpt',accou
    const hash=notebookOpen?'#notebook':home?'#home':'#reader';
    const route={document:docId,...(active&&!active.startsWith('draft-')?{discussion:active}:{}),...(Number.isSafeInteger(page)&&page>0?{page}:{})};
    const next=workspaceRouteUrl({pathname:window.location.pathname,hash},route);
-   if(window.location.pathname+window.location.search+window.location.hash!==next)window.history.replaceState(null,'',next);
- },[libraryLoaded,docId,active,page,home,notebookOpen]);
+   if(window.location.pathname+window.location.search+window.location.hash!==next)window.history.replaceState(hash==='#reader'&&docId==='sample'?{sampleOwner:accountKey}:null,'',next);
+ },[libraryLoaded,docId,active,page,home,notebookOpen,accountKey]);
  function applyDraftContent(draft:WorkspaceDraft){
    const hasLiveImages=extras[draft.threadId]?.some(item=>!!item.image)
      || (draft.threadId.startsWith('draft-')&&threads.some(item=>item.id===draft.threadId&&!!item.image));
@@ -565,18 +549,17 @@ export default function Workspace({showAdmin=false,accountSource='chatgpt',accou
  useEffect(()=>{
    let current=true;
    setLibraryError('');
-   request<{docs:StudyDoc[];threads:Discussion[];projects?:string[];showGuide?:boolean}>('/state').then(state=>{
+   request<{docs:StudyDoc[];threads:Discussion[];projects?:string[]}>('/state').then(state=>{
      if(!current)return;
      setDocs(state.docs);setThreads(state.threads);setSavedProjects(state.projects??[]);
      const route=parseWorkspaceRoute(window.location.search);
-     if(state.showGuide){
-       setHome(true);setNotebookOpen(false);setWelcome(true);setLibraryLoaded(true);
-       return;
-     }
      const hash=window.location.hash;
      const source=hash==='#home'||hash==='#notebook'?undefined:route.document;
      const recent=[...state.docs].sort((a,b)=>(b.visited||0)-(a.visited||0))[0];
      const readerId=source??(window.location.hash==='#reader'?recentReader():null);
+     if(readerId==='sample' && (!source || window.history.state?.sampleOwner!==accountKey)){
+       setHome(true);setLibraryLoaded(true);return;
+     }
      const previous=readerId==='sample'?sample:state.docs.find(item=>item.id===readerId);
      const target=source?previous:previous??recent;
      if(target){
@@ -596,7 +579,7 @@ export default function Workspace({showAdmin=false,accountSource='chatgpt',accou
      setLibraryLoaded(true);
    }).catch(e=>{if(current)setLibraryError(e.message)});
    return ()=>{current=false};
- },[loadAttempt]);
+ },[loadAttempt,accountKey]);
  useEffect(()=>{if(!upload&&!remove)return;const previous=document.activeElement as HTMLElement|null;const dialog=document.querySelector<HTMLElement>('[role=dialog], [role=alertdialog]');if(!dialog)return;const focusable=()=>Array.from(dialog.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), [href], textarea, select')).filter(el=>el.offsetParent!==null);focusable()[0]?.focus();function handle(e:KeyboardEvent){if(e.key==='Escape'&&!uploading&&!deleting){setUpload(false);setRemove(null);setError('');}if(e.key==='Tab'){const list=focusable();const first=list[0],last=list.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}}}document.addEventListener('keydown',handle);return()=>{document.removeEventListener('keydown',handle);previous?.focus();};},[upload,remove,uploading,deleting]);
  useEffect(()=>{
    const frame=requestAnimationFrame(()=>{
@@ -900,7 +883,7 @@ export default function Workspace({showAdmin=false,accountSource='chatgpt',accou
    }
  }}
  async function uploadFile(e:React.FormEvent){e.preventDefault();if(!file||!course.trim())return;setUploading(true);setError('');try{const form=new FormData();form.append('file',file);form.append('course',course.trim());const r=await request<{id:string}>('/docs',{method:'POST',body:form});const d:StudyDoc={id:r.id,name:file.name,course:course.trim(),kind:file.name.toLowerCase().endsWith('.pptx')?'pptx':'pdf'};setDocs(v=>[...v,{...d,visited:Date.now()}]);void organize(d,{visit:true});setDocId(r.id);requestReaderPage(1);newQuestion();navigate(true);setMobilePanel(false);setUpload(false);setLibrary(false);setFile(null);}catch(e){setError(e instanceof Error?e.message:'上传失败');}finally{setUploading(false);}}
- async function confirmDelete(){if(!remove)return;setDeleting(true);try{if(!remove.id.startsWith('draft-'))await request(`/${remove.kind==='doc'?'docs':'threads'}/${remove.id}`,{method:'DELETE'});if(remove.kind==='doc'){if(remove.id===savedDoc.current){savedDoc.current='';samplePromise.current=null;}setDocs(v=>v.filter(d=>d.id!==remove.id));setThreads(v=>v.filter(t=>t.docId!==remove.id));if(docId===remove.id){setDocId('sample');newQuestion();setPage(1);}}else{setThreads(v=>v.filter(t=>t.id!==remove.id));if(active===remove.id)newQuestion();}setRemove(null);refreshMemory(value=>value+1);}catch(e){setError(e instanceof Error?e.message:'删除失败');}finally{setDeleting(false);}}
+ async function confirmDelete(){if(!remove)return;setDeleting(true);try{if(!remove.id.startsWith('draft-'))await request(`/${remove.kind==='doc'?'docs':'threads'}/${remove.id}`,{method:'DELETE'});if(remove.kind==='doc'){if(remove.id===savedDoc.current){savedDoc.current='';samplePromise.current=null;}setDocs(v=>v.filter(d=>d.id!==remove.id));setThreads(v=>v.filter(t=>t.docId!==remove.id));if(docId===remove.id){navigate(false);setDocId('sample');newQuestion();setPage(1);}}else{setThreads(v=>v.filter(t=>t.id!==remove.id));if(active===remove.id)newQuestion();}setRemove(null);refreshMemory(value=>value+1);}catch(e){setError(e instanceof Error?e.message:'删除失败');}finally{setDeleting(false);}}
  const projects=[...new Set([doc.course,...docs.map(item=>item.course),...savedProjects])];
  const openProject=memoryProject&&projects.includes(memoryProject)?memoryProject:doc.course;
  const lastRun=memoryRuns[openProject];
@@ -948,12 +931,8 @@ export default function Workspace({showAdmin=false,accountSource='chatgpt',accou
  <header className={`masthead ${home?'is-home':''}`}>{reading&&<button ref={shelfTrigger} className="icon-button" aria-label={t("切换资料库")} aria-controls="study-library" aria-expanded={shelfOverlay?library:!collapsed} onClick={()=>{if(shelfOverlay)setLibrary(!library);else collapse(!collapsed);}}><Icon name="menu"/></button>}<a className="brand" href="#home" aria-label={t("页边首页")}><span className="brand-mark"><Icon name="book" size={24}/></span><span>{t("页边")}<span className="brand-en">MARGIN</span></span></a>{!home&&<a className="hub-link" href="#home" title={t("学习首页")}><LibraryBig size={16}/><span>{t("学习首页")}</span></a>}<button type="button" className="notebook-nav" title={t("笔记本")} aria-label={t("打开笔记本")} aria-current={notebookOpen?'page':undefined} onClick={()=>openNotebook()}><NotebookPen size={17}/><span>{t("笔记本")}</span></button><PersonalApi active={personal} connection={connection} gatewayActive={gatewayActive}
  onGateway={value=>{setConnection(value);setGatewayActive(!!value);if(value)setPersonal(null)}}
  onChange={profile=>{setGatewayActive(false);setPersonal(profile)}}/>{reading&&<button className="import-button" aria-label={t("导入讲义")} title={t("导入讲义")} onClick={()=>openImport(doc.course)}><Icon name="upload" size={17}/><span>{t("导入讲义")}</span></button>}<LanguageSwitcher compact/><button className="account-trigger" type="button" title={t("我的账户与学习积分")} aria-label={t("我的账户与学习积分")} onClick={()=>setAccount(true)}><CircleUserRound size={19}/><span>{t("我的账户")}</span></button></header>
- {guideOpen&&<StudyGuide pending={savingGuide} error={guideError} onExit={()=>void dismissGuide()}
-   onFinish={async()=>{if(await dismissGuide())openDocument(sample,1);}}/>}
  {account&&<StudyAccount showAdmin={showAdmin} accountSource={accountSource} onClose={()=>{setAccount(false);void credits.refresh();}}/>}
- <div className="home-surface" hidden={!home} onScroll={event=>{event.currentTarget.dataset.scrolled=String(event.currentTarget.scrollTop>8);}}>{libraryLoaded?<StudyHome active={home} onGuide={()=>{setGuideError('');setGuideOpen(true);}}
- welcome={welcome?<GuideWelcome pending={savingGuide} error={guideError} onStart={()=>setGuideOpen(true)} onSkip={()=>void dismissGuide()}/>:undefined}
- backgroundPaused={guideOpen||account||upload||!!remove||!!previewImage} docs={docs} savedProjects={savedProjects} onCreateProject={async name=>{
+ <div className="home-surface" hidden={!home} onScroll={event=>{event.currentTarget.dataset.scrolled=String(event.currentTarget.scrollTop>8);}}>{libraryLoaded?<StudyHome active={home} backgroundPaused={account||upload||!!remove||!!previewImage} docs={docs} savedProjects={savedProjects} onCreateProject={async name=>{
    const created=await request<{name:string}>('/projects',json({name}));
    setSavedProjects(values=>[...new Set([...values,created.name])]);
    return created.name;

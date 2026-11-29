@@ -1021,14 +1021,16 @@ test('moving one document into an empty project keeps its original project and d
   assert.deepEqual(state.threads.map(t=>[t.id,t.docId]),[[thread,doc]]);
 });
 
-test('a fresh account gets the home guide and dismissal is durable, repeatable and owner-scoped',async()=>{
+test('empty accounts land without a guide and previous clients can still dismiss their own guide',async()=>{
  const s=setup();
  s.sql.exec("INSERT INTO site_accounts(owner,display_name,created_at,last_seen) VALUES('alice','A',1,1),('bob','B',1,1)");
- assert.equal((await s.req('state')).data.showGuide,true);
+ assert.deepEqual((await s.req('state')).data,{projects:[],docs:[],threads:[]});
  for(let i=0;i<2;i++)assert.equal((await s.req('guide/dismiss','POST',{owner:'bob'})).status,200);
  assert.equal((await s.req('state')).data.showGuide,undefined);
+ assert.ok(s.sql.prepare("SELECT guide_dismissed_at FROM site_accounts WHERE owner='alice'").get().guide_dismissed_at);
  s.ctx.owner='bob';
- assert.equal((await s.req('state')).data.showGuide,true);
+ assert.equal(s.sql.prepare("SELECT guide_dismissed_at FROM site_accounts WHERE owner='bob'").get().guide_dismissed_at,null);
+ assert.deepEqual((await s.req('state')).data,{projects:[],docs:[],threads:[]});
  await s.doc();
  assert.equal((await s.req('state')).data.showGuide,undefined);
 });

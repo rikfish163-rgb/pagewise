@@ -32,8 +32,6 @@ export type StudyHomeProps = {
   backgroundPaused: boolean;
   onImport: (course?: string) => void;
   onSample?: () => void;
-  onGuide?: () => void;
-  welcome?: React.ReactNode;
   onOpenMemory?: (project:string) => void;
   onOpenNotebook?: (project?:string) => void;
   loading?: boolean;
@@ -56,7 +54,7 @@ const resultIcons = {
   answer: BookOpen, excerpt: Quote, note: NotebookPen,
 } as const;
 
-export default function StudyHome({ docs, savedProjects = [], onCreateProject, onManageProject, onMoveDoc, onPinDoc, onRemoveDoc, active, backgroundPaused, threads = [], notes = [], onOpenDoc, onOpenNote, onPractice, loadMemory, onImport, onSample, onGuide, welcome, onOpenMemory, onOpenNotebook, loading = false, error }: StudyHomeProps) {
+export default function StudyHome({ docs, savedProjects = [], onCreateProject, onManageProject, onMoveDoc, onPinDoc, onRemoveDoc, active, backgroundPaused, threads = [], notes = [], onOpenDoc, onOpenNote, onPractice, loadMemory, onImport, onSample, onOpenMemory, onOpenNotebook, loading = false, error }: StudyHomeProps) {
   const { t, locale } = useLocale();
   const [query, setQuery] = useState('');
   const [project, setProject] = useState<string | null>(null);
@@ -346,12 +344,11 @@ export default function StudyHome({ docs, savedProjects = [], onCreateProject, o
     <div className="sh-main">
       <header className="sh-header"><h1>{activeProject ?? (surface==='review'?t("复习"):t("学习首页"))}</h1><div className="sh-header-actions">
         <button ref={projectTrigger} type="button" className="sh-project-switch" aria-controls="home-projects" aria-expanded={mobileProjects} onClick={()=>{setMobileProjects(true);requestAnimationFrame(()=>projectClose.current?.focus());}}><FolderOpen size={16}/>{activeProject??t("全部项目")}</button>
-        {onGuide&&<button className="sh-guide-trigger" type="button" onClick={onGuide} title={t("新手引导")} aria-label={t("新手引导")}><BookOpen size={17}/></button>}
         <button ref={searchButton} type="button" className="sh-search-trigger" aria-label={t("搜索资料库")} aria-haspopup="dialog" onClick={()=>{setSearchAll(false);searchDialog.current?.showModal();searchInput.current?.focus();setSearching(true);}}><Search size={17}/><span>{t("搜索")}</span><kbd className="sh-search-shortcut" aria-hidden="true">⌘K</kbd></button>
         <button type="button" className="sh-primary" onClick={()=>onImport(activeProject??undefined)}><Plus size={17}/>{t("导入资料")}</button>
       </div></header>
       {error && <div className="sh-error" role="alert"><strong>{t("资料暂时未能完整载入")}</strong><span>{t(error)}</span><span>{t("请刷新页面后重试。")}</span></div>}
-      {welcome && !loading && !projects.length ? welcome : loading ? <div className="sh-loading" role="status"><BookOpen size={26} /><p>{t("正在载入你的学习项目…")}</p></div> : !projects.length ? !error && <div className="sh-empty">
+      {loading ? <div className="sh-loading" role="status"><BookOpen size={26} /><p>{t("正在载入你的学习项目…")}</p></div> : !projects.length ? !error && <div className="sh-empty">
         <span className="sh-empty-icon"><BookOpen size={36} strokeWidth={1.3} /></span><h2>{t("还没有学习资料")}</h2><p>{t("从右上角导入 PDF 或 PPTX，按课程建立项目。")}</p><small>{t("单份不超过 20 MiB")}</small>{onSample && <button type="button" className="sh-sample" onClick={onSample}>{t("打开示例讲义")}<ArrowRight size={16} /></button>}
       </div> : surface==='review' ? reviewSurface() : <>
         {recent && activeProject === null && !search && <section className="sh-resume" aria-labelledby="sh-resume-title"><div className="sh-resume-body"><span className="sh-resume-label"><History size={15} />{t("继续学习")}</span><p className="sh-resume-course">{recent.course}</p><h2 id="sh-resume-title">{title(recent)}</h2><p><span className="sh-resume-date">{t("上次读到第 {0} 页", { 0: recentPage })}</span></p><button type="button" onClick={() => onOpenDoc(recent)} className="sh-resume-button">{t("继续阅读")}<ArrowRight size={17} /></button></div><div className="sh-page-motif-wrap" aria-hidden="true"><div className="sh-page-motif"><FileText size={42} strokeWidth={1} /><span>{recent.kind.toUpperCase()}</span></div></div></section>}
