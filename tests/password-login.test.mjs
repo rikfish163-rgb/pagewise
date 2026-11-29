@@ -6,6 +6,7 @@ import { applyMigrations } from "./sqlite-migrations.mjs";
 import { validatePasswordForm } from "../lib/password-form.ts";
 import { turnstileErrorMessage } from "../lib/turnstile-errors.ts";
 import { translate } from "../lib/i18n.ts";
+import { creditQuote } from "../server/learning-credits.ts";
 import {
   emailLoginConfig, renderLoginEmail, sendLoginEmail, verifyLoginEmail,
 } from "../server/email-login.ts";
@@ -354,6 +355,7 @@ test("the password endpoint requires real proof and completes registration, logi
   assert.match(initialSession, /HttpOnly; Secure; SameSite=Lax/);
   const owner = await externalSessionOwner(db, request(cookiePair(initialSession)));
   assert.match(owner, /^account:/);
+  assert.equal((await creditQuote(db, owner)).balance, 200);
   const registeredBrowser = applyResponseCookies(browser, registered);
   const registrationRetry = await POST(post(input, registeredBrowser));
   assert.equal(registrationRetry.status, 200, "a completion retry works after the browser applies response cookies");
@@ -371,6 +373,8 @@ test("the password endpoint requires real proof and completes registration, logi
   assert.equal((await loggedIn.json()).redirect, "/");
   assert.equal(await externalSessionOwner(db, request(cookiePair(loggedIn.headers.getSetCookie()[0]))), owner);
   assert.equal(sql.prepare("SELECT COUNT(*) AS count FROM site_accounts").get().count, 1);
+  assert.equal((await creditQuote(db, owner)).balance, 200);
+  assert.equal(sql.prepare("SELECT COUNT(*) AS count FROM credit_income").get().count, 1);
 
   sql.prepare("UPDATE site_email_challenges SET sent_at = ?").run(Date.now() - 61_000);
   const resetSend = { ...send, action: "send_reset" };

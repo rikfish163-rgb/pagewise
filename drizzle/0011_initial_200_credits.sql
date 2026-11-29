@@ -1,0 +1,1 @@
+ALTER TABLE `credit_income` ADD `bonus_credits` integer DEFAULT 190 NOT NULL;

@@ -49,6 +49,8 @@ export const learningCredits = sqliteTable('learning_credits', {
 export const creditIncome = sqliteTable('credit_income', {
   id:text('id').primaryKey(),owner:text('owner').notNull().unique(),
   credits:integer('credits').notNull().default(10),createdAt:integer('created_at').notNull(),
+  // The original grant plus this fixed bonus gives both existing and new accounts 200 points.
+  bonusCredits:integer('bonus_credits').notNull().default(190),
 },t=>[check('credit_income_ten',sql`${t.credits}=10`)]);
 export const creditRequests = sqliteTable('credit_requests', {
   owner:text('owner').notNull(),requestId:text('request_id').notNull(),fingerprint:text('fingerprint').notNull(),

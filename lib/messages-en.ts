@@ -352,7 +352,7 @@ export const englishMessages: Readonly<Record<string, string>> = {
   "个人 API 与 Magpie 使用自己的模型额度，问答和记忆整理均为 0.000 站内积分。": "Your API and Magpie use their own model allowances. Site credits charged for discussions and organization are 0.000.",
   "免费获得积分": "Earn free credits",
   "今日奖励 ": "Today’s rewards ",
-  "每个账户一次性获赠 10.000 分。每日奖励按北京时间 00:00 重置。": "Each account receives 10.000 welcome credits. Daily rewards reset at midnight in Beijing.",
+  "每个账户一次性获赠 200.000 分。每日奖励按北京时间 00:00 重置。": "Each account receives 200.000 welcome credits. Daily rewards reset at midnight in Beijing.",
   "阅读、上传、空白或未修改的笔记不计分。": "Rewards are earned through discussions and saved note edits.",
   "返回学习": "Back to studying",
   "还没有可复习的内容": "Nothing to review yet",

@@ -74,7 +74,7 @@ test('directory finds registry and legacy credit/document owners with stable pag
   profile('registered-2','another@example.com','another@example.com');
   sql.exec(`INSERT INTO documents VALUES('sensitive-id','legacy-opaque-id','sensitive-filename','pdf','sensitive-course','sensitive-object-key',1);
     INSERT INTO learning_credits VALUES('reward','legacy-reward','note_saved',2,'old',1,'sensitive-source');
-    INSERT INTO credit_income VALUES('grant','legacy-opaque-id',10,1);
+    INSERT INTO credit_income(id,owner,credits,created_at) VALUES('grant','legacy-opaque-id',10,1);
     INSERT INTO credit_expenses VALUES('expense','legacy-opaque-id','req',-1,1,'old','sensitive-thread','{}')`);
   for(let i=0;i<31;i++)profile(`page-${String(i).padStart(2,'0')}`,'Test account');
   const first=await request('?q=PAGE-');
@@ -89,7 +89,7 @@ test('directory finds registry and legacy credit/document owners with stable pag
   assert.deepEqual(ids,ids.toSorted());
 
   const legacy=(await request('?q=legacy')).body.users;
-  assert.deepEqual(legacy.map(row=>[row.userId,row.balance,row.availableBalance]),[['legacy-opaque-id',9,9],['legacy-reward',12,12]]);
+  assert.deepEqual(legacy.map(row=>[row.userId,row.balance,row.availableBalance]),[['legacy-opaque-id',199,199],['legacy-reward',202,202]]);
   assert.match(legacy[0].displayName,/^用户 .+…/);
   const named=await request(`?q=${encodeURIComponent('小明')}`);
   assert.equal(named.body.users[0].displayName,'小明');
@@ -127,11 +127,11 @@ test('signed changes are replayable by admin and UUID, persist immutably, and ap
   assert.equal(count(),3);
   const results=(await request('?targetUserId=alice')).body;
   assert.deepEqual(results.adjustments.map(change=>change.deltaMilli).sort((a,b)=>a-b),[-375,2125]);
-  assert.equal(results.users.find(user=>user.userId==='alice').balance,11.75);
+  assert.equal(results.users.find(user=>user.userId==='alice').balance,201.75);
   assert.equal((await request()).body.adjustments.length,3);
 
   const account=await learningAccount(db,'alice');
-  assert.deepEqual([account.balance,account.availableBalance,account.totalEarned,account.totalSpent,account.today.earned],[11.75,11.75,12.125,0.375,0]);
+  assert.deepEqual([account.balance,account.availableBalance,account.totalEarned,account.totalSpent,account.today.earned],[201.75,201.75,202.125,0.375,0]);
   const personalEntry=account.ledger.find(change=>change.id===entry.id);
   assert.deepEqual([personalEntry.kind,personalEntry.credits,personalEntry.detail],['admin_adjustment',2.125,{reason:'Manual reward'}]);
   assert.doesNotMatch(JSON.stringify(personalEntry),/trusted-admin/);
@@ -154,7 +154,7 @@ test('missing users and invalid inputs never create accounts or adjustments', as
     assert.equal((await post(input)).status,400);
   }
   assert.equal((await post({targetUserId:'unknown'})).status,404);
-  assert.equal((await post({delta:-10.001})).status,409);
+  assert.equal((await post({delta:-200.001})).status,409);
   assert.equal(sql.prepare('SELECT count(*) AS n FROM credit_income').get().n,0);
   assert.equal(count(),0);
 });
@@ -172,8 +172,8 @@ test('competing deductions respect legacy and fractional holds and metered settl
   const {token}=await claimCreditRequest(db,'alice','metered','metered');
   assert.equal(await reserveSiteBudget(db,'alice','metered',token,1.125),1.125);
   const account=(await request('?q=alice')).body.users[0];
-  assert.deepEqual([account.balance,account.heldBalance,account.availableBalance],[10,2.125,7.875]);
-  const both=await Promise.all([post({delta:-7.875}),post({delta:-7.875})]);
+  assert.deepEqual([account.balance,account.heldBalance,account.availableBalance],[200,2.125,197.875]);
+  const both=await Promise.all([post({delta:-197.875}),post({delta:-197.875})]);
   assert.deepEqual(both.map(result=>result.status).sort(),[200,409]);
   assert.equal(count(),1);
   assert.equal((await creditQuote(db,'alice')).availableBalance,0);
@@ -219,6 +219,8 @@ test('combined auth and adjustment migration adds empty tables while preserving 
   for(const table of ['admin_credit_adjustments','site_accounts','site_sessions','site_external_identities','site_login_transactions']) {
     assert.equal(sql.prepare(`SELECT count(*) AS n FROM ${table}`).get().n,0);
   }
-  assert.equal((await creditQuote(db,'alice')).availableBalance,8);
+  assert.equal(sql.prepare('SELECT credits FROM credit_income').get().credits,10);
+  applyMigrations(sql,{from:6});
+  assert.equal((await creditQuote(db,'alice')).availableBalance,198);
   assert.deepEqual(sql.prepare('PRAGMA foreign_key_check').all(),[]);
 });

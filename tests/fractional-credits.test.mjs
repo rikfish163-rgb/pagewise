@@ -50,7 +50,36 @@ function seedThread(sql) {
 const answer = {threadId:'thread',pending:'pending',messages:'answered',refs:'[]',response:'{"saved":true}'};
 const memory = {sourceId:'course',response:'{"indexed":true}',detail:{operation:'index'}};
 
-test('0004 preserves old receipts, cursor boundaries, owner balances, rewards and live holds', async t => {
+test('the 200-point starter grant upgrades existing accounts once while preserving debits, rewards and live holds', async t => {
+  const {sql,db} = setup(t,true);
+  applyMigrations(sql,{from:4,to:11});
+  const now = Date.now();
+  sql.exec(`INSERT INTO credit_income VALUES('grant','alice',10,1);
+    INSERT INTO learning_credits VALUES('reward','alice','note_saved',2,'old',2,'notebook');
+    INSERT INTO credit_expenses VALUES('debit','alice','old-request',-1,3,'old','thread','{}');
+    INSERT INTO model_credit_expenses VALUES('metered','alice','metered-request',-123,4,'old','course','{}','site_memory');
+    INSERT INTO credit_requests VALUES('alice','live','fingerprint',1,'token',${now+600000},NULL,0)`);
+  const tables = ['learning_credits','credit_expenses','model_credit_expenses','credit_requests'];
+  const before = tables.map(table => sql.prepare(`SELECT * FROM ${table}`).all());
+  const changes = sql.prepare('SELECT total_changes() AS n').get().n;
+  applyMigrations(sql,{from:11});
+  assert.equal(sql.prepare('SELECT total_changes() AS n').get().n,changes);
+  assert.deepEqual({...sql.prepare('SELECT * FROM credit_income').get()},
+    {id:'grant',owner:'alice',credits:10,created_at:1,bonus_credits:190});
+  assert.deepEqual(tables.map(table => sql.prepare(`SELECT * FROM ${table}`).all()),before);
+  const accounts = await Promise.all(Array.from({length:3},()=>learningAccount(db,'alice',now)));
+  for(const account of accounts) {
+    assert.deepEqual([account.balance,account.availableBalance,account.totalEarned,account.totalSpent],
+      [200.877,199.877,202,1.123]);
+    assert.deepEqual(account.ledger.filter(row=>row.kind==='initial_grant').map(row=>[row.id,row.credits,row.createdAt]),
+      [['grant',200,1]]);
+  }
+  assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM credit_income').get().n,1);
+  assert.deepEqual(await creditQuote(db,'bob',now),{balance:200,availableBalance:200,pricing});
+  assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM credit_income').get().n,2);
+});
+
+test('0004 preserves old receipts, cursor boundaries, rewards and live holds through later upgrades', async t => {
   const {sql,db} = setup(t,true);
   const future = Date.now()+600000;
   sql.exec(`INSERT INTO credit_income VALUES ('grant','alice',10,1);
@@ -66,8 +95,8 @@ test('0004 preserves old receipts, cursor boundaries, owner balances, rewards an
   assert.equal(changes.get().n,before);
   applyMigrations(sql,{from:5});
   const account = await learningAccount(db,'alice',Date.now(),parseCreditCursor(cursor));
-  assert.deepEqual(account.ledger.map(r=>[r.id,r.credits]),[['note',2],['grant',10]]);
-  assert.deepEqual([account.balance,account.availableBalance,account.totalEarned,account.totalSpent],[11,10,12,1]);
+  assert.deepEqual(account.ledger.map(r=>[r.id,r.credits]),[['note',2],['grant',200]]);
+  assert.deepEqual([account.balance,account.availableBalance,account.totalEarned,account.totalSpent],[201,200,202,1]);
   assert.equal(sql.prepare("SELECT credits FROM credit_expenses").get().credits,-1);
   assert.equal(sql.prepare("SELECT reserved FROM credit_requests WHERE request_id='in-flight'").get().reserved,1);
   assert.equal((await claimCreditRequest(db,'alice','old-req','same')).response,'{"saved":true}');
@@ -75,7 +104,7 @@ test('0004 preserves old receipts, cursor boundaries, owner balances, rewards an
   assert.deepEqual([expense.kind,expense.credits,expense.detail],['site_answer',-1,{old:true}]);
   seedThread(sql);
   assert.equal(await settleSiteAnswer(db,{...answer,owner:'alice',requestId:'in-flight',token:'active',charge:0.333,detail:{}}),true);
-  assert.equal(await availableCredits(db,'alice'),15.667);
+  assert.equal(await availableCredits(db,'alice'),205.667);
   assert.deepEqual(sql.prepare('PRAGMA foreign_key_check').all(),[]);
 });
 
@@ -106,24 +135,25 @@ test('legacy writes after migration and fractional writes after cutover share a 
   assert.equal((await claimCreditRequest(db,'alice','old-answer','old-answer')).response,'old receipt');
   const c = await claim('metered');
   assert.equal(await reserve(db,c,1.125),1.125);
-  assert.deepEqual(await creditQuote(db,'alice'),{balance:11,availableBalance:8.875,pricing});
+  assert.deepEqual(await creditQuote(db,'alice'),{balance:201,availableBalance:198.875,pricing});
   const hold = sql.prepare("SELECT reserved,reserved_milli FROM credit_requests WHERE request_id='metered'").get();
   assert.deepEqual([hold.reserved,hold.reserved_milli],[0,1125]);
   seedThread(sql);
   assert.equal(await settleSiteAnswer(db,{...answer,...c,charge:0.123,detail:{}}),true);
   await persistWithCredit(db,db.prepare("UPDATE threads SET refs='[]'"),'alice','note_saved','notebook',true,now);
   const a = await learningAccount(db,'alice',now);
-  assert.deepEqual([a.balance,a.availableBalance,a.totalEarned,a.totalSpent,a.today.earned],[15.877,14.877,17,1.123,7]);
+  assert.deepEqual([a.balance,a.availableBalance,a.totalEarned,a.totalSpent,a.today.earned],[205.877,204.877,207,1.123,7]);
   assert.deepEqual(sql.prepare('SELECT credits FROM learning_credits ORDER BY credits').all().map(r=>r.credits),[2,5]);
   assert.equal(sql.prepare('SELECT credits_milli FROM model_credit_expenses').get().credits_milli,-123);
   assert.equal(sql.prepare('SELECT credits FROM credit_expenses').get().credits,-1);
   assert.equal(sql.prepare('SELECT credits FROM credit_income').get().credits,10);
   await releaseCreditRequest(db,'alice','old-hold','old-hold-token');
-  assert.equal(await availableCredits(db,'alice'),15.877);
+  assert.equal(await availableCredits(db,'alice'),205.877);
 });
 
 test('bounded reservations serialize competing claims and retain the last milli-point', async t => {
-  const {db,claim} = setup(t);
+  const {sql,db,claim} = setup(t);
+  sql.exec("INSERT INTO model_credit_expenses VALUES('prior','alice','prior',-190000,1,'old','course','{}','site_answer')");
   const claims = await Promise.all(['one','two','three','four'].map(id=>claim(id)));
   const holds = await Promise.all(claims.map((c,i)=>reserve(db,c,[4,4,1.999,4][i])));
   assert.deepEqual(holds,[4,4,1.999,0.001]);
@@ -158,7 +188,7 @@ test('answer CAS gates charge and reward; zero supplier price retains detailed a
   assert.equal(await settleSiteAnswer(db,{...args,...next,pending:'answered',charge:1.001}),true);
   await persistWithCredit(db,db.prepare("UPDATE threads SET refs='[]' WHERE id='thread'"),'alice','note_saved','note');
   const a = await learningAccount(db,'alice');
-  assert.deepEqual([a.balance,a.availableBalance,a.totalEarned,a.totalSpent,a.today.earned],[15.999,15.999,17,1.001,7]);
+  assert.deepEqual([a.balance,a.availableBalance,a.totalEarned,a.totalSpent,a.today.earned],[205.999,205.999,207,1.001,7]);
   assert.deepEqual(a.freeSources,['personal','magpie','local']);
   assert.deepEqual(a.pricing,pricing);
   const zero = a.ledger.filter(r=>r.kind==='site_answer' && r.credits===0);
@@ -183,14 +213,14 @@ test('memory action is fenced before execution; stale job, rollback and replay n
   await assert.rejects(settleSiteMemory(db,args),/receipt failure/);
   assert.equal(sql.prepare('SELECT revision FROM job').get().revision,1);
   assert.equal(sql.prepare('SELECT count(*) n FROM model_credit_expenses').get().n,0);
-  assert.equal(await availableCredits(db,'alice'),9);
+  assert.equal(await availableCredits(db,'alice'),199);
   sql.exec('DROP TRIGGER fail_receipt');
   assert.equal(await settleSiteMemory(db,args),true);
   assert.equal(await settleSiteMemory(db,args),false);
   assert.equal(sql.prepare('SELECT revision FROM job').get().revision,2);
   assert.equal((await claimCreditRequest(db,'alice','memory','memory')).response,memory.response);
   const a = await learningAccount(db,'alice');
-  assert.deepEqual([a.balance,a.availableBalance,a.totalEarned,a.totalSpent],[9.877,9.877,10,0.123]);
+  assert.deepEqual([a.balance,a.availableBalance,a.totalEarned,a.totalSpent],[199.877,199.877,200,0.123]);
   const entry = a.ledger.find(r=>r.kind==='site_memory');
   assert.deepEqual([entry.credits,entry.sourceId,entry.detail],[-0.123,'course',memory.detail]);
 });
@@ -212,13 +242,13 @@ test('expired, released and reclaimed memory requests fence workers even on free
   assert.equal(sql.prepare('SELECT count(*) n FROM site_model_usage').get().n,0);
   assert.equal(await settleSiteMemory(db,{...args,...fresh}),true);
   const a = await learningAccount(db,'alice');
-  assert.equal(a.balance,10);
+  assert.equal(a.balance,200);
   assert.deepEqual(a.ledger.find(r=>r.kind==='site_memory').detail,args.detail);
   const failed = await claim('failed');
   await reserve(db,failed,1);
   await releaseCreditRequest(db,'alice','failed',failed.token);
   assert.equal(await settleSiteMemory(db,{...args,...failed,action}),false);
-  assert.equal(await availableCredits(db,'alice'),10);
+  assert.equal(await availableCredits(db,'alice'),200);
 });
 
 test('supplier audit supports multiple invocations per operation and validates outcomes', t => {

@@ -460,29 +460,29 @@ test('historical page mentions override the old reader position in memory eviden
 
 test('learning credits reward persisted actions once per owner and day without model access checks',async()=>{
  const s=setup(),d=await s.doc(),id=await s.thread(d);
- assert.equal((await s.req('account')).data.balance,10);
+ assert.equal((await s.req('account')).data.balance,200);
  s.ctx.displayName='学习者';
  assert.equal((await s.req('account?owner=bob&displayName=forged')).data.displayName,'学习者');
  s.ctx.key=undefined;
  assert.equal((await s.req(`threads/${id}/ask`,'POST',{question:'保存失败的问答'})).status,503);
- assert.equal((await s.req('account')).data.balance,10);
+ assert.equal((await s.req('account')).data.balance,200);
  const save=async previous=>s.req(`threads/${id}/local-answer`,'POST',{question:'真实问题',answer:'真实回答',previous});
  assert.equal((await save(1)).status,200);
  assert.equal((await save(1)).status,409);
  assert.equal((await save(3)).status,200);
- assert.equal((await s.req('account')).data.balance,15);
+ assert.equal((await s.req('account')).data.balance,205);
  assert.equal((await s.req('notebook','POST',{body:'   ',revision:0})).status,200);
- assert.equal((await s.req('account')).data.balance,15);
+ assert.equal((await s.req('account')).data.balance,205);
  assert.equal((await s.req('notebook','POST',{body:'我的笔记',revision:1})).status,200);
  assert.equal((await s.req('notebook','POST',{body:'过期笔记',revision:1})).status,409);
  assert.equal((await s.req('notebook','POST',{body:'我的笔记',revision:2})).status,200);
  const account=(await s.req('account')).data;
- assert.equal(account.balance,17);assert.equal(account.today.earned,7);assert.equal(account.ledger.length,3);
+ assert.equal(account.balance,207);assert.equal(account.today.earned,7);assert.equal(account.ledger.length,3);
  assert.ok(account.rules.every(rule=>rule.earnedToday));assert.ok(account.ledger.every(row=>row.label&&row.createdAt&&row.studyDate));
  assert.equal(account.modelAccess,'credits');
- s.ctx.owner='bob';assert.equal((await save(5)).status,404);assert.equal((await s.req('account?owner=alice')).data.balance,10);
- await s.req('notebook','POST',{body:'另一个人的笔记',revision:0});assert.equal((await s.req('account')).data.balance,12);
- s.ctx.owner='alice';await s.req(`docs/${d}`,'DELETE');assert.equal((await s.req('account')).data.balance,17);
+ s.ctx.owner='bob';assert.equal((await save(5)).status,404);assert.equal((await s.req('account?owner=alice')).data.balance,200);
+ await s.req('notebook','POST',{body:'另一个人的笔记',revision:0});assert.equal((await s.req('account')).data.balance,202);
+ s.ctx.owner='alice';await s.req(`docs/${d}`,'DELETE');assert.equal((await s.req('account')).data.balance,207);
  s.ctx.bucket=undefined;assert.equal((await s.req('account')).status,200);
  s.ctx.owner='';assert.equal((await s.req('account')).status,401);
 });
@@ -497,7 +497,7 @@ test('credits use Shanghai midnight, reject unchanged notes on next day and pres
  assert.equal((await s.req('account')).data.today.earned,0);
  await s.req('notebook','POST',{body:'新笔记',revision:2});
  const account=(await s.req('account')).data;
- assert.equal(account.balance,14);assert.equal(account.today.earned,2);
+ assert.equal(account.balance,204);assert.equal(account.today.earned,2);
  assert.deepEqual(account.ledger.filter(row=>row.kind!=='initial_grant').map(row=>row.studyDate),['2026-11-22','2026-11-21']);
 });
 
@@ -509,7 +509,7 @@ test('credit uniqueness survives repeated database statements and rolls back fai
  await persistWithCredit(db,action(),'alice','note_saved','notebook',true,now);
  // Sequential retry also proves the database uniqueness independently of application checks.
  await persistWithCredit(db,action(),'alice','note_saved','notebook',true,now);
- assert.equal((await learningAccount(db,'alice',now)).balance,12);
+ assert.equal((await learningAccount(db,'alice',now)).balance,202);
  s.sql.exec("CREATE TRIGGER fail_credit BEFORE INSERT ON learning_credits WHEN NEW.kind='discussion_completed' BEGIN SELECT RAISE(ABORT,'fixture failure'); END");
  await assert.rejects(persistWithCredit(db,db.prepare("UPDATE notebooks SET body='must roll back' WHERE owner='alice'"),'alice','discussion_completed','thread',true,now));
  assert.equal(s.sql.prepare("SELECT body FROM notebooks WHERE owner='alice'").get().body,'saved');
@@ -531,7 +531,7 @@ test('discussion rewards reset at Shanghai midnight and lifetime balance include
  const ask=()=>s.req(`threads/${id}/ask`,'POST',{question:'问题'});
  assert.equal((await ask()).status,200);now++;
  assert.equal((await ask()).status,200);
- assert.equal((await s.req('account')).data.balance,18);
+ assert.equal((await s.req('account')).data.balance,208);
  for(let i=1;i<=30;i++){
   const date=new Date(now-i*86400000).toISOString().slice(0,10);
   s.sql.prepare('INSERT OR IGNORE INTO learning_credits VALUES(?,?,?,?,?,?,?)').run('old'+i,'alice','note_saved',2,date,now-i*86400000,'notebook');
@@ -540,7 +540,7 @@ test('discussion rewards reset at Shanghai midnight and lifetime balance include
  const response=await handleStudy(new Request('https://test/api/study/account'),['account'],s.ctx);
  assert.match(response.headers.get('cache-control'),/private, no-store/);
  const account=await response.json();
- assert.equal(account.ledger.length,50);assert.equal(account.balance,228);assert.equal(account.totalEarned,230);
+ assert.equal(account.ledger.length,50);assert.equal(account.balance,418);assert.equal(account.totalEarned,420);
  assert.equal(account.today.earned,5);assert.equal(account.rules[0].earnedToday,true);
 });
 
@@ -553,19 +553,19 @@ test('site answer charges once, replays lost response, binds request payload, an
  const replay=await s.req(`threads/${id}/ask`,'POST',body);assert.deepEqual(replay,first);assert.equal(calls,1);
  assert.equal((await s.req(`threads/${id}/ask`,'POST',{...body,question:'改问题'})).status,409);
  const account=(await s.req('account')).data;
- assert.equal(account.balance,13.766);assert.equal(account.totalEarned,15);assert.equal(account.totalSpent,1.234);
+ assert.equal(account.balance,203.766);assert.equal(account.totalEarned,205);assert.equal(account.totalSpent,1.234);
  const expense=account.ledger.find(row=>row.kind==='site_answer');assert.equal(expense.credits,-1.234);
  assert.partialDeepStrictEqual(expense.detail,{course:'信号处理',documentId:(await s.req('state')).data.docs[0].id,documentName:'notes.pdf',threadId:id,question:'为什么',page:1,model:'gpt-5.4-mini',source:'site'});
  assert.ok(!JSON.stringify(account).includes('test-not-a-real-key'));
  assert.equal(s.sql.prepare('SELECT COUNT(*) n FROM model_credit_expenses').get().n,1);
  assert.equal((await s.req('state')).data.threads[0].messages.filter(m=>m.role==='assistant').length,1);
- s.ctx.owner='bob';assert.equal((await s.req('account')).data.balance,10);assert.equal((await s.req('account')).data.totalSpent,0);
+ s.ctx.owner='bob';assert.equal((await s.req('account')).data.balance,200);assert.equal((await s.req('account')).data.totalSpent,0);
 });
 
 test('failure and empty answer release hold; same key retries without duplicate saved question',async()=>{
  const s=setup(),id=await s.thread(await s.doc()),body={question:'重试',requestId:crypto.randomUUID()};
  s.ctx.answer=async()=>{throw Error('private');};assert.equal((await s.req(`threads/${id}/ask`,'POST',body)).status,502);
- assert.equal((await s.req('account')).data.balance,10);
+ assert.equal((await s.req('account')).data.balance,200);
  s.ctx.answer=async()=>'';assert.equal((await s.req(`threads/${id}/ask`,'POST',body)).status,502);
  assert.equal((await s.req('account')).data.totalSpent,0);
  s.ctx.answer=async()=>({answer:'完整',usage:{costUsd:0.01}});assert.equal((await s.req(`threads/${id}/ask`,'POST',body)).status,200);
@@ -576,7 +576,7 @@ test('failure and empty answer release hold; same key retries without duplicate 
 
 test('a fractional remaining balance is held before inference and caps the debit across concurrent requests',async()=>{
  const s=setup(),d=await s.doc(),a=await s.thread(d),b=await s.thread(d);await s.req('account');
- seedModelExpense(s.sql,9789);
+ seedModelExpense(s.sql,199789);
  const partial=(await s.req('account?view=quote')).data;
  assert.equal(partial.availableBalance,0.211);
  let finish,started,calls=0;const entered=new Promise(resolve=>{started=resolve;});
@@ -602,20 +602,26 @@ test('answer CAS conflict and ledger write failure never charge or persist an as
   s.ctx.answer=async()=>{if(mode==='conflict')s.sql.prepare('UPDATE threads SET messages=? WHERE id=?').run('[]',id);return {answer:'完整回答',usage:{costUsd:0.01}};};
   const reply=await s.req(`threads/${id}/ask`,'POST',{question:'原子提交'});
   assert.equal(reply.status,mode==='conflict'?409:502);
-  assert.equal((await s.req('account')).data.balance,10);assert.equal((await s.req('account')).data.totalSpent,0);
+  assert.equal((await s.req('account')).data.balance,200);assert.equal((await s.req('account')).data.totalSpent,0);
   assert.ok(!(await s.req('state')).data.threads[0].messages.some(m=>m.role==='assistant'));
   assert.equal(s.sql.prepare('SELECT COUNT(*) n FROM credit_requests WHERE response IS NOT NULL').get().n,0);
  }
 });
 
 test('account initialization and full ledger pagination preserve legacy rewards and owner isolation',async()=>{
- const s=setup();await Promise.all([s.req('account'),s.req('account'),s.req('account')]);
+ const s=setup();const initial=await Promise.all([s.req('account'),s.req('account'),s.req('account')]);
+ for(const result of initial){
+  assert.equal(result.status,200);
+  assert.equal(result.data.balance,200);
+  assert.deepEqual(result.data.ledger.map(row=>[row.kind,row.credits]),[['initial_grant',200]]);
+ }
  assert.equal(s.sql.prepare('SELECT COUNT(*) n FROM credit_income').get().n,1);
  for(let i=0;i<125;i++)s.sql.prepare('INSERT INTO learning_credits VALUES(?,?,?,?,?,?,?)').run('row'+String(i).padStart(3,'0'),'alice','note_saved',2,'day'+i,100,'notebook');
- const ids=[];let cursor;do{const page=await s.req('account'+(cursor?'?cursor='+encodeURIComponent(cursor):''));assert.equal(page.status,200);assert.equal(page.data.balance,260);ids.push(...page.data.ledger.map(x=>x.id));cursor=page.data.nextCursor;}while(cursor);
+ const ids=[];let cursor;do{const page=await s.req('account'+(cursor?'?cursor='+encodeURIComponent(cursor):''));assert.equal(page.status,200);assert.equal(page.data.balance,450);ids.push(...page.data.ledger.map(x=>x.id));cursor=page.data.nextCursor;}while(cursor);
  assert.equal(ids.length,126);assert.equal(new Set(ids).size,126);
  assert.equal((await s.req('account?cursor=bad')).status,400);
- s.ctx.owner='bob';assert.equal((await s.req('account')).data.ledger.length,1);
+ s.ctx.owner='bob';const other=(await s.req('account')).data;
+ assert.equal(other.balance,200);assert.equal(other.ledger.length,1);
 });
 
 test('creation request UUID survives lost response and rejects changed payload',async()=>{
@@ -644,7 +650,7 @@ test('generated credit migration upgrades populated previous schema without chan
 test('quote is small, authenticated, private, and excludes ledger/provenance and forged owner',async()=>{
  const s=setup();s.ctx.displayName='私密姓名';
  const result=await s.req('account?view=quote&owner=bob');
- assert.deepEqual(result.data,{balance:10,availableBalance:10,pricing:{creditsPerUsd:100,answerCap:4,memoryCap:1}});
+ assert.deepEqual(result.data,{balance:200,availableBalance:200,pricing:{creditsPerUsd:100,answerCap:4,memoryCap:1}});
  s.ctx.owner='';assert.equal((await s.req('account?view=quote')).status,401);
 });
 
@@ -652,28 +658,28 @@ test('invalid UUID cannot infer; exhausted accounts may still save local answers
  const s=setup(),id=await s.thread(await s.doc());let calls=0;s.ctx.answer=async()=>{calls++;return '回答';};
  for(const requestId of [null,'',12,'not-uuid'])assert.equal((await s.req(`threads/${id}/ask`,'POST',{question:'解释',requestId})).status,400);
  assert.equal(calls,0);await s.req('account');
- seedModelExpense(s.sql,10000);
+ seedModelExpense(s.sql,200000);
  const rejected=await s.req(`threads/${id}/ask`,'POST',{question:'没余额'});assert.equal(rejected.status,402);assert.equal(calls,0);
  const local=await s.req(`threads/${id}/local-answer`,'POST',{question:'本地',answer:'免费',previous:0});assert.equal(local.status,200);assert.equal(local.data.creditsCharged,0);
- assert.equal((await s.req('account')).data.totalSpent,10);assert.equal((await s.req('account')).data.balance,5);
+ assert.equal((await s.req('account')).data.totalSpent,200);assert.equal((await s.req('account')).data.balance,5);
 });
 
 test('expired claims release holds and fence old workers; only current token can settle once',async(t)=>{
  const s=setup(),id=await s.thread(await s.doc());let now=Date.parse('2026-11-21T00:00:00Z');t.mock.method(Date,'now',()=>now);
  const requestId=crypto.randomUUID(),db=s.ctx.db;
  const old=await claimCreditRequest(db,'alice',requestId,'fingerprint');assert.equal(await reserveSiteBudget(db,'alice',requestId,old.token,4),4);
- assert.equal((await s.req('account?view=quote')).data.availableBalance,6);
+ assert.equal((await s.req('account?view=quote')).data.availableBalance,196);
  now+=600000;
  const fresh=await claimCreditRequest(db,'alice',requestId,'fingerprint');assert.notEqual(fresh.token,old.token);assert.equal(fresh.busy,false);
  assert.equal(await reserveSiteBudget(db,'alice',requestId,fresh.token,4),4);
  const args={owner:'alice',requestId,token:old.token,threadId:id,pending:'[]',messages:'[{"role":"assistant","content":"完成"}]',refs:'[]',response:'{"answer":"完成","creditsCharged":1.003}',charge:1.003,detail:{}};
  assert.equal(await settleSiteAnswer(db,args),false);
  await releaseCreditRequest(db,'alice',requestId,old.token);
- assert.equal((await s.req('account?view=quote')).data.availableBalance,6);
+ assert.equal((await s.req('account?view=quote')).data.availableBalance,196);
  assert.equal(await settleSiteAnswer(db,{...args,token:fresh.token}),true);
  assert.equal(await settleSiteAnswer(db,{...args,token:fresh.token,pending:args.messages}),false);
  assert.equal(s.sql.prepare('SELECT COUNT(*) n FROM model_credit_expenses').get().n,1);
- assert.equal((await s.req('account?view=quote')).data.availableBalance,13.997);
+ assert.equal((await s.req('account?view=quote')).data.availableBalance,203.997);
 });
 
 test('OpenAI Responses with identical token counts debit only the reported USD amount', async () => {
@@ -702,13 +708,13 @@ test('OpenAI Responses with identical token counts debit only the reported USD a
   }
   const account = (await s.req('account')).data;
   assert.equal(account.totalSpent, 5.801);
-  assert.equal(account.balance, 9.199);
+  assert.equal(account.balance, 199.199);
 });
 
 test('site asks and index jobs reject missing, arbitrary and stale caps before inference', async () => {
   const s = setup(), course = '物理', id = await s.thread(await s.doc(course));
   await s.req(`threads/${id}/local-answer`, 'POST', {question:'索引', answer:'种子', previous:0});
-  seedModelExpense(s.sql, 14789);
+  seedModelExpense(s.sql, 204789);
   const quoteBeforeReward = (await s.req('account?view=quote')).data;
   assert.equal(quoteBeforeReward.availableBalance, 0.211);
   assert.equal((await s.req('notebook','POST',{body:'新笔记', revision:0})).status, 200);
@@ -760,8 +766,8 @@ test('fractional migration preserves old holds, debits, rewards and an uncapped 
     {status:200, data:receipt});
   assert.equal(s.seen(), undefined);
   const account = (await s.req('account')).data;
-  assert.equal(account.balance, 14);
-  assert.equal(account.availableBalance, 13);
+  assert.equal(account.balance, 204);
+  assert.equal(account.availableBalance, 203);
   assert.equal(account.totalSpent, 1);
   assert.equal(s.sql.prepare('SELECT COUNT(*) n FROM site_model_usage').get().n, 0);
 
@@ -776,15 +782,15 @@ test('fractional migration preserves old holds, debits, rewards and an uncapped 
   assert.equal(answer.status, 200);
   assert.equal(answer.data.creditsCharged, 1.234);
   assert.deepEqual({...pendingHold}, {reserved:0, reserved_milli:4000});
-  assert.equal(pendingQuote.availableBalance, 9);
+  assert.equal(pendingQuote.availableBalance, 199);
   assert.deepEqual({...hold.get('live')}, {reserved:1, reserved_milli:0});
   assert.deepEqual(s.sql.prepare('SELECT credits FROM credit_expenses').all().map(row => row.credits), [-1]);
   const debit = s.sql.prepare('SELECT credits_milli FROM model_credit_expenses WHERE request_id=?').get(newId);
   assert.equal(debit.credits_milli, -1234);
   const mixed = (await s.req('account')).data;
   assert.equal(mixed.totalSpent, 2.234);
-  assert.equal(mixed.balance, 17.766);
-  assert.equal(mixed.availableBalance, 16.766);
+  assert.equal(mixed.balance, 207.766);
+  assert.equal(mixed.availableBalance, 206.766);
   assert.deepEqual(mixed.ledger.filter(row => row.kind === 'site_answer').map(row => row.credits), [-1.234,-1]);
 });
 
@@ -824,7 +830,7 @@ test('site index settles once; retrieval and answer share one charge only on a s
     ['retrieval','completed',0.005004,'resp_search'], ['answer','failed',0.002004,'resp_answer'],
   ]);
   assert.equal(expense.get(requestId), undefined);
-  assert.equal((await s.req('account?view=quote')).data.availableBalance, 14);
+  assert.equal((await s.req('account?view=quote')).data.availableBalance, 204);
 
   failAnswer = false;
   const saved = await ask();
@@ -839,7 +845,7 @@ test('site index settles once; retrieval and answer share one charge only on a s
   assert.equal(auditedCalls(s.sql, requestId).length, 4);
   const account = (await s.req('account')).data;
   assert.equal(account.totalSpent, 1.701);
-  assert.equal(account.balance, 13.299);
+  assert.equal(account.balance, 203.299);
 
   failRetrieval = true;
   const fallbackId = crypto.randomUUID();
@@ -865,7 +871,7 @@ test('invalid index output and failed index settlement leave evidence pending an
     }
     assert.equal((await index()).status, 502);
     assert.equal((await s.req('memory?course=' + encodeURIComponent(course))).data.remaining, 1);
-    assert.equal((await s.req('account?view=quote')).data.availableBalance, 15);
+    assert.equal((await s.req('account?view=quote')).data.availableBalance, 205);
     assert.equal(s.sql.prepare('SELECT COUNT(*) n FROM model_credit_expenses').get().n, 0);
   }
   assert.deepEqual(auditedCalls(s.sql, requestId).map(call => call.costUsd), [0.00456, 0.00456]);
@@ -878,7 +884,7 @@ test('invalid index output and failed index settlement leave evidence pending an
 test('personal indexing, retrieval and answer work at zero available credits', async t => {
   const s = setup(), course = '物理', doc = await s.doc(course), first = await s.thread(doc), next = await s.thread(doc);
   await s.req(`threads/${first}/local-answer`, 'POST', {question:'相位', answer:'角度', previous:0});
-  seedModelExpense(s.sql, 15000);
+  seedModelExpense(s.sql, 205000);
   assert.equal((await s.req('account?view=quote')).data.availableBalance, 0);
   const profile = (await s.req('personal-api','POST',{base:'https://api.openai.com/v1', model:'mine', protocol:'chat', key:'fixture'})).data.profile;
   const own = {source:'personal', revision:profile.revision};
@@ -895,7 +901,7 @@ test('personal indexing, retrieval and answer work at zero available credits', a
   assert.equal(answer.data.creditsCharged, 0);
   assert.deepEqual(answer.data.memorySources, [{topic:'相位', threadId:first, page:1}]);
   assert.deepEqual(responses, []);
-  assert.equal((await s.req('account')).data.totalSpent, 15);
+  assert.equal((await s.req('account')).data.totalSpent, 205);
   assert.equal(s.sql.prepare('SELECT COUNT(*) n FROM site_model_usage').get().n, 0);
   assert.equal(s.sql.prepare('SELECT COUNT(*) n FROM model_credit_expenses').get().n, 1);
 });
@@ -951,7 +957,7 @@ test('OpenAI token billing uses returned tier and caches, settles atomically, an
   assert.equal(ledger.detail.calls[0].costUsd,undefined);
   assert.equal(ledger.detail.calls[0].usagePricing.tier,'default');
   assert.equal(ledger.detail.calls[0].usagePricing.usd,.00799);
-  assert.equal(account.balance,14.201);
+  assert.equal(account.balance,204.201);
   assert.equal(auditedCalls(s.sql,body.requestId)[0].usagePricing.usd,.00799);
 });
 

@@ -1,7 +1,7 @@
 import {sitePricing} from './site-pricing.ts';
 export {sitePricing};
 const milliPerPoint = 1000;
-const initialCreditGrant = 10;
+const initialCreditGrant = 200;
 
 export function toMilli(points:number) {
   const milli = Math.round(points * milliPerPoint);
@@ -37,7 +37,7 @@ export async function persistWithCredit(db:D1Database,action:D1PreparedStatement
 // starter grant for known accounts that have yet to open their credit account.
 export function creditBalanceSQL(owner:string, previewInitialGrant=false) {
   return `((SELECT COALESCE(SUM(credits),0) FROM learning_credits WHERE owner=${owner})
-    + (SELECT COALESCE(SUM(credits),${previewInitialGrant?initialCreditGrant:0}) FROM credit_income WHERE owner=${owner})
+    + (SELECT COALESCE(SUM(credits+bonus_credits),${previewInitialGrant?initialCreditGrant:0}) FROM credit_income WHERE owner=${owner})
     + (SELECT COALESCE(SUM(credits),0) FROM credit_expenses WHERE owner=${owner})) * ${milliPerPoint}
     + (SELECT COALESCE(SUM(credits_milli),0) FROM model_credit_expenses WHERE owner=${owner})
     + (SELECT COALESCE(SUM(delta_milli),0) FROM admin_credit_adjustments WHERE owner=${owner})`;
@@ -45,7 +45,7 @@ export function creditBalanceSQL(owner:string, previewInitialGrant=false) {
 const balanceSQL=creditBalanceSQL('?');
 export const changed=(result:D1Result)=>Number(result.meta?.changes??(result as unknown as {changes:number}).changes??0)>0;
 export function creditAccountGrant(db:D1Database,owner:string,now:number,afterChange=false) {
-  return db.prepare(`INSERT INTO credit_income(id,owner,credits,created_at) SELECT ?,?,${initialCreditGrant},?
+  return db.prepare(`INSERT INTO credit_income(id,owner,created_at) SELECT ?,?,?
     WHERE ${afterChange?'changes()>0':'1'} ON CONFLICT(owner) DO NOTHING`).bind(crypto.randomUUID(),owner,now);
 }
 export async function ensureCreditAccount(db:D1Database,owner:string,now=Date.now()) {
@@ -169,7 +169,7 @@ export async function learningAccount(db:D1Database,owner:string,now=Date.now(),
   const date=studyDate(now);
   const snapshot=await db.prepare(`WITH ledger AS (
     SELECT id,kind,credits*${milliPerPoint} AS credits,study_date,created_at,source_id,NULL AS detail FROM learning_credits WHERE owner=?
-    UNION ALL SELECT id,'initial_grant',credits*${milliPerPoint},substr(datetime(created_at/1000,'unixepoch','+8 hours'),1,10),created_at,'account',NULL FROM credit_income WHERE owner=?
+    UNION ALL SELECT id,'initial_grant',(credits+bonus_credits)*${milliPerPoint},substr(datetime(created_at/1000,'unixepoch','+8 hours'),1,10),created_at,'account',NULL FROM credit_income WHERE owner=?
     UNION ALL SELECT id,'site_answer',credits*${milliPerPoint},study_date,created_at,source_id,detail FROM credit_expenses WHERE owner=?
     UNION ALL SELECT id,kind,credits_milli,study_date,created_at,source_id,detail FROM model_credit_expenses WHERE owner=?
     UNION ALL SELECT id,'admin_adjustment',delta_milli,substr(datetime(created_at/1000,'unixepoch','+8 hours'),1,10),created_at,'account',json_object('reason',reason) FROM admin_credit_adjustments WHERE owner=?

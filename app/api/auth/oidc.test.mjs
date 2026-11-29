@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { applyMigrations } from "../../../tests/sqlite-migrations.mjs";
+import { creditQuote } from "../../../server/learning-credits.ts";
 import {
   consumeLoginTransaction, createExternalSession, exchangeExternalCode,
   externalSessionOwner, hashSession, linkExternalIdentity, oidcConfig, randomToken,
@@ -46,6 +47,7 @@ function database(t) {
         bind(...args) { values = args; return this; },
         all() { return { results: sql.prepare(query).all(...values) }; },
         async first() { return sql.prepare(query).get(...values) ?? null; },
+        run() { return { meta: sql.prepare(query).run(...values) }; },
       };
     },
     async batch(statements) {
@@ -195,6 +197,7 @@ test("session rotation and revocation preserve provider ownership and never link
   const originalRequest = request(cookiePair(original));
   const owner = await externalSessionOwner(db, originalRequest);
   assert.match(owner, /^account:/);
+  assert.equal((await creditQuote(db, owner)).balance, 200);
   assert.equal(sql.prepare("SELECT email FROM site_accounts WHERE owner = ?").get(owner).email, external.email);
   assert.equal(await linkExternalIdentity(db, request(), external, "legacy"), false);
 
@@ -208,6 +211,8 @@ test("session rotation and revocation preserve provider ownership and never link
   const rotatedRequest = request(cookiePair(rotated));
   assert.equal(await externalSessionOwner(db, originalRequest), undefined);
   assert.equal(await externalSessionOwner(db, rotatedRequest), "legacy");
+  assert.equal((await creditQuote(db, "legacy")).balance, 200);
+  assert.equal(sql.prepare("SELECT COUNT(*) AS count FROM credit_income").get().count, 2);
   const snapshot = sql.prepare("SELECT token_hash FROM site_sessions").get();
   assert.equal(snapshot.token_hash, await hashSession(cookiePair(rotated).slice(sessionCookieName.length + 1)));
   await revokeExternalSession({ DB: db }, rotatedRequest);
@@ -215,7 +220,7 @@ test("session rotation and revocation preserve provider ownership and never link
 });
 
 test("GitHub uses its own callback, PKCE, and a stable user ID without forwarding tokens elsewhere", async (t) => {
-  const { db } = database(t);
+  const { db, sql } = database(t);
   const github = oidcConfig({
     ...bindings, GITHUB_CLIENT_ID: "github_client", GITHUB_CLIENT_SECRET: "github-secret",
   }, "github");
@@ -245,10 +250,18 @@ test("GitHub uses its own callback, PKCE, and a stable user ID without forwardin
   });
   await assert.rejects(exchangeExternalCode(config, "code", transaction), /provider mismatch/);
   assert.equal(fetches, 0);
-  assert.deepEqual(await exchangeExternalCode(github, "code", transaction), {
+  const identity = await exchangeExternalCode(github, "code", transaction);
+  assert.deepEqual(identity, {
     issuer: "https://github.com/login/oauth", subject: "4382", displayName: "reader", email: null,
   });
   assert.equal(fetches, 2);
+  const session = await createExternalSession(db, request(), identity);
+  const owner = await externalSessionOwner(db, request(cookiePair(session)));
+  assert.equal((await creditQuote(db, owner)).balance, 200);
+  const retry = await createExternalSession(db, request(cookiePair(session)), identity);
+  assert.equal(await externalSessionOwner(db, request(cookiePair(retry))), owner);
+  assert.equal((await creditQuote(db, owner)).balance, 200);
+  assert.equal(sql.prepare("SELECT COUNT(*) AS count FROM credit_income").get().count, 1);
 });
 
 test("email codes are kept out of D1, bound to the browser and owner, and consumed once", async (t) => {

@@ -363,7 +363,7 @@ export default function StudyAccount({ onClose, showAdmin = false, accountSource
               <div><strong>{t(rule.label)}</strong><p>{t("每日最多 {0} 次 · {1}", { 0: rule.dailyLimit, 1: rule.earnedToday ? t('今日已获得') : t('今日尚未获得') })}</p></div>
               <span className="study-account__credit">+{creditNumber.format(rule.credits)}<small>{t(" 分")}</small></span>
             </li>)}</ul>
-            <p className="study-account__note">{t("每个账户一次性获赠 10.000 分。每日奖励按北京时间 00:00 重置。")}</p>
+            <p className="study-account__note">{t("每个账户一次性获赠 200.000 分。每日奖励按北京时间 00:00 重置。")}</p>
             <p className="study-account__note">{t("阅读、上传、空白或未修改的笔记不计分。")}</p>
           </div>
         </details>

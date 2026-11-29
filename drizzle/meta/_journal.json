@@ -78,6 +78,13 @@
       "when": 1795879669802,
       "tag": "0010_password_login",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1795939120893,
+      "tag": "0011_initial_200_credits",
+      "breakpoints": true
     }
   ]
 }
