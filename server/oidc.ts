@@ -8,6 +8,8 @@ export type OidcBindings = {
   RESEND_API_KEY?: string;
   AUTH_EMAIL_FROM?: string;
   SITE_AUTH_ORIGIN?: string;
+  TURNSTILE_SITE_KEY?: string;
+  TURNSTILE_SECRET_KEY?: string;
 };
 
 export type AuthBindings = OidcBindings & { DB?: D1Database };
@@ -24,9 +26,9 @@ type OidcConfig = {
   redirectUri: string;
 };
 
-const githubIssuer = "https://github.com";
-const githubAuthorization = githubIssuer + "/login/oauth/authorize";
-const githubToken = githubIssuer + "/login/oauth/access_token";
+const githubIssuer = "https://github.com/login/oauth";
+const githubAuthorization = githubIssuer + "/authorize";
+const githubToken = githubIssuer + "/access_token";
 const githubUser = "https://api.github.com/user";
 
 const googleIssuer = "https://accounts.google.com";
@@ -65,7 +67,7 @@ function httpsUrl(value: string | undefined): URL | undefined {
   }
 }
 
-function siteOrigin(value: string | undefined): string | undefined {
+export function siteOrigin(value: string | undefined): string | undefined {
   const url = httpsUrl(value);
   if (url?.pathname === "/") return url.origin;
 }
