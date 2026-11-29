@@ -47,6 +47,10 @@ type LoginTransaction = {
 
 export type ExternalIdentity = { issuer: string; subject: string; displayName: string; email: string | null };
 
+export class SessionCredentialChangedError extends Error {
+  constructor() { super("Password credential changed before session creation"); }
+}
+
 export const sessionCookieName = "__Host-pagewise_session";
 export const transactionCookieName = "__Host-pagewise_oidc";
 const transactionSeconds = 5 * 60;
@@ -342,6 +346,7 @@ export async function createExternalSession(
   db: D1Database,
   request: Request,
   identity: ExternalIdentity,
+  options?: { passwordHash: string },
 ): Promise<string> {
   const previousToken = readCookie(request, sessionCookieName);
   const token = randomToken();
@@ -352,26 +357,35 @@ export async function createExternalSession(
   ]);
   const now = Date.now();
   const newOwner = "account:" + crypto.randomUUID();
+  const credentialGuard = options
+    ? " AND EXISTS (SELECT 1 FROM site_password_credentials c WHERE c.email = ? AND c.password_hash = ? AND c.owner = site_external_identities.owner)"
+    : "";
+  const sessionValues = [tokenHash, now + sessionSeconds * 1000, issuer, subject];
+  if (options) sessionValues.push(subject, options.passwordHash);
 
   // D1 executes the batch atomically. An existing subject keeps its original owner.
   const [, , session] = await db.batch<{ owner: string }>([
     db.prepare(`INSERT INTO site_accounts (owner, display_name, email, created_at, last_seen)
-      SELECT ?, ?, ?, ?, ? WHERE NOT EXISTS (
+      SELECT ?, ?, ?, ?, ? WHERE ? = 0 AND NOT EXISTS (
         SELECT 1 FROM site_external_identities WHERE issuer = ? AND subject = ?
-      )`).bind(newOwner, displayName, email, now, now, issuer, subject),
+      )`).bind(newOwner, displayName, email, now, now, options ? 1 : 0, issuer, subject),
     db.prepare(`INSERT INTO site_external_identities (issuer, subject, owner)
-      SELECT ?, ?, ? WHERE NOT EXISTS (
+      SELECT ?, ?, ? WHERE ? = 0 AND NOT EXISTS (
         SELECT 1 FROM site_external_identities WHERE issuer = ? AND subject = ?
-      )`).bind(issuer, subject, newOwner, issuer, subject),
+      )`).bind(issuer, subject, newOwner, options ? 1 : 0, issuer, subject),
     db.prepare(`INSERT INTO site_sessions (token_hash, owner, expires_at)
-      SELECT ?, owner, ? FROM site_external_identities WHERE issuer = ? AND subject = ?
-      RETURNING owner`).bind(tokenHash, now + sessionSeconds * 1000, issuer, subject),
+      SELECT ?, owner, ? FROM site_external_identities WHERE issuer = ? AND subject = ?${credentialGuard}
+      RETURNING owner`).bind(...sessionValues),
     db.prepare(`UPDATE site_accounts SET last_seen = MAX(last_seen, ?)
       WHERE owner = (SELECT owner FROM site_sessions WHERE token_hash = ?)`).bind(now, tokenHash),
-    db.prepare("DELETE FROM site_sessions WHERE expires_at <= ? OR token_hash = ?")
-      .bind(now, previousHash),
+    db.prepare(`DELETE FROM site_sessions WHERE expires_at <= ?
+      OR (token_hash = ? AND EXISTS (SELECT 1 FROM site_sessions WHERE token_hash = ?))`)
+      .bind(now, previousHash, tokenHash),
   ]);
-  if (!session.results[0]) throw new Error("Failed to create external session");
+  if (!session.results[0]) {
+    if (options) throw new SessionCredentialChangedError();
+    throw new Error("Failed to create external session");
+  }
   return authCookie(sessionCookieName, token, sessionSeconds);
 }
 

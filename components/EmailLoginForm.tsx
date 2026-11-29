@@ -3,18 +3,9 @@
 import { useEffect, useRef, useState } from 'react';
 import Script from 'next/script';
 import { Mail } from 'lucide-react';
+import { turnstileErrorMessage } from '../lib/turnstile-errors';
 import { useLocale } from './LocaleProvider';
 import styles from '../app/login/login.module.css';
-
-type Turnstile = {
-  render: (container: HTMLElement, options: Record<string, unknown>) => string;
-  reset: (widget: string) => void;
-  remove: (widget: string) => void;
-};
-
-declare global {
-  interface Window { turnstile?: Turnstile }
-}
 
 export default function EmailLoginForm({ ready, siteKey, link, challenge, returnTo }: {
   ready: boolean;
@@ -39,54 +30,62 @@ export default function EmailLoginForm({ ready, siteKey, link, challenge, return
     if (!ready || !siteKey || !scriptReady || !widgetRef.current || widgetId.current) return;
     const api = window.turnstile;
     const container = widgetRef.current;
+    const tokenInput = tokenRef.current;
     let active = true;
-    setWidgetReady(false);
-    setVerified(false);
-    setSubmitting(false);
-    setError('');
-    if (!api) {
-      setError(t('人机验证加载失败，请刷新页面重试。'));
-      return;
-    }
-    const fail = () => {
+    const fail = (message = '人机验证未完成，请重试。') => {
       if (!active || submittingRef.current) return;
       if (tokenRef.current) tokenRef.current.value = '';
       setVerified(false);
-      setError(t('人机验证未完成，请重试。'));
+      setError(t(message));
     };
-    try {
-      widgetId.current = api.render(container, {
-        sitekey: siteKey,
-        action: `email_${action}`,
-        execution: 'render',
-        appearance: 'always',
-        size: 'flexible',
-        language: locale.toLowerCase(),
-        theme: 'auto',
-        'response-field': false,
-        retry: 'never',
-        'refresh-expired': 'auto',
-        'refresh-timeout': 'auto',
-        callback(token: string) {
-          if (!active || submittingRef.current || !tokenRef.current) return;
-          tokenRef.current.value = token;
-          setVerified(Boolean(token));
-          setError('');
-        },
-        'error-callback': () => { fail(); return true; },
-        'expired-callback': fail,
-        'timeout-callback': fail,
-        'unsupported-callback': fail,
-      });
-      setWidgetReady(true);
-    } catch {
-      fail();
-    }
+    queueMicrotask(() => {
+      if (!active) return;
+      setWidgetReady(false);
+      setVerified(false);
+      setSubmitting(false);
+      setError('');
+      if (!api) {
+        setError(t('人机验证加载失败，请刷新页面重试。'));
+        return;
+      }
+      try {
+        widgetId.current = api.render(container, {
+          sitekey: siteKey,
+          action: `email_${action}`,
+          execution: 'render',
+          appearance: 'always',
+          size: container.clientWidth < 300 ? 'compact' : 'flexible',
+          language: locale.toLowerCase(),
+          theme: 'auto',
+          'response-field': false,
+          retry: 'never',
+          'refresh-expired': 'auto',
+          'refresh-timeout': 'auto',
+          callback(token: string) {
+            if (!active || submittingRef.current || !tokenRef.current) return;
+            tokenRef.current.value = token;
+            setVerified(Boolean(token));
+            setError('');
+          },
+          'error-callback': (code: string) => {
+            if (active) console.warn('Cloudflare Turnstile verification error', code);
+            fail(turnstileErrorMessage(code));
+            return true;
+          },
+          'expired-callback': () => fail(),
+          'timeout-callback': () => fail(),
+          'unsupported-callback': () => fail(),
+        });
+        setWidgetReady(true);
+      } catch {
+        fail();
+      }
+    });
     return () => {
       active = false;
       submittingRef.current = false;
-      if (tokenRef.current) tokenRef.current.value = '';
-      if (widgetId.current) api.remove(widgetId.current);
+      if (tokenInput) tokenInput.value = '';
+      if (widgetId.current) api?.remove(widgetId.current);
       widgetId.current = null;
     };
   }, [action, locale, ready, scriptReady, siteKey, t]);

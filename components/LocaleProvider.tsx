@@ -56,7 +56,9 @@ export default function LocaleProvider({
 
   useEffect(() => {
     document.documentElement.lang = locale;
-    const title = pathname === '/login' ? '登录 · 页边'
+    const mode = new URLSearchParams(window.location.search).get('mode');
+    const loginTitle = mode === 'register' ? '注册 · 页边' : mode === 'reset' ? '重置密码 · 页边' : '登录 · 页边';
+    const title = pathname === '/login' ? loginTitle
       : pathname === '/admin/credits' ? '积分管理 · 页边' : '页边 · 学习阅读器';
     document.title = translate(locale, title);
   }, [locale, pathname]);

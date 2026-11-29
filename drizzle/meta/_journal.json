@@ -71,6 +71,13 @@
       "when": 1795786012660,
       "tag": "0009_email_login",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1795879669802,
+      "tag": "0010_password_login",
+      "breakpoints": true
     }
   ]
 }

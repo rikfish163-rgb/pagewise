@@ -3,8 +3,14 @@ import { authHeaders, type AuthBindings } from "@/server/oidc";
 
 export const bindings = env as AuthBindings;
 
-export function authError(status: number, error: string): Response {
-  return Response.json({ error }, { status, headers: authHeaders() });
+export function authError(status: number, error: string, details?: { field?: string; retryAfter?: number }): Response {
+  return Response.json({ error, ...details }, { status, headers: authHeaders() });
+}
+
+export function authJson(body: Record<string, unknown>, ...cookies: string[]): Response {
+  const headers = authHeaders();
+  for (const cookie of cookies) headers.append("Set-Cookie", cookie);
+  return Response.json(body, { headers });
 }
 
 export function authRedirect(location: string, ...cookies: string[]): Response {
