@@ -503,7 +503,6 @@ export const englishMessages: Readonly<Record<string, string>> = {
   "正在保存笔记…": "Saving note…",
   "打开笔记本重试": "Open notebook to retry",
   "查看笔记": "View note",
-  "积分账户": "Credit account",
   "新提问的可用积分不足。保存学习笔记可获得积分，或改用 Magpie / 个人 API，站内扣分为 0.000。": "Earn credits by saving study notes, or connect Magpie or your own API to continue asking questions.",
   "写笔记赚积分": "Earn credits with notes",
   "切换模型来源": "Change model source",
