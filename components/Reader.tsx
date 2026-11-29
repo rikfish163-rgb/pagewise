@@ -15,7 +15,7 @@ import {readProgress,recentReader,saveProgress,type ReadingProgress} from './rea
 export type ReaderSelection = { page: number; text?: string; image?: string; rect?: number[]; captureId?:string };
 export type ReaderAnnotation = {id:string;page:number;label:string;rect?:number[]};
 export type ReaderLocation = {page:number;scrollTop:number;anchorPage:number;fraction:number;layout:'continuous'|'single';zoom:number};
-export type Props = { documentId:string; navigation:{resume:boolean;revision:number;temporary?:boolean}; lookup: React.RefObject<import('./study-context').PageReader|null>; url: string; kind: 'pdf'|'pptx'; page: number; onSelect: (s:ReaderSelection,action?:'ask'|'add'|'save')=>void; onCrop: (s:ReaderSelection)=>boolean; onCropStart:()=>string; onCropState:(pending:boolean,captureId:string)=>void; onPage: (page:number)=>void; onDismiss:()=>void; onReady?:()=>void; focusRect?: number[]; focusPage?: number; annotations?:ReaderAnnotation[]; onOpenAnnotation?:(id:string,page:number)=>void };
+export type Props = { documentId:string; navigation:{resume:boolean;revision:number;temporary?:boolean}; lookup: React.RefObject<import('./study-context').PageReader|null>; url: string; localFile?: File; kind: 'pdf'|'pptx'; page: number; onSelect: (s:ReaderSelection,action?:'ask'|'add'|'save')=>void; onCrop: (s:ReaderSelection)=>boolean; onCropStart:()=>string; onCropState:(pending:boolean,captureId:string)=>void; onPage: (page:number)=>void; onDismiss:()=>void; onReady?:()=>void; focusRect?: number[]; focusPage?: number; annotations?:ReaderAnnotation[]; onOpenAnnotation?:(id:string,page:number)=>void };
 type PdfDocument = import('pdfjs-dist').PDFDocumentProxy;
 type Deck = { pres: Awaited<ReturnType<typeof import('@office-kit/pptx').loadPresentation>>; slides: ReturnType<typeof import('@office-kit/pptx').getSlides> };
 
@@ -70,7 +70,7 @@ function pageBoxes(reader: HTMLDivElement, pages: HTMLDivElement): PageBox[] {
   });
 }
 
-export default function Reader({documentId,navigation,lookup:lookupRef,url,kind,page,onPage,onSelect,onCrop,onCropStart,onCropState,onDismiss,onReady,focusRect,focusPage,annotations=[],onOpenAnnotation}: Props) {
+export default function Reader({documentId,navigation,lookup:lookupRef,url,localFile,kind,page,onPage,onSelect,onCrop,onCropStart,onCropState,onDismiss,onReady,focusRect,focusPage,annotations=[],onOpenAnnotation}: Props) {
   const { t } = useLocale();
   const [pdf, setPdf] = useState<PdfDocument|null>(null);
   const [deck, setDeck] = useState<Deck|null>(null);
@@ -326,19 +326,23 @@ export default function Reader({documentId,navigation,lookup:lookupRef,url,kind,
     setBusy(true); setError(''); setCount(0); setPdf(null); setDeck(null); setProgress({value:0,max:0}); reported.current=0;
     setPageRatio(kind==='pdf'?1/Math.SQRT2:16/9);
     (async () => {
+      const localRead = revision===0 && localFile
+        ? localFile.arrayBuffer().catch(() => null)
+        : null;
       if (kind === 'pdf') {
-        const lib = await import('pdfjs-dist');
+        const [lib, bytes] = await Promise.all([import('pdfjs-dist'), localRead]);
         if (stopped) return;
         lib.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
         const start=performance.now();
         pdfTask=lib.getDocument({
-          url, disableStream:true, disableAutoFetch:true, isEvalSupported:false,
+          ...(bytes ? {data:new Uint8Array(bytes)} : {url, disableStream:true, disableAutoFetch:true}),
+          isEvalSupported:false,
           cMapUrl:'/pdfjs/cmaps/', cMapPacked:true, standardFontDataUrl:'/pdfjs/standard_fonts/', wasmUrl:'/pdfjs/wasm/',
         });
         let receivedData=false;
         let downloadReported=false;
         pdfTask.onProgress=({loaded,total}:{loaded:number;total:number})=>{
-          if(stopped||downloadReported||loaded<=0)return;
+          if(bytes||stopped||downloadReported||loaded<=0)return;
           if(!receivedData){
             receivedData=true;
             performance.measure('pagewise:pdf-first-data',{start,detail:{loaded,total}});
@@ -353,7 +357,7 @@ export default function Reader({documentId,navigation,lookup:lookupRef,url,kind,
           throw error;
         });
         if (stopped) return;
-        performance.measure('pagewise:pdf-initialize',{start});
+        performance.measure('pagewise:pdf-initialize',{start,detail:{source:bytes?'local':'network'}});
         // The first page sets the shell ratio before canvases arrive. A4
         // portrait is 0.707, not 1.414; guessing landscape made every shell
         // half height and pulled early restores to the wrong anchor.
@@ -365,25 +369,30 @@ export default function Reader({documentId,navigation,lookup:lookupRef,url,kind,
         if (stopped) return;
         setPdf(document);setCount(document.numPages);setBusy(false);
       } else {
-        const start=performance.now();
-        const response = await fetch(url,{signal:abort.signal});
-        if (!response.ok) throw new Error(`读取文件失败（${response.status}）`);
-        const bytes = new Uint8Array(await response.arrayBuffer());
+        const localBytes=await localRead;
         if (stopped) return;
-        performance.measure('pagewise:document-download',{start,detail:{kind,bytes:bytes.byteLength}});
+        let bytes=localBytes;
+        if(!bytes){
+          const start=performance.now();
+          const response=await fetch(url,{signal:abort.signal});
+          if(!response.ok)throw new Error(`读取文件失败（${response.status}）`);
+          bytes=await response.arrayBuffer();
+          if(stopped)return;
+          performance.measure('pagewise:document-download',{start,detail:{kind,bytes:bytes.byteLength}});
+        }
         const lib = await import('@office-kit/pptx');
         if (stopped) return;
         const parseStartedAt=performance.now();
-        const pres = await lib.loadPresentation(bytes), slides = lib.getSlides(pres);
+        const pres = await lib.loadPresentation(new Uint8Array(bytes)), slides = lib.getSlides(pres);
         if (!slides.length) throw new Error('这份 PPTX 没有可显示的幻灯片');
         if (!stopped) {
-          performance.measure('pagewise:pptx-initialize',{start:parseStartedAt});
+          performance.measure('pagewise:pptx-initialize',{start:parseStartedAt,detail:{source:localBytes?'local':'network'}});
           setDeck({pres,slides});setCount(slides.length);setBusy(false);
         }
       }
     })().catch(e=>{if(!stopped) {const message=e instanceof Error?e.message:'';setError(message&&!/failed to fetch|networkerror|load failed/i.test(message)?message:'无法读取文件，请检查网络后重新加载。');setBusy(false);}});
     return () => { stopped=true;abort.abort();void pdfTask?.destroy(); };
-  },[url,kind,revision]);
+  },[url,localFile,kind,revision]);
 
 
   useLayoutEffect(()=>{

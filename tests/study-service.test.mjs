@@ -41,7 +41,10 @@ function setup({beforeFractionalMigration} = {}) {
   const db = { async batch(statements) {sql.exec('BEGIN');try {const results=[];for(const statement of statements)results.push(await statement.run());sql.exec('COMMIT');return results;}catch(error){sql.exec('ROLLBACK');throw error;}}, prepare(query) { let values=[]; return { bind(...v) { values=v; return this; }, async all() { return {results:sql.prepare(query).all(...values)}; }, async first() { return sql.prepare(query).get(...values) ?? null; }, async run() { return sql.prepare(query).run(...values); } }; } };
   const objects = new Map();
   const bucket = {
-    async put(key, value) { objects.set(key, value); return {etag:"local"}; },
+    async put(key, value) {
+      objects.set(key, value instanceof Blob ? await value.arrayBuffer() : value);
+      return {etag:"local"};
+    },
     async head(key) {
       const value = objects.get(key);
       return value ? {size:value.byteLength, etag:"local", httpEtag:'"local"'} : null;
@@ -85,6 +88,23 @@ test('owner scoped upload, state, binary and selective deletion', async()=>{
   assert.equal((await s.req('state')).data.docs.length,1);
   await s.thread(d);await s.req(`docs/${d}`,'DELETE');
   assert.deepEqual((await s.req('state')).data,{projects:[],docs:[],threads:[]});assert.equal(s.objects.size,0);
+});
+
+test('document upload reports body, validation and storage timings', async t => {
+  const {ctx, sql} = setup();
+  t.after(() => sql.close());
+  const file = new File(['%PDF-1.7\ncontent'], 'notes.pdf', {type:'application/pdf'});
+  const form = new FormData();
+  form.set('course', '信号处理');
+  form.set('file', file);
+  const upload = new Request('https://test/api/study/docs', {method:'POST', body:form});
+  const response = await handleStudy(upload, ['docs'], ctx);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('Server-Timing') ?? '',
+    /^body;dur=\d+\.\d, validate;dur=\d+\.\d, r2;dur=\d+\.\d, d1;dur=\d+\.\d$/);
+  const {id} = await response.json();
+  const read = await handleStudy(new Request(`https://test/api/study/docs/${id}/file`), ['docs', id, 'file'], ctx);
+  assert.equal(await read.text(), await file.text());
 });
 
 test('private document reads support byte ranges and authenticated cache validation', async t => {
