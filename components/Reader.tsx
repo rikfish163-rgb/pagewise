@@ -113,6 +113,15 @@ export default function Reader({documentId,navigation,lookup:lookupRef,url,kind,
   const observer=useRef<ResizeObserver|null>(null);
   const programmaticScroll=useRef<number|null>(null);
   const scrollFrame=useRef(0);
+  const readerStartedAt=useRef<number|null>(null);
+  const recordFirstPage=useCallback((renderStartedAt:number)=>{
+    const start=readerStartedAt.current;
+    if(start===null||renderStartedAt<start)return;
+    const end=performance.now();
+    performance.measure('pagewise:document-first-page-render',{start:renderStartedAt,end,detail:{kind}});
+    performance.measure('pagewise:document-first-page-ready',{start,end,detail:{kind}});
+    readerStartedAt.current=null;
+  },[kind]);
 
   function stopRestoring(){
     restoring.current=null;
@@ -308,20 +317,43 @@ export default function Reader({documentId,navigation,lookup:lookupRef,url,kind,
   });
 
   useEffect(() => {
-    let stopped = false; const abort = new AbortController(); let document: PdfDocument|undefined;
+    let stopped = false;
+    const abort = new AbortController();
+    let pdfTask: import('pdfjs-dist').PDFDocumentLoadingTask|undefined;
+    readerStartedAt.current=performance.now();
     // The external document changes here; reset its asynchronous loading state.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setBusy(true); setError(''); setCount(0); setPdf(null); setDeck(null); setProgress({value:0,max:0}); reported.current=0;
     setPageRatio(kind==='pdf'?1/Math.SQRT2:16/9);
     (async () => {
-      const response = await fetch(url,{signal:abort.signal});
-      if (!response.ok) throw new Error(`读取文件失败（${response.status}）`);
-      const bytes = new Uint8Array(await response.arrayBuffer());
       if (kind === 'pdf') {
         const lib = await import('pdfjs-dist');
+        if (stopped) return;
         lib.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
-        document = await lib.getDocument({data:bytes, isEvalSupported:false,cMapUrl:'/pdfjs/cmaps/',cMapPacked:true,standardFontDataUrl:'/pdfjs/standard_fonts/',wasmUrl:'/pdfjs/wasm/'}).promise;
-        if (stopped) { await document.destroy(); return; }
+        const start=performance.now();
+        pdfTask=lib.getDocument({
+          url, disableStream:true, disableAutoFetch:true, isEvalSupported:false,
+          cMapUrl:'/pdfjs/cmaps/', cMapPacked:true, standardFontDataUrl:'/pdfjs/standard_fonts/', wasmUrl:'/pdfjs/wasm/',
+        });
+        let receivedData=false;
+        let downloadReported=false;
+        pdfTask.onProgress=({loaded,total}:{loaded:number;total:number})=>{
+          if(stopped||downloadReported||loaded<=0)return;
+          if(!receivedData){
+            receivedData=true;
+            performance.measure('pagewise:pdf-first-data',{start,detail:{loaded,total}});
+          }
+          if(total>0&&loaded>=total){
+            downloadReported=true;
+            performance.measure('pagewise:document-download',{start,detail:{kind,bytes:total}});
+          }
+        };
+        const document=await pdfTask.promise.catch(error=>{
+          if(error instanceof lib.ResponseException)throw new Error(`读取文件失败（${error.status}）`);
+          throw error;
+        });
+        if (stopped) return;
+        performance.measure('pagewise:pdf-initialize',{start});
         // The first page sets the shell ratio before canvases arrive. A4
         // portrait is 0.707, not 1.414; guessing landscape made every shell
         // half height and pulled early restores to the wrong anchor.
@@ -330,16 +362,27 @@ export default function Reader({documentId,navigation,lookup:lookupRef,url,kind,
           const viewport=first.getViewport({scale:1});
           if(!stopped&&viewport.height>0)setPageRatio(viewport.width/viewport.height);
         } catch { /* Per-page render still sets the real ratio. */ }
-        if (stopped) { await document.destroy(); return; }
+        if (stopped) return;
         setPdf(document);setCount(document.numPages);setBusy(false);
       } else {
+        const start=performance.now();
+        const response = await fetch(url,{signal:abort.signal});
+        if (!response.ok) throw new Error(`读取文件失败（${response.status}）`);
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        if (stopped) return;
+        performance.measure('pagewise:document-download',{start,detail:{kind,bytes:bytes.byteLength}});
         const lib = await import('@office-kit/pptx');
+        if (stopped) return;
+        const parseStartedAt=performance.now();
         const pres = await lib.loadPresentation(bytes), slides = lib.getSlides(pres);
         if (!slides.length) throw new Error('这份 PPTX 没有可显示的幻灯片');
-        if (!stopped) {setDeck({pres,slides});setCount(slides.length);setBusy(false);}
+        if (!stopped) {
+          performance.measure('pagewise:pptx-initialize',{start:parseStartedAt});
+          setDeck({pres,slides});setCount(slides.length);setBusy(false);
+        }
       }
     })().catch(e=>{if(!stopped) {const message=e instanceof Error?e.message:'';setError(message&&!/failed to fetch|networkerror|load failed/i.test(message)?message:'无法读取文件，请检查网络后重新加载。');setBusy(false);}});
-    return () => { stopped=true;abort.abort();void document?.destroy(); };
+    return () => { stopped=true;abort.abort();void pdfTask?.destroy(); };
   },[url,kind,revision]);
 
 
@@ -513,6 +556,7 @@ export default function Reader({documentId,navigation,lookup:lookupRef,url,kind,
           return added;
         }} onCropStart={onCropStart} onCropState={onCropState} feedback={cropFeedback?.page===pageNumber?cropFeedback:null}
         priority={Math.abs(pageNumber-current)<=1}
+        onPageRendered={pageNumber===current?recordFirstPage:undefined}
         focusRect={(focusPage??current)===pageNumber?focusRect:undefined}
         annotations={annotations.filter(item=>item.page===pageNumber)} onOpenAnnotation={onOpenAnnotation}/></div>)}</div>}
     </div>
@@ -538,9 +582,10 @@ export default function Reader({documentId,navigation,lookup:lookupRef,url,kind,
 type ContinuousPageProps=Pick<Props,'kind'|'onSelect'|'focusRect'|'annotations'|'onOpenAnnotation'> & {
   onCrop:(selection:ReaderSelection)=>boolean;onCropStart:()=>string;onCropState:(pending:boolean,captureId:string)=>void;feedback:{message:string;rect:number[];page:number}|null;
   current:number;zoom:number;mode:'text'|'crop';pdf:PdfDocument|null;deck:Deck|null;priority:boolean;defaultRatio:number;
+  onPageRendered?:(startedAt:number)=>void;
 };
 
-function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,defaultRatio,onSelect,onCrop,onCropStart,onCropState,feedback,focusRect,annotations=[],onOpenAnnotation}:ContinuousPageProps){
+function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,defaultRatio,onSelect,onCrop,onCropStart,onCropState,feedback,focusRect,annotations=[],onOpenAnnotation,onPageRendered}:ContinuousPageProps){
   const { t } = useLocale();
   const [busy,setBusy]=useState(true),[error,setError]=useState('');
   const [hasText,setHasText]=useState(kind!=='pdf'),[attempt,setAttempt]=useState(0);
@@ -551,6 +596,7 @@ function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,defaultRatio,o
   const [drag,setDrag]=useState<Rect|null>(null);
   const surface=useRef<HTMLDivElement>(null),canvas=useRef<HTMLCanvasElement>(null),text=useRef<HTMLDivElement>(null);
   const start=useRef<number[]|null>(null),svg=useRef(''),rendered=useRef(0);
+  const renderStartedAt=useRef(0);
   const selectionFrame=useRef(0);
   const marginAnchor=useRef<TextCaret|undefined>(undefined);
   const cropId=useRef<string|null>(null);
@@ -595,6 +641,7 @@ function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,defaultRatio,o
   useEffect(()=> {
     if(!nearby||(!pdf&&!deck))return;
     let stopped=false; let task: {cancel:()=>void}|undefined;
+    renderStartedAt.current=performance.now();
     // eslint-disable-next-line react-hooks/set-state-in-effect -- Reset status for this external renderer task.
     setBusy(true); setError(''); setHasText(kind!=='pdf'); rendered.current=0; setDrag(null);
     const layer=text.current;
@@ -638,6 +685,10 @@ function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,defaultRatio,o
     })().catch(e=> {if(!stopped){setError(e instanceof Error?e.message:'页面渲染失败');setBusy(false);}});
     return ()=>{stopped=true;task?.cancel();};
   },[pdf,deck,current,nearby,attempt,kind]);
+
+  useLayoutEffect(()=>{
+    if(nearby&&!busy&&!error&&rendered.current===current)onPageRendered?.(renderStartedAt.current);
+  },[nearby,busy,error,current,onPageRendered]);
 
   async function crop(rect:Rect,captureId:string) {
     const token=gesture.current;

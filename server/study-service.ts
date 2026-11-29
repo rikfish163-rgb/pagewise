@@ -21,6 +21,56 @@ type Thread = {mastered?:string;id:string; created:number; owner:string; doc_id:
 const json=(data:unknown,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
 const pausedSiteModel=(message:string)=>json({error:message,code:'site_model_paused'},503);
 const MAX_FILE=20*1024*1024;
+
+function documentFileResponse(object:R2ObjectBody, length:number, headers:Headers, status=200):Response {
+  headers.set('Content-Length', String(length));
+  const body = typeof FixedLengthStream === 'function'
+    ? object.body.pipeThrough(new FixedLengthStream(length))
+    : object.body;
+  return new Response(body,{status,headers});
+}
+
+async function readDocumentFile(request:Request, bucket:R2Bucket, doc:Doc):Promise<Response> {
+  const range = request.headers.get('Range')?.match(/^bytes=(\d*)-(\d*)$/i);
+  const validator = request.headers.get('If-None-Match');
+  const hasRange = range && (range[1] || range[2]) &&
+    (!range[1] || !range[2] || Number(range[1]) <= Number(range[2]));
+  const metadata = hasRange || validator ? await bucket.head(doc.object_key) : await bucket.get(doc.object_key);
+  if (!metadata) return json({error:'资料文件不可用。'},404);
+
+  const headers = new Headers({
+    'Content-Type': doc.kind === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    'Content-Disposition': `inline; filename*=UTF-8''${encodeURIComponent(doc.name)}`,
+    'Cache-Control': 'private, no-cache, no-transform',
+    'Accept-Ranges': 'bytes',
+    'ETag': metadata.httpEtag,
+    'X-Content-Type-Options': 'nosniff',
+  });
+  if (validator === '*' || validator?.match(/(?:W\/)?"[^"]*"/g)?.some(tag => tag.replace(/^W\//, '') === metadata.httpEtag)) {
+    return new Response(null,{status:304,headers});
+  }
+
+  const {size} = metadata;
+  const ifRange = request.headers.get('If-Range');
+  if (hasRange && (!ifRange || ifRange === metadata.httpEtag)) {
+    const start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
+    const end = range[1] && range[2] ? Math.min(size - 1, Number(range[2])) : size - 1;
+    if (start > end) {
+      headers.set('Content-Range', `bytes */${size}`);
+      return new Response(null,{status:416,headers});
+    }
+    const length = end - start + 1;
+    const part = await bucket.get(doc.object_key,{range:{offset:start,length}});
+    if (!part) return json({error:'资料文件不可用。'},404);
+    headers.set('Content-Range', `bytes ${start}-${end}/${size}`);
+    return documentFileResponse(part,length,headers,206);
+  }
+
+  const object = 'body' in metadata ? metadata as R2ObjectBody : await bucket.get(doc.object_key);
+  if (!object) return json({error:'资料文件不可用。'},404);
+  return documentFileResponse(object,object.size,headers);
+}
+
 export function sameOriginWrite(request:Request) {
   return request.headers.get('origin')===new URL(request.url).origin&&request.headers.get('sec-fetch-site')!=='cross-site';
 }
@@ -261,9 +311,7 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
         return json({ok:true});
       }
       if(path.length===3&&path[2]==='file'&&request.method==='GET') {
-        const object=await bucket.get(doc.object_key);if(!object)return json({error:'资料文件不可用。'},404);
-        const mime=doc.kind==='pdf'?'application/pdf':'application/vnd.openxmlformats-officedocument.presentationml.presentation';
-        return new Response(object.body,{headers:{'Content-Type':mime,'Content-Disposition':`inline; filename*=UTF-8''${encodeURIComponent(doc.name)}`,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
+        return await readDocumentFile(request,bucket,doc);
       }
       if(path.length===2&&request.method==='DELETE') {
         // Delete the binary first: a storage failure leaves the record available for retry.

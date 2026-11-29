@@ -882,7 +882,36 @@ export default function Workspace({showAdmin=false,accountSource='chatgpt',accou
      void indexProject(doc.course,id,chargeLimit(updated,'memoryCap'));
    }
  }}
- async function uploadFile(e:React.FormEvent){e.preventDefault();if(!file||!course.trim())return;setUploading(true);setError('');try{const form=new FormData();form.append('file',file);form.append('course',course.trim());const r=await request<{id:string}>('/docs',{method:'POST',body:form});const d:StudyDoc={id:r.id,name:file.name,course:course.trim(),kind:file.name.toLowerCase().endsWith('.pptx')?'pptx':'pdf'};setDocs(v=>[...v,{...d,visited:Date.now()}]);void organize(d,{visit:true});setDocId(r.id);requestReaderPage(1);newQuestion();navigate(true);setMobilePanel(false);setUpload(false);setLibrary(false);setFile(null);}catch(e){setError(e instanceof Error?e.message:'上传失败');}finally{setUploading(false);}}
+ async function uploadFile(e:React.FormEvent){
+   e.preventDefault();
+   if(!file||!course.trim())return;
+   setUploading(true);
+   setError('');
+   try{
+     const form=new FormData();
+     form.append('file',file);
+     form.append('course',course.trim());
+     const start=performance.now();
+     const result=await request<{id:string}>('/docs',{method:'POST',body:form});
+     const kind=file.name.toLowerCase().endsWith('.pptx')?'pptx':'pdf';
+     performance.measure('pagewise:document-upload',{start,detail:{kind,bytes:file.size}});
+     const doc:StudyDoc={id:result.id,name:file.name,course:course.trim(),kind};
+     setDocs(values=>[...values,{...doc,visited:Date.now()}]);
+     void organize(doc,{visit:true});
+     setDocId(result.id);
+     requestReaderPage(1);
+     newQuestion();
+     navigate(true);
+     setMobilePanel(false);
+     setUpload(false);
+     setLibrary(false);
+     setFile(null);
+   }catch(error){
+     setError(error instanceof Error?error.message:'上传失败');
+   }finally{
+     setUploading(false);
+   }
+ }
  async function confirmDelete(){if(!remove)return;setDeleting(true);try{if(!remove.id.startsWith('draft-'))await request(`/${remove.kind==='doc'?'docs':'threads'}/${remove.id}`,{method:'DELETE'});if(remove.kind==='doc'){if(remove.id===savedDoc.current){savedDoc.current='';samplePromise.current=null;}setDocs(v=>v.filter(d=>d.id!==remove.id));setThreads(v=>v.filter(t=>t.docId!==remove.id));if(docId===remove.id){navigate(false);setDocId('sample');newQuestion();setPage(1);}}else{setThreads(v=>v.filter(t=>t.id!==remove.id));if(active===remove.id)newQuestion();}setRemove(null);refreshMemory(value=>value+1);}catch(e){setError(e instanceof Error?e.message:'删除失败');}finally{setDeleting(false);}}
  const projects=[...new Set([doc.course,...docs.map(item=>item.course),...savedProjects])];
  const openProject=memoryProject&&projects.includes(memoryProject)?memoryProject:doc.course;
