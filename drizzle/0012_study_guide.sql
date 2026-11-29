@@ -1,0 +1,1 @@
+ALTER TABLE `site_accounts` ADD `guide_dismissed_at` integer;

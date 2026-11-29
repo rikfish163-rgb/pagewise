@@ -109,7 +109,7 @@ test("the password migration adds bounded columns while preserving prior codes a
   const sql = new DatabaseSync(":memory:");
   t.after(() => sql.close());
   applyMigrations(sql, { to: 10 });
-  sql.exec(`INSERT INTO site_accounts VALUES ('old-owner', 'Reader', '${email}', 1, 1);
+  sql.exec(`INSERT INTO site_accounts(owner,display_name,email,created_at,last_seen) VALUES ('old-owner', 'Reader', '${email}', 1, 1);
     INSERT INTO site_email_challenges VALUES ('browser', '${email}', 'code-hash', '/', 'old-owner', 123, 2, 0);`);
   applyMigrations(sql, { from: 10 });
   assert.deepEqual({ ...sql.prepare("SELECT * FROM site_email_challenges").get() }, {
@@ -156,7 +156,7 @@ test("registration codes cannot be used for the old login or password reset", as
 
 test("registering an existing email identity retains its owner and documents", async (t) => {
   const { db, sql } = database(t);
-  sql.exec(`INSERT INTO site_accounts VALUES ('original-owner', 'Old name', '${email}', 1, 1);
+  sql.exec(`INSERT INTO site_accounts(owner,display_name,email,created_at,last_seen) VALUES ('original-owner', 'Old name', '${email}', 1, 1);
     INSERT INTO site_external_identities VALUES ('urn:pagewise:email', '${email}', 'original-owner');
     INSERT INTO documents VALUES ('lecture', 'original-owner', 'Lecture', 'pdf', 'Math', 'lecture.pdf', 1);`);
   const proof = await challenge(t, db);

@@ -190,7 +190,7 @@ test("accepts only a matching, signed RS256 token and rejects token and JWKS red
 
 test("session rotation and revocation preserve provider ownership and never link by email", async (t) => {
   const { db, sql } = database(t);
-  sql.exec("INSERT INTO site_accounts VALUES ('legacy', 'Legacy', 'same@example.com', 1, 1), ('other', 'Other', NULL, 1, 1)");
+  sql.exec("INSERT INTO site_accounts(owner,display_name,email,created_at,last_seen) VALUES ('legacy', 'Legacy', 'same@example.com', 1, 1), ('other', 'Other', NULL, 1, 1)");
   const external = { issuer, subject: "new-external", displayName: "Reader", email: "same@example.com" };
   const original = await createExternalSession(db, request(), external);
   assert.match(original, /^__Host-pagewise_session=[\w-]{43}; Path=\/; Max-Age=28800; HttpOnly; Secure; SameSite=Lax$/);

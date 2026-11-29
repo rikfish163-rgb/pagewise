@@ -47,7 +47,7 @@ function setup(t, {to}={}) {
     assert.equal(response.headers.get('cache-control'),'private, no-store');
     return {status:response.status,body:await response.json()};
   };
-  const profile = (id, name=id, email=null) => sql.prepare('INSERT INTO site_accounts VALUES(?,?,?,1,1)').run(id,name,email);
+  const profile = (id, name=id, email=null) => sql.prepare('INSERT INTO site_accounts(owner,display_name,email,created_at,last_seen) VALUES(?,?,?,1,1)').run(id,name,email);
   const post = (input={}) => request('',{body:{targetUserId:'alice',requestId:crypto.randomUUID(),delta:1,reason:'Credit correction',...input}});
   const count = () => sql.prepare('SELECT count(*) AS n FROM admin_credit_adjustments').get().n;
   return {sql,db,request,profile,post,count};

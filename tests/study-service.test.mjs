@@ -1020,3 +1020,15 @@ test('moving one document into an empty project keeps its original project and d
   assert.equal(state.docs[0].course,'目标项目');
   assert.deepEqual(state.threads.map(t=>[t.id,t.docId]),[[thread,doc]]);
 });
+
+test('a fresh account gets the home guide and dismissal is durable, repeatable and owner-scoped',async()=>{
+ const s=setup();
+ s.sql.exec("INSERT INTO site_accounts(owner,display_name,created_at,last_seen) VALUES('alice','A',1,1),('bob','B',1,1)");
+ assert.equal((await s.req('state')).data.showGuide,true);
+ for(let i=0;i<2;i++)assert.equal((await s.req('guide/dismiss','POST',{owner:'bob'})).status,200);
+ assert.equal((await s.req('state')).data.showGuide,undefined);
+ s.ctx.owner='bob';
+ assert.equal((await s.req('state')).data.showGuide,true);
+ await s.doc();
+ assert.equal((await s.req('state')).data.showGuide,undefined);
+});

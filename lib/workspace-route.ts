@@ -27,6 +27,7 @@ export function workspaceReaderStart(page: number | undefined, savedPage: number
 
 /** Keep document, discussion and page in the address bar instead of stripping them. */
 export function workspaceRouteUrl(base: {pathname: string; hash?: string}, route: WorkspaceRoute): string {
+  if (base.hash === '#home' || base.hash === '#notebook') return base.pathname + base.hash;
   const params = new URLSearchParams();
   if (route.document && ID.test(route.document)) params.set('document', route.document);
   if (route.discussion && ID.test(route.discussion)) params.set('discussion', route.discussion);

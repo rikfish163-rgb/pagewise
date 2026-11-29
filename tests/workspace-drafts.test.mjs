@@ -96,3 +96,9 @@ test('invalid or hostile route values are ignored, not copied into the reader',(
   assert.deepEqual(parseWorkspaceRoute('?page=1.5&document='+encodeURIComponent('x'.repeat(120))),{});
   assert.deepEqual(parseWorkspaceRoute('?document=doc-a&discussion='+encodeURIComponent('<script>')),{document:'doc-a'});
 });
+
+test('home and notebook URLs drop stale reader document, discussion and page parameters',()=>{
+  const selected={document:'sample',discussion:'old',page:2};
+  for(const hash of ['#home','#notebook'])assert.equal(workspaceRouteUrl({pathname:'/',hash},selected),'/'+hash);
+  assert.equal(workspaceRouteUrl({pathname:'/',hash:'#reader'},selected),'/?document=sample&discussion=old&page=2#reader');
+});

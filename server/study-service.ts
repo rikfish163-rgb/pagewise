@@ -190,6 +190,11 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
       const result=await manageProject(db,owner,await request.json());
       return json(result.body,result.status);
     }
+    if(path.join('/')==='guide/dismiss'&&request.method==='POST') {
+      await db.prepare('UPDATE site_accounts SET guide_dismissed_at=? WHERE owner=? AND guide_dismissed_at IS NULL')
+        .bind(Date.now(),owner).run();
+      return json({ok:true});
+    }
     if(path.join('/')==='state'&&request.method==='GET') {
       await shelf(db);
       const docs=await db.prepare('SELECT id,name,kind,course,coalesce(s.pinned,0) pinned,coalesce(nullif(s.visited,0),created) visited FROM documents LEFT JOIN shelf s ON s.doc=id WHERE owner=? ORDER BY visited DESC').bind(owner).all<Pick<Doc,'id'|'name'|'kind'|'course'>>();
@@ -197,7 +202,10 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
       const threads=await db.prepare('SELECT t.*, '+masteryColumn+' FROM threads t WHERE owner=? ORDER BY created').bind(owner).all<Thread>();
       const courses=new Map(docs.results.map(doc=>[doc.id,doc.course]));
       const saved=await db.prepare('SELECT name FROM study_projects WHERE owner=? ORDER BY name').bind(owner).all<{name:string}>();
-      return json({projects:saved.results.map(row=>row.name),docs:docs.results,threads:threads.results.map(thread=>{
+      const welcome=!docs.results.length&&!saved.results.length&&await db.prepare(`SELECT 1 FROM site_accounts
+        WHERE owner=?1 AND guide_dismissed_at IS NULL AND NOT EXISTS(SELECT 1 FROM study_notes WHERE owner=?1)`)
+        .bind(owner).first();
+      return json({...(welcome?{showGuide:true}:{}),projects:saved.results.map(row=>row.name),docs:docs.results,threads:threads.results.map(thread=>{
         const parsed=parseThread(thread);
         if(!parsed.refs.length)return parsed;
         const question=lastAnsweredQuestion(parsed.messages);

@@ -7,6 +7,7 @@ export const siteAccounts=sqliteTable('site_accounts',{
   email:text('email'),
   createdAt:integer('created_at').notNull(),
   lastSeen:integer('last_seen').notNull(),
+  guideDismissedAt:integer('guide_dismissed_at'),
 },t=>[index('site_accounts_email').on(t.email)]);
 
 export const siteSessions=sqliteTable('site_sessions',{

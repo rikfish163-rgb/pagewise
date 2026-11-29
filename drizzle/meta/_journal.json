@@ -85,6 +85,13 @@
       "when": 1795939120893,
       "tag": "0011_initial_200_credits",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1795940496885,
+      "tag": "0012_study_guide",
+      "breakpoints": true
     }
   ]
 }

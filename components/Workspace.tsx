@@ -23,6 +23,7 @@ import 'katex/dist/katex.min.css';
 import './markdown-answer.css';
 import { TutorControls, useTutorSettings } from './TutorControls';
 import StudyHome from './StudyHome';
+import StudyGuide, {GuideWelcome} from './StudyGuide';
 import {readProgress,recentReader} from './reading-progress';
 import StudyAccount from './StudyAccount';
 import LanguageSwitcher from './LanguageSwitcher';
@@ -108,6 +109,21 @@ export default function Workspace({showAdmin=false,accountSource='chatgpt',accou
  const sending=useRef(new Set<string>());
  const attempts=useRef(new Map<string,{requestId:string;question:string;signature:string;threadId?:string;body?:Record<string,unknown>;creation?:Record<string,unknown>;optimistic?:boolean;history?:Discussion['messages'];localBody?:Record<string,unknown>}>());
  const [home,setHome]=useState(true);
+ const [welcome,setWelcome]=useState(false);
+ const [guideOpen,setGuideOpen]=useState(false);
+ const [savingGuide,setSavingGuide]=useState(false);
+ const [guideError,setGuideError]=useState('');
+ async function dismissGuide(){
+   if(!welcome){setGuideOpen(false);return true;}
+   if(savingGuide)return false;
+   setSavingGuide(true);setGuideError('');
+   try{
+     await request('/guide/dismiss',{method:'POST'});
+     setWelcome(false);setGuideOpen(false);return true;
+   }catch{
+     setGuideError('暂时无法保存引导进度，请重试。');return false;
+   }finally{setSavingGuide(false);}
+ }
  const [notebookOpen,setNotebookOpen]=useState(false);
  const [notePanelHost,setNotePanelHost]=useState<HTMLDivElement|null>(null);
  const [noteView,setNoteView]=useState<NotebookView>({version:0});
@@ -549,11 +565,16 @@ export default function Workspace({showAdmin=false,accountSource='chatgpt',accou
  useEffect(()=>{
    let current=true;
    setLibraryError('');
-   request<{docs:StudyDoc[];threads:Discussion[];projects?:string[]}>('/state').then(state=>{
+   request<{docs:StudyDoc[];threads:Discussion[];projects?:string[];showGuide?:boolean}>('/state').then(state=>{
      if(!current)return;
      setDocs(state.docs);setThreads(state.threads);setSavedProjects(state.projects??[]);
      const route=parseWorkspaceRoute(window.location.search);
-     const source=route.document;
+     if(state.showGuide){
+       setHome(true);setNotebookOpen(false);setWelcome(true);setLibraryLoaded(true);
+       return;
+     }
+     const hash=window.location.hash;
+     const source=hash==='#home'||hash==='#notebook'?undefined:route.document;
      const recent=[...state.docs].sort((a,b)=>(b.visited||0)-(a.visited||0))[0];
      const readerId=source??(window.location.hash==='#reader'?recentReader():null);
      const previous=readerId==='sample'?sample:state.docs.find(item=>item.id===readerId);
@@ -571,7 +592,7 @@ export default function Workspace({showAdmin=false,accountSource='chatgpt',accou
      }else if(source){
        setHome(true);
        setError('当前账户的资料库中找不到这份讲义。');
-     }
+     }else if(hash==='#reader'){setHome(true);}
      setLibraryLoaded(true);
    }).catch(e=>{if(current)setLibraryError(e.message)});
    return ()=>{current=false};
@@ -927,8 +948,12 @@ export default function Workspace({showAdmin=false,accountSource='chatgpt',accou
  <header className={`masthead ${home?'is-home':''}`}>{reading&&<button ref={shelfTrigger} className="icon-button" aria-label={t("切换资料库")} aria-controls="study-library" aria-expanded={shelfOverlay?library:!collapsed} onClick={()=>{if(shelfOverlay)setLibrary(!library);else collapse(!collapsed);}}><Icon name="menu"/></button>}<a className="brand" href="#home" aria-label={t("页边首页")}><span className="brand-mark"><Icon name="book" size={24}/></span><span>{t("页边")}<span className="brand-en">MARGIN</span></span></a>{!home&&<a className="hub-link" href="#home" title={t("学习首页")}><LibraryBig size={16}/><span>{t("学习首页")}</span></a>}<button type="button" className="notebook-nav" title={t("笔记本")} aria-label={t("打开笔记本")} aria-current={notebookOpen?'page':undefined} onClick={()=>openNotebook()}><NotebookPen size={17}/><span>{t("笔记本")}</span></button><PersonalApi active={personal} connection={connection} gatewayActive={gatewayActive}
  onGateway={value=>{setConnection(value);setGatewayActive(!!value);if(value)setPersonal(null)}}
  onChange={profile=>{setGatewayActive(false);setPersonal(profile)}}/>{reading&&<button className="import-button" aria-label={t("导入讲义")} title={t("导入讲义")} onClick={()=>openImport(doc.course)}><Icon name="upload" size={17}/><span>{t("导入讲义")}</span></button>}<LanguageSwitcher compact/><button className="account-trigger" type="button" title={t("我的账户与学习积分")} aria-label={t("我的账户与学习积分")} onClick={()=>setAccount(true)}><CircleUserRound size={19}/><span>{t("我的账户")}</span></button></header>
+ {guideOpen&&<StudyGuide pending={savingGuide} error={guideError} onExit={()=>void dismissGuide()}
+   onFinish={async()=>{if(await dismissGuide())openDocument(sample,1);}}/>}
  {account&&<StudyAccount showAdmin={showAdmin} accountSource={accountSource} onClose={()=>{setAccount(false);void credits.refresh();}}/>}
- <div className="home-surface" hidden={!home} onScroll={event=>{event.currentTarget.dataset.scrolled=String(event.currentTarget.scrollTop>8);}}>{libraryLoaded?<StudyHome active={home} backgroundPaused={account||upload||!!remove||!!previewImage} docs={docs} savedProjects={savedProjects} onCreateProject={async name=>{
+ <div className="home-surface" hidden={!home} onScroll={event=>{event.currentTarget.dataset.scrolled=String(event.currentTarget.scrollTop>8);}}>{libraryLoaded?<StudyHome active={home} onGuide={()=>{setGuideError('');setGuideOpen(true);}}
+ welcome={welcome?<GuideWelcome pending={savingGuide} error={guideError} onStart={()=>setGuideOpen(true)} onSkip={()=>void dismissGuide()}/>:undefined}
+ backgroundPaused={guideOpen||account||upload||!!remove||!!previewImage} docs={docs} savedProjects={savedProjects} onCreateProject={async name=>{
    const created=await request<{name:string}>('/projects',json({name}));
    setSavedProjects(values=>[...new Set([...values,created.name])]);
    return created.name;
@@ -938,7 +963,7 @@ export default function Workspace({showAdmin=false,accountSource='chatgpt',accou
    setSavedProjects(values=>[...new Set([...values.filter(name=>name!==project),...(target?[target]:[])])]);
    setMemoryProject(current=>current===project?(target??null):current);
    refreshMemory(value=>value+1);
- }} onOpenMemory={openProjectMemory} onOpenNotebook={project=>openNotebook(project)} onMoveDoc={chooseMove} onPinDoc={item=>void organize(item,{pinned:!item.pinned})} onRemoveDoc={item=>setRemove({kind:'doc',id:item.id,name:item.name})} threads={threads} notes={notes} onOpenNote={id=>openNotebook(undefined,undefined,id)} onPractice={openPracticeDraft} loadMemory={loadProjectMemory} onOpenDoc={openDocument} onImport={openImport} onSample={()=>openDocument(sample)}/>:<section className="hub-loading" role="status">{libraryError||t("正在读取资料库…")}{libraryError&&<button onClick={()=>reloadLibrary(n=>n+1)}>{t("重试")}</button>}{libraryError.includes('登录')&&<a href="/login">{t("登录")}</a>}</section>}</div>
+ }} onOpenMemory={openProjectMemory} onOpenNotebook={project=>openNotebook(project)} onMoveDoc={chooseMove} onPinDoc={item=>void organize(item,{pinned:!item.pinned})} onRemoveDoc={item=>setRemove({kind:'doc',id:item.id,name:item.name})} threads={threads} notes={notes} onOpenNote={id=>openNotebook(undefined,undefined,id)} onPractice={openPracticeDraft} loadMemory={loadProjectMemory} onOpenDoc={openDocument} onImport={openImport} onSample={()=>openDocument(sample,1)}/>:<section className="hub-loading" role="status">{libraryError||t("正在读取资料库…")}{libraryError&&<button onClick={()=>reloadLibrary(n=>n+1)}>{t("重试")}</button>}{libraryError.includes('登录')&&<a href="/login">{t("登录")}</a>}</section>}</div>
  <Notebook visible={notebookOpen||reading&&tab==='note'} full={notebookOpen} panelHost={notePanelHost}
    docs={docs} threads={threads} projects={notebookProjects} currentSource={doc.id==='sample'?undefined:currentNoteSource(doc,thread)}
    view={noteView} inserts={inserts} retryInsertId={retryInsertId} onInsertResult={onNoteInsertResult} onNotesChange={onNotesChange}
