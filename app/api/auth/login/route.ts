@@ -8,21 +8,30 @@ import { authError, authRedirect, bindings, linkForm, singleParam } from "../_sh
 export const dynamic = "force-dynamic";
 
 async function start(request: Request, intent: LoginIntent): Promise<Response> {
-  const query = new URL(request.url).searchParams;
+  const requestUrl = new URL(request.url);
+  const query = requestUrl.searchParams;
   const method = query.has("method") ? singleParam(query, "method") : "google";
   if (method !== "google" && method !== "github") return authError(400, "请选择有效的登录方式。");
   const config = oidcConfig(bindings, method);
   const db = bindings.DB;
   if (!config || !db) return authError(503, "外部登录暂未开通。");
-  if (authRequestOrigin(bindings, request) !== config.siteOrigin ||
-      (intent === "link" && !sameOriginAuthWrite(bindings, request))) {
-    return authError(403, "跨站请求已拒绝。");
-  }
-
   const requestedIntent = singleParam(query, "intent");
   if ((intent === "login" && query.has("intent") && requestedIntent !== "login") ||
       (intent === "link" && requestedIntent !== "link")) {
     return authError(400, "登录请求无效。");
+  }
+
+  // Create the transaction cookie on the same origin as the OAuth callback.
+  if (intent === "login" && requestUrl.origin !== config.siteOrigin) {
+    const canonicalLogin = new URL("/api/auth/login", config.siteOrigin);
+    canonicalLogin.searchParams.set("method", method);
+    const returnTo = safeAuthReturnTo(singleParam(query, "return_to"));
+    if (returnTo !== "/") canonicalLogin.searchParams.set("return_to", returnTo);
+    return authRedirect(canonicalLogin.href);
+  }
+  if (authRequestOrigin(bindings, request) !== config.siteOrigin ||
+      (intent === "link" && !sameOriginAuthWrite(bindings, request))) {
+    return authError(403, "跨站请求已拒绝。");
   }
 
   try {
