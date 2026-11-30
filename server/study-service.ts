@@ -21,6 +21,56 @@ type Thread = {mastered?:string;id:string; created:number; owner:string; doc_id:
 const json=(data:unknown,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
 const pausedSiteModel=(message:string)=>json({error:message,code:'site_model_paused'},503);
 const MAX_FILE=20*1024*1024;
+
+function documentFileResponse(object:R2ObjectBody, length:number, headers:Headers, status=200):Response {
+  headers.set('Content-Length', String(length));
+  const body = typeof FixedLengthStream === 'function'
+    ? object.body.pipeThrough(new FixedLengthStream(length))
+    : object.body;
+  return new Response(body,{status,headers});
+}
+
+async function readDocumentFile(request:Request, bucket:R2Bucket, doc:Doc):Promise<Response> {
+  const range = request.headers.get('Range')?.match(/^bytes=(\d*)-(\d*)$/i);
+  const validator = request.headers.get('If-None-Match');
+  const hasRange = range && (range[1] || range[2]) &&
+    (!range[1] || !range[2] || Number(range[1]) <= Number(range[2]));
+  const metadata = hasRange || validator ? await bucket.head(doc.object_key) : await bucket.get(doc.object_key);
+  if (!metadata) return json({error:'资料文件不可用。'},404);
+
+  const headers = new Headers({
+    'Content-Type': doc.kind === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    'Content-Disposition': `inline; filename*=UTF-8''${encodeURIComponent(doc.name)}`,
+    'Cache-Control': 'private, no-cache, no-transform',
+    'Accept-Ranges': 'bytes',
+    'ETag': metadata.httpEtag,
+    'X-Content-Type-Options': 'nosniff',
+  });
+  if (validator === '*' || validator?.match(/(?:W\/)?"[^"]*"/g)?.some(tag => tag.replace(/^W\//, '') === metadata.httpEtag)) {
+    return new Response(null,{status:304,headers});
+  }
+
+  const {size} = metadata;
+  const ifRange = request.headers.get('If-Range');
+  if (hasRange && (!ifRange || ifRange === metadata.httpEtag)) {
+    const start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
+    const end = range[1] && range[2] ? Math.min(size - 1, Number(range[2])) : size - 1;
+    if (start > end) {
+      headers.set('Content-Range', `bytes */${size}`);
+      return new Response(null,{status:416,headers});
+    }
+    const length = end - start + 1;
+    const part = await bucket.get(doc.object_key,{range:{offset:start,length}});
+    if (!part) return json({error:'资料文件不可用。'},404);
+    headers.set('Content-Range', `bytes ${start}-${end}/${size}`);
+    return documentFileResponse(part,length,headers,206);
+  }
+
+  const object = 'body' in metadata ? metadata as R2ObjectBody : await bucket.get(doc.object_key);
+  if (!object) return json({error:'资料文件不可用。'},404);
+  return documentFileResponse(object,object.size,headers);
+}
+
 export function sameOriginWrite(request:Request) {
   return request.headers.get('origin')===new URL(request.url).origin&&request.headers.get('sec-fetch-site')!=='cross-site';
 }
@@ -104,10 +154,14 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
       ...(typeof excerpt==='string'?{excerpt:excerpt.slice(0,700)}:{}),
     };
   }
+  const isDocumentUpload=request.method==='POST'&&path.length===1&&path[0]==='docs';
+  const uploadStartedAt=isDocumentUpload?performance.now():0;
+  let bodyReceivedAt=uploadStartedAt;
   try {
     if(request.method==='POST') {
-      const body=await boundedBody(request,path.join('/')==='docs'?MAX_FILE+128*1024:path[0]==='personal-api'?64*1024:3_100_000);
+      const body=await boundedBody(request,isDocumentUpload?MAX_FILE+128*1024:path[0]==='personal-api'?64*1024:3_100_000);
       if(!body)return json({error:'请求过大，请缩小文件或选区。'},413);
+      if(isDocumentUpload)bodyReceivedAt=performance.now();
       request=new Request(request.url,{method:request.method,headers:request.headers,body:body as BodyInit});
     }
     if(path.join('/')==='notebook' && ['GET','POST'].includes(request.method))return notebook(request,db,owner);
@@ -209,19 +263,33 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
         return {...parsed,refs:parsed.refs.filter((id:string)=>valid.has(id))};
       })});
     }
-    if(path.length===1&&path[0]==='docs'&&request.method==='POST') {
+    if(isDocumentUpload) {
       const form=await request.formData();const file=form.get('file');const course=String(form.get('course')??'').trim();
       if(!(file instanceof File)||!course||course.length>100||file.name.length>200||!file.size||file.size>MAX_FILE)return json({error:'请选择不超过 20 MB 的文件，并填写课程（最多 100 字）。'},400);
       const kind=file.name.toLowerCase().split('.').pop();
       if(!['pdf','pptx'].includes(kind??''))return json({error:'仅支持 PDF 和 PPTX 文件。'},400);
-      const bytes=await file.arrayBuffer();const magic=new Uint8Array(bytes,0,Math.min(5,bytes.byteLength));
       const mime=kind==='pdf'?'application/pdf':'application/vnd.openxmlformats-officedocument.presentationml.presentation';
-      if((file.type&&file.type!==mime&&file.type!=='application/octet-stream')||(kind==='pdf'?!new TextDecoder().decode(magic).startsWith('%PDF-'):!safePptx(bytes)))return json({error:'文件格式不符，或 PPTX 压缩包超过安全限制。'},400);
+      const invalidFile=()=>json({error:'文件格式不符，或 PPTX 压缩包超过安全限制。'},400);
+      if(file.type&&file.type!==mime&&file.type!=='application/octet-stream')return invalidFile();
+      const content=kind==='pdf'?file:await file.arrayBuffer();
+      const valid=content instanceof File
+        ? new TextDecoder().decode(await content.slice(0,5).arrayBuffer())==='%PDF-'
+        : safePptx(content);
+      if(!valid)return invalidFile();
       const id=crypto.randomUUID();const objectKey=`documents/${id}`;
-      await bucket.put(objectKey,bytes);
+      const r2StartedAt=performance.now();
+      await bucket.put(objectKey,content);
+      const d1StartedAt=performance.now();
       try {await db.prepare('INSERT INTO documents (id,owner,name,kind,course,object_key,created) VALUES (?,?,?,?,?,?,?)').bind(id,owner,file.name,kind,course,objectKey,Date.now()).run();}
       catch(e){await bucket.delete(objectKey);throw e;}
-      return json({id});
+      const response=json({id});
+      response.headers.set('Server-Timing',[
+        `body;dur=${(bodyReceivedAt-uploadStartedAt).toFixed(1)}`,
+        `validate;dur=${(r2StartedAt-bodyReceivedAt).toFixed(1)}`,
+        `r2;dur=${(d1StartedAt-r2StartedAt).toFixed(1)}`,
+        `d1;dur=${(performance.now()-d1StartedAt).toFixed(1)}`,
+      ].join(', '));
+      return response;
     }
     if(path[0]==='docs'&&path[1]) {
       const doc=await getDoc(path[1]);if(!doc)return json({error:'找不到这份资料。'},404);
@@ -256,9 +324,7 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
         return json({ok:true});
       }
       if(path.length===3&&path[2]==='file'&&request.method==='GET') {
-        const object=await bucket.get(doc.object_key);if(!object)return json({error:'资料文件不可用。'},404);
-        const mime=doc.kind==='pdf'?'application/pdf':'application/vnd.openxmlformats-officedocument.presentationml.presentation';
-        return new Response(object.body,{headers:{'Content-Type':mime,'Content-Disposition':`inline; filename*=UTF-8''${encodeURIComponent(doc.name)}`,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
+        return await readDocumentFile(request,bucket,doc);
       }
       if(path.length===2&&request.method==='DELETE') {
         // Delete the binary first: a storage failure leaves the record available for retry.

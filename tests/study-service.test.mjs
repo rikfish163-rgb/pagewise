@@ -40,7 +40,26 @@ function setup({beforeFractionalMigration} = {}) {
   applyMigrations(sql,{from:4});
   const db = { async batch(statements) {sql.exec('BEGIN');try {const results=[];for(const statement of statements)results.push(await statement.run());sql.exec('COMMIT');return results;}catch(error){sql.exec('ROLLBACK');throw error;}}, prepare(query) { let values=[]; return { bind(...v) { values=v; return this; }, async all() { return {results:sql.prepare(query).all(...values)}; }, async first() { return sql.prepare(query).get(...values) ?? null; }, async run() { return sql.prepare(query).run(...values); } }; } };
   const objects = new Map();
-  const bucket = { async put(k,v) { objects.set(k,v); return {etag:"local"}; }, async get(k) { const v=objects.get(k); return v ? { etag:"local", body:v, async arrayBuffer(){return v instanceof ArrayBuffer?v:v.buffer.slice(v.byteOffset,v.byteOffset+v.byteLength);} } : null; }, async delete(k) { for(const key of Array.isArray(k)?k:[k])objects.delete(key); } };
+  const bucket = {
+    async put(key, value) {
+      objects.set(key, value instanceof Blob ? await value.arrayBuffer() : value);
+      return {etag:"local"};
+    },
+    async head(key) {
+      const value = objects.get(key);
+      return value ? {size:value.byteLength, etag:"local", httpEtag:'"local"'} : null;
+    },
+    async get(key, options) {
+      const metadata = await this.head(key);
+      if (!metadata) return null;
+      const value = objects.get(key), range = options?.range;
+      const body = range ? value.slice(range.offset, range.offset + range.length) : value;
+      return {...metadata, body, async arrayBuffer() {
+        return body instanceof ArrayBuffer ? body : body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength);
+      }};
+    },
+    async delete(keys) { for (const key of Array.isArray(keys) ? keys : [keys]) objects.delete(key); },
+  };
   let seen;
   const ctx = { db, bucket, probe:async()=>false, owner:'alice', key:'test-not-a-real-key', async answer(v) { seen=v; return '有依据的讲解'; } };
   const req = async (path, method='GET', value) => {
@@ -69,6 +88,75 @@ test('owner scoped upload, state, binary and selective deletion', async()=>{
   assert.equal((await s.req('state')).data.docs.length,1);
   await s.thread(d);await s.req(`docs/${d}`,'DELETE');
   assert.deepEqual((await s.req('state')).data,{projects:[],docs:[],threads:[]});assert.equal(s.objects.size,0);
+});
+
+test('document upload reports body, validation and storage timings', async t => {
+  const {ctx, sql} = setup();
+  t.after(() => sql.close());
+  const file = new File(['%PDF-1.7\ncontent'], 'notes.pdf', {type:'application/pdf'});
+  const form = new FormData();
+  form.set('course', '信号处理');
+  form.set('file', file);
+  const upload = new Request('https://test/api/study/docs', {method:'POST', body:form});
+  const response = await handleStudy(upload, ['docs'], ctx);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('Server-Timing') ?? '',
+    /^body;dur=\d+\.\d, validate;dur=\d+\.\d, r2;dur=\d+\.\d, d1;dur=\d+\.\d$/);
+  const {id} = await response.json();
+  const read = await handleStudy(new Request(`https://test/api/study/docs/${id}/file`), ['docs', id, 'file'], ctx);
+  assert.equal(await read.text(), await file.text());
+});
+
+test('private document reads support byte ranges and authenticated cache validation', async t => {
+  const {ctx, doc, sql} = setup();
+  t.after(() => sql.close());
+  const id = await doc();
+  const path = ['docs', id, 'file'];
+  const read = headers => handleStudy(new Request('https://test/api/study/' + path.join('/'), {headers}), path, ctx);
+  const full = await read();
+  const bytes = await full.text();
+  assert.equal(full.status, 200);
+  assert.equal(full.headers.get('Content-Length'), String(bytes.length));
+  assert.equal(full.headers.get('Accept-Ranges'), 'bytes');
+  assert.equal(full.headers.get('ETag'), '"local"');
+  assert.match(full.headers.get('Cache-Control'), /private, no-cache/);
+
+  const get = ctx.bucket.get.bind(ctx.bucket);
+  const storageReads = [];
+  ctx.bucket.get = (key, options) => {
+    storageReads.push(options?.range);
+    return get(key, options);
+  };
+  for (const [range, start, end] of [
+    ['bytes=0-4', 0, 4], ['bytes=5-', 5, bytes.length - 1],
+    ['bytes=-3', bytes.length - 3, bytes.length - 1], ['bytes=0-999', 0, bytes.length - 1],
+  ]) {
+    const partial = await read({Range:range});
+    assert.equal(partial.status, 206);
+    assert.equal(partial.headers.get('Content-Range'), `bytes ${start}-${end}/${bytes.length}`);
+    assert.equal(partial.headers.get('Content-Length'), String(end - start + 1));
+    assert.equal(await partial.text(), bytes.slice(start, end + 1));
+    assert.deepEqual(storageReads.shift(), {offset:start,length:end - start + 1});
+  }
+
+  const unsatisfiable = await read({Range:`bytes=${bytes.length}-`});
+  assert.equal(unsatisfiable.status, 416);
+  assert.equal(unsatisfiable.headers.get('Content-Range'), `bytes */${bytes.length}`);
+  assert.equal((await read({Range:'bytes=0-1,4-6'})).status, 200);
+  assert.equal((await read({Range:'bytes=0-4', 'If-Range':'"local"'})).status, 206);
+  assert.equal((await read({Range:'bytes=0-4', 'If-Range':'"stale"'})).status, 200);
+
+  ctx.bucket.get = () => assert.fail('matching ETag should return without retrieving the object body');
+  const conditional = {'If-None-Match':'"other", W/"local"'};
+  const cached = await read(conditional);
+  assert.equal(cached.status, 304);
+  assert.equal(cached.headers.get('ETag'), '"local"');
+  assert.equal(await cached.text(), '');
+  ctx.owner = 'bob';
+  assert.equal((await read(conditional)).status, 404);
+  assert.equal((await read({Range:'bytes=0-4'})).status, 404);
+  ctx.owner = '';
+  assert.equal((await read(conditional)).status, 401);
 });
 
 test('only relevant same-course owner memory enters tutor; missing keys retain question', async()=>{
