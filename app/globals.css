@@ -3,14 +3,15 @@
   --diff-added: #00c853;
   --diff-removed: #ff5f38;
   --skill: #cc7d5e;
-  --wenkai: "Pagewise WenKai", "WenKai Common", "WenKai Extended", "Kaiti SC", KaiTi, STKaiti;
   /* The 732-glyph UI subset comes first; the full repertoire catches every other hanzi so user titles never fall back glyph by glyph. */
-  --font-display: "Inter", var(--wenkai), sans-serif;
+  --wenkai: "Pagewise WenKai", "WenKai Common", "WenKai Extended", "Kaiti SC", KaiTi, STKaiti;
   --type-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
-  --type-song: "Source Serif 4", "Noto Serif SC Variable", "Songti SC", SimSun, serif;
+  --type-song: "Noto Serif SC Variable", "Source Serif 4", "Songti SC", SimSun, serif;
+  --type-google: "Google Sans Variable", var(--type-sans);
   --type-kai: var(--wenkai), "Source Serif 4", serif;
-  --font-sans: var(--type-sans);
-  --font-serif: var(--font-display), "Source Serif 4", serif;
+  --font-sans: var(--type-song);
+  --font-display: var(--font-sans);
+  --font-serif: var(--font-sans);
   --font-code: "JetBrains Mono", ui-monospace, monospace;
   --foreground: var(--ink);
   --background: var(--surface);
@@ -160,14 +161,10 @@ html{scrollbar-color:var(--rail) var(--surface);scrollbar-width:thin}::-webkit-s
   --error: #f0a8bc;
   --info: #a7c7e6;
 }
-:root[data-typeface="sans"] { --font-display: var(--type-sans); --font-serif: var(--type-sans); }
-:root[data-typeface="serif"] { --font-sans: var(--type-song); --font-display: var(--type-song); --font-serif: var(--type-song); }
-:root[data-typeface="wenkai"] { --font-sans: var(--type-kai); --font-display: var(--type-kai); --font-serif: var(--type-kai); }
-:root[data-typeface="local"] {
-  --font-sans: var(--local-typeface), var(--type-sans);
-  --font-display: var(--font-sans);
-  --font-serif: var(--font-sans);
-}
+:root[data-typeface="sans"] { --font-sans: var(--type-sans); }
+:root[data-typeface="google"] { --font-sans: var(--type-google); }
+:root[data-typeface="wenkai"] { --font-sans: var(--type-kai); }
+:root[data-typeface="local"] { --font-sans: var(--local-typeface), var(--type-sans); }
 :root[data-accent="blue"] { --accent: var(--swatch-blue); --accent-soft: #e6edf5; --accent-hover: #284c70; }
 :root[data-accent="pine"] { --accent: var(--swatch-pine); --accent-soft: #e5efe9; --accent-hover: #245346; }
 :root[data-accent="plum"] { --accent: var(--swatch-plum); --accent-soft: #f2e8ef; --accent-hover: #603e5e; }

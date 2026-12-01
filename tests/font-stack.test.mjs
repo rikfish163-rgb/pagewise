@@ -28,6 +28,22 @@ test('a saved appearance loads the same from browser and server cookies', () => 
   assert.deepEqual(readAppearance(), defaultAppearance);
 });
 
+test('first visits, reset and legacy default cookies all select Noto Serif SC', () => {
+  assert.equal(readAppearance().font, 'serif');
+  assert.equal(defaultAppearance.font, 'serif');
+  for (const font of ['default', 'retired']) {
+    const raw = JSON.stringify({ font, accent: 'pine', localFont: 'My Font' });
+    assert.deepEqual(readAppearance(encodeURIComponent(raw)), { font: 'serif', accent: 'pine', localFont: 'My Font' });
+  }
+});
+
+test('explicit font choices including Google Sans survive the change of default', () => {
+  for (const font of ['sans', 'serif', 'wenkai', 'google', 'local']) {
+    const prefs = { font, accent: 'blue', localFont: 'DejaVu Sans' };
+    assert.deepEqual(readAppearance(encodeURIComponent(JSON.stringify(prefs))), prefs);
+  }
+});
+
 test('an invalid saved font falls back without dropping a valid accent', () => {
   for (const font of ['Missing', 'constructor', '__proto__', {}]) {
     assert.deepEqual(readAppearance(JSON.stringify({ font, accent: 'blue' })), { ...defaultAppearance, accent: 'blue' });
@@ -38,14 +54,14 @@ test('an invalid saved font falls back without dropping a valid accent', () => {
   for (const cookie of ['%zz', 'null', '[]']) assert.deepEqual(readAppearance(cookie), defaultAppearance);
 });
 
-test('headings reach every shipped WenKai face before any system font', () => {
+test('the WenKai preset reaches every shipped face before any system font', () => {
   const declared = [...fontFaces.matchAll(/font-family:\s*"([^"]+)"/g)].map(match => match[1]);
   const shippedWenkai = declared.filter(name => name.includes('WenKai'));
-  const stack = families(rootVariable('--font-display'));
+  const stack = families(rootVariable('--type-kai'));
 
   const positions = shippedWenkai.map(family => {
     const index = stack.indexOf(family);
-    assert.notEqual(index, -1, `${family} ships with the site but is unreachable from --font-display`);
+    assert.notEqual(index, -1, `${family} ships with the site but is unreachable from the WenKai preset`);
     return index;
   });
   assert.deepEqual(positions, [...positions].sort((a, b) => a - b), 'keep the small UI subset ahead of the full repertoire');

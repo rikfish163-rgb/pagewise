@@ -28,6 +28,7 @@ html:lang(en) .bar-wordmark { letter-spacing: -.035em; }
 .workspace-bar .bar-control:focus-visible, .workspace-bar .bar-wordmark:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 .workspace-bar .bar-icon { width: 38px; padding: 0; }
 .bar-appearance { position: relative; margin-inline-start: 9px; }
+.bar-appearance-compact { display: none; }
 .bar-appearance::before { content: ""; position: absolute; inset-inline-start: -6px; height: 16px; width: 1px; background: var(--line-strong); }
 @media (max-width: 750px) {
   .bar-nav { gap: 5px; }
@@ -39,7 +40,6 @@ html:lang(en) .bar-wordmark { letter-spacing: -.035em; }
   .workspace .masthead.workspace-bar { gap: 2px; padding-inline: 5px; }
   .bar-nav { gap: 3px; }
   .workspace-bar .bar-wordmark { gap: 5px; }
-  .workspace-bar .bar-appearance > span { display: none; }
   .workspace-bar .bar-control { min-width: 40px; padding-inline: 5px; }
   .workspace-bar .bar-tools { gap: 0; }
   .bar-appearance { margin-inline-start: 3px; }
@@ -47,6 +47,10 @@ html:lang(en) .bar-wordmark { letter-spacing: -.035em; }
 }
 @media (max-width: 380px) {
   .workspace-bar .bar-notebook > span { display: none; }
+}
+@media (max-width: 410px) {
+  html:lang(en) .bar-appearance-label { display: none; }
+  html:lang(en) .bar-appearance-compact { display: inline; }
 }
 @media (max-width: 460px) {
   html:lang(en) .workspace-bar .bar-notebook > span { display: none; }

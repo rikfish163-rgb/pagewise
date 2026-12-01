@@ -10,6 +10,7 @@ import type {LucideIcon} from 'lucide-react';
 
 const fontFamilies: Record<string,string> = {
  '界面字体': 'var(--font-sans)',
+ 'Google Sans': 'var(--type-google)',
  '系统黑体': 'var(--type-sans)',
  '霞鹜文楷': 'var(--type-kai)',
  '宋体': 'var(--type-song)',
