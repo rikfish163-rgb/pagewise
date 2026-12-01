@@ -1,10 +1,15 @@
-import type {MessageSource} from './workspace-model';
+import type {Discussion, MessageSource} from './workspace-model';
+import {markdownSummary} from './markdown.ts';
+
+export const ANSWER_QUOTE_PREFIX = '引自讲解：';
+export const MAX_ANSWER_QUOTE_LENGTH = 5000;
 
 export type DraftCitation = {
   page: number;
   text?: string;
   rect?: number[];
   kind?: MessageSource['kind'];
+  answerIndex?: number;
   /** Present only while writing; never persisted. */
   image?: string;
 };
@@ -41,21 +46,60 @@ export function emptyDraftBook(): DraftBook {
   return {version: 1, drafts: {}};
 }
 
+export function answerQuotePage(thread: Discussion, answerIndex: number): number {
+  const question = thread.messages[answerIndex - 1];
+  if (question?.role === 'user' && validPage(question.page)) return question.page;
+  return thread.messages[answerIndex]?.sources?.find(source =>
+    source.docId === thread.docId && source.kind !== 'answer' && validPage(source.page))?.page ?? thread.page;
+}
+
+export function citationText(citation: DraftCitation): string {
+  const text = citation.text ?? '';
+  return citation.kind === 'answer' && text.startsWith(ANSWER_QUOTE_PREFIX) ? text.slice(ANSWER_QUOTE_PREFIX.length) : text;
+}
+
+/** Old drafts stored quotes as selections, and old sent sources lacked the message index. */
+export function restoreAnswerCitation(citation: DraftCitation, thread?: Discussion, beforeIndex = thread?.messages.length ?? 0): DraftCitation {
+  const legacy = citation.kind === 'selection' && !citation.rect && citation.text?.startsWith(ANSWER_QUOTE_PREFIX);
+  if (citation.kind !== 'answer' && !legacy) return citation;
+  const answer = {...citation, kind: 'answer' as const};
+  const index = citation.answerIndex;
+  if (index !== undefined) {
+    return thread && index < beforeIndex && thread.messages[index]?.role === 'assistant'
+      ? {...answer, page: answerQuotePage(thread, index)}
+      : {...answer, answerIndex: undefined};
+  }
+  const quote = citationText(answer).replace(/\s+/g, ' ').trim();
+  if (!thread || !quote) return citation;
+  let found: number | undefined;
+  for (let i = 0; i < beforeIndex; i++) {
+    const message = thread.messages[i];
+    if (message.role !== 'assistant' || !markdownSummary(message.content, Infinity).includes(quote)) continue;
+    if (found !== undefined) return answer;
+    found = i;
+  }
+  return found === undefined ? citation : {...answer, answerIndex: found, page: answerQuotePage(thread, found)};
+}
+
 function cleanCitation(value: unknown): Omit<DraftCitation, 'image'> | null {
   if (!value || typeof value !== 'object') return null;
   const item = value as Record<string, unknown>;
   // A filename or screenshot label cannot substitute for the missing image.
   if (item.kind === 'attachment' || item.image) return null;
   if (!validPage(item.page)) return null;
-  if (item.text !== undefined && (typeof item.text !== 'string' || item.text.length > MAX_SOURCE_TEXT)) return null;
+  if (item.text !== undefined && typeof item.text !== 'string') return null;
   if (item.rect !== undefined && !validRect(item.rect)) return null;
   if (item.kind !== undefined && (typeof item.kind !== 'string' || !KINDS.has(item.kind))) return null;
-  const text = typeof item.text === 'string' ? item.text.trim() : '';
+  let text = typeof item.text === 'string' ? item.text.trim() : '';
+  if (item.kind === 'answer') text = text.slice(0, MAX_ANSWER_QUOTE_LENGTH + ANSWER_QUOTE_PREFIX.length);
+  else if (text.length > MAX_SOURCE_TEXT) return null;
   return {
     page: item.page,
     ...(text ? {text} : {}),
     ...(item.rect ? {rect: item.rect as number[]} : {}),
     ...(item.kind ? {kind: item.kind as MessageSource['kind']} : {}),
+    ...(item.kind === 'answer' && typeof item.answerIndex === 'number' && Number.isSafeInteger(item.answerIndex) && item.answerIndex >= 0
+      ? {answerIndex: item.answerIndex} : {}),
   };
 }
 

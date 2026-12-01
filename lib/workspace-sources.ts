@@ -1,11 +1,64 @@
-import type {MessageSource} from './workspace-model';
+import type {MessageSource, Selection} from './workspace-model';
 
 export const MAX_MESSAGE_SOURCES = 12;
+export const MAX_OVERVIEW_PAGES = 120;
 export const MAX_SOURCE_TEXT = 700;
-const SOURCE_KINDS = new Set(['selection', 'page', 'attachment', 'answer']);
+type IndividualSource = Exclude<MessageSource, {kind: 'overview'}>;
+
+function validPage(page: unknown): page is number {
+  return typeof page === 'number' && Number.isSafeInteger(page) && page >= 1 && page <= 100000;
+}
 
 export function sourceKey(source: MessageSource): string {
-  return `${source.kind ?? 'page'}:${source.docId}:${source.page}:${source.text ?? ''}`;
+  const kind = source.kind === 'answer' && source.answerIndex !== undefined
+    ? `answer@${source.answerIndex}` : source.kind ?? 'page';
+  const detail = source.kind === 'overview' ? source.pages.join(',') : source.text ?? '';
+  return `${kind}:${source.docId}:${source.page}:${detail}`;
+}
+
+function uniqueSources<T extends MessageSource>(sources: T[]): T[] {
+  const seen = new Set<string>();
+  return sources.filter(source => {
+    const key = sourceKey(source);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function sanitizeSource(item: unknown, docId: string): MessageSource | null {
+  if (!item || typeof item !== 'object') return null;
+  const {docId: sourceDocId, page, pages, text, rect, kind, answerIndex} = item as Record<string, unknown>;
+  if (sourceDocId !== docId || !validPage(page)) return null;
+  if (kind === 'overview') {
+    if (text !== undefined || rect !== undefined || answerIndex !== undefined) return null;
+    if (!Array.isArray(pages) || pages.length > MAX_OVERVIEW_PAGES || pages[0] !== page) return null;
+    const unique = [...new Set<unknown>(pages)];
+    return unique.every(validPage) ? {docId, page, kind, pages: unique} : null;
+  }
+  if (pages !== undefined) return null;
+  if (text !== undefined && (typeof text !== 'string' || text.length > MAX_SOURCE_TEXT)) return null;
+  if (rect !== undefined && (!Array.isArray(rect) || rect.length !== 4
+    || rect.some(value => typeof value !== 'number' || !Number.isFinite(value)))) return null;
+  const trimmed = text?.trim();
+  const excerpt = {docId, page, ...(trimmed ? {text: trimmed} : {}), ...(rect ? {rect} : {})};
+  if (kind === 'answer') {
+    if (answerIndex !== undefined && (typeof answerIndex !== 'number' || !Number.isSafeInteger(answerIndex) || answerIndex < 0)) return null;
+    return {...excerpt, kind, ...(answerIndex !== undefined ? {answerIndex} : {})};
+  }
+  if (answerIndex !== undefined || (kind !== undefined && kind !== 'page' && kind !== 'selection' && kind !== 'attachment')) return null;
+  return kind ? {...excerpt, kind} : excerpt;
+}
+
+function parseRoundSources(items: unknown[], docId: string): MessageSource[] | null {
+  if (items.length > MAX_MESSAGE_SOURCES + 1) return null;
+  const sources: MessageSource[] = [];
+  for (const item of items) {
+    const source = sanitizeSource(item, docId);
+    if (source) sources.push(source);
+  }
+  const overviews = sources.filter(source => source.kind === 'overview').length;
+  return overviews <= 1 && sources.length - overviews <= MAX_MESSAGE_SOURCES ? sources : null;
 }
 
 /**
@@ -13,38 +66,29 @@ export function sourceKey(source: MessageSource): string {
  * untrustworthy, so callers can reject it before inference or charging.
  */
 export function sanitizeMessageSources(value: unknown, docId: string): MessageSource[] | null {
-  if (!Array.isArray(value) || value.length > MAX_MESSAGE_SOURCES) return null;
-  const seen = new Set<string>();
-  const sources: MessageSource[] = [];
-  for (const item of value) {
-    if (!item || typeof item !== 'object') return null;
-    const {docId: sourceDocId, page, text, rect, kind} = item as Record<string, unknown>;
-    if (sourceDocId !== docId) return null;
-    if (typeof page !== 'number' || !Number.isSafeInteger(page) || page < 1 || page > 100000) return null;
-    if (text !== undefined && (typeof text !== 'string' || text.length > MAX_SOURCE_TEXT)) return null;
-    if (rect !== undefined && (!Array.isArray(rect) || rect.length !== 4
-      || rect.some(value => typeof value !== 'number' || !Number.isFinite(value)))) return null;
-    if (kind !== undefined && (typeof kind !== 'string' || !SOURCE_KINDS.has(kind))) return null;
-    const trimmed = typeof text === 'string' ? text.trim() : '';
-    const source: MessageSource = {
-      docId, page,
-      ...(trimmed ? {text: trimmed} : {}),
-      ...(rect ? {rect: rect as number[]} : {}),
-      ...(kind ? {kind: kind as MessageSource['kind']} : {}),
-    };
-    const key = sourceKey(source);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    sources.push(source);
-  }
-  return sources;
+  if (!Array.isArray(value)) return null;
+  const sources = parseRoundSources(value, docId);
+  return sources?.length === value.length ? uniqueSources(sources) : null;
 }
 
-/** Stored sources when present; otherwise the round's own page, never another round's. */
+/** Expand stored evidence into individual links. Legacy rounds may use their own starting page. */
 export function messageSources(
   message: {sources?: MessageSource[]}, docId: string, fallbackPage?: number,
-): MessageSource[] {
-  if (message.sources?.length) return message.sources;
+): IndividualSource[] {
+  if (message.sources?.length) {
+    if (!Array.isArray(message.sources)) return [];
+    const sources = parseRoundSources(message.sources, docId);
+    if (!sources) return [];
+    const expanded: IndividualSource[] = [];
+    for (const source of sources) {
+      if (source.kind === 'overview') {
+        for (const page of source.pages) expanded.push({docId, page, kind: 'page'});
+      } else {
+        expanded.push(source);
+      }
+    }
+    return uniqueSources(expanded);
+  }
   return fallbackPage && Number.isSafeInteger(fallbackPage) && fallbackPage > 0
     ? [{docId, page: fallbackPage}]
     : [];
@@ -52,16 +96,24 @@ export function messageSources(
 
 /** Build answer evidence from reader selections. Image data stays out of storage. */
 export function selectionSources(
-  items: {page: number; text?: string; rect?: number[]; image?: string}[],
+  items: ReadonlyArray<Selection & Pick<MessageSource, 'kind' | 'answerIndex' | 'pages'>>,
   docId: string,
-  kind: 'selection' | 'page' | 'attachment' | 'answer' = 'page',
+  defaultKind: NonNullable<MessageSource['kind']> = 'page',
 ): MessageSource[] {
-  const shaped = items.slice(0, MAX_MESSAGE_SOURCES).map(item => ({
-    docId, page: item.page,
-    ...(item.text?.trim() ? {text: item.text.trim().slice(0, MAX_SOURCE_TEXT)} : {}),
-    ...(item.rect && item.rect.length === 4 && item.rect.every(Number.isFinite) ? {rect: item.rect} : {}),
-    kind,
-  }));
+  const shaped = [];
+  let selectionCount = 0;
+  for (const item of items) {
+    const kind = item.kind ?? defaultKind;
+    if (kind !== 'overview') {
+      if (selectionCount >= MAX_MESSAGE_SOURCES) continue;
+      selectionCount++;
+    }
+    shaped.push({
+      docId, page: item.page, kind, pages: item.pages, answerIndex: item.answerIndex,
+      text: item.text?.trim().slice(0, MAX_SOURCE_TEXT),
+      rect: item.rect?.length === 4 && item.rect.every(Number.isFinite) ? item.rect : undefined,
+    });
+  }
   return sanitizeMessageSources(shaped, docId) ?? [];
 }
 

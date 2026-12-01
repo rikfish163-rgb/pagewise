@@ -38,6 +38,7 @@ function sourceLine(source: NoteSaveIntent['sources'][number], locale: Locale = 
 export default function NoteSaveDialog({intent, notes, onConfirm, onClose, busy = false, receipt}: NoteSaveDialogProps) {
   const { t, locale } = useLocale();
   const dialog = useRef<HTMLDialogElement>(null);
+  const doneButton = useRef<HTMLButtonElement>(null);
   const titleId = useId(), searchId = useId();
   const [mode, setMode] = useState<'create' | 'append'>('create');
   const [targetId, setTargetId] = useState('');
@@ -64,6 +65,9 @@ export default function NoteSaveDialog({intent, notes, onConfirm, onClose, busy 
   const sources = intent ? [...new Map(intent.sources.map(source => [sourceLine(source), source])).values()] : [];
   const choice: NoteSaveChoice = mode === 'create' ? {mode: 'create'} : {mode: 'append', noteId: targetId};
   const saved = receipt?.status === 'saved';
+  useEffect(() => {
+    if (saved) doneButton.current?.focus({preventScroll: true});
+  }, [saved]);
   const retrying = receipt?.status === 'error' && !!receipt.noteId;
   const lockDestination = busy || saved || retrying;
   const canConfirm = !!intent && !busy && !saved && (retrying || mode === 'create' || !!target);
@@ -74,16 +78,23 @@ export default function NoteSaveDialog({intent, notes, onConfirm, onClose, busy 
     onConfirm(choice);
   }
 
+  function dismiss() {
+    // Native close restores the opening control while both elements are still mounted.
+    dialog.current?.close();
+    onClose();
+  }
+
   if (!intent) return null;
   return <dialog ref={dialog} className="nsd" aria-labelledby={titleId}
-    onCancel={event => {if (busy) event.preventDefault(); else onClose();}}
-    onClick={event => {if (event.target === event.currentTarget && !busy) onClose();}}>
+    onCancel={event => {event.preventDefault(); if (!busy) dismiss();}}
+    onClick={event => {if (event.target === event.currentTarget && !busy) dismiss();}}>
     <div className="nsd-sheet">
       <header className="nsd-header">
         <div><NotebookPen size={19} aria-hidden="true"/><h2 id={titleId}>{t("存入笔记")}</h2></div>
-        <button type="button" aria-label={t("关闭保存笔记")} disabled={busy} onClick={onClose}><X size={18}/></button>
+        <button type="button" aria-label={t("关闭保存笔记")} disabled={busy} onClick={dismiss}><X size={18}/></button>
       </header>
 
+      <div className="nsd-body">
       <section className="nsd-scope" aria-label={t("要保存的内容")}>
         <p className="nsd-scope-label">{noteSaveScopeLabel(intent, locale)}</p>
         <h3>{intent.title || t("未命名内容")}</h3>
@@ -128,6 +139,7 @@ export default function NoteSaveDialog({intent, notes, onConfirm, onClose, busy 
           </div>}
       </section>
 
+      </div>
       {receipt?.status === 'error' && <p className="nsd-receipt is-error" role="alert">
         <strong>{t("未确认保存")}</strong>{receipt.error ? t(receipt.error) : t("请重试。")}
       </p>}
@@ -139,9 +151,9 @@ export default function NoteSaveDialog({intent, notes, onConfirm, onClose, busy 
 
       <footer className="nsd-actions">
         {saved
-          ? <button type="button" className="nsd-primary" onClick={onClose}><Check size={16} aria-hidden="true"/>{t("完成")}</button>
+          ? <button ref={doneButton} type="button" className="nsd-primary" onClick={dismiss}><Check size={16} aria-hidden="true"/>{t("完成")}</button>
           : <>
-            <button type="button" disabled={busy} onClick={onClose}>{t("取消")}</button>
+            <button type="button" disabled={busy} onClick={dismiss}>{t("取消")}</button>
             {receipt?.status === 'error' && <button type="button" className="nsd-primary" disabled={!canConfirm} onClick={confirm}>
               {busy ? t("保存中…") : t("重试保存")}
             </button>}

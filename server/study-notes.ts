@@ -23,21 +23,22 @@ class NoteError extends Error {
 }
 const reply = (body: unknown, status = 200) =>
   Response.json(body, {status, headers: {'Cache-Control': 'private, no-store'}});
-const appendTextHash = async (text: string) => [...new Uint8Array(
+const sha256 = async (text: string) => [...new Uint8Array(
   await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))]
   .map(byte => byte.toString(16).padStart(2, '0')).join('');
 export const legacyNoteId = (owner: string) => `legacy-notebook:${owner}`;
 
 function sourceSnapshot(row: SourceRow): NoteSource {
-  return {
-    key: row.source_key, project: row.project,
+  const source = {
+    project: row.project,
     ...(row.doc_id ? {docId: row.doc_id} : {}),
     ...(row.document_name ? {documentName: row.document_name} : {}),
     ...(row.thread_id ? {threadId: row.thread_id} : {}),
     ...(row.discussion_title ? {discussionTitle: row.discussion_title} : {}),
     ...(row.page ? {page: row.page} : {}),
-    available: false,
   };
+  // Rows written before page-specific keys still carry their recorded page in this column.
+  return {...source, key: source.docId ? noteSourceKey(source) : row.source_key, available: false};
 }
 
 function sourceView(source: NoteSource, catalog: Catalog): NoteSource {
@@ -47,10 +48,7 @@ function sourceView(source: NoteSource, catalog: Catalog): NoteSource {
   return {
     ...source,
     ...(doc ? {project: doc.course, documentName: doc.name} : {}),
-    ...(thread ? {
-      discussionTitle: discussionLabel(thread),
-      page: source.page ?? thread.page,
-    } : {}),
+    ...(thread ? {discussionTitle: discussionLabel(thread)} : {}),
     available: !!doc && (!source.threadId || thread?.doc_id === doc.id),
   };
 }
@@ -69,6 +67,7 @@ function discussionLabel(thread: ThreadRow): string {
 }
 const sourceIdentity = (source: NoteSource) =>
   [noteSourceKey(source), source.project, source.docId ?? null, source.threadId ?? null, source.page ?? null];
+const sourceKeys = (sources: NoteSourceInput[]) => [...new Set(sources.map(noteSourceKey))].sort();
 
 async function sourceCatalog(db: D1Database, owner: string): Promise<Catalog> {
   const [docs, threads, projects] = await Promise.all([
@@ -91,10 +90,10 @@ const validId = (value: unknown): value is string =>
 const validNumber = (value: unknown): value is number =>
   typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 999999999;
 
-function resolveSources(input: unknown, catalog: Catalog, previous: NoteSource[] = []): NoteSource[] {
-  if (!Array.isArray(input) || input.length > 50) throw new NoteError('每条笔记最多关联 50 个项目或对话。');
-  const sources = new Map<string, NoteSource>();
-  for (const item of input) {
+function parseSources(input: unknown): NoteSourceInput[] {
+  if (!Array.isArray(input)) throw new NoteError('请选择有效的笔记来源。');
+  if (input.length > 50) throw new NoteError('每条笔记最多关联 50 个来源。');
+  return input.map(item => {
     if (!item || typeof item !== 'object') throw new NoteError('请选择有效的笔记来源。');
     const value = item as NoteSourceInput;
     const project = projectName(value.project);
@@ -102,6 +101,14 @@ function resolveSources(input: unknown, catalog: Catalog, previous: NoteSource[]
       || (value.threadId !== undefined && !validId(value.threadId))
       || (value.page !== undefined && (!Number.isSafeInteger(value.page) || value.page <= 0)))
       throw new NoteError('请选择有效的项目、对话和页码。');
+    return {project, docId: value.docId, threadId: value.threadId, page: value.page};
+  });
+}
+
+function resolveSources(input: NoteSourceInput[], catalog: Catalog, previous: NoteSource[] = []): NoteSource[] {
+  const sources = new Map<string, NoteSource>();
+  for (const value of input) {
+    const {project} = value;
     const key = noteSourceKey(value);
     const old = previous.find(source => source.key === key);
     const thread = value.threadId ? catalog.threads.get(value.threadId) : undefined;
@@ -116,7 +123,7 @@ function resolveSources(input: unknown, catalog: Catalog, previous: NoteSource[]
       sources.set(key, {
         key, project: doc.course, docId: doc.id, documentName: doc.name, available: true,
         ...(thread ? {threadId: thread.id, discussionTitle: discussionLabel(thread)} : {}),
-        ...(value.page !== undefined || thread ? {page: value.page ?? thread!.page} : {}),
+        ...(value.page !== undefined ? {page: value.page} : {}),
       });
     } else if (catalog.projects.has(project)) {
       sources.set(key, {key, project, available: true});
@@ -125,6 +132,7 @@ function resolveSources(input: unknown, catalog: Catalog, previous: NoteSource[]
     } else {
       throw new NoteError('来源项目已不存在，或不属于当前账户。', 404);
     }
+    if (sources.size > 50) throw new NoteError('每条笔记最多关联 50 个来源。');
   }
   return [...sources.values()];
 }
@@ -176,7 +184,8 @@ async function readNotes(db: D1Database, owner: string, id?: string): Promise<St
   const byNote = new Map<string, NoteSource[]>();
   for (const row of sources.results) {
     const list = byNote.get(row.note_id) ?? [];
-    list.push(sourceView(sourceSnapshot(row), catalog));
+    const source = sourceView(sourceSnapshot(row), catalog);
+    if (!list.some(entry => entry.key === source.key)) list.push(source);
     byNote.set(row.note_id, list);
   }
   return rows.results.map(row => ({
@@ -196,6 +205,26 @@ function sourceWrites(db: D1Database, owner: string, id: string, token: string, 
       .bind(id, source.key, owner, source.project, source.docId ?? null, source.documentName ?? null,
         source.threadId ?? null, source.discussionTitle ?? null, source.page ?? null, id, owner, token)),
   ];
+}
+
+async function replayCreate(db: D1Database, owner: string, note: StudyNote, input: Record<string, unknown>, sources?: NoteSourceInput[]) {
+  const conflict = new NoteError('这个笔记标识已保存了其他内容，请使用新的保存标识。', 409, 'note_exists');
+  if ((input.title !== undefined && (typeof input.title !== 'string' || (input.title.trim() || '未命名笔记') !== note.title))
+    || (input.body !== undefined && input.body !== note.body)
+    || (input.number !== undefined && input.number !== note.number)) throw conflict;
+  if (sources) {
+    const requested = sourceKeys(sources), saved = JSON.stringify(sourceKeys(note.sources));
+    if (JSON.stringify(requested) !== saved) {
+      // Old Workers used an unpaged thread key even when they saved the thread's start page.
+      // A renamed project can likewise retain its previous key. Only a stored alias counts.
+      const {results} = await db.prepare('SELECT * FROM study_note_sources WHERE owner=? AND note_id=?')
+        .bind(owner, note.id).all<SourceRow>();
+      const aliases = new Map(results.map(row => [row.source_key, noteSourceKey(sourceSnapshot(row))]));
+      const keys = [...new Set(requested.map(key => aliases.get(key) ?? key))].sort();
+      if (JSON.stringify(keys) !== saved) throw conflict;
+    }
+  }
+  return reply({note});
 }
 
 export async function handleNotes(request: Request, path: string[], db: D1Database, owner: string): Promise<Response> {
@@ -222,24 +251,14 @@ export async function handleNotes(request: Request, path: string[], db: D1Databa
     if (request.method !== 'POST') return reply({error: '不支持此笔记操作。'}, 405);
     const input = await request.json() as Record<string, unknown> | null;
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw new NoteError('笔记格式无效。');
+    const suppliedSources = input.sources === undefined ? undefined : parseSources(input.sources);
     const noteId = id ?? (input.id === undefined ? crypto.randomUUID() : input.id);
     if (!id && !validRequestId(noteId)) throw new NoteError('笔记标识无效。');
     if (!id) {
       // Check before resolving sources: a saved source may have been deleted
       // between the original create and a retry of its lost response.
       const existing = (await readNotes(db, owner, noteId as string))[0];
-      if (existing) {
-        // A lost response may be replayed with the same id. Different content
-        // under that id is a different note, not a successful retry.
-        const sameTitle = input.title === undefined
-          || (typeof input.title === 'string' && (input.title.trim() || '未命名笔记') === existing.title);
-        const sameBody = input.body === undefined || input.body === existing.body;
-        const sameSources = input.sources === undefined || (Array.isArray(input.sources)
-          && JSON.stringify(input.sources.map(source => noteSourceKey(source as NoteSourceInput)).sort())
-            === JSON.stringify(existing.sources.map(source => source.key).sort()));
-        if (sameTitle && sameBody && sameSources) return reply({note: existing});
-        throw new NoteError('这个笔记标识已保存了其他内容，请使用新的保存标识。', 409, 'note_exists');
-      }
+      if (existing) return await replayCreate(db, owner, existing, input, suppliedSources);
     }
     const token = input.requestId === undefined ? crypto.randomUUID() : input.requestId;
     if (!validRequestId(token)) throw new NoteError('笔记保存标识无效，请重试。');
@@ -249,35 +268,42 @@ export async function handleNotes(request: Request, path: string[], db: D1Databa
       if (!id || !previous) throw new NoteError('请选择要追加的笔记。', 404);
       const addition = typeof input.text === 'string' ? appendNoteBody('', input.text) : '';
       if (!addition) throw new NoteError('请提供要追加的内容。');
+      const hash = 'v2:' + await sha256(JSON.stringify([addition, sourceKeys(suppliedSources ?? [])]));
+      const receipt = db.prepare(`SELECT text_hash FROM study_note_writes
+        WHERE owner=? AND note_id=? AND request_id=?`).bind(owner, previous.id, token);
+      async function alreadyAppended() {
+        const prior = await receipt.first<{text_hash: string}>();
+        if (!prior) return false;
+        // Pre-page ledgers recorded only the text. A replay must never touch today's sources.
+        if (prior.text_hash === hash || (!prior.text_hash.startsWith('v2:') && prior.text_hash === await sha256(addition))) return true;
+        throw new NoteError('请使用新的保存标识提交修改。', 409, 'note_changed');
+      }
+      if (await alreadyAppended()) return reply({note: (await readNotes(db, owner, previous.id))[0]});
       const oldSources = (await readNotes(db, owner, previous.id))[0].sources;
       const body = appendNoteBody(previous.body, addition);
       if (body.length > 250000) throw new NoteError('每条笔记最多 25 万字。');
-      const sources = resolveSources([...oldSources, ...(Array.isArray(input.sources) ? input.sources : [])],
+      const sources = resolveSources([...oldSources, ...(suppliedSources ?? [])],
         await sourceCatalog(db, owner), oldSources);
       const now = Date.now();
       const legacy = previous.id === legacyNoteId(owner);
-      const hash = await appendTextHash(addition);
+      const writeToken = crypto.randomUUID();
       // The ledger remembers every append request, not just the last token, so
       // a replay still converges after another window appended in between.
       const action = db.prepare(`UPDATE study_notes SET body=?,revision=revision+1,write_token=?,updated_at=?
         WHERE id=? AND owner=? AND revision=?${legacy
           ? ' AND NOT EXISTS(SELECT 1 FROM notebooks WHERE owner=? AND revision>?)' : ''}
           AND NOT EXISTS(SELECT 1 FROM study_note_writes WHERE owner=? AND note_id=? AND request_id=?)`)
-        .bind(body, token, now, previous.id, owner, previous.revision,
+        .bind(body, writeToken, now, previous.id, owner, previous.revision,
           ...(legacy ? [owner, previous.revision] : []), owner, previous.id, token);
       const ledger = db.prepare(`INSERT OR IGNORE INTO study_note_writes(owner,note_id,request_id,text_hash,created_at)
         SELECT ?,?,?,?,? WHERE changes()>0`).bind(owner, previous.id, token, hash, now);
-      const following = sourceWrites(db, owner, previous.id, token, sources);
+      const following = sourceWrites(db, owner, previous.id, writeToken, sources);
       if (legacy) following.push(db.prepare(`UPDATE notebooks SET body=?,revision=?
         WHERE owner=? AND EXISTS(SELECT 1 FROM study_notes WHERE id=? AND owner=? AND write_token=?)`)
-        .bind(body, previous.revision + 1, owner, previous.id, owner, token));
+        .bind(body, previous.revision + 1, owner, previous.id, owner, writeToken));
       const [saved] = await db.batch([action, ledger,
         learningCreditAward(db, owner, 'note_saved', previous.id, true, now), ...following]);
-      if (!changed(saved)) {
-        const prior = await db.prepare(`SELECT text_hash FROM study_note_writes
-          WHERE owner=? AND note_id=? AND request_id=?`).bind(owner, previous.id, token)
-          .first<{text_hash: string}>();
-        if (prior?.text_hash === hash) return reply({note: (await readNotes(db, owner, previous.id))[0]});
+      if (!changed(saved) && !await alreadyAppended()) {
         return reply({error: '笔记已在其他窗口更新。请先导出当前编辑，再读取已保存版本。', code: 'note_changed'}, 409);
       }
       return reply({note: (await readNotes(db, owner, previous.id))[0]});
@@ -288,39 +314,50 @@ export async function handleNotes(request: Request, path: string[], db: D1Databa
     if (typeof title !== 'string' || title.trim().length > 120) throw new NoteError('笔记标题最多 120 字。');
     if (input.number !== undefined && !validNumber(input.number)) throw new NoteError('笔记编号须为 1 到 999999999 的整数。');
     const oldSources = previous ? (await readNotes(db, owner, previous.id))[0].sources : [];
-    const sources = resolveSources(input.sources ?? oldSources, await sourceCatalog(db, owner), oldSources);
+    const sources = resolveSources(suppliedSources ?? oldSources, await sourceCatalog(db, owner), oldSources);
     if (previous && (!Number.isSafeInteger(input.revision) || Number(input.revision) < 1))
       throw new NoteError('请提供笔记的已保存版本。');
     const number = input.number as number | undefined ?? previous?.number ?? await allocateNumber(db, owner);
     const cleanTitle = title.trim() || '未命名笔记';
-    if (previous?.write_token === token) {
-      if (previous.body !== body || previous.title !== cleanTitle || previous.number !== number
-        || JSON.stringify(oldSources.map(sourceIdentity)) !== JSON.stringify(sources.map(sourceIdentity)))
+    const replayEdit = async () => {
+      const current = (await readNotes(db, owner, noteId as string))[0];
+      if (!current || current.body !== body || current.title !== cleanTitle || current.number !== number
+        || JSON.stringify(current.sources.map(sourceIdentity)) !== JSON.stringify(sources.map(sourceIdentity)))
         throw new NoteError('请使用新的保存标识提交修改。', 409);
-      return reply({note: (await readNotes(db, owner, previous.id))[0]});
-    }
+      return reply({note: current});
+    };
+    if (previous?.write_token === token) return await replayEdit();
     const now = Date.now();
     const legacy = noteId === legacyNoteId(owner);
     if (input.number !== undefined) await allocateNumber(db, owner, number);
+    // Only the batch that actually changed the note may replace its sources.
+    // Concurrent attempts with the same client requestId need distinct guards.
+    const writeToken = crypto.randomUUID();
     const action = previous
       ? db.prepare(`UPDATE study_notes SET number=?,title=?,body=?,revision=revision+1,write_token=?,updated_at=?
         WHERE id=? AND owner=? AND revision=?${legacy
           ? ' AND NOT EXISTS(SELECT 1 FROM notebooks WHERE owner=? AND revision>?)' : ''}`)
-        .bind(number, cleanTitle, body, token, now, noteId, owner, input.revision,
+        .bind(number, cleanTitle, body, writeToken, now, noteId, owner, input.revision,
           ...(legacy ? [owner, input.revision] : []))
       : db.prepare(`INSERT INTO study_notes(id,owner,number,title,body,revision,write_token,created_at,updated_at)
         VALUES(?,?,?,?,?,1,?,?,?) ON CONFLICT(id) DO NOTHING`)
-        .bind(noteId, owner, number, cleanTitle, body, token, now, now);
-    const following = sourceWrites(db, owner, noteId as string, token, sources);
+        .bind(noteId, owner, number, cleanTitle, body, writeToken, now, now);
+    const following = sourceWrites(db, owner, noteId as string, writeToken, sources);
     if (legacy) following.push(db.prepare(`UPDATE notebooks SET body=?,revision=?
       WHERE owner=? AND EXISTS(SELECT 1 FROM study_notes WHERE id=? AND owner=? AND write_token=?)`)
-      .bind(body, Number(input.revision) + 1, owner, noteId, owner, token));
+      .bind(body, Number(input.revision) + 1, owner, noteId, owner, writeToken));
+    if (previous) following.push(db.prepare('UPDATE study_notes SET write_token=? WHERE id=? AND owner=? AND write_token=?')
+      .bind(token, noteId, owner, writeToken));
     const saved = await persistWithCredit(db, action, owner, 'note_saved', noteId as string,
       !!body.trim() && body !== previous?.body, now, following);
     if (!changed(saved)) {
       if (!previous) {
         const existing = (await readNotes(db, owner, noteId as string))[0];
-        if (existing) return reply({note: existing});
+        if (existing) return await replayCreate(db, owner, existing, input, suppliedSources);
+      } else {
+        const latest = await db.prepare('SELECT write_token FROM study_notes WHERE owner=? AND id=?')
+          .bind(owner, previous.id).first<{write_token: string}>();
+        if (latest?.write_token === token) return await replayEdit();
       }
       return reply({error: '笔记已在其他窗口更新。请先导出当前编辑，再读取已保存版本。', code: 'note_changed'}, 409);
     }

@@ -59,3 +59,18 @@ test('each answer lists its own referenced pages instead of one discussion start
  assert.match(legacy,/P4/);
  assert.doesNotMatch(legacy,/P1/);
 });
+
+test('draft and sent answer quotes identify the discussion answer and keep an unlocatable quote readable',()=>{
+ const quote={kind:'answer',page:2,text:'引自讲解：等间隔采样。',answerIndex:3};
+ const legacy={kind:'answer',page:3,text:'引自讲解：旧引文。'};
+ const chips=render({items:[{...quote,attachmentId:'a'},{...legacy,attachmentId:'b'}]});
+ const sent=renderToStaticMarkup(React.createElement(AnswerSources,{sources:[
+   {...quote,docId:'doc-a'},{...legacy,docId:'doc-a'},
+ ],legacy:false,onLocate(){}}));
+ for(const html of [chips,sent]){
+   assert.match(html,/<small>回答 · 第 2 页<\/small><span>等间隔采样。<\/span>/);
+   assert.match(html,/<button[^>]*disabled=""[^>]*><small>回答<\/small><span>旧引文。<\/span>/);
+   assert.doesNotMatch(html,/定位第 [23] 页|引自讲解：/);
+ }
+ assert.match(chips,/aria-label="移除引用：旧引文。"/);
+});

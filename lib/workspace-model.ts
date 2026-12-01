@@ -3,14 +3,20 @@ import { type Locale } from './i18n.ts';
 import type {MemorySourceRef} from './learning-memory';
 import type { TutorProcessing } from './tutor-models';
 export type Selection = { page: number; text?: string; image?: string; rect?: number[] };
-/** Structured evidence for one answer round. Older messages may omit it. */
+/**
+ * Evidence for one answer round. An overview starts at its first evidence page.
+ * answerIndex is the zero-based position in the original thread.messages array.
+ */
 export type MessageSource = {
   docId: string;
   page: number;
   text?: string;
   rect?: number[];
-  kind?: 'selection' | 'page' | 'attachment' | 'answer';
-};
+} & (
+  | {kind?: 'selection' | 'page' | 'attachment'; answerIndex?: never; pages?: never}
+  | {kind: 'answer'; answerIndex?: number; pages?: never}
+  | {kind: 'overview'; pages: number[]; text?: never; rect?: never; answerIndex?: never}
+);
 export type Message = { page?:number; role: string; content: string; createdAt?: number; processing?: TutorProcessing; memorySources?:MemorySourceRef[]; sources?:MessageSource[] };
 export type Discussion = Selection & { id: string; docId: string; createdAt?: number; messages: Message[]; refs?: string[]; mastered?: string[] };
 export type StudyDoc = { id: string; name: string; kind: 'pdf' | 'pptx'; course: string; pinned?:number; visited?:number };

@@ -26,6 +26,72 @@ test('named page questions handle Chinese numerals, ranges and multiple referenc
  assert.throws(()=>requestedPages('第1到9页'));
 });
 
+test('question source plans follow the same page, overview and follow-up priorities as sending',async()=>{
+ const {planQuestionSources}=await import('../components/study-context.ts');
+ assert.deepEqual(planQuestionSources('结合第2页和本页梳理讲义大纲',7,1,true,true),{pages:[2],overview:false});
+ assert.deepEqual(planQuestionSources('梳理本页的大纲',7,1,true,false),{pages:[7],overview:false});
+ assert.deepEqual(planQuestionSources('梳理整份讲义的大纲',7,1,true,true),{pages:[],overview:true});
+ assert.deepEqual(planQuestionSources('列个大纲',7,1,false,false),{pages:[],overview:false});
+ assert.deepEqual(planQuestionSources('列个大纲',7,0,true,false),{pages:[],overview:true});
+ assert.deepEqual(planQuestionSources('考考我',7,0,false,false),{pages:[7],overview:false});
+ assert.deepEqual(planQuestionSources('为什么',7,1,false,false),{pages:[],overview:false});
+ assert.deepEqual(planQuestionSources('为什么',7,0,true,false),{pages:[],overview:false});
+ assert.deepEqual(planQuestionSources('为什么',7,0,true,true),{pages:[7],overview:false});
+});
+
+test('source plans flag unreachable or excess pages before the learner sends', async()=>{
+ const {planQuestionSources}=await import('../components/study-context.ts');
+ assert.match(planQuestionSources('page 4',1,1,true,false,3).error,/共 3 页/);
+ assert.match(planQuestionSources('page 2',1,12,true,false,3).error,/12 项/);
+ assert.deepEqual(planQuestionSources('outline this document',1,12,true,false,3),{pages:[],overview:true});
+ assert.deepEqual(planQuestionSources('page 2',1,11,true,false,3),{pages:[2],overview:false});
+});
+
+test('the English composer examples and current-page prompts work with a selection',async()=>{
+ const {planQuestionSources}=await import('../components/study-context.ts');
+ const plan=question=>planQuestionSources(question,7,1,true,false);
+ assert.deepEqual(plan('How are pages 3 and 5 related?'),{pages:[3,5],overview:false});
+ assert.deepEqual(plan('Outline this document.'),{pages:[],overview:true});
+ assert.deepEqual(plan('Outline the current page.'),{pages:[7],overview:false});
+ assert.deepEqual(plan('What does this page say?'),{pages:[7],overview:false});
+ assert.deepEqual(plan('梳理这一页'),{pages:[7],overview:false});
+ assert.deepEqual(plan('Outline this selection.'),{pages:[],overview:false});
+ assert.deepEqual(plan('Why are steps 3 and 5 related?'),{pages:[],overview:false});
+});
+
+test('page mentions keep their first-mentioned order and count distinct pages across languages',async()=>{
+ const {requestedPages}=await import('../components/study-context.ts');
+ assert.deepEqual(requestedPages('Compare page 5, 第三页, and PAGES 2 through 4.'),[5,3,2,4]);
+ assert.deepEqual(requestedPages('See page 2 to page 4, then pages 7, 8, and 9.'),[2,3,4,7,8,9]);
+ assert.deepEqual(requestedPages('第1到8页，also pages 3–5.'),[1,2,3,4,5,6,7,8]);
+ assert.deepEqual(requestedPages('第2至第4页'),[2,3,4]);
+ assert.deepEqual(requestedPages('Use page 3 to explain the answer.'),[3]);
+});
+
+test('ordinary numbers and mentions of a document do not expand a selected passage',async()=>{
+ const {planQuestionSources}=await import('../components/study-context.ts');
+ const plan=question=>planQuestionSources(question,7,1,true,false);
+ assert.deepEqual(plan('步骤2和第5页有什么关系？'),{pages:[5],overview:false});
+ assert.deepEqual(plan('Compare step 2 and 第三页.'),{pages:[3],overview:false});
+ assert.deepEqual(plan('Explain the whole formula in this document.'),{pages:[],overview:false});
+ assert.deepEqual(plan('Outline this selection from the document.'),{pages:[],overview:false});
+});
+
+test('invalid page ranges return a plan error without any partial or fallback pages',async()=>{
+ const {planQuestionSources,requestedPages}=await import('../components/study-context.ts');
+ for(const question of [
+   '第4到2页', '第4到第2页', '第1到9页', '第-1页', 'pages 7 to 4', 'pages 1 through 9', 'pages 1.5–2',
+   '第3至页', 'pages 4-', 'pages 4 to page',
+   'page 0', 'pages 3-5-7', 'page 9007199254740992', '第1到8页，再看 page 9',
+ ]){
+   const plan=planQuestionSources(question,4,0,false,true);
+   assert.deepEqual(plan.pages,[],question);
+   assert.equal(plan.overview,false,question);
+   assert.ok(plan.error,question);
+   assert.throws(()=>requestedPages(question),{message:plan.error});
+ }
+});
+
 test('short follow-ups keep the discussion topic instead of renaming it to 1/q',()=>{
  const at=(hour)=>Date.UTC(2026,10,25,hour);
  const thread={id:'t',docId:'d',page:1,messages:[
@@ -54,4 +120,35 @@ test('overview uses page-labelled excerpts and samples pages without text for vi
  const reader={count:4,async read(page,image=true){return {page,text:page===2?'':`内容${page}`,image:image?'image':undefined}}};
  const result=await documentOverview(reader);
  assert.match(result.text,/第 4 页：内容4/);assert.deepEqual(result.images.map(s=>s.page),[2]);
+});
+
+test('overview evidence lists the pages whose excerpts are sent, up to the shared preview limit', async () => {
+ const {documentOverview} = await import('../components/study-context.ts');
+ const {MAX_OVERVIEW_PAGES} = await import('../lib/workspace-sources.ts');
+ const read = async page => ({page, text: `excerpt ${page}`});
+ const short = await documentOverview({count: 3, read});
+ assert.deepEqual(short.evidencePages, [1, 2, 3]);
+ const long = await documentOverview({count: 239, read});
+ const oddPages = Array.from({length: 120}, (_, index) => index * 2 + 1);
+ assert.deepEqual(long.evidencePages, oddPages);
+ assert.deepEqual([...long.text.matchAll(/第 (\d+) 页：excerpt/g)].map(match => Number(match[1])), oddPages);
+ assert.equal(MAX_OVERVIEW_PAGES, 120);
+});
+
+test('a mixed overview credits only text and representative scan images actually attached', async () => {
+ const {documentOverview} = await import('../components/study-context.ts');
+ const result = await documentOverview({
+   count: 10,
+   async read(page, includeImage = true) {
+     const text = page === 3 || page === 9 ? `excerpt ${page}` : ' ';
+     return {page, text, image: includeImage && page !== 1 ? `scan-${page}` : undefined};
+   },
+ });
+ assert.deepEqual(result.images.map(item => item.page), [2, 5, 6, 8, 10]);
+ assert.deepEqual(result.evidencePages, [2, 3, 5, 6, 8, 9, 10]);
+ assert.match(result.text, /附代表页：2、5、6、8、10/);
+ const empty = await documentOverview({count: 3, read: async page => ({page})});
+ assert.deepEqual(empty.images, []);
+ assert.deepEqual(empty.evidencePages, []);
+ assert.doesNotMatch(empty.text, /附代表页/);
 });

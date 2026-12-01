@@ -3,7 +3,7 @@
 import { useLocale } from './LocaleProvider';
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { ArrowRight, BookOpen, ChevronRight, FileText, FolderOpen, History, MessageSquareText, MoreHorizontal, NotebookPen, PencilLine, Plus, Quote, RotateCcw, Search, X } from 'lucide-react';
-import { discussionTitle, type Discussion, type StudyDoc } from '../lib/workspace-model';
+import type { Discussion, StudyDoc } from '../lib/workspace-model';
 import type { StudyNote } from '../lib/notebook-model';
 import { noteExcerpt, noteNumber } from '../lib/notebook-model';
 import { buildReview } from '../lib/review-model';
@@ -13,6 +13,8 @@ import './study-home.css';
 import { readProgress, subscribeReadingProgress } from './reading-progress';
 import PaperLeaves from './PaperLeaves';
 import { translate, type Locale } from '../lib/i18n';
+import { useIsMobile } from '../hooks/use-mobile';
+import MarkdownAnswer from './MarkdownAnswer';
 
 export type StudyHomeProps = {
   docs: StudyDoc[];
@@ -22,8 +24,9 @@ export type StudyHomeProps = {
   threads?: Discussion[];
   notes?: StudyNote[];
   onOpenDoc: (doc: StudyDoc, page?: number, threadId?: string) => void;
+  onViewSource?: (doc: StudyDoc, page: number, threadId?: string) => void;
   onOpenNote?: (noteId:string) => void;
-  onPractice?: (doc:StudyDoc, threadId:string) => void;
+  onPractice?: (doc:StudyDoc, threadId:string, round?:{page:number;question:string}) => void;
   loadMemory?: (project:string) => Promise<ProjectMemoryView>;
   onMoveDoc: (doc: StudyDoc) => void;
   onPinDoc: (doc: StudyDoc) => void;
@@ -54,12 +57,40 @@ const resultIcons = {
   answer: BookOpen, excerpt: Quote, note: NotebookPen,
 } as const;
 
-export default function StudyHome({ docs, savedProjects = [], onCreateProject, onManageProject, onMoveDoc, onPinDoc, onRemoveDoc, active, backgroundPaused, threads = [], notes = [], onOpenDoc, onOpenNote, onPractice, loadMemory, onImport, onSample, onOpenMemory, onOpenNotebook, loading = false, error }: StudyHomeProps) {
+function RecallAnswer({answer, sourcePages, onViewPage}: {answer:string; sourcePages:number[]; onViewPage:(page:number)=>void}) {
+  const {t} = useLocale();
+  const [revealed, setRevealed] = useState(false);
+  const answerId = useId();
+  const pageButtons = revealed && sourcePages.map(page =>
+    <button type="button" key={page} onClick={()=>onViewPage(page)}>{t("第 {0} 页", {0:page})}</button>
+  );
+  return <div className="sh-recall">
+    <button type="button" className="sh-reveal" aria-expanded={revealed} aria-controls={answerId}
+      onClick={() => setRevealed(value => !value)}>
+      <ChevronRight size={15} aria-hidden="true"/>{revealed ? t("收起讲解") : t("回想后查看讲解")}
+    </button>
+    <div id={answerId} className="sh-explanation" hidden={!revealed}>
+      {revealed && <>
+        <MarkdownAnswer content={answer}/>
+        {sourcePages.length > 6 ? <details className="sh-recall-sources">
+          <summary>{t("本轮引用（{count} 页）", {count:sourcePages.length})}</summary>
+          <div className="sh-review-actions">{pageButtons}</div>
+        </details> : sourcePages.length > 0 && <div className="sh-review-actions">
+          <span className="sh-review-meta">{t("本轮引用")}</span>{pageButtons}
+        </div>}
+      </>}
+    </div>
+  </div>;
+}
+
+export default function StudyHome({ docs, savedProjects = [], onCreateProject, onManageProject, onMoveDoc, onPinDoc, onRemoveDoc, active, backgroundPaused, threads = [], notes = [], onOpenDoc, onViewSource = onOpenDoc, onOpenNote, onPractice, loadMemory, onImport, onSample, onOpenMemory, onOpenNotebook, loading = false, error }: StudyHomeProps) {
   const { t, locale } = useLocale();
   const [query, setQuery] = useState('');
   const [project, setProject] = useState<string | null>(null);
   const [surface, setSurface] = useState<'library' | 'review'>('library');
   const [mobileProjects, setMobileProjects] = useState(false);
+  const isMobile = useIsMobile();
+  const projectDialog = useRef<HTMLDialogElement>(null);
   const projectTrigger=useRef<HTMLButtonElement>(null);
   const projectClose=useRef<HTMLButtonElement>(null);
   const [sort, setSort] = useState<'recent' | 'name'>('recent');
@@ -88,6 +119,7 @@ export default function StudyHome({ docs, savedProjects = [], onCreateProject, o
       setProject(created);
       setQuery('');
       createDialog.current?.close();
+      closeProjects();
     }catch(error){
       setCreateError(error instanceof Error?error.message:'创建项目失败，请重试。');
     }finally{
@@ -120,6 +152,7 @@ export default function StudyHome({ docs, savedProjects = [], onCreateProject, o
       setProject(previous=>previous===manage.project?(target||null):previous);
       setQuery('');
       manageDialog.current?.close();
+      closeProjects();
     }catch(error){
       setCreateError(error instanceof Error?error.message:'项目更新失败，请重试。');
     }finally{
@@ -138,9 +171,8 @@ export default function StudyHome({ docs, savedProjects = [], onCreateProject, o
     const separator=entry.lastIndexOf(':');
     return [entry.slice(0,separator),Number(entry.slice(separator+1))] as const;
   }));
-  const recent=ordered.find(doc=>checkpoints.has(doc.id));
-  const recentPage=recent?checkpoints.get(recent.id):null;
   const visible = ordered.filter(doc=>activeProject===null||doc.course===activeProject);
+  const recent = visible.find(doc=>checkpoints.has(doc.id));
   const searchScope=searchAll?null:activeProject;
   const searchGroups = useMemo(() => search
     ? searchStudy({docs: ordered, threads, notes, query, project: searchScope ?? '', locale})
@@ -150,18 +182,20 @@ export default function StudyHome({ docs, savedProjects = [], onCreateProject, o
     ? [...visible].sort((a, b) => a.name.localeCompare(b.name, locale, { numeric: true, sensitivity: 'base' }) || a.id.localeCompare(b.id))
     : [...visible].sort((a,b)=>Number(b.pinned??false)-Number(a.pinned??false));
 
-  const review = useMemo(()=>buildReview({docs: ordered, threads, notes}), [ordered, threads, notes]);
+  const review = useMemo(()=>buildReview({docs:ordered, threads, notes, project:activeProject}), [ordered, threads, notes, activeProject]);
   const [memoryTick,setMemoryTick]=useState(0);
-  const [memory,setMemory]=useState<{course:string; loading:boolean; view?:ProjectMemoryView; error?:string}|null>(null);
+  const [memoryResult,setMemoryResult]=useState<{course:string; request:number; view?:ProjectMemoryView; error?:string}|null>(null);
+  const memoryProject = surface==='review' && loadMemory && activeProject ? activeProject : null;
+  const memory = memoryResult?.course===memoryProject && memoryResult?.request===memoryTick ? memoryResult : null;
+  const memoryLoading = !!memoryProject && !memory;
   useEffect(()=>{
-    if(surface!=='review'||!activeProject||!loadMemory){setMemory(null);return;}
+    if(!memoryProject || !loadMemory) return;
     let current=true;
-    setMemory({course:activeProject,loading:true});
-    loadMemory(activeProject)
-      .then(view=>{if(current)setMemory({course:activeProject,loading:false,view});})
-      .catch(reason=>{if(current)setMemory({course:activeProject,loading:false,error:reason instanceof Error?reason.message:'主题暂时无法读取。'});});
+    loadMemory(memoryProject)
+      .then(view=>{if(current)setMemoryResult({course:memoryProject,request:memoryTick,view});})
+      .catch(reason=>{if(current)setMemoryResult({course:memoryProject,request:memoryTick,error:reason instanceof Error?reason.message:'主题暂时无法读取。'});});
     return()=>{current=false;};
-  },[surface,activeProject,loadMemory,memoryTick]);
+  },[memoryProject,loadMemory,memoryTick]);
 
   function openSearchResult(doc:StudyDoc,page?:number,threadId?:string){
     returningToSearch.current=true;
@@ -187,8 +221,18 @@ export default function StudyHome({ docs, savedProjects = [], onCreateProject, o
     if(onOpenNote){onOpenNote(note.id);return;}
     const doc=ordered.find(item=>item.id===docId);
     if(doc)onOpenDoc(doc,page,threadId);
+    else onOpenNotebook?.(activeProject??undefined);
   }
-  function closeProjects(){setMobileProjects(false);projectTrigger.current?.focus();}
+  function openProjects(){
+    if (!projectDialog.current || projectDialog.current.open) return;
+    projectDialog.current.showModal();
+    projectClose.current?.focus();
+    setMobileProjects(true);
+  }
+  function closeProjects(){projectDialog.current?.close();}
+  useEffect(()=>{
+    if(!active || !isMobile) projectDialog.current?.close();
+  },[active,isMobile]);
 
   useEffect(()=>{
     if(!active)return;
@@ -207,30 +251,36 @@ export default function StudyHome({ docs, savedProjects = [], onCreateProject, o
     return ()=>window.removeEventListener('keydown',shortcut);
   },[active]);
 
-  const reviewDocs = activeProject ? review.documents.filter(item=>item.doc.course===activeProject) : review.documents;
-  const reviewNotes = activeProject ? review.notes.filter(item=>item.project===activeProject) : review.notes;
-  const reviewCards = memory?.course===activeProject ? memory.view?.cards ?? [] : [];
+  const {documents:reviewDocs, notes:reviewNotes} = review;
+  const reviewCards = memory?.view?.cards ?? [];
   const reviewEmpty = !reviewDocs.length && !reviewNotes.length && !reviewCards.length;
 
   function reviewSurface(){
-    if(reviewEmpty && !memory?.loading && !memory?.error) return <div className="sh-review-empty">
-      <span className="sh-empty-icon"><RotateCcw size={32} strokeWidth={1.3}/></span>
+    if(reviewEmpty && !memoryLoading && !memory?.error) return <div className="sh-review-empty">
       <h2>{t("还没有可复习的内容")}</h2>
-      <p>{t("在资料里提出一个问题，或把选区存入笔记。这里会按真实页码和主题整理复习入口，不生成虚构章节。")}</p>
-      <button type="button" onClick={()=>onImport(activeProject??undefined)}>{t("导入资料")}</button>
+      <p>{t("在讲义里提问，或把选区存入笔记。")}</p>
+      <button type="button" onClick={()=>setSurface('library')}>{t("项目资料")}</button>
+      {activeProject && onOpenMemory && <button type="button" onClick={()=>onOpenMemory(activeProject)}>{t("复习主题")}</button>}
     </div>;
     return <div className="sh-review">
       {reviewDocs.length>0&&<section className="sh-review-docs" aria-labelledby="sh-review-docs-title">
-        <div className="sh-document-toolbar"><h2 id="sh-review-docs-title">{t("按资料和页码")}</h2><span className="sh-review-meta">{t("来自真实提问")}</span></div>
+        <div className="sh-document-toolbar"><h2 id="sh-review-docs-title">{t("按资料和页码")}</h2></div>
         {reviewDocs.map(({doc,entries})=><article className="sh-review-doc" key={doc.id}>
-          <header><button type="button" onClick={()=>onOpenDoc(doc)}><FileText size={16} aria-hidden="true"/><strong>{title(doc)}</strong><small>{doc.course}</small></button></header>
-          <ul>{entries.map(entry=><li className="sh-review-entry" key={entry.key} data-answered={entry.answered}>
-            <button type="button" className="sh-review-page" onClick={()=>onOpenDoc(doc,entry.page,entry.threadId)}>{t("第 {0} 页", { 0: entry.page })}</button>
-            <div className="sh-review-copy"><strong>{entry.title}</strong>
-              <span>{entry.answered?t("已讲解"):t("还没有回答")}{entry.noteIds.length?t(" · {0} 条笔记", { 0: entry.noteIds.length }):''}</span></div>
-            <div className="sh-review-actions">
-              {entry.answered&&onPractice&&<button type="button" onClick={()=>onPractice(doc,entry.threadId)}><PencilLine size={14} aria-hidden="true"/>{t("自测")}</button>}
-              <button type="button" onClick={()=>onOpenDoc(doc,entry.page,entry.threadId)}>{t("回到原文")}<ChevronRight size={14} aria-hidden="true"/></button>
+          <header><button type="button" onClick={()=>onViewSource(doc,entries[0].page)}><FileText size={16} aria-hidden="true"/><strong>{title(doc)}</strong><small>{doc.course}</small></button></header>
+          <ul>{entries.map(entry=><li className="sh-review-entry" key={entry.key}>
+            <button type="button" className="sh-review-page" onClick={()=>onViewSource(doc,entry.page,entry.threadId)}>
+              {entry.threadStart ? t("讨论起点 · 第 {0} 页", {0:entry.page}) : t("第 {0} 页", {0:entry.page})}
+            </button>
+            <div className="sh-round">
+              <h3>{entry.question}</h3>
+              {entry.answer ? <RecallAnswer answer={entry.answer} sourcePages={entry.sourcePages}
+                onViewPage={page=>onViewSource(doc,page,entry.threadId)}/>
+                : <span className="sh-review-meta">{t("还没有回答")}</span>}
+              <div className="sh-review-actions">
+                <button type="button" onClick={()=>onViewSource(doc,entry.page,entry.threadId)}><BookOpen size={14} aria-hidden="true"/>{t("回到原文")}</button>
+                <button type="button" onClick={()=>onOpenDoc(doc,entry.page,entry.threadId)}><MessageSquareText size={14} aria-hidden="true"/>{t("查看讨论")}</button>
+                {entry.answer && onPractice && <button type="button" onClick={()=>onPractice(doc,entry.threadId,{page:entry.page,question:entry.question})}><PencilLine size={14} aria-hidden="true"/>{t("自测")}</button>}
+              </div>
             </div>
             {entry.noteIds.length>0&&<div className="sh-review-note-links">{entry.noteIds.map(id=>{
               const note=notes.find(item=>item.id===id);
@@ -242,7 +292,7 @@ export default function StudyHome({ docs, savedProjects = [], onCreateProject, o
       {activeProject&&loadMemory&&<section className="sh-review-topics" aria-labelledby="sh-review-topics-title">
         <div className="sh-document-toolbar"><h2 id="sh-review-topics-title">{t("知识主题")}</h2>
           {onOpenMemory&&<button type="button" className="sh-memory-link" onClick={()=>onOpenMemory(activeProject)}>{t("在项目记忆中查看")}</button>}</div>
-        {memory?.loading?<p className="sh-review-hint" role="status">{t("正在读取项目主题…")}</p>
+        {memoryLoading?<p className="sh-review-hint" role="status">{t("正在读取项目主题…")}</p>
           :memory?.error?<div className="sh-review-error" role="alert"><span>{t(memory.error)}</span><button type="button" onClick={()=>setMemoryTick(value=>value+1)}>{t("重新读取")}</button></div>
           :reviewCards.length>0?<ul className="sh-topic-list">{reviewCards.map(card=>{
             const evidence=card.evidence.find(source=>source.kind==='gap')??card.evidence[0];
@@ -254,7 +304,7 @@ export default function StudyHome({ docs, savedProjects = [], onCreateProject, o
               {evidence&&<small>{evidence.file} · {evidencePageLabel(evidence, locale)}</small>}
               <div className="sh-review-actions">
                 {doc&&evidence&&onPractice&&card.stage!=='mastered'&&<button type="button" onClick={()=>onPractice(doc,evidence.threadId)}><PencilLine size={14} aria-hidden="true"/>{t("自测")}</button>}
-                {doc&&evidence&&<button type="button" onClick={()=>onOpenDoc(doc,evidence.page,evidence.threadId)}>{t("回到来源")}</button>}
+                {doc&&evidence&&<button type="button" onClick={()=>onViewSource(doc,evidence.page,evidence.threadId)}>{t("回到来源")}</button>}
               </div>
             </li>;
           })}</ul>
@@ -262,33 +312,33 @@ export default function StudyHome({ docs, savedProjects = [], onCreateProject, o
       </section>}
       {reviewNotes.length>0&&<section className="sh-review-notebook" aria-labelledby="sh-review-notebook-title">
         <div className="sh-document-toolbar"><h2 id="sh-review-notebook-title">{t("笔记")}</h2><span className="sh-review-meta">{t("{0} 条已保存", { 0: reviewNotes.length })}</span></div>
-        <ul className="sh-note-review">{reviewNotes.map(item=><li key={item.note.id}>
-          <button type="button" onClick={()=>openReviewNote(item.note,item.docId,item.page,item.threadId)}>
-            <span className="sh-review-number">{noteNumber(item.note.number)}</span>
-            <span className="sh-review-copy"><strong>{item.note.title||t("未命名笔记")}</strong><span>{noteExcerpt(item.note.body)||t("还没有正文")}</span></span>
-            <small>{[item.project,item.page?t('第 {page} 页', { page: item.page }):''].filter(Boolean).join(' · ')||t("独立笔记")}</small>
-          </button>
-        </li>)}</ul>
+        <ul className="sh-note-review">{reviewNotes.map(item=>{
+          const sourceDoc = ordered.find(doc=>doc.id===item.docId);
+          const page = item.page;
+          return <li key={item.note.id}>
+            <button type="button" className="sh-note-content" onClick={()=>openReviewNote(item.note,item.docId,page,item.threadId)}>
+              <span className="sh-review-number">{noteNumber(item.note.number)}</span>
+              <span className="sh-review-copy"><strong>{item.note.title||t("未命名笔记")}</strong><span>{noteExcerpt(item.note.body)||t("还没有正文")}</span></span>
+              <small>{[item.project,!sourceDoc && page ? t("第 {0} 页",{0:page}) : ''].filter(Boolean).join(' · ') || t("独立笔记")}</small>
+            </button>
+            {sourceDoc && page && <button type="button" className="sh-review-page" title={t("回到原文")}
+              onClick={()=>onViewSource(sourceDoc,page,item.threadId)}>{t("第 {0} 页", {0:page})}</button>}
+          </li>;
+        })}</ul>
       </section>}
     </div>;
   }
 
-  return <section className="study-home" aria-label={t("学习项目首页")} aria-busy={loading}>
-    <PaperLeaves active={active&&activeProject===null} paused={backgroundPaused||searching}/>
-    {mobileProjects&&<button type="button" className="sh-project-backdrop" tabIndex={-1} aria-label={t("关闭项目目录")} onClick={closeProjects}/>}
-    <aside id="home-projects" className={`sh-sidebar${mobileProjects?' is-open':''}`} aria-label={t("项目导航")} onKeyDown={event=>{if(event.key==='Escape'&&mobileProjects)closeProjects();}}>
-      <div className="sh-space"><span className="sh-space-icon"><BookOpen size={20} /></span><div><strong>{t("我的学习空间")}</strong></div></div>
-      <div className="sh-project-drawer-heading"><strong>{t("我的项目")}</strong><button ref={projectClose} type="button" aria-label={t("关闭项目目录")} onClick={closeProjects}><X size={18}/></button></div>
-      <button type="button" className="sh-nav-item" aria-current={activeProject === null && surface==='library' ? 'page' : undefined} onClick={() => {setProject(null);setSurface('library');setMobileProjects(false)}}><FolderOpen size={18} /><span>{t("全部项目")}</span><small>{projects.length}</small></button>
-      <button type="button" className="sh-nav-item" aria-current={surface==='review'?'page':undefined} onClick={()=>{setSurface('review');setMobileProjects(false);}}><RotateCcw size={17}/><span>{t("复习")}</span><small>{review.total}</small></button>
-      {onOpenNotebook&&<button type="button" className="sh-nav-item" onClick={()=>{setMobileProjects(false);onOpenNotebook();}}><NotebookPen size={17}/><span>{t("笔记本")}</span></button>}
+  const projectNavigation = <>
+      <button type="button" className="sh-nav-item" aria-current={activeProject === null ? 'page' : undefined} onClick={() => {setProject(null);closeProjects();}}><FolderOpen size={18} /><span>{t("全部项目")}</span><small>{projects.length}</small></button>
+      {onOpenNotebook&&<button type="button" className="sh-nav-item" onClick={()=>{closeProjects();onOpenNotebook();}}><NotebookPen size={17}/><span>{t("笔记本")}</span></button>}
       <div className="sh-project-heading">
         <span>{t("我的项目")}</span>
         <button type="button" className="sh-create" onClick={()=>{setName('');setCreateError('');createDialog.current?.showModal();}}><Plus size={15} aria-hidden="true"/>{t("新建项目")}</button>
       </div>
       <nav aria-label={t("选择学习项目")}>
         {projects.map((name,index)=><div className="sh-project-row" key={name}>
-          <button type="button" className="sh-nav-item" aria-current={activeProject===name?'page':undefined} onClick={()=>{setProject(name);setMobileProjects(false)}}>
+          <button type="button" className="sh-nav-item" aria-current={activeProject===name?'page':undefined} onClick={()=>{setProject(name);closeProjects();}}>
             <span className="sh-project-dot" data-tone={index%4}/><span>{name||t("未分类项目")}</span><small>{docs.filter(doc=>doc.course===name).length}</small>
           </button>
           {name&&<details className="sh-project-menu" name="study-project-actions">
@@ -300,7 +350,38 @@ export default function StudyHome({ docs, savedProjects = [], onCreateProject, o
           </details>}
         </div>)}
       </nav>
-    </aside>
+  </>;
+
+  const intake = <section className={`sh-intake ${visible.length ? 'is-compact' : 'is-empty'}`} aria-label={t("添加课程资料")}>
+    <div className="sh-import">
+      {!visible.length && <h2>{activeProject === null ? t("添加课程资料") : t("这个项目还没有资料")}</h2>}
+      <button type="button" className="sh-primary" onClick={()=>onImport(activeProject??undefined)}><Plus size={17} aria-hidden="true"/>{t("导入资料")}</button>
+      {!visible.length && <small>{t("支持 .pdf、.pptx · 最多 20 MiB")}</small>}
+    </div>
+    {onSample && <button type="button" className="sh-example" onClick={onSample}>
+      {/* eslint-disable-next-line @next/next/no-img-element -- This 25 KB WebP is the pre-sized preview of the actual lecture. */}
+      <img src="/lesson-cover.webp" width={756} height={519} alt="" loading={visible.length?'lazy':'eager'}/>
+      <span className="sh-example-caption"><strong>{t("采样与混叠")}</strong><span>{t("打开示例讲义")}<ArrowRight size={14} aria-hidden="true"/></span></span>
+    </button>}
+  </section>;
+
+  return <section className="study-home" aria-label={t("学习项目首页")} aria-busy={loading}>
+    <PaperLeaves active={active&&activeProject===null&&surface==='library'} paused={backgroundPaused||searching||mobileProjects}/>
+    {!isMobile && <aside className="sh-sidebar" aria-label={t("项目导航")}>
+      <div className="sh-space"><span className="sh-space-icon"><BookOpen size={20}/></span><strong>{t("我的学习空间")}</strong></div>
+      {projectNavigation}
+    </aside>}
+    <dialog id="home-projects" ref={projectDialog} className="sh-project-dialog" aria-label={t("项目导航")}
+      onClose={()=>{
+        setMobileProjects(false);
+        if(active && isMobile && !document.querySelector('dialog[open]')) projectTrigger.current?.focus();
+      }}
+      onClick={event=>{if(event.target===event.currentTarget)closeProjects();}}>
+      <div className="sh-drawer-content">
+        <div className="sh-project-drawer-heading"><strong>{t("选择学习项目")}</strong><button ref={projectClose} type="button" aria-label={t("关闭项目目录")} onClick={closeProjects}><X size={18}/></button></div>
+        {isMobile && projectNavigation}
+      </div>
+    </dialog>
     <dialog className="sh-create-dialog" ref={createDialog} aria-labelledby={nameId+'-heading'} onCancel={event=>{if(creating)event.preventDefault();}}>
       <form onSubmit={create}>
         <h2 id={nameId+'-heading'}>{t("新建项目")}</h2>
@@ -342,18 +423,36 @@ export default function StudyHome({ docs, savedProjects = [], onCreateProject, o
       </form>}
     </dialog>
     <div className="sh-main">
-      <header className="sh-header"><h1>{activeProject ?? (surface==='review'?t("复习"):t("学习首页"))}</h1><div className="sh-header-actions">
-        <button ref={projectTrigger} type="button" className="sh-project-switch" aria-controls="home-projects" aria-expanded={mobileProjects} onClick={()=>{setMobileProjects(true);requestAnimationFrame(()=>projectClose.current?.focus());}}><FolderOpen size={16}/>{activeProject??t("全部项目")}</button>
+      <header className="sh-header"><h1>{activeProject === null ? t("学习首页") : activeProject || t("未分类项目")}</h1><div className="sh-header-actions">
+        <button ref={projectTrigger} type="button" className="sh-project-switch" aria-label={t("选择学习项目")} aria-controls="home-projects" aria-haspopup="dialog" aria-expanded={mobileProjects} onClick={openProjects}><FolderOpen size={16}/>{t("项目")}</button>
         <button ref={searchButton} type="button" className="sh-search-trigger" aria-label={t("搜索资料库")} aria-haspopup="dialog" onClick={()=>{setSearchAll(false);searchDialog.current?.showModal();searchInput.current?.focus();setSearching(true);}}><Search size={17}/><span>{t("搜索")}</span><kbd className="sh-search-shortcut" aria-hidden="true">⌘K</kbd></button>
-        <button type="button" className="sh-primary" onClick={()=>onImport(activeProject??undefined)}><Plus size={17}/>{t("导入资料")}</button>
       </div></header>
+      <div className="sh-viewbar">
+        <div className="sh-views" role="group" aria-label={t("资料与复习")}>
+          <button type="button" aria-pressed={surface==='library'} onClick={()=>setSurface('library')}><FileText size={16} aria-hidden="true"/>{t("资料")}</button>
+          <button type="button" aria-pressed={surface==='review'} onClick={()=>setSurface('review')}><RotateCcw size={16} aria-hidden="true"/>{t("复习")}</button>
+        </div>
+        {activeProject!==null && onOpenNotebook && <button type="button" className="sh-related" onClick={()=>onOpenNotebook(activeProject)}><NotebookPen size={15} aria-hidden="true"/>{t("项目笔记")}</button>}
+      </div>
       {error && <div className="sh-error" role="alert"><strong>{t("资料暂时未能完整载入")}</strong><span>{t(error)}</span><span>{t("请刷新页面后重试。")}</span></div>}
-      {loading ? <div className="sh-loading" role="status"><BookOpen size={26} /><p>{t("正在载入你的学习项目…")}</p></div> : !projects.length ? !error && <div className="sh-empty">
-        <span className="sh-empty-icon"><BookOpen size={36} strokeWidth={1.3} /></span><h2>{t("还没有学习资料")}</h2><p>{t("从右上角导入 PDF 或 PPTX，按课程建立项目。")}</p><small>{t("单份不超过 20 MiB")}</small>{onSample && <button type="button" className="sh-sample" onClick={onSample}>{t("打开示例讲义")}<ArrowRight size={16} /></button>}
-      </div> : surface==='review' ? reviewSurface() : <>
-        {recent && activeProject === null && !search && <section className="sh-resume" aria-labelledby="sh-resume-title"><div className="sh-resume-body"><span className="sh-resume-label"><History size={15} />{t("继续学习")}</span><p className="sh-resume-course">{recent.course}</p><h2 id="sh-resume-title">{title(recent)}</h2><p><span className="sh-resume-date">{t("上次读到第 {0} 页", { 0: recentPage })}</span></p><button type="button" onClick={() => onOpenDoc(recent)} className="sh-resume-button">{t("继续阅读")}<ArrowRight size={17} /></button></div><div className="sh-page-motif-wrap" aria-hidden="true"><div className="sh-page-motif"><FileText size={42} strokeWidth={1} /><span>{recent.kind.toUpperCase()}</span></div></div></section>}
+      {loading ? <div className="sh-loading" role="status"><BookOpen size={26} /><p>{t("正在载入你的学习项目…")}</p></div>
+        : surface==='review' ? (!error || !reviewEmpty) && reviewSurface()
+        : !visible.length ? !error && intake : <>
+        {recent && <section className="sh-resume" aria-labelledby="sh-resume-title">
+          <div className="sh-resume-body">
+            <div className="sh-resume-label"><History size={15} aria-hidden="true"/>{t("继续学习")}</div>
+            <h2 id="sh-resume-title">{title(recent)}</h2>
+            <p className="sh-resume-date">{[activeProject===null && recent.course, t("上次读到第 {0} 页", {0:checkpoints.get(recent.id)})].filter(Boolean).join(' · ')}</p>
+          </div>
+          <button type="button" className="sh-resume-button" onClick={()=>onOpenDoc(recent)}>{t("继续阅读")}<ArrowRight size={16} aria-hidden="true"/></button>
+        </section>}
         <section className="sh-documents" aria-label={activeProject === null ? t("最近资料") : t("项目资料")}>
-          <div className="sh-document-toolbar"><h2>{activeProject === null ? t("最近资料") : t("项目资料")}</h2>{activeProject!==null&&<>{onOpenNotebook&&<button type="button" className="sh-memory-link" onClick={()=>onOpenNotebook(activeProject)}>{t("项目笔记")}</button>}<button type="button" className="sh-memory-link" onClick={()=>onOpenMemory?.(activeProject)}>{t("复习主题")}</button><select className="sh-sort" aria-label={t("文件排序方式")} value={sort} onChange={event=>setSort(event.target.value==='name'?'name':'recent')}><option value="recent">{t("最近活动")}</option><option value="name">{t("文件名称")}</option></select></>}</div>
+          <div className="sh-materials-head">
+            <div className="sh-document-toolbar"><h2>{activeProject === null ? t("最近资料") : t("项目资料")}</h2>
+              {activeProject!==null && <select className="sh-sort" aria-label={t("文件排序方式")} value={sort} onChange={event=>setSort(event.target.value==='name'?'name':'recent')}><option value="recent">{t("最近活动")}</option><option value="name">{t("文件名称")}</option></select>}
+            </div>
+            {intake}
+          </div>
           {(activeProject === null ? recentDocs : sortedVisible).map(doc => <div className="sh-material-row" key={doc.id}>
             <button type="button" className="sh-document" title={doc.name} onClick={()=>onOpenDoc(doc)}>
               <span className="sh-file"><FileText size={20}/><small>{doc.kind.toUpperCase()}</small></span>
@@ -370,7 +469,6 @@ export default function StudyHome({ docs, savedProjects = [], onCreateProject, o
             </details>
           </div>)}
         </section>
-        {!visible.length && activeProject!==null && <div className="sh-no-results"><FolderOpen size={25}/><h3>{t("这个项目还没有资料")}</h3><button type="button" onClick={()=>onImport(activeProject)}>{t("导入第一份资料")}</button></div>}
       </>}
     </div>
     <dialog ref={searchDialog} className="sh-search-dialog" aria-labelledby={searchId+'-title'}

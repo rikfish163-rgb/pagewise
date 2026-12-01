@@ -3,10 +3,10 @@
 import { useLocale } from './LocaleProvider';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AlignLeft, ChevronLeft, ChevronRight, Scan, TextSelect, ZoomIn, ZoomOut } from 'lucide-react';
-import { normalizedRect, pixelRect, pageWithin, type Rect } from './reader-geometry';
+import { normalizedRect, pixelRect, pageWithin, selectionMenuPosition, type Rect } from './reader-geometry';
 import { locateAnchor, pageProgressAt, scrollTopFor, scrollTopForProgress, type PageBox } from './reading-position';
 import { annotationsVisible, pageRenderState } from './reader-page-state';
-import { snapTextSelection, textMarginCaret, type TextCaret } from './reader-selection';
+import { selectedTextPassage, snapTextSelection, textMarginCaret, type TextCaret, type TextPassage } from './reader-selection';
 import { isSparseText, layoutPdfText, type PdfTextItem } from './reader-text';
 import 'pdfjs-dist/web/pdf_viewer.css';
 import './reader.css';
@@ -14,7 +14,8 @@ import {readProgress,recentReader,saveProgress,type ReadingProgress} from './rea
 
 export type ReaderSelection = { page: number; text?: string; image?: string; rect?: number[]; captureId?:string };
 export type ReaderAnnotation = {id:string;page:number;label:string;rect?:number[]};
-export type ReaderLocation = {page:number;scrollTop:number;anchorPage:number;fraction:number;layout:'continuous'|'single';zoom:number};
+import type {ReaderLocation} from './study-context';
+export type {ReaderLocation} from './study-context';
 export type Props = { documentId:string; navigation:{resume:boolean;revision:number;temporary?:boolean}; lookup: React.RefObject<import('./study-context').PageReader|null>; url: string; localFile?: File; kind: 'pdf'|'pptx'; page: number; onSelect: (s:ReaderSelection,action?:'ask'|'add'|'save')=>void; onCrop: (s:ReaderSelection)=>boolean; onCropStart:()=>string; onCropState:(pending:boolean,captureId:string)=>void; onPage: (page:number)=>void; onDismiss:()=>void; onReady?:()=>void; focusRect?: number[]; focusPage?: number; annotations?:ReaderAnnotation[]; onOpenAnnotation?:(id:string,page:number)=>void };
 type PdfDocument = import('pdfjs-dist').PDFDocumentProxy;
 type Deck = { pres: Awaited<ReturnType<typeof import('@office-kit/pptx').loadPresentation>>; slides: ReturnType<typeof import('@office-kit/pptx').getSlides> };
@@ -88,9 +89,8 @@ export default function Reader({documentId,navigation,lookup:lookupRef,url,local
     media.addEventListener('change',sync);
     return ()=>media.removeEventListener('change',sync);
   },[]);
-  const [selectionAction,setSelectionAction]=useState<ReaderSelection|null>(null);
+  const [selectionAction,setSelectionAction]=useState<TextPassage|null>(null);
   const selectionTools=useRef<HTMLDivElement>(null);
-  const queueSelection=(selection:ReaderSelection)=>setSelectionAction(selection);
   const [cropFeedback,setCropFeedback]=useState<{message:string;rect:number[];page:number}|null>(null);
   const feedbackTimer=useRef<number|null>(null);
   useEffect(()=>()=>{if(feedbackTimer.current!==null)window.clearTimeout(feedbackTimer.current);},[]);
@@ -237,14 +237,21 @@ export default function Reader({documentId,navigation,lookup:lookupRef,url,local
   }
 
   useLayoutEffect(()=>{
-    recentReader(documentId);
+    if(!navigation.temporary)recentReader(documentId);
+  },[documentId,navigation.temporary]);
+  useLayoutEffect(()=>{
     return ()=>{cancelAnimationFrame(scrollFrame.current);stopRestoring();};
   },[documentId]);
 
   useLayoutEffect(()=>{
     const reader=scroll.current,pages=stack.current;
-    if(!reader||!pages||!count)return;
+    if(!reader||!count)return;
     const explicit=navigationSeen.current!==navigation.revision;
+    if(textMode){
+      if(explicit){navigationSeen.current=navigation.revision;reader.scrollTop=0;}
+      return;
+    }
+    if(!pages)return;
     const layoutChanged=layoutSeen.current!==layout;
     if(!explicit&&!layoutChanged&&reported.current===current)return;
     navigationSeen.current=navigation.revision;
@@ -257,7 +264,7 @@ export default function Reader({documentId,navigation,lookup:lookupRef,url,local
     startRestoring({anchorPage:target,fraction:position?.fraction??0},reader,pages);
     if(position){if(reported.current!==current)onPage(reported.current);}
     else saveLocation(reader,pages,current);
-  },[count,current,documentId,navigation.revision,navigation.resume,layout,saveLocation,startRestoring]);
+  },[count,current,documentId,navigation.revision,navigation.resume,layout,textMode,onPage,saveLocation,startRestoring]);
 
   useEffect(()=>{
     function flush(){if(scrollFrame.current){cancelAnimationFrame(scrollFrame.current);scrollFrame.current=0;readScroll();}}
@@ -278,9 +285,52 @@ export default function Reader({documentId,navigation,lookup:lookupRef,url,local
   },[]);
 
   useEffect(()=>{
+    const viewport = scroll.current;
+    if (!viewport || (!textMode && mode !== 'text')) return;
+    let pointer: number | null = null;
+    const read = () => {
+      if (pointer === null && !selectionTools.current?.contains(document.activeElement)) {
+        setSelectionAction(selectedTextPassage(viewport, window.getSelection()));
+      }
+    };
+    const start = (event: PointerEvent) => {
+      if (!(event.target instanceof Node) || selectionTools.current?.contains(event.target)) return;
+      setSelectionAction(null);
+      if (viewport.contains(event.target) && event.pointerType !== 'touch' && event.button === 0) pointer = event.pointerId;
+    };
+    const finish = (event: PointerEvent) => {
+      if (event.pointerId !== pointer) return;
+      pointer = null;
+      read();
+    };
+    document.addEventListener('pointerdown', start);
+    document.addEventListener('pointerup', finish);
+    document.addEventListener('pointercancel', finish);
+    document.addEventListener('selectionchange', read);
+    return () => {
+      document.removeEventListener('pointerdown', start);
+      document.removeEventListener('pointerup', finish);
+      document.removeEventListener('pointercancel', finish);
+      document.removeEventListener('selectionchange', read);
+    };
+  }, [textMode, mode]);
+
+  function finishSelection(action?: 'ask' | 'add' | 'save') {
+    setSelectionAction(null);
+    const selected = window.getSelection();
+    if (selected && scroll.current?.contains(selected.anchorNode)) selected.removeAllRanges();
+    if (action && selectionAction) onSelect(selectionAction.source, action);
+    else scroll.current?.focus({preventScroll:true});
+  }
+
+  useEffect(()=>{
     function dismiss(e:KeyboardEvent) {
       if(e.key!=='Escape'||e.defaultPrevented||e.isComposing||document.querySelector('dialog[open], [aria-modal="true"]')) return;
-      setSelectionAction(null);
+      if (selectionAction) {
+        e.preventDefault();
+        finishSelection();
+        return;
+      }
       if(mode==='crop') { setMode('text'); return; }
       setMode('text');
       const range=window.getSelection();
@@ -289,7 +339,7 @@ export default function Reader({documentId,navigation,lookup:lookupRef,url,local
     }
     document.addEventListener('keydown',dismiss);
     return ()=>document.removeEventListener('keydown',dismiss);
-  },[mode,onDismiss]);
+  });
 
   useEffect(()=>{
     if(!count||error)return;
@@ -402,10 +452,10 @@ export default function Reader({documentId,navigation,lookup:lookupRef,url,local
       const live=layout==='continuous'&&reader&&pages&&count&&pages.children.length===count
         ?locateAnchor(pageBoxes(reader,pages),reader.scrollTop)
         :{anchorPage:current,fraction:0};
-      return {page:current,scrollTop:reader?.scrollTop??0,anchorPage:live.anchorPage,fraction:live.fraction,layout,zoom};
-    },restoreLocation:location=>{
+      return {page:current,scrollTop:reader?.scrollTop??0,anchorPage:live.anchorPage,fraction:live.fraction,layout,zoom,textReading:textMode};
+    },restoreLocation:(location:ReaderLocation)=>{
       pendingRestore.current=location;
-      setTextReading(false);
+      setTextReading(!!location.textReading);
       setLayout(location.layout);setZoom(location.zoom);
       const target=pageWithin(location.page,count||1);
       reported.current=target;onPage(target);
@@ -422,15 +472,23 @@ export default function Reader({documentId,navigation,lookup:lookupRef,url,local
     }};
     onReady?.();
     return ()=>{lookupRef.current=null};
-  },[pdf,deck,count,lookupRef,documentId,current,layout,zoom,onPage,onReady,saveLocation]);
+  },[pdf,deck,count,lookupRef,documentId,current,layout,zoom,textMode,onPage,onReady,saveLocation]);
 
   useLayoutEffect(()=>{
     const location=pendingRestore.current;
-    if(!location)return;
-    pendingRestore.current=null;
     const reader=scroll.current,pages=stack.current;
-    if(!reader||!pages)return;
+    if(!location||!reader||!count||pageWithin(location.page,count)!==current||!!location.textReading!==textMode)return;
+    pendingRestore.current=null;
     stopRestoring();
+    if(textMode){
+      const text=reader.querySelector('.reader-text-reading');
+      const restore=()=>{reader.scrollTop=Math.max(0,location.scrollTop);};
+      restore();
+      // Extracted text may finish loading after the reader switches back to this page.
+      if(text){observer.current=new ResizeObserver(restore);observer.current.observe(text);}
+      return;
+    }
+    if(!pages)return;
     if(location.layout==='continuous'&&count&&pages.children.length===count){
       startRestoring({anchorPage:location.anchorPage,fraction:location.fraction},reader,pages);
     }else{
@@ -445,7 +503,7 @@ export default function Reader({documentId,navigation,lookup:lookupRef,url,local
         fraction:Math.max(0,Math.min(1,location.fraction)),
       });
     }
-  },[restoreToken,count,layout,startRestoring,documentId,navigation.temporary]);
+  },[restoreToken,count,current,layout,textMode,startRestoring,documentId,navigation.temporary]);
 
   useLayoutEffect(()=>{
     if(!alignAfterText.current)return;
@@ -493,30 +551,36 @@ export default function Reader({documentId,navigation,lookup:lookupRef,url,local
     const tools=selectionTools.current;
     const viewport=scroll.current;
     const root=tools?.parentElement;
-    const bounds=selectionAction?.rect;
-    const page=stack.current?.querySelector<HTMLElement>(`[data-page="${selectionAction?.page}"]`);
-    if(!tools||!viewport||!root||!page||!bounds)return;
+    if(!tools||!viewport||!root||!selectionAction)return;
     const position=()=>{
       const parent=root.getBoundingClientRect();
       const visible=viewport.getBoundingClientRect();
-      const sheet=page.getBoundingClientRect();
-      const y=sheet.top+(bounds[1]+bounds[3])*sheet.height;
-      const before=sheet.top+bounds[1]*sheet.height-tools.offsetHeight-8;
-      const desired=y+tools.offsetHeight+8<=visible.bottom?y+8:before;
-      tools.style.top=Math.max(visible.top+4,Math.min(desired,visible.bottom-tools.offsetHeight-4))-parent.top+'px';
-      const x=sheet.left+bounds[0]*sheet.width-parent.left;
-      tools.style.left=Math.max(6,Math.min(x,parent.width-tools.offsetWidth-6))+'px';
+      const lines=Array.from(selectionAction.range.getClientRects()).filter(line=>
+        line.width>0 && line.height>0 && line.right>visible.left && line.left<visible.right &&
+        line.bottom>visible.top && line.top<visible.bottom);
+      const line=selectionAction.backwards?lines[0]:lines.at(-1);
+      tools.style.visibility=line?'visible':'hidden';
+      if(!line)return;
+      const {left,top}=selectionMenuPosition(line,visible,{width:tools.offsetWidth,height:tools.offsetHeight});
+      tools.style.top=(top-parent.top)+'px';
+      tools.style.left=(left-parent.left)+'px';
     };
     position();
     const observer=new ResizeObserver(position);
     observer.observe(viewport);
+    observer.observe(tools);
     viewport.addEventListener('scroll',position,{passive:true});
     return ()=>{observer.disconnect();viewport.removeEventListener('scroll',position);};
   },[selectionAction]);
 
   return <section className="document-reader" aria-label={t("文档阅读器")}>
-    {selectionAction&&<div ref={selectionTools} className="reader-selection-actions" role="group" aria-label={t("选区操作")}><span title={selectionAction.text||t("已框选图片")}>{t("{0} · 第 {1} 页", { 0: selectionAction.text||t('图表选区'), 1: selectionAction.page })}</span><button type="button" onClick={()=>{onSelect(selectionAction,'ask');setSelectionAction(null)}}>{t("提问")}</button><button type="button" onClick={()=>{onSelect(selectionAction,'add');setSelectionAction(null)}}>{t("加入当前问题")}</button>{selectionAction.text&&<button type="button" onClick={()=>{onSelect(selectionAction,'save');setSelectionAction(null)}}>{t("存为摘录")}</button>}<button type="button" aria-label={t("取消选区操作")} onClick={()=>setSelectionAction(null)}>{t("取消")}</button></div>}
-    <div className="reader-toolbar">
+    <div className="reader-toolbar" onKeyDown={event=>{
+      if(event.key!=='Escape'||event.nativeEvent.isComposing||!(event.target instanceof Element))return;
+      const menu=event.target.closest<HTMLDetailsElement>('details[open]');
+      const trigger=menu?.querySelector('summary');
+      if(!menu||!trigger?.getClientRects().length)return;
+      event.preventDefault();event.stopPropagation();menu.open=false;trigger.focus();
+    }}>
       <div className="reader-pager"><button aria-label={t("上一页")} disabled={current<=1 || !count} onClick={()=>goToPage(current-1)}><ChevronLeft size={17}/></button>
       <form className="reader-jump" onSubmit={e=>{
         e.preventDefault();const input=e.currentTarget.elements.namedItem('page') as HTMLInputElement;
@@ -525,8 +589,9 @@ export default function Reader({documentId,navigation,lookup:lookupRef,url,local
         const target=pageWithin(Number(raw),count);
         input.value=String(target);goToPage(target);
       }}>
-        <label>{t("第 ")}<input key={current} name="page" aria-label={t("目标页码")} inputMode="numeric" pattern="[0-9]*" maxLength={9} defaultValue={current} disabled={!count} onFocus={e=>e.currentTarget.select()}/></label>
-        <span>{t("/ {0} 页", { 0: count || '—' })}</span>
+        <label><span className="reader-page-prefix">{t("第 ")}</span><input key={current} name="page" aria-label={t("目标页码")} inputMode="numeric" enterKeyHint="go" pattern="[0-9]*" maxLength={9} defaultValue={current} disabled={!count} onFocus={e=>e.currentTarget.select()}/></label>
+        <span className="reader-page-total">{t("/ {0} 页", { 0: count || '—' })}</span>
+        <span className="reader-page-total-short" aria-hidden="true">/ {count || '—'}</span>
         <button type="submit" disabled={!count}>{t("跳转")}</button>
       </form>
       <button aria-label={t("下一页")} disabled={current>=count} onClick={()=>goToPage(current+1)}><ChevronRight size={17}/></button></div>
@@ -534,12 +599,12 @@ export default function Reader({documentId,navigation,lookup:lookupRef,url,local
       <details ref={toolsMenu} className="reader-tools">
         <summary aria-label={t("更多阅读工具")}>{t("工具")}</summary>
         <div className="reader-tools-body">
-          <details ref={thumbnailsMenu} className="reader-thumbnails" onToggle={event=>setThumbnailsOpen(event.currentTarget.open)}><summary aria-label={t("打开页面缩略图")}>{t("缩略图")}</summary><div role="listbox" aria-label={t("选择页面")}>{thumbnailsOpen&&thumbnailPages.map(number=><button type="button" role="option" aria-selected={current===number} key={number} value={number} onClick={chooseThumbnail}><span>{t("第 {0} 页", { 0: number })}</span><div className="reader-thumbnail"><ContinuousPage current={number} pdf={pdf} deck={deck} kind={kind} zoom={1} defaultRatio={pageRatio} mode="text" onSelect={()=>{}} onCrop={()=>false} onCropStart={()=>''} onCropState={()=>{}} feedback={null} priority focusRect={undefined}/></div></button>)}</div></details>
+          <details ref={thumbnailsMenu} className="reader-thumbnails" onToggle={event=>setThumbnailsOpen(event.currentTarget.open)}><summary aria-label={t("打开页面缩略图")}>{t("缩略图")}</summary><div role="listbox" aria-label={t("选择页面")}>{thumbnailsOpen&&thumbnailPages.map(number=><button type="button" role="option" aria-selected={current===number} key={number} value={number} onClick={chooseThumbnail}><span>{t("第 {0} 页", { 0: number })}</span><div className="reader-thumbnail"><ContinuousPage current={number} pdf={pdf} deck={deck} kind={kind} zoom={1} defaultRatio={pageRatio} mode="text" onCrop={()=>false} onCropStart={()=>''} onCropState={()=>{}} feedback={null} priority focusRect={undefined}/></div></button>)}</div></details>
           {annotations.some(item=>item.page===current)&&<details className="reader-annotation-list"><summary>{t("本页批注 · {0}", { 0: annotations.filter(item=>item.page===current).length })}</summary><div>{annotations.filter(item=>item.page===current).map(item=><button type="button" key={item.id} onClick={()=>onOpenAnnotation?.(item.id,item.page)}>{item.label}</button>)}</div></details>}
           <div className="reader-mode"><button aria-pressed={mode==='text'} onClick={()=>setMode('text')}><TextSelect size={16}/>{t("选文字")}</button>
           <button aria-pressed={mode==='crop'} onClick={()=>setMode('crop')}><Scan size={16}/>{t("框选图片")}</button>
           </div>
-          <details className="reader-display" onKeyDown={event=>{if(event.key==='Escape'&&event.currentTarget.open){event.stopPropagation();event.currentTarget.open=false;event.currentTarget.querySelector('summary')?.focus();}}}>
+          <details className="reader-display">
           <summary>{t("显示")}</summary><div>
           <button aria-pressed={layout==='continuous'} onClick={()=>setLayout('continuous')}>{t("连续")}</button>
           <button aria-pressed={layout==='single'} onClick={()=>setLayout('single')}>{t("单页")}</button>
@@ -552,12 +617,18 @@ export default function Reader({documentId,navigation,lookup:lookupRef,url,local
     </div>
     {error && <div className="reader-error" role="alert">{t(error)} <button onClick={()=>setRevision(r=>r+1)}>{t("重新加载")}</button></div>}
     <div className="reader-scroll" data-layout={layout} ref={scroll} tabIndex={0} role="region" aria-label={t("讲义页面")} onScroll={syncScroll} onWheel={stopRestoring} onTouchStart={stopRestoring} onPointerDown={stopRestoring}
-      onKeyDown={event=>{if(['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(event.key))stopRestoring();}}>
+      onKeyDown={event=>{
+        if(event.key==='Tab'&&!event.shiftKey&&selectionTools.current?.style.visibility==='visible'){
+          event.preventDefault();
+          selectionTools.current.querySelector('button')?.focus({preventScroll:true});
+        }
+        if(['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(event.key))stopRestoring();
+      }}>
       {!count&&busy && <div role="status" className="reader-loading">{t("正在解析文档…")}</div>}
       {textMode
-        ? <TextReading pdf={pdf!} page={current} count={count} onExit={()=>{alignAfterText.current=true;setTextReading(false);}}/>
+        ? <TextReading key={current} pdf={pdf!} page={current} count={count} onExit={()=>{alignAfterText.current=true;setTextReading(false);}}/>
         : <div ref={stack} className="reader-page-stack">{visiblePages.map(pageNumber=><div className="reader-annotated-page" key={pageNumber}><ContinuousPage current={pageNumber} pdf={pdf} deck={deck}
-        kind={kind} zoom={zoom} defaultRatio={pageRatio} mode={mode} onSelect={queueSelection} onCrop={selection=>{
+        kind={kind} zoom={zoom} defaultRatio={pageRatio} mode={mode} onCrop={selection=>{
           const added=onCrop(selection);
           setCropFeedback({message:added?`已加入问题草稿 · 第 ${selection.page} 页`:'引用已满，请在提问框删除后再添加',rect:selection.rect??[],page:selection.page});
           if(feedbackTimer.current!==null)window.clearTimeout(feedbackTimer.current);
@@ -569,6 +640,13 @@ export default function Reader({documentId,navigation,lookup:lookupRef,url,local
         focusRect={(focusPage??current)===pageNumber?focusRect:undefined}
         annotations={annotations.filter(item=>item.page===pageNumber)} onOpenAnnotation={onOpenAnnotation}/></div>)}</div>}
     </div>
+    {selectionAction&&<div ref={selectionTools} className="reader-selection-actions" role="group" aria-label={t("选区操作")}>
+      <span title={selectionAction.source.text}>{t("{0} · 第 {1} 页",{0:selectionAction.source.text,1:selectionAction.source.page})}</span>
+      <button type="button" onClick={()=>finishSelection('ask')}>{t("提问")}</button>
+      <button type="button" onClick={()=>finishSelection('add')}>{t("加入当前问题")}</button>
+      <button type="button" onClick={()=>finishSelection('save')}>{t("存为摘录")}</button>
+      <button type="button" aria-label={t("取消选区操作")} onClick={()=>finishSelection()}>{t("取消")}</button>
+    </div>}
     {count>0&&<div className="reader-pagination">
       <span aria-hidden="true">1</span>
       <input
@@ -588,13 +666,13 @@ export default function Reader({documentId,navigation,lookup:lookupRef,url,local
   </section>;
 }
 
-type ContinuousPageProps=Pick<Props,'kind'|'onSelect'|'focusRect'|'annotations'|'onOpenAnnotation'> & {
+type ContinuousPageProps=Pick<Props,'kind'|'focusRect'|'annotations'|'onOpenAnnotation'> & {
   onCrop:(selection:ReaderSelection)=>boolean;onCropStart:()=>string;onCropState:(pending:boolean,captureId:string)=>void;feedback:{message:string;rect:number[];page:number}|null;
   current:number;zoom:number;mode:'text'|'crop';pdf:PdfDocument|null;deck:Deck|null;priority:boolean;defaultRatio:number;
   onPageRendered?:(startedAt:number)=>void;
 };
 
-function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,defaultRatio,onSelect,onCrop,onCropStart,onCropState,feedback,focusRect,annotations=[],onOpenAnnotation,onPageRendered}:ContinuousPageProps){
+function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,defaultRatio,onCrop,onCropStart,onCropState,feedback,focusRect,annotations=[],onOpenAnnotation,onPageRendered}:ContinuousPageProps){
   const { t } = useLocale();
   const [busy,setBusy]=useState(true),[error,setError]=useState('');
   const [hasText,setHasText]=useState(kind!=='pdf'),[attempt,setAttempt]=useState(0);
@@ -755,14 +833,10 @@ function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,defaultRatio,o
           if(mode!=='text'||busy||error||!nearby)return;
           const selected=window.getSelection();if(!selected?.rangeCount||selected.isCollapsed)return;
           if(e.pointerType==='mouse'&&e.button===0&&!e.shiftKey&&text.current)snapTextSelection(selected,text.current,e.target,e.clientX,e.clientY,anchor);
-          if(selected.isCollapsed)return;
-          const range=selected.getRangeAt(0);if(!surface.current?.contains(range.commonAncestorContainer))return;
-          const value=selected.toString().trim();if(!value)return;
-          onSelect({page:current,text:value});selected.removeAllRanges();
         }}>
         {nearby&&<>
           <canvas ref={canvas} hidden={kind!=='pdf'||busy}/>
-          <div ref={text} className={kind==='pdf'?'textLayer':'slideLayer'} style={{visibility:busy?'hidden':'visible'}}/>
+          <div ref={text} data-selection-page={current} className={kind==='pdf'?'textLayer':'slideLayer'} style={{visibility:busy?'hidden':'visible'}}/>
         </>}
         {nearby&&renderState==='loading'&&<div className="reader-page-status" role="status">{t("正在渲染第 {0} 页…", { 0: current })}</div>}
         {nearby&&renderState==='empty-text'&&<div className="reader-page-status is-empty" role="status">{t("本页没有可选择的文字，可用文字阅读或框选图片。")}</div>}
@@ -800,6 +874,6 @@ function TextReading({pdf,page,count,onExit}:{pdf:PdfDocument;page:number;count:
     {state.status==='error'&&<div className="reader-text-status is-error" role="alert">{t(state.error)}<button type="button" onClick={()=>setAttempt(n=>n+1)}>{t("重试")}</button><button type="button" onClick={onExit}>{t("查看原文图像")}</button></div>}
     {state.status==='ready'&&(sparse
       ? <div className="reader-text-status" role="status">{t("本页没有足够的可提取文字（可能是扫描页或纯图表）。")}<button type="button" onClick={onExit}>{t("查看原文图像")}</button></div>
-      : <div className="reader-text-body">{state.text}</div>)}
+      : <div className="reader-text-body" data-selection-page={page}>{state.text}</div>)}
   </div>;
 }

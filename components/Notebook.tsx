@@ -2,7 +2,7 @@
 
 import { useLocale } from './LocaleProvider';
 import { translate, type Locale } from '../lib/i18n';
-import {useCallback, useEffect, useRef, useState} from 'react';
+import {useCallback, useEffect, useId, useLayoutEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {BookOpen, ChevronLeft, FileText, Link2, MessageSquare, NotebookPen, Plus, Search, Trash2, X} from 'lucide-react';
 import {discussionTitle, type Discussion, type StudyDoc} from '../lib/workspace-model';
@@ -79,6 +79,27 @@ export default function Notebook({
   const sourceDialog = useRef<HTMLDialogElement>(null), deleteDialog = useRef<HTMLDialogElement>(null);
   const [removing, setRemoving] = useState<StudyNote | null>(null), [deleting, setDeleting] = useState(false);
   const indexHost = useRef<HTMLElement>(null);
+  const backToList = useRef<HTMLButtonElement>(null);
+  const focusAfterSwitch = useRef<'list' | 'editor' | null>(null);
+  const sourcesId = useId();
+  const [sourcesOpen, setSourcesOpen] = useState(true);
+
+  useEffect(() => {
+    const compact = window.matchMedia('(max-width: 767px)');
+    const sync = () => setSourcesOpen(!compact.matches);
+    sync();
+    compact.addEventListener('change', sync);
+    return () => compact.removeEventListener('change', sync);
+  }, []);
+  useLayoutEffect(() => {
+    const target = focusAfterSwitch.current;
+    focusAfterSwitch.current = null;
+    if (target === 'editor') backToList.current?.focus();
+    if (target === 'list') {
+      const index = indexHost.current;
+      (index?.querySelector<HTMLElement>('[aria-current="page"]') ?? index?.querySelector<HTMLInputElement>('input[type="search"]'))?.focus();
+    }
+  }, [mobileEditing]);
 
   useEffect(() => {mounted.current = true; return () => {mounted.current = false;};}, []);
   const load = useCallback(async () => {
@@ -312,16 +333,20 @@ export default function Notebook({
         </select>
       </div>
       <p className="nl-count" role="status">{t("{0} 条笔记{1}", { 0: filtered.length, 1: loading ? t('，正在同步…') : '' })}</p>
-      <nav className="nl-note-list" aria-label={t("笔记列表")}>{filtered.map(item =>
-        <button type="button" key={item.id} className="nl-note" aria-current={note?.id === item.id ? 'page' : undefined}
-          onClick={() => {setActiveId(item.id); setMobileEditing(true);}}>
+      <nav className="nl-note-list" aria-label={t("笔记列表")}>{filtered.map(item => {
+        const discussions = new Set(item.sources.flatMap(source => source.threadId ? [source.threadId] : [])).size;
+        return <button type="button" key={item.id} className="nl-note" aria-current={note?.id === item.id ? 'page' : undefined}
+          onClick={() => {
+            if (full && window.matchMedia('(max-width: 767px)').matches) focusAfterSwitch.current = 'editor';
+            setActiveId(item.id); setMobileEditing(true);
+          }}>
           <span className="nl-note-heading"><span className="nl-number">{noteNumber(item.number)}</span><strong>{item.title || t("未命名笔记")}</strong>
             {store[item.id].status !== 'saved' && <span className="nl-unsaved" aria-label={t(saveLabels[store[item.id].status])}/>}</span>
           <span className="nl-note-excerpt">{noteExcerpt(item.body) || t("还没有正文")}</span>
           <small>{[...new Set(item.sources.map(source => source.project))].join('、') || t("独立笔记")}
-            {item.sources.filter(source => source.threadId).length > 0 && t(" · {0} 个对话", { 0: item.sources.filter(source => source.threadId).length })}</small>
-        </button>,
-      )}</nav>
+            {discussions > 0 && t(" · {0} 个对话", {0: discussions})}</small>
+        </button>;
+      })}</nav>
       {loaded && !filtered.length && <div className="nl-list-empty"><NotebookPen size={26}/><p>{notes.length ? t("没有匹配的笔记") : t("还没有笔记")}</p>
         <span>{query || project || threadId ? t("调整筛选条件，或在这里新建。") : t("在对话中记录想法，或新建一条独立笔记。")}</span></div>}
     </>;
@@ -343,7 +368,9 @@ export default function Notebook({
       </details>}
       {entry && note ? <article className="nl-document">
         <div className="nl-document-header">
-          {full && <button type="button" className="nl-back-list" onClick={() => {setMobileEditing(false); indexHost.current?.querySelector<HTMLButtonElement>('[aria-current=page]')?.focus();}}><ChevronLeft size={17}/>{t("笔记列表")}</button>}
+          {full && <button ref={backToList} type="button" className="nl-back-list" onClick={() => {
+            focusAfterSwitch.current = 'list'; setMobileEditing(false);
+          }}><ChevronLeft size={17}/>{t("笔记列表")}</button>}
           <label className="nl-number-field">{t("编号")}<input type="number" aria-label={t("笔记编号")} min={1} max={999999999} key={`${note.id}:${note.number}`} defaultValue={note.number}
             onBlur={event => {const value = event.currentTarget.valueAsNumber; if (Number.isInteger(value) && value >= 1 && value <= 999999999) {if (value !== note.number) edit({number: value});} else event.currentTarget.value = String(note.number);}}
             onKeyDown={event => {if (event.key === 'Enter') event.currentTarget.blur();}}/></label>
@@ -352,17 +379,31 @@ export default function Notebook({
         </div>
         <input className="nl-note-title" aria-label={t("笔记标题")} placeholder={t("未命名笔记")} maxLength={120} value={note.title} onChange={event => edit({title: event.target.value})}/>
         <div className="nl-sources">
-          <div className="nl-sources-heading"><span><Link2 size={14}/>{t("关联来源")}</span>
-            {currentSource?.threadId&&!note.sources.some(source=>source.threadId===currentSource.threadId)&&<button type="button" onClick={addCurrentSource}><MessageSquare size={14}/>{t("关联当前对话")}</button>}
-            <button type="button" onClick={openSources}><Plus size={14}/>{t("关联项目或对话")}</button></div>
-          {displaySources.length > 0 ? <ul>{displaySources.map(source => <li key={source.key}>
-            <button type="button" className="nl-source-link" disabled={!source.available || !source.docId} title={source.discussionTitle}
-              onClick={() => onOpenSource(source)}>{source.threadId ? <MessageSquare size={14}/> : <FileText size={14}/>}
-              <span><strong>{source.project}</strong><span>{source.discussionTitle ?? source.documentName ?? t("整个项目")}</span>
-                {!source.available && <small>{t("来源已删除，笔记仍保留")}</small>}</span></button>
-            <button type="button" className="nl-source-remove" aria-label={t("移除关联：{0}", { 0: source.discussionTitle ?? source.documentName ?? source.project })}
-              onClick={() => edit({sources: note.sources.filter(item => item.key !== source.key)})}><X size={14}/></button>
-          </li>)}</ul> : <p>{t("可关联多个项目和对话，在同一条笔记里整理。")}</p>}
+          <button className="nl-source-toggle" type="button" aria-expanded={sourcesOpen} aria-controls={sourcesId} onClick={() => setSourcesOpen(!sourcesOpen)}>
+            <Link2 size={14}/>{t("关联来源")} · {displaySources.length}<ChevronLeft size={14} aria-hidden="true"/>
+          </button>
+          <div id={sourcesId} hidden={!sourcesOpen}>
+            {displaySources.length > 0 && <ul>{displaySources.map(source => {
+              const page = source.page !== undefined ? t('第 {page} 页', {page: source.page}) : undefined;
+              const name = source.documentName ?? (source.docId ? t('资料') : t('整个项目'));
+              const label = [source.project, name, source.discussionTitle, page].filter(Boolean).join(' · ');
+              return <li key={source.key}>
+                <button type="button" className="nl-source-link" disabled={!source.available || !source.docId} title={label}
+                  onClick={() => onOpenSource(source)}>{source.threadId ? <MessageSquare size={14}/> : <FileText size={14}/>}
+                  <span><strong>{source.project}</strong>{page && <b className="nl-source-page">{page}</b>}
+                    <span>{name}</span>{source.discussionTitle && <small>{source.discussionTitle}</small>}
+                    {!source.available && <small>{t("来源已删除，笔记仍保留")}</small>}
+                  </span>
+                </button>
+                <button type="button" className="nl-source-remove" aria-label={t("移除关联：{0}", {0: label})}
+                  onClick={() => edit({sources: note.sources.filter(item => item.key !== source.key)})}><X size={14}/></button>
+              </li>;
+            })}</ul>}
+            <div className="nl-sources-heading">
+              {currentSource?.threadId && !note.sources.some(source => source.key === noteSourceKey(currentSource)) && <button type="button" onClick={addCurrentSource}><MessageSquare size={14}/>{t("关联当前对话")}</button>}
+              <button type="button" onClick={openSources}><Plus size={14}/>{t("关联项目或对话")}</button>
+            </div>
+          </div>
         </div>
         <NotebookEditor key={note.id} body={note.body} title={note.title} number={note.number}
           status={entry.error ?? saveLabels[entry.status]} blocked={entry.status === 'conflict'}

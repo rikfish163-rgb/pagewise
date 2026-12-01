@@ -1,9 +1,10 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
+import {createHash} from 'node:crypto';
 import {handleStudy} from '../server/study-service.ts';
 import {legacyNoteId} from '../server/study-notes.ts';
-import {matchingNotes, noteNumber} from '../lib/notebook-model.ts';
+import {matchingNotes, noteNumber, noteSaveSources} from '../lib/notebook-model.ts';
 import {applyMigrations} from './sqlite-migrations.mjs';
 
 function setup({legacy} = {}) {
@@ -124,6 +125,53 @@ test('lost responses can replay without duplicating notes, revisions or study re
   assert.equal((await s.save(first.data.note, {requestId, body: '改变重试内容'})).status, 409);
 });
 
+test('a saved answer keeps each cited page and an identical create retry returns the original note', async () => {
+  const s = setup(), docId = s.doc(), threadId = s.thread(docId);
+  const discussion = {project: '信号处理', docId, threadId};
+  const input = {id: crypto.randomUUID(), sources: [
+    {...discussion, page: 2}, {...discussion, page: 2}, {...discussion, page: 3},
+    {project: '信号处理', docId, page: 2}, {project: '信号处理', docId, page: 3},
+  ]};
+  const first = await s.create(input);
+  assert.equal(first.status, 200);
+  const stored = (await s.req(`notes/${input.id}`)).data.note;
+  assert.deepEqual(stored.sources.map(source => [source.threadId, source.page]), [
+    [threadId, 2], [threadId, 3], [undefined, 2], [undefined, 3],
+  ]);
+  assert.equal(new Set(stored.sources.map(source => source.key)).size, 4);
+  assert.deepEqual((await s.create(input)).data.note, stored);
+  assert.equal((await s.create({...input, sources: [{...discussion, page: 4}]})).status, 409);
+  assert.equal((await s.req('notes')).data.notes.length, 1);
+});
+
+test('a 51-page answer keeps its body links and replays once for both create and append', async () => {
+  const s = setup(), docId = s.doc(), threadId = s.thread(docId);
+  const scope = {project: '信号处理', docId, threadId};
+  const pages = Array.from({length: 51}, (_, index) => ({...scope, page: index + 1}));
+  const body = pages.map(({page}) => `[第 ${page} 页](/?document=${docId}&page=${page}&discussion=${threadId}#reader)`).join('\n');
+  const sources = noteSaveSources(pages), replay = noteSaveSources([...pages].reverse());
+  const id = crypto.randomUUID();
+  assert.equal((await s.create({id, body, sources: pages})).status, 400);
+  const created = await s.create({id, body, sources});
+  assert.equal(created.status, 200);
+  assert.equal(created.data.note.body, body);
+  assert.deepEqual(created.data.note.sources.map(s => [s.docId, s.threadId, s.page]), [[docId, threadId, undefined]]);
+  assert.deepEqual((await s.create({id, body, sources: replay})).data.note, created.data.note);
+
+  const target = (await s.create({body: '上次复习', sources: [{project: scope.project}]})).data.note;
+  const requestId = crypto.randomUUID();
+  const appended = await s.append(target, body, {requestId, sources});
+  assert.equal(appended.status, 200);
+  assert.equal(appended.data.note.body, '上次复习\n\n' + body);
+  assert.equal(appended.data.note.revision, target.revision + 1);
+  assert.deepEqual(appended.data.note.sources, [...target.sources, ...created.data.note.sources]);
+  assert.deepEqual((await s.append(target, body, {requestId, sources: replay})).data.note, appended.data.note);
+
+  const full = (await s.create({sources: pages.slice(0, 50)})).data.note;
+  assert.equal((await s.append(full, body, {sources})).status, 400);
+  assert.deepEqual((await s.req(`notes/${full.id}`)).data.note, full);
+});
+
 test('deleted discussions and documents leave readable notes and source snapshots', async () => {
   const s = setup(), docId = s.doc(), threadId = s.thread(docId);
   const note = (await s.create({sources: [{project: '信号处理', docId, threadId}]})).data.note;
@@ -140,6 +188,41 @@ test('deleted discussions and documents leave readable notes and source snapshot
   assert.equal((await s.save(deleted, {title: '独立保留的笔记'})).status, 200);
   await s.req(`notes/${note.id}`, 'DELETE');
   assert.equal(s.sql.prepare('SELECT COUNT(*) n FROM study_note_sources').get().n, 0);
+});
+
+test('old source keys preserve their recorded or unknown page across reads, deletion and edits', async () => {
+  const s = setup(), docId = s.doc(), known = s.thread(docId), unknown = s.thread(docId);
+  const note = (await s.create()).data.note;
+  const insertOld = s.sql.prepare(`INSERT INTO study_note_sources
+    (note_id,source_key,owner,project,doc_id,document_name,thread_id,discussion_title,page)
+    VALUES(?,?,'alice','信号处理',?,'信号处理.pdf',?,'旧问题',?)`);
+  insertOld.run(note.id, 'thread:' + known, docId, known, 2);
+  insertOld.run(note.id, 'thread:' + unknown, docId, unknown, null);
+  insertOld.run(note.id, 'document:' + docId, docId, null, 4);
+  const read = async () => (await s.req(`notes/${note.id}`)).data.note;
+  assert.deepEqual((await read()).sources.map(source => source.page), [2, undefined, 4]);
+  await s.req(`threads/${known}`, 'DELETE');
+  await s.req(`docs/${docId}`, 'DELETE');
+  const snapshot = await read();
+  assert.ok(snapshot.sources.every(source => !source.available && source.documentName === '信号处理.pdf'));
+  // A still-open old client can send its pre-page keys back with the actual snapshot fields.
+  const oldKeys = snapshot.sources.map(source => ({...source, key: source.threadId ? 'thread:' + source.threadId : 'document:' + docId}));
+  assert.equal((await s.save(snapshot, {title: '保留旧快照', sources: oldKeys})).status, 200);
+  assert.deepEqual((await read()).sources, snapshot.sources);
+  assert.equal((await s.append(note, '另一个页码', {sources: [{project: '信号处理', docId, threadId: known, page: 9}]})).status, 404);
+  assert.equal((await read()).body, note.body);
+});
+
+test('an old create retry may omit its originally implicit thread page, without claiming another page', async () => {
+  const s = setup(), docId = s.doc(), threadId = s.thread(docId), id = crypto.randomUUID();
+  const link = {project: '信号处理', docId, threadId};
+  await s.create({id});
+  s.sql.prepare(`INSERT INTO study_note_sources(note_id,source_key,owner,project,doc_id,thread_id,page)
+    VALUES(?,?,'alice','信号处理',?,?,3)`).run(id, 'thread:' + threadId, docId, threadId);
+  assert.equal((await s.create({id, sources: [link]})).status, 200);
+  assert.equal((await s.create({id, sources: [{...link, page: 3}]})).status, 200);
+  assert.equal((await s.create({id, sources: [{...link, page: 2}]})).status, 409);
+  assert.deepEqual((await s.req(`notes/${id}`)).data.note.sources.map(s => s.page), [3]);
 });
 
 test('legacy notebook migration preserves text and versions without another reward', async () => {
@@ -284,6 +367,65 @@ test('a replayed append does not duplicate text or rewards, and a changed replay
   assert.equal(s.sql.prepare("SELECT COUNT(*) n FROM learning_credits WHERE kind='note_saved'").get().n, 1);
   assert.equal((await s.append(note, '另一个内容', {requestId})).status, 409);
   assert.equal((await s.req(`notes/${note.id}`)).data.note.body, '原正文\n\n只追加一次的内容');
+});
+
+test('append retries verify the cited pages and cannot restore sources removed by a later edit', async () => {
+  const s = setup(), docId = s.doc(), threadId = s.thread(docId);
+  const note = (await s.create()).data.note, requestId = crypto.randomUUID();
+  const p2 = {project: '信号处理', docId, threadId, page: 2}, p3 = {...p2, page: 3};
+  const append = sources => s.append(note, '同一段回答', {requestId, sources});
+  const first = (await append([p2, p3, p2])).data.note;
+  assert.deepEqual((await append([p3, p2])).data.note, first);
+  assert.equal((await append([p3, {...p2, page: 4}])).status, 409);
+  assert.deepEqual((await s.req(`notes/${note.id}`)).data.note, first);
+  const edited = (await s.save(first, {sources: []})).data.note;
+  await s.req(`docs/${docId}`, 'DELETE');
+  assert.deepEqual((await append([p2, p3])).data.note, edited);
+  assert.equal((await append([p2])).status, 409);
+});
+
+test('legacy text-only append receipts still replay read-only after the cited document disappears', async () => {
+  const s = setup(), docId = s.doc(), note = (await s.create()).data.note;
+  const text = '旧客户端追加', requestId = crypto.randomUUID(), sources = [{project: '信号处理', docId, page: 2}];
+  const first = (await s.append(note, text, {requestId, sources})).data.note;
+  s.sql.prepare('UPDATE study_note_writes SET text_hash=? WHERE request_id=?')
+    .run(createHash('sha256').update(text).digest('hex'), requestId);
+  const edited = (await s.save(first, {sources: []})).data.note;
+  await s.req(`docs/${docId}`, 'DELETE');
+  assert.deepEqual((await s.append(note, text, {requestId, sources})).data.note, edited);
+  assert.equal((await s.append(note, '不同正文', {requestId, sources})).status, 409);
+});
+
+test('a concurrent write under the same create id cannot replace the winning pages', async () => {
+  const s = setup(), docId = s.doc(), id = crypto.randomUUID(), requestId = crypto.randomUUID();
+  const create = page => s.create({id, requestId, sources: [{project: '信号处理', docId, page}]});
+  const batch = s.ctx.db.batch;
+  s.ctx.db.batch = async statements => {
+    s.ctx.db.batch = batch;
+    assert.equal((await create(2)).status, 200);
+    return batch(statements);
+  };
+  assert.equal((await create(3)).status, 409);
+  assert.deepEqual((await s.req(`notes/${id}`)).data.note.sources.map(source => source.page), [2]);
+  assert.equal((await create(2)).status, 200);
+});
+
+test('concurrent retries of an edit cannot replace committed source pages without a revision', async () => {
+  for (const samePage of [true, false]) {
+    const s = setup(), docId = s.doc(), note = (await s.create()).data.note;
+    const requestId = crypto.randomUUID();
+    const edit = page => s.save(note, {requestId, sources: [{project: '信号处理', docId, page}]});
+    const batch = s.ctx.db.batch;
+    s.ctx.db.batch = async statements => {
+      s.ctx.db.batch = batch;
+      assert.equal((await edit(2)).status, 200);
+      return batch(statements);
+    };
+    assert.equal((await edit(samePage ? 2 : 3)).status, samePage ? 200 : 409);
+    const stored = (await s.req(`notes/${note.id}`)).data.note;
+    assert.deepEqual(stored.sources.map(source => source.page), [2]);
+    assert.equal(stored.revision, note.revision + 1);
+  }
 });
 
 test('a concurrent edit between read and append is reported as changed, never overwritten', async () => {
