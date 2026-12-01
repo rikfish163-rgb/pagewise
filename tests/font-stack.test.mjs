@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { defaultAppearance, localFontName, readAppearance } from '../lib/appearance.ts';
 
 const globals = readFileSync(new URL('../app/globals.css', import.meta.url), 'utf8');
 const fontFaces = readFileSync(new URL('../app/absolutely-fonts.css', import.meta.url), 'utf8');
@@ -18,6 +19,24 @@ function expand(value) {
 function families(value) {
   return expand(value).split(',').map(family => family.trim().replace(/^["']|["']$/g, '')).filter(Boolean);
 }
+
+test('a saved appearance loads the same from browser and server cookies', () => {
+  const prefs = { font: 'local', accent: 'pine', localFont: 'Noto Sans CJK SC' };
+  const raw = JSON.stringify(prefs);
+  for (const cookie of [raw, encodeURIComponent(raw)]) assert.deepEqual(readAppearance(cookie), prefs);
+  assert.equal(localFontName(' 苹方-简 '), '苹方-简');
+  assert.deepEqual(readAppearance(), defaultAppearance);
+});
+
+test('an invalid saved font falls back without dropping a valid accent', () => {
+  for (const font of ['Missing', 'constructor', '__proto__', {}]) {
+    assert.deepEqual(readAppearance(JSON.stringify({ font, accent: 'blue' })), { ...defaultAppearance, accent: 'blue' });
+  }
+  for (const localFont of ['', 'X";color:red', 'A'.repeat(81)]) {
+    assert.deepEqual(readAppearance(JSON.stringify({ font: 'local', localFont, accent: 'bad' })), defaultAppearance);
+  }
+  for (const cookie of ['%zz', 'null', '[]']) assert.deepEqual(readAppearance(cookie), defaultAppearance);
+});
 
 test('headings reach every shipped WenKai face before any system font', () => {
   const declared = [...fontFaces.matchAll(/font-family:\s*"([^"]+)"/g)].map(match => match[1]);

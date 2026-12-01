@@ -25,9 +25,9 @@ import { TutorControls, useTutorSettings } from './TutorControls';
 import StudyHome from './StudyHome';
 import {readProgress,recentReader} from './reading-progress';
 import StudyAccount from './StudyAccount';
-import LanguageSwitcher from './LanguageSwitcher';
+import AppearanceDialog from './AppearanceDialog';
 import { chargeLimit, creditNumber, useStudyCredits } from './useStudyCredits';
-import {BookOpen, CircleUserRound, LibraryBig, MessageSquareText, NotebookPen, Paperclip, PencilLine, Search} from 'lucide-react';
+import {BookOpen, CaseSensitive, CircleUserRound, MessageSquareText, NotebookPen, Paperclip, PencilLine, Search} from 'lucide-react';
 import './workspace-nav.css';
 /* Selection previews are local data URLs, not remotely optimized images. */
 import { dismissSelection, discussionTitle, discussionTopic, latestQuestionTime, questionTime, documentThreads, selectionLabel, updateThread, type Discussion, type MessageSource, type Selection, type StudyDoc } from '@/lib/workspace-model';
@@ -162,6 +162,7 @@ export default function Workspace({showAdmin=false,accountSource='chatgpt',accou
    return ()=>media.removeEventListener('change',update);
  },[]);
  const [account,setAccount]=useState(false);
+ const [appearanceOpen,setAppearanceOpen]=useState(false);
  const [previewImage,setPreviewImage]=useState<{src:string;page:number}|null>(null);
  const previewDialog=useRef<HTMLDialogElement>(null);
  useEffect(()=>{
@@ -1160,11 +1161,32 @@ export default function Workspace({showAdmin=false,accountSource='chatgpt',accou
  }
  return <main className="workspace" onClickCapture={followNotebookSource}>
  {reading&&temporarySource&&<button type="button" className="reader-return reader-return-floating" onClick={returnToReading}>{returnLabel}</button>}
- <header inert={discussionOverlay} className={`masthead ${home?'is-home':''}`}>{reading&&<button ref={shelfTrigger} className="icon-button" aria-label={t("切换资料库")} aria-controls="study-library" aria-expanded={shelfOverlay?library:!collapsed} onClick={()=>{if(shelfOverlay)setLibrary(!library);else collapse(!collapsed);}}><Icon name="menu"/></button>}<a className="brand" href="#home" aria-label={t("页边首页")}><span className="brand-mark"><Icon name="book" size={24}/></span><span>{t("页边")}<span className="brand-en">MARGIN</span></span></a>{!home&&<a className="hub-link" href="#home" title={t("学习首页")}><LibraryBig size={16}/><span>{t("学习首页")}</span></a>}<button type="button" className="notebook-nav" title={t("笔记本")} aria-label={t("打开笔记本")} aria-current={notebookOpen?'page':undefined} onClick={()=>openNotebook()}><NotebookPen size={17}/><span>{t("笔记本")}</span></button><PersonalApi active={personal} connection={connection} gatewayActive={gatewayActive}
- onGateway={value=>{setConnection(value);setGatewayActive(!!value);if(value)setPersonal(null)}}
- onChange={profile=>{setGatewayActive(false);setPersonal(profile)}}/>{reading&&<button className="import-button" aria-label={t("导入讲义")} title={t("导入讲义")} onClick={()=>openImport(doc.course)}><Icon name="upload" size={17}/><span>{t("导入讲义")}</span></button>}<LanguageSwitcher compact/><button className="account-trigger" type="button" title={t("我的账户与学习积分")} aria-label={t("我的账户与学习积分")} onClick={()=>setAccount(true)}><CircleUserRound size={19}/><span>{t("我的账户")}</span></button></header>
- {account&&<StudyAccount showAdmin={showAdmin} accountSource={accountSource} onClose={()=>{setAccount(false);void credits.refresh();}}/>}
- <div className="home-surface" hidden={!home} onScroll={event=>{event.currentTarget.dataset.scrolled=String(event.currentTarget.scrollTop>8);}}>{libraryLoaded?<StudyHome active={home} backgroundPaused={account||upload||!!remove||!!previewImage} docs={docs} savedProjects={savedProjects} onCreateProject={async name=>{
+ <header inert={discussionOverlay} className={`masthead workspace-bar ${home?'is-home':''}`}>
+   {reading&&<button ref={shelfTrigger} type="button" className="bar-control bar-icon" aria-label={t('切换资料库')} title={t('切换资料库')}
+     aria-controls="study-library" aria-expanded={shelfOverlay?library:!collapsed}
+     onClick={()=>{if(shelfOverlay)setLibrary(!library);else collapse(!collapsed);}}><Icon name="menu" size={18}/></button>}
+   <nav className="bar-nav" aria-label={t('主导航')}>
+     <a className="bar-wordmark" href="#home" aria-label={t('页边首页')} title={t('学习首页')} aria-current={home?'page':undefined}>
+       <BookOpen size={21} strokeWidth={1.8} aria-hidden="true"/><span>{t('页边')}</span>
+     </a>
+     <button type="button" className="bar-control bar-notebook" title={t('笔记本')} aria-label={t('打开笔记本')}
+       aria-current={notebookOpen?'page':undefined} onClick={()=>openNotebook()}><NotebookPen size={17}/><span>{t('笔记本')}</span></button>
+   </nav>
+   <div className="bar-tools">
+     <PersonalApi active={personal} connection={connection} gatewayActive={gatewayActive}
+       onGateway={value=>{setConnection(value);setGatewayActive(!!value);if(value)setPersonal(null)}}
+       onChange={profile=>{setGatewayActive(false);setPersonal(profile)}}/>
+     {reading&&<button type="button" className="bar-control bar-import" aria-label={t('导入讲义')} title={t('导入讲义')}
+       onClick={()=>openImport(doc.course)}><Icon name="upload" size={17}/><span>{t('导入讲义')}</span></button>}
+     <button type="button" className="bar-control bar-appearance" aria-haspopup="dialog" aria-label={t('外观')} title={t('外观')}
+       onClick={()=>setAppearanceOpen(true)}><CaseSensitive size={22} aria-hidden="true"/><span>{t('外观')}</span></button>
+     <button type="button" className="bar-control bar-icon" aria-haspopup="dialog" title={t('我的账户与学习积分')}
+       aria-label={t('我的账户与学习积分')} onClick={()=>setAccount(true)}><CircleUserRound size={20} aria-hidden="true"/></button>
+   </div>
+ </header>
+ {account&&<StudyAccount showAdmin={showAdmin} accountSource={accountSource} onOpenAppearance={()=>setAppearanceOpen(true)} onClose={()=>{setAccount(false);void credits.refresh();}}/>}
+ {appearanceOpen&&<AppearanceDialog onClose={()=>setAppearanceOpen(false)}/>}
+ <div className="home-surface" hidden={!home} onScroll={event=>{event.currentTarget.dataset.scrolled=String(event.currentTarget.scrollTop>8);}}>{libraryLoaded?<StudyHome active={home} backgroundPaused={account||appearanceOpen||upload||!!remove||!!previewImage} docs={docs} savedProjects={savedProjects} onCreateProject={async name=>{
    const created=await request<{name:string}>('/projects',json({name}));
    setSavedProjects(values=>[...new Set([...values,created.name])]);
    return created.name;
@@ -1185,8 +1207,10 @@ export default function Workspace({showAdmin=false,accountSource='chatgpt',accou
  <DeskDivider side="left"/>
  <section className="reader-column" aria-label={t("讲义阅读区")} inert={discussionOverlay}>
    <div className="document-heading">
-     <div><h1 title={doc.name}>{doc.name.replace(/\.(pdf|pptx)$/i,'')}</h1><span className="document-course" title={doc.course}>{doc.course}</span></div>
-     <span className="file-type">{doc.kind.toUpperCase()}</span>
+     <div className="document-identity">
+       <h1 title={doc.name}>{doc.name.replace(/\.(pdf|pptx)$/i,'')}</h1>
+       <p className="document-meta"><span title={doc.course}>{doc.course}</span><span>{doc.kind.toUpperCase()}</span></p>
+     </div>
      <button ref={discussionTrigger} type="button" className="discussion-launch" aria-controls="discussion-panel" aria-expanded={mobilePanel} onClick={openDiscussion}>
        <MessageSquareText size={16} aria-hidden="true"/>{t("讨论")}{items.length>0&&<small>{items.length}</small>}
      </button>

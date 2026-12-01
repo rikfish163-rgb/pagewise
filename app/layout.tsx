@@ -1,10 +1,13 @@
 import type { Metadata } from 'next';
+import type { CSSProperties } from 'react';
 import { cookies } from 'next/headers';
 import './globals.css';
+import '@fontsource-variable/noto-serif-sc/index.css';
 import './absolutely-fonts.css';
 import ThemeProvider from '@/components/ThemeProvider';
 import LocaleProvider from '@/components/LocaleProvider';
 import { localeCookieName, resolveLocale, translate } from '@/lib/i18n';
+import { appearanceCookie, readAppearance } from '@/lib/appearance';
 import './workspace-theme.css';
 export async function generateMetadata(): Promise<Metadata> {
   const locale = resolveLocale((await cookies()).get(localeCookieName)?.value);
@@ -25,9 +28,12 @@ const initializeTheme = `
 `;
 
 export default async function RootLayout({children}:Readonly<{children:React.ReactNode}>){
-  const locale = resolveLocale((await cookies()).get(localeCookieName)?.value);
-  return <html lang={locale} suppressHydrationWarning>
-    <head><link rel="preload" href="/fonts/inter/InterVariable.woff2" as="font" type="font/woff2" crossOrigin="anonymous"/><script dangerouslySetInnerHTML={{__html:initializeTheme}} /></head>
-    <body><LocaleProvider initialLocale={locale}><ThemeProvider>{children}</ThemeProvider></LocaleProvider></body>
+  const jar = await cookies();
+  const locale = resolveLocale(jar.get(localeCookieName)?.value);
+  const appearance = readAppearance(jar.get(appearanceCookie)?.value);
+  const localStyle = appearance.localFont ? { '--local-typeface': JSON.stringify(appearance.localFont) } as CSSProperties : undefined;
+  return <html lang={locale} data-typeface={appearance.font} data-accent={appearance.accent} style={localStyle} suppressHydrationWarning>
+    <head>{(appearance.font === 'default' || appearance.font === 'sans') && <link rel="preload" href="/fonts/inter/InterVariable.woff2" as="font" type="font/woff2" crossOrigin="anonymous"/>}<script dangerouslySetInnerHTML={{__html:initializeTheme}} /></head>
+    <body><LocaleProvider initialLocale={locale}><ThemeProvider initialAppearance={appearance}>{children}</ThemeProvider></LocaleProvider></body>
   </html>;
 }

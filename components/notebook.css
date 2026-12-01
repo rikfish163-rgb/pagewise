@@ -1,4 +1,4 @@
-.nb:not([hidden]){display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;padding:0 clamp(8px,1vw,16px);font:14px/1.5 system-ui,"Microsoft YaHei",sans-serif;color:var(--ink)}
+.nb:not([hidden]){display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;padding:0 clamp(8px,1vw,16px);font:14px/1.5 var(--font-sans);color:var(--ink)}
 .nb-header,.nb-title,.nb-modes,.nb-typebar,.nb-format,.nb-status,.nb-layout,.nb-pagination,.nb-dialog header{display:flex;align-items:center}
 .nb-header{min-height:54px;justify-content:space-between;gap:10px}.nb-title{gap:8px}.nb-title>svg{color:var(--accent-ink)}.nb-title strong{font-size:15px;font-weight:600}.nb-title strong span{color:var(--muted);font-weight:400}
 .nb button{font-family:inherit;display:inline-flex;align-items:center;justify-content:center;gap:5px;border-radius:var(--radius-control,8px);transition:color var(--dur-hover,160ms),background-color var(--dur-hover,160ms),border-color var(--dur-hover,160ms),box-shadow var(--dur-hover,160ms),transform var(--dur-press,80ms)}.nb button:hover:not(:disabled){background:var(--wash)}.nb button:active:not(:disabled){transform:scale(.98)}.nb button:disabled{opacity:.4}.nb button:focus-visible,.nb input:focus-visible,.nb select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -6,7 +6,7 @@
 .nb-editor{display:flex;flex:1;min-height:0;min-width:0;flex-direction:column;background:var(--paper);border:1px solid var(--line);border-radius:var(--radius-card,14px);box-shadow:inset 0 1px 0 var(--edge-highlight,transparent),var(--shadow-1,0 8px 22px -18px var(--ink));overflow:hidden}
 .nb-modes{background:var(--wash);border-bottom:1px solid var(--line);height:39px;padding:0 6px;gap:3px;flex:none}.nb-modes button{height:100%;padding:0 9px;position:relative;color:var(--muted);font-size:14px;border-radius:var(--radius-control,8px)}.nb-modes button[aria-pressed=true]{color:var(--ink);font-weight:550}.nb-modes button[aria-pressed=true]::after{content:"";height:2px;background:currentColor;position:absolute;bottom:-1px;inset-inline:7px}.nb-expand{margin-left:auto}
 .nb-typebar{gap:12px;flex-wrap:wrap;padding:7px 10px 3px}.nb-typebar label,.nb-layout label{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--muted)}
-.nb select,.nb-number,.nb-custom{border:1px solid var(--line-strong,var(--line));background:var(--paper);border-radius:var(--radius-control,8px);color:var(--ink);font:13px system-ui,sans-serif;min-height:28px}.nb select{padding:3px 6px}.nb-number{display:inline-flex;align-items:center;gap:1px;padding-right:5px}.nb-number input{width:3em;padding-left:6px;background:transparent;outline-offset:-2px}.nb-number span{font-size:11px;color:var(--muted)}.nb-custom{padding-inline:8px;max-width:100%}
+.nb select,.nb-number,.nb-custom{border:1px solid var(--line-strong,var(--line));background:var(--paper);border-radius:var(--radius-control,8px);color:var(--ink);font:13px var(--font-sans);min-height:28px}.nb select{padding:3px 6px}.nb-number{display:inline-flex;align-items:center;gap:1px;padding-right:5px}.nb-number input{width:3em;padding-left:6px;background:transparent;outline-offset:-2px}.nb-number span{font-size:11px;color:var(--muted)}.nb-custom{padding-inline:8px;max-width:100%}
 .nb-format{border:0;border-bottom:1px solid var(--line);padding:5px 10px;gap:4px;min-width:0;flex-wrap:wrap}.nb-format select{border:0;margin-right:5px;color:var(--muted)}.nb-format button{width:30px;height:30px;color:var(--ink-secondary,var(--ink))}
 .nb textarea,.nb .markdown-answer,.nb-empty{font-family:var(--note-font);font-size:var(--note-size);line-height:1.75}.nb textarea{display:block;flex:1;min-height:48px;width:100%;border:0;outline:0;padding:clamp(20px,4%,40px);resize:none;color:var(--ink);caret-color:var(--accent);background:var(--paper)}.nb textarea:focus-visible{box-shadow:inset 2px 0 0 var(--accent)}.nb textarea::placeholder,.nb-empty{color:var(--faint,var(--muted))}
 .nb-status{min-height:32px;justify-content:space-between;gap:8px;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}.nb-status span:first-child{display:inline-flex;align-items:center}.nb-status svg{color:var(--success)}
@@ -48,7 +48,7 @@
   box-shadow: inset 0 1px 0 var(--edge-highlight, transparent), var(--shadow-2, 0 18px 42px -22px var(--ink));
   -webkit-backdrop-filter: blur(20px) saturate(140%);
   backdrop-filter: blur(20px) saturate(140%);
-  font: 14px/1.5 system-ui, "Microsoft YaHei", sans-serif;
+  font: 14px/1.5 var(--font-sans);
 }
 
 .nb-outline-item {
