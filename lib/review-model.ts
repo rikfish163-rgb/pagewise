@@ -1,13 +1,16 @@
-import {discussionTitle, type Discussion, type StudyDoc} from './workspace-model.ts';
+import type {Discussion, StudyDoc} from './workspace-model.ts';
 import type {StudyNote} from './notebook-model.ts';
+import {messageSources} from './workspace-sources.ts';
 
 export type ReviewEntry = {
   key: string;
   docId: string;
   page: number;
-  title: string;
+  question: string;
+  answer?: string;
+  sourcePages: number[];
+  threadStart: boolean;
   threadId: string;
-  answered: boolean;
   noteIds: string[];
 };
 
@@ -23,43 +26,56 @@ export type ReviewNote = {
 
 export type ReviewModel = {documents: ReviewDocument[]; notes: ReviewNote[]; total: number};
 
-// Review is derived from saved discussions and notes only. Nothing here invents
-// a chapter, a topic or a mastery state; a page appears because a real question
-// was asked on it.
-export function buildReview({docs, threads, notes}:
-  {docs: StudyDoc[]; threads: Discussion[]; notes: StudyNote[]}): ReviewModel {
-  const documents = new Map(docs.map(doc => [doc.id, doc]));
-  const grouped = new Map<string, Map<number, ReviewEntry[]>>();
+function validPage(page?:number): page is number {
+  return page !== undefined && Number.isSafeInteger(page) && page > 0;
+}
+
+export function buildReview({docs, threads, notes, project = null}:
+  {docs: StudyDoc[]; threads: Discussion[]; notes: StudyNote[]; project?: string | null}): ReviewModel {
+  const documents = docs.filter(doc => project === null || doc.course === project);
+  const grouped = new Map<string, ReviewEntry[]>(documents.map(doc => [doc.id, []]));
   for (const thread of threads) {
-    if (thread.id.startsWith('draft-') || !documents.has(thread.docId)) continue;
-    if (!thread.messages.some(message => message.role === 'user')) continue;
-    const noteIds = notes.filter(note => note.sources.some(source =>
-      source.threadId === thread.id || (source.docId === thread.docId && source.page === thread.page)))
-      .map(note => note.id);
-    const entry: ReviewEntry = {
-      key: `review:${thread.id}`, docId: thread.docId, page: thread.page,
-      title: discussionTitle(thread), threadId: thread.id,
-      answered: thread.messages.some(message => message.role === 'assistant'), noteIds,
-    };
-    const pages = grouped.get(thread.docId) ?? new Map<number, ReviewEntry[]>();
-    pages.set(thread.page, [...(pages.get(thread.page) ?? []), entry]);
-    grouped.set(thread.docId, pages);
+    const entries = grouped.get(thread.docId);
+    if (thread.id.startsWith('draft-') || !entries) continue;
+    const messages = thread.messages.filter(message => message.role === 'user' || message.role === 'assistant');
+    messages.forEach((question, index) => {
+      if (question.role !== 'user' || !question.content.trim()) return;
+      const next = messages[index + 1];
+      const reply = next?.role === 'assistant' && next.content.trim() ? next : undefined;
+      const sourcePages = [...new Set(messageSources(reply ?? {}, thread.docId)
+        .filter(source => source.kind !== 'answer' && source.docId === thread.docId && validPage(source.page))
+        .map(source => source.page))];
+      const roundPage = validPage(question.page) ? question.page : sourcePages[0];
+      const page = roundPage ?? thread.page;
+      const noteIds = notes.filter(note => note.sources.some(source => {
+        if (source.threadId && source.threadId !== thread.id) return false;
+        if (!source.threadId && source.docId !== thread.docId) return false;
+        return source.page ? source.page === page || sourcePages.includes(source.page) : source.threadId === thread.id;
+      })).map(note => note.id);
+      entries.push({
+        key: `review:${thread.id}:${index}`, docId:thread.docId, threadId:thread.id,
+        page, threadStart:roundPage === undefined, question:question.content,
+        ...(reply ? {answer:reply.content} : {}), sourcePages, noteIds,
+      });
+    });
   }
-  const reviewDocuments = docs.flatMap(doc => {
-    const pages = grouped.get(doc.id);
-    if (!pages) return [];
-    const entries = [...pages.entries()].sort(([a], [b]) => a - b).flatMap(([, list]) => list);
+  const reviewDocuments = documents.flatMap(doc => {
+    const entries = grouped.get(doc.id)!;
+    if (!entries.length) return [];
+    entries.sort((a,b) => a.page - b.page);
     return [{doc, entries, noteIds: [...new Set(entries.flatMap(entry => entry.noteIds))]}];
   });
-  const reviewNotes = [...notes].sort((a, b) => b.updatedAt - a.updatedAt).map(note => {
-    const source = note.sources.find(item => item.docId) ?? note.sources[0];
-    return {
+  const reviewNotes = [...notes].sort((a, b) => b.updatedAt - a.updatedAt).flatMap(note => {
+    const sources = project === null ? note.sources : note.sources.filter(source => source.project === project);
+    if (project !== null && !sources.length) return [];
+    const source = sources.find(item => item.docId) ?? sources[0];
+    return [{
       note,
       project: source?.project ?? '',
       ...(source?.docId ? {docId: source.docId} : {}),
       ...(source?.threadId ? {threadId: source.threadId} : {}),
       ...(source?.page ? {page: source.page} : {}),
-    };
+    }];
   });
   return {
     documents: reviewDocuments,

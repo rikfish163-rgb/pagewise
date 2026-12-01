@@ -17,6 +17,18 @@ export function pageWithin(page: number, count: number) { return Math.max(1, Mat
 
 export type TextRunBounds = {left: number; right: number; top: number; bottom: number};
 
+export function selectionMenuPosition(line: TextRunBounds, viewport: TextRunBounds, menu: {width: number; height: number}) {
+  const inset = 4, gap = 8;
+  const below = viewport.bottom - line.bottom, above = line.top - viewport.top;
+  const y = below >= menu.height + gap + inset || below >= above
+    ? line.bottom + gap : line.top - gap - menu.height;
+  const x = (line.left + line.right - menu.width) / 2;
+  return {
+    left: Math.max(viewport.left + inset, Math.min(x, viewport.right - inset - menu.width)),
+    top: Math.max(viewport.top + inset, Math.min(y, viewport.bottom - inset - menu.height)),
+  };
+}
+
 export function nearestTextRun<T extends TextRunBounds>(runs: readonly T[], x: number, y: number): T | undefined {
   let nearest: T | undefined;
   let vertical = Infinity, horizontal = Infinity;

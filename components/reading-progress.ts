@@ -8,6 +8,14 @@ export function readProgress(documentId:string):ReadingProgress|null{
       &&Number.isSafeInteger(value.anchorPage)&&value.anchorPage>0
       &&Number.isFinite(value.fraction)&&value.fraction>=0&&value.fraction<=1)return value;
   }catch{ /* Reading can continue when storage is unavailable. */ }
+  // Older readers saved a page number without an intra-page scroll position.
+  try{
+    const stored = localStorage.getItem('pagewise:page:'+documentId);
+    if (stored && /^\d+$/.test(stored)) {
+      const page = Number(stored);
+      if (Number.isSafeInteger(page) && page > 0) return {page,anchorPage:page,fraction:0};
+    }
+  }catch{ /* Storage may be unavailable. */ }
   return null;
 }
 

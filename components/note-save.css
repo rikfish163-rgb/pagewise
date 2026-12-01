@@ -16,7 +16,9 @@
   -webkit-backdrop-filter: blur(5px);
   backdrop-filter: blur(5px);
 }
-.nsd-sheet { display: flex; flex-direction: column; min-height: 0; font: 14px/1.55 var(--font-sans); }
+.nsd-sheet { display: flex; flex-direction: column; min-height: 0; max-height: inherit; font: 14px/1.55 var(--font-sans); }
+.nsd-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.nsd-header, .nsd-receipt, .nsd-actions { flex: none; }
 .nsd-header, .nsd-header > div, .nsd-modes, .nsd-note-head, .nsd-actions { display: flex; align-items: center; }
 .nsd-header {
   justify-content: space-between;
@@ -68,7 +70,7 @@
 }
 .nsd-count { margin: 6px 0 0; color: var(--faint, var(--muted)); font-size: 12px; font-variant-numeric: tabular-nums; }
 
-.nsd-choice { padding: 8px 16px 12px; overflow: auto; min-height: 0; }
+.nsd-choice { padding: 8px 16px 12px; }
 .nsd-modes { gap: 6px; padding: 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--wash); }
 .nsd-modes button {
   flex: 1;
@@ -123,6 +125,7 @@
 
 .nsd-receipt {
   display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap;
+  max-height: 25dvh; overflow-y: auto; overflow-wrap: anywhere;
   margin: 0 16px 8px; padding: 8px 11px;
   border-radius: 9px; font-size: 13px;
 }
@@ -161,6 +164,9 @@
   .nsd { width: 100vw; max-width: 100vw; max-height: 92dvh; margin: auto 0 0; border-radius: 16px 16px 0 0; }
   .nsd-preview { max-height: 104px; }
   .nsd-list { max-height: 180px; }
+  .nsd-actions { padding-bottom: max(10px, env(safe-area-inset-bottom)); }
+  .nsd-actions button, .nsd-modes button, .nsd-header button { min-height: 44px; }
+  .nsd-header button { width: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .nsd * { transition: none !important; animation: none !important; }

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  draftStorageKey, emptyDraftBook, parseDraftBook, saveDraft, removeDraft, draftsForDoc, draftForThread,
+  answerQuotePage, draftStorageKey, emptyDraftBook, parseDraftBook, restoreAnswerCitation, saveDraft, removeDraft, draftsForDoc, draftForThread,
 } from '../lib/workspace-drafts.ts';
 import { parseWorkspaceRoute, workspaceReaderStart, workspaceRouteUrl } from '../lib/workspace-route.ts';
 
@@ -24,6 +24,46 @@ test('a stored draft keeps text, selection, pages and an explicit image limitati
   assert.deepEqual(draftForThread(parsed,'draft-1'),{...draft,imageLost:true});
   assert.deepEqual(draftsForDoc(parsed,'doc-a').map(item=>item.threadId),['draft-1']);
   assert.deepEqual(draftsForDoc(parsed,'doc-b'),[]);
+});
+
+test('answer quotations survive a draft round trip with their full text and original message index',()=>{
+  const quote='引自讲解：'+'相邻采样点'.repeat(1000);
+  const citation={kind:'answer',page:2,answerIndex:3,text:quote};
+  const stored=saveDraft(emptyDraftBook(),{...draft,citations:[citation]});
+  assert.deepEqual(draftForThread(parseDraftBook(JSON.stringify(stored)),draft.threadId).citations,[citation]);
+});
+
+test('a document selection cannot inherit a message index, and an invalid answer index leaves its quote readable',()=>{
+  const source={page:2,text:'同一段摘录'};
+  const citations=[{...source,kind:'selection',answerIndex:1},{...source,kind:'answer',answerIndex:-1}];
+  const result=draftForThread(saveDraft(emptyDraftBook(),{...draft,citations}),draft.threadId);
+  assert.deepEqual(result.citations,[{...source,kind:'selection'},{...source,kind:'answer'}]);
+});
+
+test('a legacy quote resolves against the original answer in this discussion, including formatted text',()=>{
+  const thread={docId:'doc-a',page:1,messages:[
+    {role:'user',page:1,content:'第一次提问'}, {role:'assistant',content:'相邻采样点。'},
+    {role:'user',page:2,content:'第二轮'}, {role:'assistant',content:'讨论**相邻**采样点。',sources:[{docId:'doc-a',page:4}]},
+  ]};
+  const old={kind:'selection',page:3,text:'引自讲解：讨论相邻采样点。'};
+  assert.deepEqual(restoreAnswerCitation(old,thread),{...old,kind:'answer',page:2,answerIndex:3});
+  assert.equal(restoreAnswerCitation({...old,rect:[0,0,1,1]},thread).kind,'selection');
+  assert.equal(restoreAnswerCitation({...old,text:'引自讲解：讲义本身的文字'},thread).kind,'selection');
+  const repeated={...old,text:'引自讲解：相邻采样点。'};
+  assert.deepEqual(restoreAnswerCitation(repeated,thread),{...repeated,kind:'answer'});
+  assert.equal(restoreAnswerCitation({...repeated,kind:'answer'},thread,3).answerIndex,1);
+  assert.equal(restoreAnswerCitation({...old,kind:'answer',answerIndex:2},thread).answerIndex,undefined);
+  assert.equal(restoreAnswerCitation({...old,kind:'answer',answerIndex:3},thread,3).answerIndex,undefined);
+});
+
+test('when a legacy question has no page, its answer uses its own document evidence or the discussion start',()=>{
+  const thread={docId:'doc-a',page:1,messages:[
+    {role:'user',content:'怎样判断？'},
+    {role:'assistant',sources:[{docId:'doc-a',kind:'answer',page:8},{docId:'doc-b',page:7},{docId:'doc-a',page:2}]},
+    {role:'user',content:'继续'}, {role:'assistant',content:'没有来源信息'},
+  ]};
+  assert.equal(answerQuotePage(thread,1),2);
+  assert.equal(answerQuotePage(thread,3),1);
 });
 
 test('image data URLs and credentials never enter draft storage',()=>{

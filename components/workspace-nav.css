@@ -18,7 +18,7 @@
 @supports not (backdrop-filter: blur(1px)) {
   .workspace .masthead { background: var(--paper); }
 }
-.workspace .masthead .brand { min-width: 0; flex: none; }
+.workspace .masthead .brand { min-width: 0; flex: none; margin-inline-end: 0; }
 .workspace .masthead.is-home .brand { min-width: 180px; }
 .workspace .masthead .brand > span:last-child {
   color: var(--ink);
@@ -175,6 +175,9 @@ html:lang(en) .workspace .panel-tabs > button {
   .workspace .masthead .notebook-nav { padding-inline: 6px; }
   .workspace .masthead .source-trigger > span { display: none; }
   .workspace .masthead .source-trigger { padding-inline: 6px; min-width: 36px; }
+  .workspace .masthead .brand { min-width: 40px; min-height: 44px; justify-content: center; }
+  .workspace .masthead .brand-mark { display: grid; }
+  .workspace .masthead.is-home .brand > span:last-child { display: block; font-size: 20px; }
 }
 @media (pointer: coarse) {
   .workspace .masthead :is(.hub-link, .notebook-nav, .account-trigger, .import-button) { min-height: 44px; }

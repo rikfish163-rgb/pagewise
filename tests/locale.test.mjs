@@ -60,12 +60,15 @@ test('home navigation switches language while saved document and project names r
     active: true,
     backgroundPaused: true,
     onCreateProject() {}, onManageProject() {}, onMoveDoc() {}, onPinDoc() {},
-    onRemoveDoc() {}, onOpenDoc() {}, onImport() {}, onOpenNotebook() {},
+    onRemoveDoc() {}, onOpenDoc() {}, onImport() {}, onSample() {}, onOpenNotebook() {},
   };
   const english = render(React.createElement(StudyHome, props));
   assert.match(english, /All projects/);
   assert.match(english, /Notebook/);
   assert.match(english, /Import materials/);
+  assert.match(english, /src="\/lesson-cover\.webp"/);
+  assert.match(english, /Open sample document/);
+  assert.doesNotMatch(english, /class="sh-resume"/);
   assert.match(english, /傅里叶变换/);
   assert.match(english, /信号与系统/);
   assert.doesNotMatch(english, />全部项目</);

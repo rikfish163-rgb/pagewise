@@ -102,8 +102,50 @@ export function notebookInsertRequest(insert: NotebookInsert) {
 }
 
 export function noteSourceKey(source: NoteSourceInput): string {
-  return source.threadId ? `thread:${source.threadId}`
-    : source.docId ? `document:${source.docId}` : `project:${source.project}`;
+  if (source.threadId) return source.page === undefined ? `thread:${source.threadId}` : `thread-page:${source.page}:${source.threadId}`;
+  if (source.docId) return source.page === undefined ? `document:${source.docId}` : `document-page:${source.page}:${source.docId}`;
+  return `project:${source.project}`;
+}
+
+export function noteSaveSources(inputs: readonly NoteSourceInput[]): NoteSourceInput[] {
+  const limit = 50;
+  const unique = new Map<string, NoteSourceInput>();
+  for (const source of inputs) {
+    const key = noteSourceKey(source);
+    const previous = unique.get(key);
+    if (!previous || (!previous.docId && source.docId)) unique.set(key, source);
+  }
+  const sources = [...unique.values()];
+  if (sources.length <= limit) return sources;
+
+  // The note body retains its page links. Each group below can use one
+  // document or discussion link without losing the identity of its source.
+  const groups = new Map<string, NoteSourceInput[]>();
+  for (const source of sources) {
+    if (!source.docId && !source.threadId) continue;
+    const scope = noteSourceKey({...source, page: undefined});
+    const group = groups.get(scope);
+    if (group) group.push(source);
+    else groups.set(scope, [source]);
+  }
+  // Fold the fewest groups possible. The scope key breaks ties consistently on retry.
+  const largestFirst = [...groups].sort(([leftKey, left], [rightKey, right]) =>
+    right.length - left.length || (leftKey < rightKey ? -1 : leftKey > rightKey ? 1 : 0));
+  for (const [, group] of largestFirst) {
+    if (group.length === 1) break;
+    // A thread-only link can share the document explicitly identified by its other links.
+    const docId = group.find(source => source.docId)?.docId;
+    if (!docId || group.some(source => source.docId && source.docId !== docId)) continue;
+    const [first, ...rest] = group;
+    // Replace the first occurrence in place to keep the original reading order.
+    unique.set(noteSourceKey(first), {
+      project: first.project, docId, ...(first.threadId ? {threadId: first.threadId} : {}),
+    });
+    for (const source of rest) unique.delete(noteSourceKey(source));
+    if (unique.size <= limit) return [...unique.values()];
+  }
+  // Let the existing save error report genuinely distinct sources over the limit.
+  return sources;
 }
 
 export function currentNoteSource(doc: StudyDoc, thread?: Discussion): NoteSourceInput {

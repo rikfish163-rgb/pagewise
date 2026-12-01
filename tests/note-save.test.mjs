@@ -1,10 +1,68 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  appendNoteBody, noteSaveChoiceLabel, noteSaveScopeLabel, notebookInsertMode, notebookInsertRequest,
+  appendNoteBody, noteSaveChoiceLabel, noteSaveScopeLabel, noteSaveSources, notebookInsertMode, notebookInsertRequest,
 } from '../lib/notebook-model.ts';
 
 const note = {id: 'note-3', number: 3, title: '卷积与频谱', body: '已有正文', revision: 2, sources: [], createdAt: 1, updatedAt: 2};
+
+test('the 50-source limit counts distinct page links, preserving their first-seen order', () => {
+  const thread = {project: '信号处理', docId: 'doc-1', threadId: 'thread-1'};
+  const pages = Array.from({length: 50}, (_, index) => ({...thread, page: index + 1}));
+  assert.deepEqual(noteSaveSources([pages[0], {...pages[0]}, ...pages.slice(1), {...pages[1]}]), pages);
+  assert.deepEqual(noteSaveSources([thread, pages[0], thread]), [thread, pages[0]]);
+  assert.deepEqual(noteSaveSources([]), []);
+});
+
+test('a long answer or document excerpt retains its unpaged scope and all unrelated sources', () => {
+  const doc = {project: '信号处理', docId: 'doc-1'};
+  for (const scope of [doc, {...doc, threadId: 'thread-1'}]) {
+    const pages = Array.from({length: 51}, (_, index) => Object.freeze({...scope, page: index + 1}));
+    assert.deepEqual(noteSaveSources(pages), [scope]);
+    const otherThread = {...doc, threadId: 'thread-2', page: 2};
+    const otherDoc = {...doc, docId: 'doc-2', page: 2};
+    const project = {project: '数学'};
+    const inputs = [project, pages[0], otherThread, ...pages.slice(1), scope, otherDoc];
+    const compact = noteSaveSources(inputs);
+    assert.deepEqual(compact, [project, scope, otherThread, otherDoc]);
+    assert.ok(!('page' in compact[1]));
+    assert.deepEqual(noteSaveSources(compact), compact);
+  }
+});
+
+test('compacting only as many discussions as needed gives reordered retries the same sources', () => {
+  const pages = threadId => Array.from({length: 26}, (_, index) => ({
+    project: '信号处理', docId: 'doc-1', threadId, page: index + 1,
+  }));
+  const inputs = [...pages('A'), ...pages('B')];
+  const compact = noteSaveSources(inputs);
+  assert.equal(compact.length, 27);
+  assert.equal(compact.filter(source => source.page === undefined).length, 1);
+  assert.equal(new Set(compact.map(source => source.threadId)).size, 2);
+  assert.deepEqual(new Set(noteSaveSources([...inputs].reverse())), new Set(compact));
+});
+
+test('an existing thread-only link and its pages compact to one link with the known document', () => {
+  const thread = {project: '数学', threadId: 'discussion'};
+  const scope = {...thread, docId: 'book'};
+  const other = {project: '数学', docId: 'other-book', page: 3};
+  const pages = Array.from({length: 50}, (_, index) => ({...scope, page: index + 1}));
+  assert.deepEqual(noteSaveSources([thread, other, ...pages]), [scope, other]);
+
+  const threadPages = pages.map(({page}) => ({...thread, page}));
+  const inputs = [thread, ...threadPages, pages[0]];
+  assert.deepEqual(noteSaveSources(inputs), [scope]);
+  assert.deepEqual(noteSaveSources([...inputs].reverse()), [scope]);
+});
+
+test('distinct sources that cannot fit remain available for the backend limit error', () => {
+  const docs = Array.from({length: 51}, (_, index) => ({project: '数学', docId: `book-${index}`, page: 4}));
+  assert.deepEqual(noteSaveSources(docs), docs);
+  const mixed = [...docs, {...docs[0], page: 6}];
+  assert.deepEqual(noteSaveSources(mixed), mixed);
+  const conflicting = docs.map((doc, index) => ({...doc, threadId: 'discussion', page: index + 1}));
+  assert.deepEqual(noteSaveSources(conflicting), conflicting);
+});
 
 test('appending keeps the existing note text and separates the new block', () => {
   assert.equal(appendNoteBody('已有正文', '## 第 21 页\n\n> 新摘录'), '已有正文\n\n## 第 21 页\n\n> 新摘录');

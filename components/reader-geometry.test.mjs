@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { nearestTextRun, normalizedRect, pixelRect, pageWithin } from './reader-geometry.ts';
+import { nearestTextRun, normalizedRect, pixelRect, pageWithin, selectionMenuPosition } from './reader-geometry.ts';
 import { locateAnchor, pageProgressAt, scrollTopFor, scrollTopForProgress } from './reading-position.ts';
 import { isSparseText, layoutPdfText } from './reader-text.ts';
 import { annotationsVisible, pageRenderState } from './reader-page-state.ts';
@@ -33,6 +33,19 @@ test('pages use a one-based bounded contract', () => {
   assert.equal(pageWithin(0, 4), 1);
   assert.equal(pageWithin(99, 4), 4);
   assert.equal(pageWithin(2.8, 4), 2);
+});
+
+test('the passage menu sits beside the selected line and flips above the bottom line', () => {
+  const viewport = {left: 100, right: 500, top: 100, bottom: 600};
+  const menu = {width: 200, height: 64};
+  assert.deepEqual(selectionMenuPosition({left: 220, right: 320, top: 310, bottom: 330}, viewport, menu), {left: 170, top: 338});
+  assert.deepEqual(selectionMenuPosition({left: 455, right: 495, top: 550, bottom: 570}, viewport, menu), {left: 296, top: 478});
+});
+
+test('a wrapped menu stays in the visible reader on a narrow, short screen', () => {
+  const viewport = {left: 20, right: 380, top: 200, bottom: 360};
+  const menu = {width: 348, height: 92};
+  assert.deepEqual(selectionMenuPosition({left: 22, right: 50, top: 262, bottom: 284}, viewport, menu), {left: 24, top: 264});
 });
 
 test('live scroll position maps to the page under the viewport top', () => {
