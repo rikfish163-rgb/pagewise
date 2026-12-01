@@ -13,6 +13,7 @@ import {
   MIN_LEAF_SIZE,
 } from './PaperLeaves';
 import { useTheme } from './ThemeProvider';
+import { accentLabels, fontLabels } from '../lib/appearance';
 import LanguageSwitcher from './LanguageSwitcher';
 import { creditNumber, hasPricing, type Pricing } from './useStudyCredits';
 import './study-account.css';
@@ -126,14 +127,14 @@ function ExpenseUsage({ entry }: { entry: LedgerEntry }) {
 }
 const studyDay = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' });
 
-export default function StudyAccount({ onClose, showAdmin = false, accountSource = 'chatgpt' }: {
-  onClose: () => void; showAdmin?: boolean; accountSource?: 'chatgpt' | 'oidc';
+export default function StudyAccount({ onClose, onOpenAppearance, showAdmin = false, accountSource = 'chatgpt' }: {
+  onClose: () => void; onOpenAppearance: () => void; showAdmin?: boolean; accountSource?: 'chatgpt' | 'oidc';
 }) {
   const { t, locale } = useLocale();
   const timestamp = new Intl.DateTimeFormat(locale, {
     timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
   });
-  const { theme, setTheme } = useTheme();
+  const { appearance } = useTheme();
   const dialog = useRef<HTMLDialogElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const ledgerHeading = useRef<HTMLHeadingElement>(null);
@@ -242,10 +243,8 @@ export default function StudyAccount({ onClose, showAdmin = false, accountSource
     </header>
     <div className="study-account__scroll">
       <section className="study-account__appearance" aria-labelledby="study-account-appearance">
-        <div><h3 id="study-account-appearance">{t("外观")}</h3><p>{t("选择阅读时的明暗主题。")}</p></div>
-        <div className="study-account__appearance-options" role="group" aria-label={t("外观主题")}>
-          {([['system', '跟随系统'], ['light', '浅色'], ['dark', '深色']] as const).map(([value, label]) => <button key={value} type="button" aria-pressed={theme === value} onClick={() => setTheme(value)}>{t(label)}</button>)}
-        </div>
+        <div><h3 id="study-account-appearance">{t('外观')}</h3><p>{appearance.font === 'local' ? appearance.localFont : t(fontLabels[appearance.font])} · {t(accentLabels[appearance.accent])}</p></div>
+        <button type="button" className="account-appearance-link" aria-haspopup="dialog" onClick={onOpenAppearance}>{t('调整外观')}</button>
       </section>
       <section className="study-account__appearance" aria-labelledby="study-account-language">
         <div><h3 id="study-account-language">{t('语言')}</h3><p>{t('选择界面语言。')}</p></div>

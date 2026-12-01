@@ -25,6 +25,8 @@ const { default: StudyHome } = await import('../components/StudyHome.tsx');
 const { CitationChips } = await import('../components/Workspace.tsx');
 const { default: NotebookEditor } = await import('../components/NotebookEditor.tsx');
 const { default: StudyAccount } = await import('../components/StudyAccount.tsx');
+const { default: AppearanceDialog } = await import('../components/AppearanceDialog.tsx');
+const { default: ThemeProvider } = await import('../components/ThemeProvider.tsx');
 
 function render(element, locale = 'en') {
   return renderToStaticMarkup(React.createElement(LocaleProvider, { initialLocale: locale }, element));
@@ -109,13 +111,16 @@ test('note editing uses English tools while even text matching interface labels 
 });
 
 test('account appearance and language settings use the selected language during the first render', () => {
-  const html = render(React.createElement(StudyAccount, { onClose() {} }));
-  assert.match(html, /Appearance/);
+  const html = render(React.createElement(StudyAccount, { onClose() {}, onOpenAppearance() {} }));
+  assert.match(html, /Customize appearance/);
   assert.match(html, /Choose your interface language/);
-  assert.match(html, />System</);
-  assert.match(html, />Light</);
-  assert.match(html, />Dark</);
-  assert.doesNotMatch(html, />跟随系统</);
+  const sheet = render(React.createElement(ThemeProvider, { initialAppearance: { font: 'serif', accent: 'pine', localFont: '' } },
+    React.createElement(AppearanceDialog, { onClose() {} })));
+  for (const label of ['Interface font', 'Noto Serif SC', 'LXGW WenKai', 'System', 'Light', 'Dark', 'Accent color', 'Reset appearance']) {
+    assert.ok(sheet.includes('>' + label + '<'), label);
+  }
+  assert.match(sheet, /name="interface-font"[^>]*(?:value="serif"[^>]*checked|checked[^>]*value="serif")/);
+  assert.match(sheet, /name="accent"[^>]*(?:value="pine"[^>]*checked|checked[^>]*value="pine")/);
 });
 
 test('search and memory page labels use English with their original source data', () => {

@@ -9,15 +9,16 @@ import MarkdownAnswer from './MarkdownAnswer';
 import type {LucideIcon} from 'lucide-react';
 
 const fontFamilies: Record<string,string> = {
- '系统黑体': 'var(--font-sans)',
- '霞鹜文楷': 'var(--wenkai), KaiTi, serif',
- '宋体': '"Songti SC", SimSun, "Noto Serif CJK SC", serif',
+ '界面字体': 'var(--font-sans)',
+ '系统黑体': 'var(--type-sans)',
+ '霞鹜文楷': 'var(--type-kai)',
+ '宋体': 'var(--type-song)',
  '等宽字体': 'var(--font-code)',
 };
 const preferencesKey='pagewise:note-typography:v1';
 type Layout='continuous'|'standard'|'wide';
 type Preferences={font:string;size:number;layout:Layout;spacing?:string};
-const defaults:Preferences={font:'系统黑体',size:12,layout:'continuous'};
+const defaults:Preferences={font:'界面字体',size:12,layout:'continuous'};
 
 function FormatTool({label,Icon,onAction}:{label:string;Icon:LucideIcon;onAction:()=>void}){
  const { t } = useLocale();

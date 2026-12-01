@@ -690,7 +690,7 @@ export default function PaperLeaves({active,paused}:{active:boolean;paused:boole
       if(!canvas)return;
       canvasBounds=canvas.getBoundingClientRect();
       const surface=canvas.closest('.workspace');
-      protectedAreas=Array.from(surface?.querySelectorAll('.masthead button,.brand,.sh-sidebar,.sh-header,.sh-resume,.sh-material-row,.sh-empty-icon,.sh-empty h2,.sh-empty p,.sh-empty small,.sh-sample')??[])
+      protectedAreas=Array.from(surface?.querySelectorAll('.masthead button,.bar-wordmark,.sh-sidebar,.sh-header,.sh-resume,.sh-material-row,.sh-empty-icon,.sh-empty h2,.sh-empty p,.sh-empty small,.sh-sample')??[])
         .map(element=>element.getBoundingClientRect())
         .filter(rect=>rect.width>0&&rect.height>0);
       dirtyLayout=false;

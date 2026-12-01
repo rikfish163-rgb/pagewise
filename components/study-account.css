@@ -54,7 +54,7 @@
 @media(max-width:600px){.study-account{border-left:0}.study-account__header{padding:20px 20px 18px}.study-account__scroll{padding-left:20px;padding-right:20px}.study-account__footer{padding-left:20px;padding-right:20px}.study-account__balance dd{font-size:44px}.study-account__header h2{font-size:25px}}
 @media(prefers-reduced-motion:reduce){.study-account,.study-account *{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 .study-account__header h2{overflow-wrap:anywhere}
-.study-account__balance dd,.study-account__credit,.study-account__today strong,.study-account__ledger time{font-family:ui-sans-serif,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.study-account__balance dd,.study-account__credit,.study-account__today strong,.study-account__ledger time{font-family:var(--font-sans);font-variant-numeric:tabular-nums}
 .study-account__ledger li p{font-size:13px}
 @media(max-width:600px){.study-account__header{padding-top:max(20px,env(safe-area-inset-top));padding-left:max(20px,env(safe-area-inset-left));padding-right:max(20px,env(safe-area-inset-right))}}
 
@@ -66,7 +66,7 @@
 .study-account__ledger{margin-top:0;padding-bottom:24px}
 .study-account__entry{width:100%}
 .study-account__entry-heading{display:flex;align-items:baseline;justify-content:space-between;gap:16px}
-.study-account__debit{flex-shrink:0;color:var(--ink,#1d1b16);font:21px/1.4 ui-sans-serif,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.study-account__debit{flex-shrink:0;color:var(--ink,#1d1b16);font:21px/1.4 var(--font-sans);font-variant-numeric:tabular-nums}
 .study-account__debit small{font-size:12px}
 .study-account__pagination{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:18px}
 .study-account__pagination button{padding:7px 14px;border:1px solid var(--line,#d9d4c9);border-radius:var(--radius-control,8px);background:var(--glass-strong,var(--surface,#f5f3ee));box-shadow:inset 0 1px 0 var(--edge-highlight,transparent);transition:transform var(--dur-hover,160ms),border-color var(--dur-hover,160ms),background-color var(--dur-hover,160ms)}
@@ -101,11 +101,8 @@
 .study-account__appearance{display:grid;grid-template-columns:minmax(125px,1fr) auto;align-items:center;gap:16px;padding:17px 0;border-bottom:1px solid var(--line)}
 .study-account__appearance h3{font:500 16px/1.5 var(--font-serif);margin:0}
 .study-account__appearance p{margin:3px 0 0;color:var(--muted);font-size:13px;line-height:1.55}
-.study-account .study-account__appearance-options{display:flex;gap:2px;padding:3px;border:1px solid var(--line);border-radius:10px;background:var(--wash);box-shadow:inset 0 1px 2px color-mix(in srgb,var(--ink) 6%,transparent)}
-.study-account .study-account__appearance-options button{min-height:34px;padding:0 11px;border-radius:7px;color:var(--muted);font-size:13px;font-weight:500;white-space:nowrap;transition:color var(--dur-hover,160ms),background-color var(--dur-hover,160ms),box-shadow var(--dur-hover,160ms),transform var(--dur-press,80ms)}
-.study-account .study-account__appearance-options button:hover{color:var(--ink)}
-.study-account .study-account__appearance-options button:active{transform:scale(.98)}
-.study-account .study-account__appearance-options button[aria-pressed="true"]{background:var(--paper);color:var(--ink);box-shadow:inset 0 1px 0 var(--edge-highlight,transparent),0 1px 3px color-mix(in srgb,var(--ink) 10%,transparent)}
+.study-account .account-appearance-link { justify-self:start; min-height:40px; padding:6px 12px; border:1px solid var(--line-strong); border-radius:7px; color:var(--accent-ink); font-size:14px; }
+.study-account .account-appearance-link:hover { background:var(--accent-soft); }
 .study-account .study-account__switch{display:flex;align-items:center;gap:8px;color:var(--accent-ink);font-size:13px;cursor:pointer}
 .study-account .study-account__switch input{width:18px;height:18px;accent-color:var(--accent)}
 .study-account__appearance--leaves{grid-template-columns:1fr;gap:14px}
@@ -114,12 +111,12 @@
 .study-account__leaf-controls.is-disabled{opacity:.48}
 .study-account__range-row{display:grid;gap:5px;cursor:pointer}
 .study-account__range-label{display:flex;align-items:baseline;justify-content:space-between;gap:12px;font-size:13px;color:var(--muted,#696358)}
-.study-account__range-label strong{color:var(--ink,#1d1b16);font-family:ui-sans-serif,system-ui,sans-serif;font-weight:500;font-variant-numeric:tabular-nums}
+.study-account__range-label strong{color:var(--ink,#1d1b16);font-family:var(--font-sans);font-weight:500;font-variant-numeric:tabular-nums}
 .study-account__range-row input[type="range"]{width:100%;height:6px;margin:2px 0;accent-color:var(--accent,#da7756);cursor:pointer}
 .study-account__range-row input[type="range"]:disabled{cursor:default}
 .study-account__leaf-reset{display:flex;justify-content:flex-end;padding-top:2px}
 .study-account .study-account__leaf-reset button{min-height:30px;padding:3px 9px;border:1px solid var(--line,#d9d4c9);border-radius:var(--radius-control,8px);background:var(--paper,#fffdf8);color:var(--accent-ink,#86432d);box-shadow:inset 0 1px 0 var(--edge-highlight,transparent);font-size:12px}
 .study-account .study-account__leaf-reset button:hover:not(:disabled){border-color:var(--line-hover,var(--accent));background:var(--elevated,var(--wash,#eeeae2))}
-@media(max-width:520px){.study-account__appearance,.study-account__appearance-head{grid-template-columns:1fr}.study-account .study-account__appearance-options{width:max-content;max-width:100%}.study-account .study-account__appearance-options button{padding-inline:9px}}
-@media(pointer:coarse){.study-account .study-account__appearance-options button,.study-account .study-account__leaf-reset button{min-height:44px}.study-account__pagination button{min-height:44px}}
-@media(prefers-reduced-motion:reduce){.study-account[open],.study-account::backdrop{animation:none!important}.study-account__close:hover,.study-account__close:active,.study-account__footer button:hover,.study-account__footer button:active,.study-account__pagination button:not(:disabled):hover,.study-account__pagination button:not(:disabled):active,.study-account .study-account__appearance-options button:active{transform:none}}
+@media(max-width:520px){.study-account__appearance,.study-account__appearance-head{grid-template-columns:1fr}}
+@media(pointer:coarse){.study-account .account-appearance-link,.study-account .study-account__leaf-reset button{min-height:44px}.study-account__pagination button{min-height:44px}}
+@media(prefers-reduced-motion:reduce){.study-account[open],.study-account::backdrop{animation:none!important}.study-account__close:hover,.study-account__close:active,.study-account__footer button:hover,.study-account__footer button:active,.study-account__pagination button:not(:disabled):hover,.study-account__pagination button:not(:disabled):active{transform:none}}

@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",
+    "@fontsource-variable/noto-serif-sc": "5.3.1",
     "@hookform/resolvers": "^5.7.1",
     "@mdit/plugin-cjk-friendly": "1.0.0",
     "@mdit/plugin-katex": "1.2.1",

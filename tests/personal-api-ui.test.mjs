@@ -4,11 +4,10 @@ import { registerHooks } from 'node:module';
 import { register } from 'tsx/esm/api';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { readFileSync } from 'node:fs';
 
 registerHooks({resolve(specifier,context,next){if(specifier.endsWith('.css'))return {url:'data:text/javascript,export {};',shortCircuit:true};return next(specifier,context);}});
 register();
-const {PersonalApiEditor}=await import('../components/PersonalApi.tsx');
+const {PersonalApiEditor,default:PersonalApi}=await import('../components/PersonalApi.tsx');
 const render=profile=>renderToStaticMarkup(React.createElement(PersonalApiEditor,{profile,onSave(){},onRemove(){},onProfileChange(){}}));
 const saved={name:'学习模型',base:'https://api.example.com/v1',protocol:'responses',models:['model-a','model-b'],model:'model-a',vision:true,visionModels:['model-a'],revision:'fixture'};
 
@@ -31,11 +30,8 @@ test('saved secrets are not accidentally rendered; explicit tests and per-action
  const fresh=render(null);assert.match(fresh,/保存时实测默认模型的图片输入/);assert.match(fresh,/1 次随机色卡请求/);assert.match(fresh,/noValidate=""/i);
 });
 
-test('masthead actions reserve enough width for their icon and translated label', () => {
- const stylesheet = readFileSync(new URL('../components/personal-api.css', import.meta.url), 'utf8');
- const actionRule = stylesheet.match(/\.masthead \.import-button\s*\{([^}]+)\}/)?.[1];
- assert.ok(actionRule, 'The shared masthead action styles are present');
- assert.match(actionRule, /inline-size\s*:\s*auto\s*;/);
- assert.match(actionRule, /flex-shrink\s*:\s*0\s*;/);
- assert.match(actionRule, /white-space\s*:\s*nowrap\s*;?/);
+test('model settings have a named dialog trigger when the toolbar renders only icons', () => {
+ const html=renderToStaticMarkup(React.createElement(PersonalApi,{active:null,connection:null,gatewayActive:false,onChange(){},onGateway(){}}));
+ assert.match(html,/<button[^>]+aria-haspopup="dialog"[^>]+aria-label="模型来源"/);
+ assert.match(html,/<span>模型来源<\/span>/);
 });

@@ -5,13 +5,6 @@
 .workspace :is(.sh-primary,.import-button,.primary-button,.send-button):not(.source-trigger):hover:not(:disabled) {
   background: var(--primary-fill);
 }
-.workspace .masthead .source-trigger {
-  color: var(--ink) !important;
-  background: var(--wash);
-  border: 1px solid var(--control-line);
-  box-shadow: none;
-}
-.workspace .masthead .source-trigger:hover { transform: none; }
 .workspace :is(input:not([type=file],[type=range],[type=checkbox]),select,textarea,.composer) { border-color: var(--control-line); }
 .workspace .composer textarea { border: 0; }
 .workspace .composer textarea:focus-visible { outline: none; }
