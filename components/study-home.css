@@ -414,7 +414,23 @@
   border-radius: 3px;
   box-shadow: var(--shadow-1);
 }
-.study-home .is-empty .sh-example { width: min(45%, 310px); }
+.study-home .sh-example-card { display: flex; align-items: center; gap: 12px; max-width: 100%; }
+.study-home .is-empty .sh-example-card {
+  width: min(45%, 310px);
+  display: grid;
+  justify-items: start;
+  gap: 2px;
+}
+.study-home .is-empty .sh-example { width: 100%; }
+.study-home .sh-example-dismiss {
+  flex: none;
+  min-height: 32px;
+  padding: 2px 4px;
+  color: var(--muted);
+  font-size: .8125rem;
+  text-underline-offset: 3px;
+}
+.study-home .sh-example-dismiss:is(:hover, :focus-visible) { color: var(--ink); text-decoration: underline; }
 .study-home .sh-example-caption {
   display: flex;
   align-items: center;
@@ -795,7 +811,7 @@
 @media (max-width: 540px) {
   .study-home .sh-main { padding-inline: 16px; }
   .study-home .sh-intake.is-empty { padding: 17px; gap: 16px; }
-  .study-home .is-empty .sh-example { width: min(100%, 300px); }
+  .study-home .is-empty .sh-example-card { width: min(100%, 300px); }
   .study-home .sh-intake.is-compact { column-gap: 12px; }
   .study-home .is-compact .sh-primary { padding-inline: 10px; }
   .study-home .sh-materials-head .sh-document-toolbar { flex: 1 1 100%; }
@@ -807,7 +823,7 @@
   .study-home .sh-header { margin-bottom: 6px; }
   .study-home .sh-viewbar { margin-bottom: 14px; }
   .study-home .sh-resume { padding-block: 12px; margin-bottom: 16px; }
-  .study-home .is-empty .sh-example { max-width: 220px; }
+  .study-home .is-empty .sh-example-card { max-width: 220px; }
 }
 @media (pointer: coarse) {
   .study-home :is(button, summary, select) { min-height: 44px; }

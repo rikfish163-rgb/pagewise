@@ -85,6 +85,7 @@ export default function NoteSaveDialog({intent, notes, onConfirm, onClose, busy 
   }
 
   if (!intent) return null;
+  const preview = (intent.previewText ?? intent.text).trim();
   return <dialog ref={dialog} className="nsd" aria-labelledby={titleId}
     onCancel={event => {event.preventDefault(); if (!busy) dismiss();}}
     onClick={event => {if (event.target === event.currentTarget && !busy) dismiss();}}>
@@ -98,11 +99,13 @@ export default function NoteSaveDialog({intent, notes, onConfirm, onClose, busy 
       <section className="nsd-scope" aria-label={t("要保存的内容")}>
         <p className="nsd-scope-label">{noteSaveScopeLabel(intent, locale)}</p>
         <h3>{intent.title || t("未命名内容")}</h3>
-        <pre className="nsd-preview">{intent.text.trim() || t("没有可保存的正文")}</pre>
+        <pre className="nsd-preview">{preview || t("没有可保存的正文")}</pre>
         {sources.length > 0 && <ul className="nsd-sources" aria-label={t("内容来源")}>
           {sources.map(source => <li key={sourceLine(source)}>{sourceLine(source, locale)}</li>)}
         </ul>}
-        <p className="nsd-count">{t("{0} 字符 · 原样保存，不改写回答", { 0: intent.text.trim().length.toLocaleString() })}</p>
+        <p className="nsd-count">{t(intent.kind === 'selection'
+          ? "{0} 字符 · 保留原文和来源页码"
+          : "{0} 字符 · 保留原文", { 0: preview.length.toLocaleString() })}</p>
       </section>
 
       <section className="nsd-choice" aria-label={t("保存方式")}>

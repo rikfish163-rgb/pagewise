@@ -1,4 +1,8 @@
-.personal-picker{min-width:0;flex:1;font:14px/1.5 var(--font-sans)}
-.personal-picker label,.personal-picker small{display:block;color:var(--muted)}
-.personal-picker select{display:block;margin:.15rem 0 .3rem;width:100%;background:var(--surface);border:1px solid var(--line);border-radius:4px;padding:.3rem;color:var(--ink);font:inherit}
-.personal-picker small{overflow-wrap:anywhere}
+.personal-picker { flex: 1; min-width: 0; }
+.personal-picker > small {
+  display: block;
+  margin-inline-start: 6px;
+  color: var(--muted);
+  font: 11px/1.5 var(--font-sans);
+  overflow-wrap: anywhere;
+}

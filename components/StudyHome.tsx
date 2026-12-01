@@ -17,6 +17,7 @@ import { useIsMobile } from '../hooks/use-mobile';
 import MarkdownAnswer from './MarkdownAnswer';
 
 export type StudyHomeProps = {
+  accountKey?: string;
   docs: StudyDoc[];
   savedProjects?: string[];
   onCreateProject: (name:string) => Promise<string>;
@@ -83,8 +84,18 @@ function RecallAnswer({answer, sourcePages, onViewPage}: {answer:string; sourceP
   </div>;
 }
 
-export default function StudyHome({ docs, savedProjects = [], onCreateProject, onManageProject, onMoveDoc, onPinDoc, onRemoveDoc, active, backgroundPaused, threads = [], notes = [], onOpenDoc, onViewSource = onOpenDoc, onOpenNote, onPractice, loadMemory, onImport, onSample, onOpenMemory, onOpenNotebook, loading = false, error }: StudyHomeProps) {
+export default function StudyHome({ accountKey = '', docs, savedProjects = [], onCreateProject, onManageProject, onMoveDoc, onPinDoc, onRemoveDoc, active, backgroundPaused, threads = [], notes = [], onOpenDoc, onViewSource = onOpenDoc, onOpenNote, onPractice, loadMemory, onImport, onSample, onOpenMemory, onOpenNotebook, loading = false, error }: StudyHomeProps) {
   const { t, locale } = useLocale();
+  const samplePreference = 'pagewise:hide-sample:' + accountKey;
+  const [sampleDismissed, setSampleDismissed] = useState(false);
+  const storedSampleHidden = useSyncExternalStore(onChange => {
+    window.addEventListener('storage', onChange);
+    return () => window.removeEventListener('storage', onChange);
+  }, () => {
+    try { return localStorage.getItem(samplePreference) === '1'; } catch { return false; }
+  }, () => false);
+  const sampleHidden = sampleDismissed || storedSampleHidden;
+  const importButton = useRef<HTMLButtonElement>(null);
   const [query, setQuery] = useState('');
   const [project, setProject] = useState<string | null>(null);
   const [surface, setSurface] = useState<'library' | 'review'>('library');
@@ -177,6 +188,8 @@ export default function StudyHome({ docs, savedProjects = [], onCreateProject, o
   const searchGroups = useMemo(() => search
     ? searchStudy({docs: ordered, threads, notes, query, project: searchScope ?? '', locale})
     : [], [ordered, threads, notes, search, searchScope, query, locale]);
+  const sampleMatches = onSample && searchScope === null && search && [t('示例讲义'), t('采样与混叠')]
+    .some(label => label.toLocaleLowerCase().includes(search));
   const recentDocs=ordered.slice(0,5);
   const sortedVisible = sort === 'name'
     ? [...visible].sort((a, b) => a.name.localeCompare(b.name, locale, { numeric: true, sensitivity: 'base' }) || a.id.localeCompare(b.id))
@@ -355,14 +368,21 @@ export default function StudyHome({ docs, savedProjects = [], onCreateProject, o
   const intake = <section className={`sh-intake ${visible.length ? 'is-compact' : 'is-empty'}`} aria-label={t("添加课程资料")}>
     <div className="sh-import">
       {!visible.length && <h2>{activeProject === null ? t("添加课程资料") : t("这个项目还没有资料")}</h2>}
-      <button type="button" className="sh-primary" onClick={()=>onImport(activeProject??undefined)}><Plus size={17} aria-hidden="true"/>{t("导入资料")}</button>
+      <button type="button" ref={importButton} className="sh-primary" onClick={()=>onImport(activeProject??undefined)}><Plus size={17} aria-hidden="true"/>{t("导入资料")}</button>
       {!visible.length && <small>{t("支持 .pdf、.pptx · 最多 20 MiB")}</small>}
     </div>
-    {onSample && <button type="button" className="sh-example" onClick={onSample}>
-      {/* eslint-disable-next-line @next/next/no-img-element -- This 25 KB WebP is the pre-sized preview of the actual lecture. */}
-      <img src="/lesson-cover.webp" width={756} height={519} alt="" loading={visible.length?'lazy':'eager'}/>
-      <span className="sh-example-caption"><strong>{t("采样与混叠")}</strong><span>{t("打开示例讲义")}<ArrowRight size={14} aria-hidden="true"/></span></span>
-    </button>}
+    {onSample && !sampleHidden && <div className="sh-example-card">
+      <button type="button" className="sh-example" onClick={onSample}>
+        {/* eslint-disable-next-line @next/next/no-img-element -- Pre-sized preview of the actual lecture. */}
+        <img src="/lesson-cover.webp" width={756} height={519} alt="" loading={visible.length?'lazy':'eager'}/>
+        <span className="sh-example-caption"><strong>{t("采样与混叠")}</strong><span>{t("打开示例讲义")}<ArrowRight size={14} aria-hidden="true"/></span></span>
+      </button>
+      <button type="button" className="sh-example-dismiss" aria-label={t('不再提示示例讲义')} onClick={() => {
+        setSampleDismissed(true);
+        try { localStorage.setItem(samplePreference, '1'); } catch { /* Keep the choice for this visit. */ }
+        importButton.current?.focus();
+      }}>{t('不再提示')}</button>
+    </div>}
   </section>;
 
   return <section className="study-home" aria-label={t("学习项目首页")} aria-busy={loading}>
@@ -497,7 +517,14 @@ export default function StudyHome({ docs, savedProjects = [], onCreateProject, o
               </span>
             </button>;
           })}</section>)}
-          {!searchGroups.length&&<p role="status">{t("没有找到匹配的项目、资料、提问、回答、摘录或笔记。")}</p>}
+          {sampleMatches && <section aria-label={t('示例讲义')}>
+            <h3>{t('示例讲义')}</h3>
+            <button type="button" onClick={() => { returningToSearch.current = true; searchDialog.current?.close(); onSample(); }}>
+              <BookOpen size={16} aria-hidden="true" className="sh-result-icon"/>
+              <span className="sh-result-copy"><span><Highlight text={t('采样与混叠')} term={query.trim()}/></span></span>
+            </button>
+          </section>}
+          {!searchGroups.length&&!sampleMatches&&<p role="status">{t("没有找到匹配的项目、资料、提问、回答、摘录或笔记。")}</p>}
         </div>}
         <footer className="sh-search-footer"><kbd>Esc</kbd><span>{t("关闭")}</span></footer>
       </div>

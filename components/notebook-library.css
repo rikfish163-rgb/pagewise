@@ -58,8 +58,24 @@
 .nl-document { min-width: 0; min-height: 0; flex: 1; display: flex; flex-direction: column; overflow-x: hidden; overflow-y: auto; padding: 16px clamp(20px, 4vw, 64px) 0; }
 .nl-full .nl-document { max-width: 1100px; margin: 0 auto; }
 .nl-document-header { flex: none; min-height: 34px; }
-.nl-number-field { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); }
-.nl-number-field input { width: 7em; min-height: 32px; padding: 4px 7px; border: 1px solid var(--line-strong, var(--line)); border-radius: var(--radius-control, 8px); background: var(--paper); color: var(--ink); font-variant-numeric: tabular-nums; }
+.nl-number-control { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
+.nl-number-field {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  color: var(--ink-secondary);
+  font: 500 .875rem/1.4 var(--font-code);
+  font-variant-numeric: tabular-nums;
+  cursor: text;
+}
+.nl-number-field > span, .nl-number-field svg { color: var(--muted); }
+.nl-number-field svg { margin-inline-start: 7px; }
+.nl-number-field input { min-width: 0; padding: 0; border: 0; outline: 0; color: inherit; background: transparent; font: inherit; }
+.nl-number-field:hover { color: var(--ink); background: var(--wash); }
+.nl-number-field:focus-within { background: var(--accent-soft); outline: 2px solid var(--accent); outline-offset: 1px; }
+.nl-number-control small { color: var(--error); font: 400 .8125rem/1.4 var(--font-sans); }
 .nl-delete { width: 34px; height: 34px; margin-left: auto; color: var(--muted); border-radius: var(--radius-control, 8px); }
 .nl-delete:hover:not(:disabled) { color: var(--error); background: var(--wash); }
 .nl-note-title { flex: none; width: 100%; min-width: 0; margin: 14px 0 12px; padding: 6px 0; border: 0; background: transparent; color: var(--ink); font: 500 clamp(22px, 2vw, 30px)/1.5 var(--font-serif); letter-spacing: -.012em; }
@@ -180,7 +196,7 @@
   .nl-dialog { padding: 20px; }
 }
 @media (pointer: coarse) {
-  .notebook-library button, .nl-filters select, .nl-number-field input, .nl-dialog select { min-height: 44px; }
+  .notebook-library button, .nl-filters select, .nl-number-field, .nl-dialog select { min-height: 44px; }
   .nl-delete { width: 44px; height: 44px; }
   .nl-source-remove { min-width: 44px; height: 44px; }
 }

@@ -22,6 +22,7 @@ register();
 const { default: LocaleProvider } = await import('../components/LocaleProvider.tsx');
 const { default: LanguageSwitcher } = await import('../components/LanguageSwitcher.tsx');
 const { default: StudyHome } = await import('../components/StudyHome.tsx');
+const { default: Shelf } = await import('../components/Shelf.tsx');
 const { CitationChips } = await import('../components/Workspace.tsx');
 const { default: NotebookEditor } = await import('../components/NotebookEditor.tsx');
 const { default: StudyAccount } = await import('../components/StudyAccount.tsx');
@@ -70,6 +71,7 @@ test('home navigation switches language while saved document and project names r
   assert.match(english, /Import materials/);
   assert.match(english, /src="\/lesson-cover\.webp"/);
   assert.match(english, /Open sample document/);
+  assert.match(english, /aria-label="Don’t show the sample document again"/);
   assert.doesNotMatch(english, /class="sh-resume"/);
   assert.match(english, /傅里叶变换/);
   assert.match(english, /信号与系统/);
@@ -77,6 +79,17 @@ test('home navigation switches language while saved document and project names r
   const chinese = render(React.createElement(StudyHome, props), 'zh-CN');
   assert.match(chinese, /全部项目/);
   assert.match(chinese, /导入资料/);
+  assert.match(chinese, /aria-label="不再提示示例讲义"/);
+});
+
+test('the shelf marks the open document and groups recent visits in descending order', () => {
+  const doc = (id, visited, pinned = 0) => ({id, name: id + '.pdf', kind: 'pdf', course: '笔记本', visited, pinned});
+  const html = render(React.createElement(Shelf, {
+    docs: [doc('older', 1), doc('pinned', 2, 1), doc('current', 3)], current: 'current',
+  }));
+  assert.match(html, />Pinned<.*pinned\.pdf.*>Recently opened<.*current\.pdf.*older\.pdf/s);
+  assert.match(html, /aria-current="page" title="current\.pdf"/);
+  assert.equal(html.match(/aria-current="page"/g)?.length, 1);
 });
 
 test('English citation controls retain the selected lecture text and source page', () => {

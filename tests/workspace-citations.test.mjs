@@ -7,7 +7,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 
 registerHooks({resolve(specifier,context,next){if(specifier.endsWith('.css'))return {url:'data:text/javascript,export {};',shortCircuit:true};return next(specifier,context);}});
 register();
-const { CitationChips, AnswerSources }=await import('../components/Workspace.tsx');
+const { CitationChips, AnswerSources, documentTextExcerpts }=await import('../components/Workspace.tsx');
+const {default:NoteSaveDialog}=await import('../components/NoteSaveDialog.tsx');
 
 const items=[
   {page:3,text:'傅里叶变换的定义',attachmentId:'a'},
@@ -32,9 +33,42 @@ test('image citations keep a page-labelled preview and can be removed',()=>{
  assert.match(html,/第 5 页/);
 });
 
+test('only document text with its source page enters the excerpt preview',()=>{
+ const passage={kind:'selection',page:3,text:'讲义中的原文'};
+ const pageText={kind:'page',page:6,text:'另一页的文字'};
+ const excluded=[
+   {page:2,image:'data:image/png;base64,YQ==',text:'截图标题'},
+   {kind:'attachment',page:4,text:'截图文件名'},
+   {kind:'answer',page:7,text:'引自讲解：回答原句',answerIndex:1},
+   {kind:'selection',page:8,text:'   '},
+ ];
+ assert.deepEqual(documentTextExcerpts([passage,...excluded,pageText]),[passage,pageText]);
+ assert.deepEqual(documentTextExcerpts(excluded),[]);
+});
+
+test('the selection dialog previews the selected text and its source page',()=>{
+ const intent={kind:'selection',title:'采样讲义',text:'> 采样点',sources:[{project:'信号',docId:'book',page:3}]};
+ const html=renderToStaticMarkup(React.createElement(NoteSaveDialog,{intent,notes:[],onClose(){},onConfirm(){}}));
+ assert.match(html,/所选文字/);
+ assert.match(html,/保留原文和来源页码/);
+ assert.match(html,/&gt; 采样点/);
+ assert.match(html,/信号 · 第 3 页/);
+ assert.doesNotMatch(html,/不改写回答/);
+});
+
 test('a failed or capped add shows an accessible status instead of silence',()=>{
  assert.match(render({notice:'已添加 1 个引用 · 共 3 个（最多 12 个）'}),/role="status"[^>]*>已添加 1 个引用/);
  assert.match(render({notice:'最多 12 个引用，请先移除部分引用再添加。'}),/最多 12 个引用/);
+});
+
+test('an excerpt preview shows original text while the saved body retains its source link',()=>{
+ const text='[查看第 3 页原文](https://example.test/?page=3)\n\n> 采样点';
+ const intent={kind:'selection',title:'采样讲义',text,previewText:'采样点',sources:[{project:'信号',docId:'book',page:3}]};
+ const html=renderToStaticMarkup(React.createElement(NoteSaveDialog,{intent,notes:[],onClose(){},onConfirm(){}}));
+ assert.match(html,/<pre class="nsd-preview">采样点<\/pre>/);
+ assert.match(html,/3 字符 · 保留原文和来源页码/);
+ assert.doesNotMatch(html,/example\.test/);
+ assert.equal(intent.text,text);
 });
 
 test('citations cannot be removed while a reply is in flight',()=>{
