@@ -1,0 +1,70 @@
+.composer-model-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 4px;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  min-block-size: 34px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--ink-secondary);
+  font: 500 14px/1.4 var(--font-sans);
+}
+
+.composer-model-value {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composer-model-trigger > svg,
+.composer-model-note { flex: none; color: var(--muted); }
+.composer-model-note { font-size: 12px; }
+.composer-model-trigger[aria-expanded="true"] > svg { transform: rotate(180deg); }
+.composer-model-trigger:is(:hover:not(:disabled), [aria-expanded="true"]) { background: var(--wash); color: var(--ink); }
+.composer-model-trigger:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.composer-model-trigger:disabled { color: var(--muted); cursor: default; }
+
+.composer-model-positioner { z-index: 50; }
+.composer-model-list {
+  box-sizing: border-box;
+  inline-size: min(18rem, var(--available-width));
+  max-block-size: min(18rem, var(--available-height));
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  scroll-padding-block: 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--elevated);
+  box-shadow: var(--shadow-2);
+  color: var(--ink);
+  font: 14px/1.4 var(--font-sans);
+}
+
+.composer-model-option {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 15px;
+  align-items: center;
+  gap: 8px;
+  min-block-size: 32px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.composer-model-copy { display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 8px; overflow-wrap: anywhere; }
+.composer-model-copy small { color: var(--muted); font-size: 12px; }
+.composer-model-check { display: flex; color: var(--accent-ink); }
+.composer-model-option[aria-selected="true"] { background: var(--accent-soft); }
+.composer-model-option[aria-selected="true"] .composer-model-copy > span { font-weight: 600; }
+.composer-model-option[data-highlighted]:not([aria-selected="true"]) { background: var(--wash); }
+.composer-model-option:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+
+@media (pointer: coarse) {
+  .composer-model-trigger, .composer-model-option { min-block-size: 44px; }
+}

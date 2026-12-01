@@ -254,7 +254,7 @@
     position: relative; z-index: 11; flex: none; height: auto; min-height: 44px; justify-content: space-between;
     flex-wrap: wrap; gap: 0 4px; background: var(--paper);
   }
-  .workspace .desk .panel-tabs { min-width: 0; flex: 1 1 auto; }
+  .workspace .desk .panel-tabs { height: auto; min-width: 0; flex: 1 1 auto; }
   .workspace .desk .panel-tabs > button { min-height: 40px; }
 }
 @media (max-width: 767px) {
@@ -297,6 +297,8 @@
   .workspace .desk .margin-header { padding-inline: 8px; }
   .workspace .desk .panel-tabs { gap: 2px; }
   .workspace .desk .panel-tabs>button { padding-inline: 5px; }
+  .workspace .desk .reader-return-button { min-width: 44px; }
+  .workspace .desk .reader-return-button > span { display: none; }
   .workspace .desk .reader-toolbar button,.workspace .desk .reader-display>summary { min-height: 36px; }
 }
 

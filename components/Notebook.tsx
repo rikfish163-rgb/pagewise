@@ -4,7 +4,7 @@ import { useLocale } from './LocaleProvider';
 import { translate, type Locale } from '../lib/i18n';
 import {useCallback, useEffect, useId, useLayoutEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
-import {BookOpen, ChevronLeft, FileText, Link2, MessageSquare, NotebookPen, Plus, Search, Trash2, X} from 'lucide-react';
+import {BookOpen, ChevronLeft, FileText, Link2, MessageSquare, NotebookPen, Pencil, Plus, Search, Trash2, X} from 'lucide-react';
 import {discussionTitle, type Discussion, type StudyDoc} from '../lib/workspace-model';
 import {
   currentNoteSource, matchingNotes, noteExcerpt, noteNumber, noteSourceKey, notebookInsertMode, notebookInsertRequest,
@@ -51,6 +51,48 @@ const saveLabels = {saved: '已同步', dirty: '待保存', saving: '保存中�
 const threadLabel = (thread: Discussion, locale: Locale = 'zh-CN') => thread.messages.some(message => message.role === 'user')
   ? discussionTitle(thread, locale)
   : translate(locale, '第 {page} 页 · {title}', {page: thread.page, title: thread.text && thread.text !== '按页提问' ? thread.text.slice(0, 60) : translate(locale, '笔记对话')});
+
+function NoteNumberField({number, onSave}: {number: number; onSave: (value: number) => void}) {
+  const {t} = useLocale();
+  const digits = noteNumber(number).slice(1);
+  const [draft, setDraft] = useState(digits);
+  const [invalid, setInvalid] = useState(false);
+  const errorId = useId();
+
+  return <div className="nl-number-control">
+    <label className="nl-number-field" title={t('编辑编号')}>
+      <span aria-hidden="true">#</span>
+      <input aria-label={t('笔记编号')} aria-describedby={invalid ? errorId : undefined}
+        type="text" inputMode="numeric" autoComplete="off" spellCheck={false}
+        style={{width: Math.min(9, Math.max(3, draft.length)) + 'ch'}} value={draft}
+        onFocus={event => event.currentTarget.select()}
+        onChange={event => { setDraft(event.target.value); setInvalid(false); }}
+        onBlur={event => {
+          const raw = event.currentTarget.value;
+          const value = Number(raw);
+          if (!/^\d{1,9}$/.test(raw) || value < 1) {
+            setInvalid(true);
+            setDraft(digits);
+          } else {
+            setInvalid(false);
+            setDraft(noteNumber(value).slice(1));
+            if (value !== number) onSave(value);
+          }
+        }}
+        onKeyDown={event => {
+          if (event.nativeEvent.isComposing || !['Enter', 'Escape'].includes(event.key)) return;
+          event.preventDefault();
+          if (event.key === 'Escape') {
+            event.stopPropagation();
+            event.currentTarget.value = digits;
+          }
+          event.currentTarget.blur();
+        }}/>
+      <Pencil size={12} aria-hidden="true"/>
+    </label>
+    {invalid && <small id={errorId} role="status">{t('笔记编号须为 1 到 999999999 的整数。')}</small>}
+  </div>;
+}
 
 export default function Notebook({
   visible, full, panelHost, docs, threads, projects, currentSource, view, inserts, retryInsertId,
@@ -363,7 +405,7 @@ export default function Notebook({
     {!loaded && !loadError && <p className="nl-loading" role="status">{t("正在读取笔记本…")}</p>}
     <div className="nl-body">
       {full ? <aside className="nl-index" ref={indexHost}>{noteList()}</aside> : <details className="nl-switcher" open={!note}>
-        <summary><FileText size={15}/><span>{note ? `${noteNumber(note.number)} ${note.title}` : t("选择笔记")}</span><small>{t("{0} 条", { 0: notes.length })}</small></summary>
+        <summary><FileText size={15}/><span>{note ? note.title || t("未命名笔记") : t("选择笔记")}</span><small>{t("{0} 条", { 0: notes.length })}</small></summary>
         <div className="nl-index">{noteList()}</div>
       </details>}
       {entry && note ? <article className="nl-document">
@@ -371,9 +413,7 @@ export default function Notebook({
           {full && <button ref={backToList} type="button" className="nl-back-list" onClick={() => {
             focusAfterSwitch.current = 'list'; setMobileEditing(false);
           }}><ChevronLeft size={17}/>{t("笔记列表")}</button>}
-          <label className="nl-number-field">{t("编号")}<input type="number" aria-label={t("笔记编号")} min={1} max={999999999} key={`${note.id}:${note.number}`} defaultValue={note.number}
-            onBlur={event => {const value = event.currentTarget.valueAsNumber; if (Number.isInteger(value) && value >= 1 && value <= 999999999) {if (value !== note.number) edit({number: value});} else event.currentTarget.value = String(note.number);}}
-            onKeyDown={event => {if (event.key === 'Enter') event.currentTarget.blur();}}/></label>
+          <NoteNumberField key={`${note.id}:${note.number}`} number={note.number} onSave={number => edit({number})}/>
           <button type="button" className="nl-delete" aria-label={t("删除这条笔记")} disabled={entry.status === 'saving'}
             onClick={() => {setRemoving(note); deleteDialog.current?.showModal();}}><Trash2 size={16}/></button>
         </div>

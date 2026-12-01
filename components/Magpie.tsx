@@ -1,5 +1,7 @@
 'use client';
 import { useLocale } from './LocaleProvider';
+import ComposerModelPicker from './ComposerModelPicker';
+import './personal-picker.css';
 import {projectMemoryInstruction,type projectLearningContext} from '../server/memory-retrieval';
 import {type ModelTask,type memoryPromptData} from '../lib/learning-memory';
 import {useState} from 'react';
@@ -65,8 +67,9 @@ export function Magpie({connection,change}:{connection:Gateway|null;change:(v:Ga
 }
 
 export function MagpieModelPicker({gateway,choose}:{gateway:Gateway;choose:(model:string)=>void}){
-  const { t } = useLocale();
- return <div className="personal-picker"><label>Magpie<select aria-label={t("本次提问使用的 Magpie 模型")} value={gateway.model} onChange={e=>choose(e.target.value)}>
-   {gateway.models.map(id=><option key={id}>{id}</option>)}
- </select></label></div>;
+ const { t } = useLocale();
+ return <div className="personal-picker">
+   <ComposerModelPicker label={t('本次提问使用的 Magpie 模型')} value={gateway.model} onChange={choose}
+     options={gateway.models.map(id => ({ value: id, label: id }))} />
+ </div>;
 }

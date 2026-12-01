@@ -147,16 +147,27 @@ export function parseDraftBook(raw: string | null): DraftBook {
 
 export function saveDraft(book: DraftBook, draft: WorkspaceDraft & {selection?: DraftSelection}): DraftBook {
   const cleaned = cleanDraft(draft);
-  const drafts = {...book.drafts};
-  if (cleaned) drafts[cleaned.threadId] = cleaned;
-  else delete drafts[draft.threadId];
-  return {version: 1, drafts};
+  // A saved discussion supplies its original selection even when the follow-up is empty.
+  const localText = draft.threadId.startsWith('draft-') && !cleaned?.omitPrimary && cleaned?.selection?.text;
+  if (!cleaned || !(localText || cleaned.text.trim() || cleaned.citations.length || cleaned.imageLost)) {
+    return removeDraft(book, draft.threadId);
+  }
+  return {version: 1, drafts: {...book.drafts, [cleaned.threadId]: cleaned}};
 }
 
 export function removeDraft(book: DraftBook, threadId: string): DraftBook {
+  if (!Object.hasOwn(book.drafts, threadId)) return book;
   const drafts = {...book.drafts};
   delete drafts[threadId];
   return {version: 1, drafts};
+}
+
+/** A server-backed discussion now owns the same unsent composer. */
+export function moveDraft(book: DraftBook, from: string, to: string, docId: string): DraftBook {
+  const draft = draftForThread(book, from);
+  if (!draft) return book;
+  const next = removeDraft(book, from);
+  return {...next, drafts: {...next.drafts, [to]: {...draft, threadId: to, docId}}};
 }
 
 export function draftForThread(book: DraftBook, threadId: string): WorkspaceDraft | undefined {

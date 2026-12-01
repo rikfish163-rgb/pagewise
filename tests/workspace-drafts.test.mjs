@@ -114,6 +114,31 @@ test('newer drafts sort first and drafts from another document stay separate',()
   assert.deepEqual(draftsForDoc(book,'doc-a').map(item=>item.threadId),['draft-2','draft-1']);
 });
 
+test('discarding a follow-up survives autosave of its original discussion and a reload',()=>{
+  const history={...draft,threadId:'sent-thread',selection:{page:3,text:'已发送的原始选区'}};
+  const otherDoc={...draft,docId:'doc-b',threadId:'draft-other-doc'};
+  const original=saveDraft(saveDraft(saveDraft(emptyDraftBook(),draft),otherDoc),history);
+  const discarded=removeDraft(original,history.threadId);
+  const revisited=saveDraft(discarded,{...history,text:'',citations:[]});
+  const restored=parseDraftBook(JSON.stringify(revisited));
+  assert.equal(draftForThread(restored,history.threadId),undefined);
+  assert.deepEqual(draftForThread(restored,draft.threadId),draft);
+  assert.deepEqual(draftForThread(restored,otherDoc.threadId),otherDoc);
+  assert.deepEqual(draftForThread(original,history.threadId),history);
+});
+
+test('a local selection, missing screenshot or quoted answer can be the only unsent material',()=>{
+  const local={...draft,text:'',citations:[]};
+  const quote={kind:'answer',page:2,answerIndex:1,text:'引自讲解：一个回答'};
+  for(const item of [local,{...local,selection:{page:2},imageLost:true},
+    {...local,threadId:'sent-thread',citations:[quote]}]){
+    const book=saveDraft(emptyDraftBook(),item);
+    assert.deepEqual(draftForThread(parseDraftBook(JSON.stringify(book)),item.threadId),item);
+  }
+  const cleared=saveDraft(saveDraft(emptyDraftBook(),local),{...local,omitPrimary:true});
+  assert.equal(draftForThread(cleared,local.threadId),undefined);
+});
+
 test('the reader route keeps document, discussion and page across reload and copy',()=>{
   const route=parseWorkspaceRoute('?document=doc-a&discussion=t-1&page=7');
   assert.deepEqual(route,{document:'doc-a',discussion:'t-1',page:7});

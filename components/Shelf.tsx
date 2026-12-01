@@ -1,17 +1,79 @@
 'use client';
+
+import { useState } from 'react';
+import { FolderOpen, History, MoreHorizontal, Pin } from 'lucide-react';
 import { useLocale } from './LocaleProvider';
-import {useState} from 'react';
-import type {StudyDoc} from '../lib/workspace-model';
-type Change={course?:string;pinned?:boolean;visit?:boolean};
-type Props={docs:StudyDoc[];current:string;open:(doc:StudyDoc)=>void;organize:(d:StudyDoc,v:Change)=>void;remove:(d:StudyDoc)=>void;move:(d:StudyDoc)=>void;drop:(f:File,course?:string)=>void};
-export default function Shelf({docs,current,open,organize,remove,move,drop}:Props){
+import type { StudyDoc } from '../lib/workspace-model';
+
+type Change = {course?: string; pinned?: boolean; visit?: boolean};
+type Props = {
+  docs: StudyDoc[];
+  current: string;
+  open: (doc: StudyDoc) => void;
+  organize: (doc: StudyDoc, change: Change) => void;
+  remove: (doc: StudyDoc) => void;
+  move: (doc: StudyDoc) => void;
+  drop: (file: File, course?: string) => void;
+};
+
+export default function Shelf({docs, current, open, organize, remove, move, drop}: Props) {
   const { t } = useLocale();
- const [view,setView]=useState('recent'),[menu,setMenu]=useState('');
- const sorted=[...docs].sort((a,b)=>(b.visited||0)-(a.visited||0));
- const groups:{name:string;docs:StudyDoc[];project?:boolean}[]=[];
- if(sorted.some(d=>d.pinned))groups.push({name:'已置顶',docs:sorted.filter(d=>d.pinned)});
- if(view==='recent')groups.push({name:'最近访问',docs:sorted.filter(d=>!d.pinned)});
- else for(const course of new Set(sorted.map(d=>d.course)))groups.push({name:course,docs:sorted.filter(d=>d.course===course),project:true});
- function receive(e:React.DragEvent,course?:string){e.preventDefault();e.stopPropagation();const f=e.dataTransfer.files[0];if(f){drop(f,course);return}const d=docs.find(d=>d.id===e.dataTransfer.getData('text/x-pagewise'));if(d&&course)organize(d,{course});}
- return <div className="shelf-content" onDragOver={e=>e.preventDefault()} onDrop={e=>receive(e)}><div className="shelf-views">{[['recent','最近'],['projects','项目']].map(([id,label])=><button aria-pressed={id===view} key={id} onClick={()=>setView(id)}>{t(label)}</button>)}</div>{groups.map(g=><section className="shelf-group" key={g.name+String(g.project)} onDragOver={e=>e.preventDefault()} onDrop={e=>receive(e,g.project?g.name:undefined)}><h2>{g.project ? g.name : t(g.name)}</h2>{g.docs.map(d=><div key={d.id}><div className={'shelf-row '+(d.id===current?'current':'')} draggable={d.id!=='sample'} onDragStart={e=>e.dataTransfer.setData('text/x-pagewise',d.id)}><button onClick={()=>open(d)} title={d.name}>{d.name}</button>{d.id!=='sample'&&<button aria-label={t("整理 ")+d.name} onClick={()=>{setMenu(menu===d.id?'':d.id)}}>···</button>}</div>{menu===d.id&&<div className="shelf-menu"><button onClick={()=>{organize(d,{pinned:!d.pinned});setMenu('')}}>{d.pinned?t("取消置顶"):t("置顶资料")}</button><button onClick={()=>{move(d);setMenu('')}}>{t("移动到项目")}</button><button onClick={()=>{remove(d);setMenu('')}}>{t("删除")}</button></div>}</div>)}</section>)}</div>
+  const [view, setView] = useState('recent');
+  const [menu, setMenu] = useState('');
+  const sorted = [...docs].sort((a,b) => (b.visited || 0) - (a.visited || 0));
+  const groups: {name: string; docs: StudyDoc[]; kind: 'pinned' | 'recent' | 'project'}[] = [];
+  const pinned = sorted.filter(doc => doc.pinned);
+  if (pinned.length) groups.push({name: t('已置顶'), docs: pinned, kind: 'pinned'});
+  if (view === 'recent') {
+    const recent = sorted.filter(doc => !doc.pinned);
+    if (recent.length) groups.push({name: t('最近访问'), docs: recent, kind: 'recent'});
+  } else {
+    for (const course of new Set(sorted.map(doc => doc.course))) {
+      groups.push({name: course, docs: sorted.filter(doc => doc.course === course), kind: 'project'});
+    }
+  }
+
+  function receive(event: React.DragEvent, course?: string) {
+    event.preventDefault();
+    event.stopPropagation();
+    const file = event.dataTransfer.files[0];
+    if (file) { drop(file, course); return; }
+    const doc = docs.find(item => item.id === event.dataTransfer.getData('text/x-pagewise'));
+    if (doc && course) organize(doc, {course});
+  }
+
+  return <div className="shelf-content" onDragOver={event => event.preventDefault()} onDrop={event => receive(event)}>
+    <div className="shelf-views">
+      {['recent', 'projects'].map(id => <button type="button" key={id} aria-pressed={id === view}
+        onClick={() => { setView(id); setMenu(''); }}>{id === 'recent' ? t('最近') : t('项目')}</button>)}
+    </div>
+    {groups.map(group => {
+      const Icon = group.kind === 'recent' ? History : group.kind === 'pinned' ? Pin : FolderOpen;
+      return <section className="shelf-group" key={group.kind + group.name}
+        onDrop={event => receive(event, group.kind === 'project' ? group.name : undefined)}>
+        <h2><Icon size={16} aria-hidden="true"/><span>{group.name}</span></h2>
+        {group.docs.map(doc => {
+          const selected = doc.id === current;
+          const rowKey = group.kind + ':' + doc.id;
+          return <div key={doc.id}>
+            <div className={'shelf-row' + (selected ? ' current' : '')} draggable={doc.id !== 'sample'}
+              onDragStart={event => event.dataTransfer.setData('text/x-pagewise', doc.id)}>
+              <button type="button" onClick={() => open(doc)} aria-current={selected ? 'page' : undefined} title={doc.name}>
+                <span>{doc.name}</span>
+              </button>
+              {doc.id !== 'sample' && <button type="button" aria-label={t('整理 {0}', {0: doc.name})}
+                aria-expanded={menu === rowKey} onClick={() => setMenu(menu === rowKey ? '' : rowKey)}>
+                <MoreHorizontal aria-hidden="true" size={16}/>
+              </button>}
+            </div>
+            {menu === rowKey && <div className="shelf-menu">
+              <button type="button" onClick={() => { organize(doc, {pinned: !doc.pinned}); setMenu(''); }}>{doc.pinned ? t('取消置顶') : t('置顶资料')}</button>
+              <button type="button" onClick={() => { move(doc); setMenu(''); }}>{t('移动到项目')}</button>
+              <button type="button" onClick={() => { remove(doc); setMenu(''); }}>{t('删除')}</button>
+            </div>}
+          </div>;
+        })}
+      </section>;
+    })}
+  </div>;
 }

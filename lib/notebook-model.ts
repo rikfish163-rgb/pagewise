@@ -33,6 +33,7 @@ export type NoteSaveIntent = {
   kind: 'selection' | 'answer' | 'discussion';
   title: string;
   text: string;
+  previewText?: string;
   sources: NoteSourceInput[];
 };
 
@@ -57,7 +58,7 @@ export type NotebookInsertResult = {
 };
 
 const saveScopeLabels: Record<NoteSaveIntent['kind'], string> = {
-  selection: '讲义选区', answer: '一轮回答', discussion: '整段讨论',
+  selection: '所选文字', answer: '一轮回答', discussion: '整段讨论',
 };
 
 export function noteSaveScopeLabel(intent: NoteSaveIntent, locale: Locale = 'zh-CN'): string {

@@ -2,7 +2,7 @@
 
 import { useLocale } from './LocaleProvider';
 import { translate, type Locale } from '../lib/i18n';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import Reader from './ReaderBoundary';
 import Notebook from './NotebookBoundary';
 import type {NotebookView} from './Notebook';
@@ -33,7 +33,7 @@ import './workspace-nav.css';
 import { dismissSelection, discussionTitle, discussionTopic, latestQuestionTime, questionTime, documentThreads, selectionLabel, updateThread, type Discussion, type MessageSource, type Selection, type StudyDoc } from '@/lib/workspace-model';
 import { citationLimitFeedback, MAX_MESSAGE_SOURCES, MAX_OVERVIEW_PAGES, messageSources, selectionSources } from '@/lib/workspace-sources';
 import { discussionNoteBlocks, roundSourceLines } from '@/lib/workspace-notes';
-import { ANSWER_QUOTE_PREFIX, MAX_ANSWER_QUOTE_LENGTH, answerQuotePage, citationText, draftForThread, draftStorageKey, draftsForDoc, emptyDraftBook, parseDraftBook, removeDraft, restoreAnswerCitation, saveDraft, type DraftBook, type DraftCitation, type WorkspaceDraft } from '@/lib/workspace-drafts';
+import { ANSWER_QUOTE_PREFIX, MAX_ANSWER_QUOTE_LENGTH, answerQuotePage, citationText, draftForThread, draftStorageKey, draftsForDoc, emptyDraftBook, moveDraft, parseDraftBook, removeDraft, restoreAnswerCitation, saveDraft, type DraftBook, type DraftCitation, type WorkspaceDraft } from '@/lib/workspace-drafts';
 import { parseWorkspaceRoute, workspaceReaderStart, workspaceRouteUrl } from '@/lib/workspace-route';
 import { practicePrompt } from '@/lib/practice-draft';
 
@@ -58,6 +58,20 @@ function processingDetails(processing:TutorProcessing, locale: Locale = 'zh-CN')
  });
 }
 export type CitationItem = DraftCitation & {attachmentId: string};
+
+export function documentTextExcerpts(items: DraftCitation[]) {
+  return items.filter((item): item is DraftCitation & {text:string} =>
+    (!item.kind || item.kind === 'selection' || item.kind === 'page') && !item.image && !!item.text?.trim());
+}
+
+function moveComposerValue<T>(values: Record<string,T>, from: string, to?: string) {
+  if (!Object.hasOwn(values, from)) return values;
+  const next = {...values};
+  if (to) next[to] = next[from];
+  delete next[from];
+  return next;
+}
+
 type ReaderSnapshot = {
   docId:string; threadId:string; tab:'discussions'|'memory'|'note'; panelOpen:boolean;
   location:ReturnType<PageReader['getLocation']>;
@@ -123,7 +137,11 @@ async function request<T>(url:string, init?:RequestInit):Promise<T> {
 const json=(body:unknown)=>({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
 const loadProjectMemory=(project:string)=>request<ProjectMemoryView>('/memory?course='+encodeURIComponent(project));
 const memoryPreference='pagewise:automatic-memory';
-export default function Workspace({showAdmin=false,accountSource='chatgpt',accountKey=''}:{showAdmin?:boolean;accountSource?:'chatgpt'|'oidc';accountKey?:string}){
+type WorkspaceProps = {showAdmin?:boolean;accountSource?:'chatgpt'|'oidc';accountKey?:string};
+export default function Workspace(props:WorkspaceProps){
+ return <AccountWorkspace key={props.accountKey} {...props}/>;
+}
+function AccountWorkspace({showAdmin=false,accountSource='chatgpt',accountKey=''}:WorkspaceProps){
   const { t, locale } = useLocale();
  const credits=useStudyCredits();
  const [failedAsks,setFailedAsks]=useState<Record<string,{question:string;signature:string;cap?:number;sent:boolean;hasHistory:boolean;plan:SourcePlan}>>({});
@@ -287,7 +305,12 @@ export default function Workspace({showAdmin=false,accountSource='chatgpt',accou
  const [questions,setQuestions]=useState<Record<string,string>>({}),[pending,setPending]=useState<Record<string,boolean>>({}),[errors,setErrors]=useState<Record<string,string>>({});
  const [draftBook,setDraftBook]=useState<DraftBook>(emptyDraftBook());
  const draftsRef=useRef<DraftBook>(emptyDraftBook());
- const draftsReady=useRef(false);
+ const storedDrafts=useRef<string|null>(null);
+ const [draftToDelete,setDraftToDelete]=useState<WorkspaceDraft|null>(null);
+ const draftDeleteDialog=useRef<HTMLDialogElement>(null);
+ useEffect(()=>{
+   if(draftToDelete&&!draftDeleteDialog.current?.open)draftDeleteDialog.current?.showModal();
+ },[draftToDelete]);
  const [cropPending,setCropPending]=useState(false);
  const [tab,setTab]=useState<'discussions'|'memory'|'note'>('discussions'),[upload,setUpload]=useState(false),[uploading,setUploading]=useState(false),[course,setCourse]=useState('信号与系统'),[file,setFile]=useState<File|null>(null),[error,setError]=useState(''),[library,setLibrary]=useState(false),[mobilePanel,setMobilePanel]=useState(false);
  const [remove,setRemove]=useState<{kind:'doc'|'thread';id:string;name:string}|null>(null),[deleting,setDeleting]=useState(false);
@@ -554,29 +577,84 @@ export default function Workspace({showAdmin=false,accountSource='chatgpt',accou
    else if(id==='primary-text')setOmitPrimary(values=>({...values,[active]:true}));
    else setExtras(values=>({...values,[active]:(values[active]??[]).filter(item=>item.attachmentId!==id)}));
  }
- function writeDraftBook(update:(book:DraftBook)=>DraftBook){
-   setDraftBook(current=>{
-     const next=update(current);
-     draftsRef.current=next;
-     try{localStorage.setItem(draftStorageKey(accountKey),JSON.stringify(next));}catch{ /* Drafts stay in memory for this session. */ }
-     return next;
-   });
+ function moveComposerInputs(from:string,to?:string){
+   setQuestions(values=>moveComposerValue(values,from,to));
+   setExtras(values=>moveComposerValue(values,from,to));
+   setOmitPrimary(values=>moveComposerValue(values,from,to));
+   setOmitImage(values=>moveComposerValue(values,from,to));
+   setMissingDraftImages(values=>moveComposerValue(values,from,to));
+   setPracticeDrafts(values=>moveComposerValue(values,from,to));
+ }
+ function clearDraftEditor(id:string){
+   moveComposerInputs(id);
+   discardAttempt(id);
+   setErrors(values=>moveComposerValue(values,id));
+   setQuote(value=>value?.threadId===id?null:value);
+   if(active===id)setCitationNotice('');
+   if(id.startsWith('draft-')){
+     setThreads(values=>values.filter(item=>item.id!==id));
+     if(active===id)setActive('draft-'+crypto.randomUUID());
+   }
+ }
+ function syncStoredDrafts(raw:string|null){
+   if(raw===storedDrafts.current)return;
+   const next=parseDraftBook(raw);
+   for(const id of Object.keys(draftsRef.current.drafts)){
+     if(!draftForThread(next,id)&&!sending.current.has(id))clearDraftEditor(id);
+   }
+   storedDrafts.current=raw;
+   draftsRef.current=next;
+   setDraftBook(next);
+ }
+ const refreshStoredDrafts=useEffectEvent(()=>{
+   try{syncStoredDrafts(localStorage.getItem(draftStorageKey(accountKey)));}
+   catch{ /* Storage is optional for session-only drafts. */ }
+ });
+ useEffect(()=>{
+   refreshStoredDrafts();
+   const onStorage=(event:StorageEvent)=>{
+     if(event.key===null||event.key===draftStorageKey(accountKey))refreshStoredDrafts();
+   };
+   window.addEventListener('storage',onStorage);
+   return ()=>window.removeEventListener('storage',onStorage);
+ },[accountKey]);
+ function writeDraftBook(update:(book:DraftBook)=>DraftBook,{editing,deleting}:{editing?:string;deleting?:string}={}){
+   const key=draftStorageKey(accountKey);
+   const before=draftsRef.current;
+   try{syncStoredDrafts(localStorage.getItem(key));}catch{ /* Keep editing in memory. */ }
+   const current=draftsRef.current;
+   if(editing&&draftForThread(before,editing)&&!draftForThread(current,editing))return false;
+   const next=update(current);
+   if(next===current)return true;
+   try{
+     const raw=JSON.stringify(next);
+     localStorage.setItem(key,raw);
+     storedDrafts.current=raw;
+   }catch{
+     if(deleting&&draftForThread(parseDraftBook(storedDrafts.current),deleting)){
+       setError('未能删除本机保存的草稿，请重试。');
+       return false;
+     }
+   }
+   draftsRef.current=next;
+   setDraftBook(next);
+   return true;
  }
  useEffect(()=>{
-   try{draftsRef.current=parseDraftBook(localStorage.getItem(draftStorageKey(accountKey)));}
-   catch{draftsRef.current=emptyDraftBook();}
-   setDraftBook(draftsRef.current);
-   draftsReady.current=true;
- },[accountKey]);
- useEffect(()=>{
-   if(!draftsReady.current)return;
-   const hasContent=!!question.trim()||citations.length>0||!!primaryImage||primaryTextVisible||needsDraftImages;
+   if(!libraryLoaded)return;
+   const stored=draftForThread(draftsRef.current,active);
+   if(stored&&stored.docId!==doc.id&&!(stored.docId==='sample'&&doc.id===savedDoc.current))return;
+   // History navigation can select a discussion without going through openDraft.
+   if(stored&&questions[active]===undefined&&extras[active]===undefined){
+     applyDraft(stored);
+     return;
+   }
    const draft:WorkspaceDraft={docId:doc.id,threadId:active,text:question,
      selection:{page:thread.page,...(thread.text&&thread.text!=='按页提问'?{text:thread.text}:{}),...(thread.rect?{rect:thread.rect}:{}),...(primaryImage&&active.startsWith('draft-')?{image:primaryImage}:{})},
      citations,
      omitPrimary:!!omitPrimary[active],omitImage:!!omitImage[active],imageLost:needsDraftImages,updatedAt:Date.now()};
-   writeDraftBook(book=>hasContent?saveDraft(book,draft):removeDraft(book,active));
- },[active,question,citations,doc.id,thread.page,thread.text,thread.rect,thread.image,primaryImage,primaryTextVisible,needsDraftImages,omitPrimary[active],omitImage[active],accountKey]);
+   writeDraftBook(book=>saveDraft(book,draft),{editing:active});
+ },[libraryLoaded,active,question,citations,doc.id,thread.page,thread.text,thread.rect,thread.image,primaryImage,needsDraftImages,omitPrimary[active],omitImage[active],accountKey]);
  useEffect(()=>{
    if(!libraryLoaded)return;
    const hash=notebookOpen?'#notebook':home?'#home':'#reader';
@@ -614,7 +692,7 @@ export default function Workspace({showAdmin=false,accountSource='chatgpt',accou
  // position (resume) already decided where the student was.
  function restoreDraft(docId:string,known:Discussion[],preferred?:string){
    const direct=preferred?draftForThread(draftsRef.current,preferred):undefined;
-   if(direct)return applyDraft(direct,{known});
+   if(direct?.docId===docId)return applyDraft(direct,{known});
    if(preferred&&!preferred.startsWith('draft-'))return false;
    const fallback=draftsForDoc(draftsRef.current,docId)[0];
    if(!fallback)return false;
@@ -628,6 +706,24 @@ export default function Workspace({showAdmin=false,accountSource='chatgpt',accou
      return;
    }
    setTab('discussions');setMobilePanel(true);
+ }
+ function draftBusy(id:string){
+   return !!pending[id]||sending.current.has(id)||!!attachmentReads[id]||creatingConversationNote
+     ||Array.from(cropTargets.current.values()).some(target=>target.activeId===id);
+ }
+ function draftLabel(draft:WorkspaceDraft){
+   return draft.text.trim()||draft.selection?.text||draft.citations.map(citationText).find(Boolean)
+     ||t('第 {0} 页选区',{0:draft.selection?.page??1});
+ }
+ function deleteUnsentDraft(draft:WorkspaceDraft){
+   if(draftBusy(draft.threadId))return;
+   if(!writeDraftBook(book=>removeDraft(book,draft.threadId),{deleting:draft.threadId})){
+     draftDeleteDialog.current?.close();
+     return;
+   }
+   draftDeleteDialog.current?.close();
+   clearDraftEditor(draft.threadId);
+   requestAnimationFrame(()=>panelHost.current?.querySelector<HTMLElement>('.unsent-drafts button:enabled, .panel-tabs [aria-pressed="true"]')?.focus({preventScroll:true}));
  }
  function captureCrop(selection:Selection & {captureId?:string}){
    const {captureId,...screenshot}=selection;
@@ -698,7 +794,7 @@ export default function Workspace({showAdmin=false,accountSource='chatgpt',accou
        requestReaderPage(start.page,start.resume);
        const linked=route.discussion?state.threads.find(t=>t.docId===target.id&&t.id===route.discussion):undefined;
        if(linked)setActive(linked.id);
-       restoreDraft(target.id,state.threads,route.discussion);
+       if(!restoreDraft(target.id,state.threads,route.discussion)&&!linked)newQuestion();
        if(source)setHome(false);
      }else if(source){
        setHome(true);
@@ -730,8 +826,7 @@ export default function Workspace({showAdmin=false,accountSource='chatgpt',accou
  }
  const noteHeading=doc.name.replace(/\.(pdf|pptx)$/i,'');
  const hasAnswer=thread.messages.some(message=>message.role==='assistant');
- const excerpts=[...(primaryTextVisible&&!thread.image?[{page:thread.page,text:thread.text}]:[]),...citations.filter(item=>item.kind!=='answer')]
-   .filter((item):item is Selection & {text:string}=>!('image' in item && item.image)&&!!item.text?.trim());
+ const excerpts=documentTextExcerpts([...(primaryTextVisible?[thread]:[]),...citations]);
  function beginNoteSave(intent:NoteSaveIntent){
    saveInsert.current=null;setSaveReceipt(undefined);setSaveBusy(false);setSaveIntent({...intent,sources:noteSaveSources(intent.sources)});
  }
@@ -762,7 +857,8 @@ export default function Workspace({showAdmin=false,accountSource='chatgpt',accou
  }
  function saveExcerpts(){
    const blocks=excerpts.map(item=>noteSource(item.page)+'\n\n'+item.text.split(/\r?\n/).map(line=>'> '+line).join('\n'));
-   beginNoteSave({kind:'selection',title:noteHeading+' · 讲义摘录',text:blocks.join('\n\n'),
+   beginNoteSave({kind:'selection',title:noteHeading+' · '+t('文字摘录'),text:blocks.join('\n\n'),
+     previewText:excerpts.map(item=>item.text).join('\n\n'),
      sources:excerpts.map(item=>({project:doc.course,docId:doc.id,...(!thread.id.startsWith('draft-')?{threadId:thread.id}:{}),page:item.page}))});
  }
  async function appendNote(blocks:string[],sources?:NoteSourceInput[],title?:string){
@@ -791,10 +887,8 @@ export default function Workspace({showAdmin=false,accountSource='chatgpt',accou
        const saved=sourceThread;
        setThreads(previous=>previous.some(item=>item.id===thread.id)
          ?previous.map(item=>item.id===thread.id?saved:item):[...previous,saved]);
-       setQuestions(previous=>({...previous,[saved.id]:previous[thread.id]??''}));
-       setExtras(previous=>({...previous,[saved.id]:previous[thread.id]??[]}));
-       setOmitPrimary(previous=>({...previous,[saved.id]:previous[thread.id]??false}));
-       setOmitImage(previous=>({...previous,[saved.id]:previous[thread.id]??false}));
+       writeDraftBook(book=>moveDraft(book,thread.id,saved.id,saved.docId));
+       moveComposerInputs(thread.id,saved.id);
        setActive(previous=>previous===thread.id?saved.id:previous);
        attempts.current.delete(thread.id);
      }
@@ -828,9 +922,9 @@ export default function Workspace({showAdmin=false,accountSource='chatgpt',accou
  function newQuestion(){setActive('draft-'+crypto.randomUUID());setTab('discussions');}
  function select(s:Selection,action:'ask'|'add'|'save'='ask'){
    if(action==='save'){
-     if(!s.text)return;
-     beginNoteSave({kind:'selection',title:doc.name+' · 第 '+s.page+' 页',
-       text:s.text.split(/\r?\n/).map(line=>'> '+line).join('\n'),
+     if(!s.text?.trim()||s.image)return;
+     beginNoteSave({kind:'selection',title:noteHeading+' · '+t('第 {page} 页',{page:s.page}),
+       text:s.text.split(/\r?\n/).map(line=>'> '+line).join('\n'),previewText:s.text,
        sources:[{project:doc.course,docId:doc.id,...(!thread.id.startsWith('draft-')?{threadId:thread.id}:{}),page:s.page}]});
      return;
    }
@@ -994,9 +1088,11 @@ export default function Workspace({showAdmin=false,accountSource='chatgpt',accou
    operation.threadId=created.id;id=created.id;
    attempts.current.set(id,operation);
    sending.current.add(id);
+   writeDraftBook(book=>moveDraft(book,key,id,operation.creation!.docId as string));
+   moveComposerInputs(key,id);
    setThreads(v=>updateThread(v,key,t=>({...t,id,text:operation.creation!.text as string|undefined,image:operation.creation!.image as string|undefined,rect:operation.creation!.rect as Discussion['rect'],docId:operation.creation!.docId as string})));
    setActive(v=>v===key?id:v);setPending(v=>({...v,[key]:false,[id]:true}));
-   setQuestions(v=>({...v,[id]:v[key]||q}));
+   setQuestions(v=>({...v,[id]:v[id]||q}));
  }
  if(!operation.optimistic){
    operation.optimistic=true;
@@ -1138,7 +1234,7 @@ export default function Workspace({showAdmin=false,accountSource='chatgpt',accou
    return ()=>cancelAnimationFrame(frame);
  },[discussionOverlay]);
  const conversationNotes=notes.filter(note=>note.sources.some(source=>source.threadId===thread.id));
- const docDrafts=draftsForDoc(draftBook,doc.id).filter(draft=>draft.threadId!==active);
+ const docDrafts=draftsForDoc(draftBook,doc.id);
  function closeShelf(){setLibrary(false);shelfTrigger.current?.focus();}
  function closeDiscussion(){setMobilePanel(false);requestAnimationFrame(()=>discussionTrigger.current?.focus());}
  function openDiscussion(){
@@ -1188,7 +1284,7 @@ export default function Workspace({showAdmin=false,accountSource='chatgpt',accou
  </header>
  {account&&<StudyAccount showAdmin={showAdmin} accountSource={accountSource} onOpenAppearance={()=>setAppearanceOpen(true)} onClose={()=>{setAccount(false);void credits.refresh();}}/>}
  {appearanceOpen&&<AppearanceDialog onClose={()=>setAppearanceOpen(false)}/>}
- <div className="home-surface" hidden={!home} onScroll={event=>{event.currentTarget.dataset.scrolled=String(event.currentTarget.scrollTop>8);}}>{libraryLoaded?<StudyHome active={home} backgroundPaused={account||appearanceOpen||upload||!!remove||!!previewImage} docs={docs} savedProjects={savedProjects} onCreateProject={async name=>{
+ <div className="home-surface" hidden={!home} onScroll={event=>{event.currentTarget.dataset.scrolled=String(event.currentTarget.scrollTop>8);}}>{libraryLoaded?<StudyHome key={accountKey} accountKey={accountKey} active={home} backgroundPaused={account||appearanceOpen||upload||!!remove||!!previewImage} docs={docs} savedProjects={savedProjects} onCreateProject={async name=>{
    const created=await request<{name:string}>('/projects',json({name}));
    setSavedProjects(values=>[...new Set([...values,created.name])]);
    return created.name;
@@ -1246,7 +1342,7 @@ export default function Workspace({showAdmin=false,accountSource='chatgpt',accou
   {[...items].sort((a,b)=>latestQuestionTime(b)-latestQuestionTime(a)).filter(t=>!threadSearch.trim()||(`${discussionTitle(t)} ${t.page} ${t.messages.map(message=>message.content).join(' ')}`).toLocaleLowerCase().includes(threadSearch.trim().toLocaleLowerCase())).map(discussion=><button type="button" key={discussion.id} title={discussionTitle(discussion, locale)} aria-current={active===discussion.id} onClick={e=>{const picker=e.currentTarget.closest('details');if(picker){picker.open=false;picker.querySelector('summary')?.focus()}openThread(discussion)}}>{t("{0}{1} · 第 {2} 页", { 0: pending[discussion.id]?t('回答中 · '):'', 1: discussionTitle(discussion, locale), 2: discussion.page })}</button>)}
   {!items.some(t=>!threadSearch.trim()||(`${discussionTitle(t)} ${t.page} ${t.messages.map(message=>message.content).join(' ')}`).toLocaleLowerCase().includes(threadSearch.trim().toLocaleLowerCase()))&&<p className="thread-search-empty">{t("没有匹配的讨论")}</p>}
  </div>
- </details><button className="icon-button" aria-label={t("删除当前讨论")} disabled={!existing||currentPending} onClick={()=>thread&&setRemove({kind:'thread',id:thread.id,name:selectionLabel(thread)})}><Icon name="trash" size={15}/></button></div>}
+ </details><button className="icon-button" aria-label={t("删除当前讨论")} disabled={!existing||active.startsWith('draft-')||currentPending} onClick={()=>thread&&setRemove({kind:'thread',id:thread.id,name:selectionLabel(thread)})}><Icon name="trash" size={15}/></button></div>}
  <details className="conversation-notes" aria-label={t("当前对话的笔记")}>
    <summary><NotebookPen size={14}/><span>{t("对话笔记{0}", { 0: conversationNotes.length?` · ${conversationNotes.length}`:'' })}</span><Icon name="chevron" size={12}/></summary>
    <div className="conversation-notes-body">
@@ -1258,9 +1354,20 @@ export default function Workspace({showAdmin=false,accountSource='chatgpt',accou
      {conversationNotes.length>0&&<div className="conversation-note-links">{conversationNotes.slice(0,3).map(note=><button type="button" key={note.id} onClick={()=>openMarginNotes(note.id)}><span>{noteNumber(note.number)} {note.title}</span></button>)}{conversationNotes.length>3&&<button type="button" onClick={()=>openMarginNotes()}>{t("查看全部 {0} 条", { 0: conversationNotes.length })}</button>}</div>}
    </div>
  </details>
- {(docDrafts.length>0||needsDraftImages)&&<div className="unsent-drafts" aria-label={t("未发送草稿")}>
+ {(docDrafts.length>0||needsDraftImages)&&<div className="unsent-drafts" role="group" aria-label={t("未发送草稿")}>
    <span className="unsent-drafts-label" title={t("草稿只保存在本机此账户，换设备或换账户不会出现")}>{t("未发送草稿")}</span>
-   {docDrafts.slice(0,4).map(draft=><button type="button" key={draft.threadId} title={draft.text||draft.selection?.text} onClick={()=>openDraft(draft)}>{draft.text.trim().slice(0,28)||draft.selection?.text?.slice(0,28)||t("第 {0} 页选区", { 0: draft.selection?.page??1 })}{draft.imageLost?t(" · 缺少图片"):''}</button>)}
+   {docDrafts.map(draft=>{
+     const current=draft.threadId===active;
+     const name=draftLabel(draft);
+     const label=current?t('当前草稿 · {name}',{name}):name;
+     return <div className="unsent-draft" key={draft.threadId}>
+       {current?<span className="unsent-draft-name" aria-current="true" title={name}>{label}</span>
+         :<button type="button" className="unsent-draft-name" title={name} onClick={()=>openDraft(draft)}>
+           {label}{draft.imageLost?t(' · 缺少图片'):''}</button>}
+       <button type="button" className="unsent-draft-delete" aria-haspopup="dialog" disabled={draftBusy(draft.threadId)}
+         aria-label={t('删除草稿「{name}」',{name})} onClick={()=>setDraftToDelete(draft)}>{t('删除')}</button>
+     </div>;
+   })}
    {needsDraftImages&&<>
      <p className="citation-notice" role="status">{t("草稿中的图片未保存在本机。请重新添加图片，或确认忽略缺失的图片。")}</p>
      <button type="button" onClick={()=>setMissingDraftImages(value=>({...value,[active]:false}))}>
@@ -1311,7 +1418,7 @@ export default function Workspace({showAdmin=false,accountSource='chatgpt',accou
          onPreview={item=>setPreviewImage({src:item.image!,page:item.page})}/>
      </div>}
      {quote?.threadId===active&&<button type="button" className="citation-followup" disabled={currentPending||handPicked>=MAX_MESSAGE_SOURCES} onClick={addAnswerQuote}>{t("引用到追问")}</button>}
-     {excerpts.length>0&&<button className="save-excerpt" type="button" onClick={saveExcerpts}><NotebookPen size={13}/>{t("保存讲义摘录")}</button>}
+     {excerpts.length>0&&<button className="save-excerpt" type="button" title={t('保存所选文字和来源页码')} onClick={saveExcerpts}><NotebookPen size={13}/>{t("保存所选文字")}</button>}
    </div>
    <div className="question-price" id="question-price" role="status">{priceLabel&&<span>{t(priceLabel)}</span>}{!freeQuestion&&automaticMemory&&pricing&&<span>{t(automaticPriceLabel)}</span>}{!freeQuestion&&!!credits.error&&<button type="button" disabled={credits.loading} onClick={()=>void credits.refresh()}>{t("重新读取")}</button>}{insufficientCredits&&<><strong>{t("新提问的可用积分不足。保存学习笔记可获得积分，或改用 Magpie / 个人 API，站内扣分为 0.000。")}</strong><button type="button" onClick={()=>openMarginNotes(undefined,false)}>{t("写笔记赚积分")}</button><button type="button" onClick={()=>document.querySelector<HTMLButtonElement>('.source-trigger')?.click()}>{t("切换模型来源")}</button></>}{!freeQuestion&&credits.error?.includes('登录')&&<a href="/login">{t("登录")}</a>}</div><label className="sr-only" htmlFor="question">{t("向课件提问")}</label><textarea ref={questionInput} id="question" aria-describedby="question-materials question-price" onPaste={event=>{
    const clipboard=event.clipboardData;
@@ -1352,6 +1459,18 @@ export default function Workspace({showAdmin=false,accountSource='chatgpt',accou
  {error&&!upload&&<div className="global-error" role="alert">{t(error)}{error.includes('登录')&&<a href="/login">{t("登录")}</a>}<button className="icon-button" aria-label={t("关闭提示")} onClick={()=>setError('')}><Icon name="close" size={15}/></button></div>}
  {upload&&<div className="modal-backdrop"><section className="dialog" role="dialog" aria-modal="true" aria-labelledby="upload-title"><button className="dialog-close icon-button" aria-label={t("关闭导入")} disabled={uploading} onClick={()=>setUpload(false)}><Icon name="close"/></button><span className="dialog-kicker">{t("我的资料库")}</span><h2 id="upload-title">{t("把讲义放到页边")}</h2><p>{t("PDF 或 PowerPoint，按课程收好。")}</p><form onSubmit={uploadFile}><label htmlFor="course">{t("归入项目")}</label><input list="import-projects" id="course" autoFocus maxLength={100} required value={course} onChange={e=>setCourse(e.target.value)} placeholder={t("选择已有项目或输入新项目名")}/><datalist id="import-projects">{[...new Set([...docs.map(d=>d.course),...savedProjects])].map(name=><option key={name} value={name}/>)}</datalist><label className="file-drop" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();if(e.dataTransfer.files[0])dropped(e.dataTransfer.files[0])}} htmlFor="file-upload"><Icon name="upload" size={26}/><strong>{file?file.name:t("选择一份讲义")}</strong><span>{t("支持 .pdf、.pptx · 最多 20 MiB")}</span><input id="file-upload" type="file" accept=".pdf,.pptx,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation" onChange={e=>{const f=e.target.files?.[0]||null;if(f&&f.size>20*1024*1024){setError('文件超过 20 MiB，请选择较小的文件。');setFile(null);}else{setError('');setFile(f);}}}/></label>{error&&<p className="form-error" role="alert">{t(error)}{error.includes('登录')&&<a href="/login">{t(" 登录")}</a>}</p>}<button className="primary-button" disabled={!file||!course.trim()||uploading}>{uploading?t("正在导入…"):t("导入并开始阅读")}</button><small className="upload-privacy"><Icon name="lock" size={12}/>{t("资料与讨论保存在你的账户下")}</small></form></section></div>}
  <NoteSaveDialog intent={saveIntent} notes={notes} busy={saveBusy} receipt={saveReceipt} onConfirm={choice=>void confirmNoteSave(choice)} onClose={closeNoteSave}/>
+ <dialog ref={draftDeleteDialog} className="dialog draft-delete-dialog" role="alertdialog"
+   aria-labelledby="draft-delete-title" aria-describedby="draft-delete-name draft-delete-detail" onClose={()=>setDraftToDelete(null)}>
+   {draftToDelete&&<>
+     <h2 id="draft-delete-title">{t('删除这份未发送草稿？')}</h2>
+     <p id="draft-delete-name" className="delete-name">{draftLabel(draftToDelete)}</p>
+     <p id="draft-delete-detail">{t('只删除这份草稿中的问题和待发送材料。此操作无法撤销。')}</p>
+     <div className="dialog-actions">
+       <button type="button" autoFocus onClick={()=>draftDeleteDialog.current?.close()}>{t('保留')}</button>
+       <button type="button" className="danger-button" disabled={draftBusy(draftToDelete.threadId)} onClick={()=>deleteUnsentDraft(draftToDelete)}>{t('确认删除')}</button>
+     </div>
+   </>}
+ </dialog>
  <dialog ref={previewDialog} className="screenshot-preview-dialog" aria-label={t("截图预览")} onClose={()=>setPreviewImage(null)}><header><span>{t("第 {0} 页截图", { 0: previewImage?.page })}</span><button type="button" className="icon-button" aria-label={t("关闭截图预览")} onClick={()=>setPreviewImage(null)}>×</button></header>{previewImage&&<img src={previewImage.src} alt={t("第 {0} 页截图", { 0: previewImage.page })} />}</dialog>
  {remove&&<div className="modal-backdrop"><section className="dialog delete-dialog" role="alertdialog" aria-modal="true" aria-labelledby="delete-title"><h2 id="delete-title">{t("删除这{0}？", { 0: remove.kind==='doc'?t('份讲义'):t('条讨论') })}</h2><p className="delete-name">{remove.name}</p><p>{t("{0}此操作无法撤销。", { 0: remove.kind==='doc'?t('这份讲义及其全部讨论和课程记忆将被删除。'):t('这条讨论及其课程记忆将被删除。') })}</p><div className="dialog-actions"><button disabled={deleting} onClick={()=>setRemove(null)}>{t("保留")}</button><button className="danger-button" disabled={deleting} onClick={()=>void confirmDelete()}>{deleting?t("正在删除…"):t("确认删除")}</button></div></section></div>}
  </main>;
