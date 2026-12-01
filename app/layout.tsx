@@ -3,6 +3,8 @@ import type { CSSProperties } from 'react';
 import { cookies } from 'next/headers';
 import './globals.css';
 import '@fontsource-variable/noto-serif-sc/index.css';
+import '@fontsource-variable/google-sans/wght.css';
+import '@fontsource-variable/google-sans/wght-italic.css';
 import './absolutely-fonts.css';
 import ThemeProvider from '@/components/ThemeProvider';
 import LocaleProvider from '@/components/LocaleProvider';
@@ -33,7 +35,7 @@ export default async function RootLayout({children}:Readonly<{children:React.Rea
   const appearance = readAppearance(jar.get(appearanceCookie)?.value);
   const localStyle = appearance.localFont ? { '--local-typeface': JSON.stringify(appearance.localFont) } as CSSProperties : undefined;
   return <html lang={locale} data-typeface={appearance.font} data-accent={appearance.accent} style={localStyle} suppressHydrationWarning>
-    <head>{(appearance.font === 'default' || appearance.font === 'sans') && <link rel="preload" href="/fonts/inter/InterVariable.woff2" as="font" type="font/woff2" crossOrigin="anonymous"/>}<script dangerouslySetInnerHTML={{__html:initializeTheme}} /></head>
+    <head>{appearance.font === 'sans' && <link rel="preload" href="/fonts/inter/InterVariable.woff2" as="font" type="font/woff2" crossOrigin="anonymous"/>}<script dangerouslySetInnerHTML={{__html:initializeTheme}} /></head>
     <body><LocaleProvider initialLocale={locale}><ThemeProvider initialAppearance={appearance}>{children}</ThemeProvider></LocaleProvider></body>
   </html>;
 }

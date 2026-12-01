@@ -38,7 +38,7 @@
 .appearance-field input[type="radio"] { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .appearance-field label:has(input:focus-visible) { outline: 2px solid var(--ring); outline-offset: 2px; }
 .font-choice { justify-content: space-between; border: 1px solid var(--line-strong); padding: 6px 11px; }
-.font-choice[data-sample="default"] > span { font-family: "Inter", var(--wenkai), sans-serif; }
+.font-choice[data-sample="google"] > span { font-family: var(--type-google); }
 .font-choice[data-sample="sans"] > span { font-family: var(--type-sans); }
 .font-choice[data-sample="serif"] > span { font-family: var(--type-song); }
 .font-choice[data-sample="wenkai"] > span { font-family: var(--type-kai); }

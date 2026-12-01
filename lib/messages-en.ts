@@ -350,7 +350,7 @@ export const englishMessages: Readonly<Record<string, string>> = {
   "关闭外观设置": "Close appearance settings",
   "界面字体": "Interface font",
   "主导航": "Main navigation",
-  "页边默认": "Pagewise default",
+  "样式": "Style",
   "思源宋体": "Noto Serif SC",
   "排版预览": "Typography preview",
   "以 44.1 kHz 采样，每秒记录 44,100 个样本。": "At 44.1 kHz, a signal is sampled 44,100 times per second.",

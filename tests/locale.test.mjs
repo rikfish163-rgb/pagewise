@@ -106,6 +106,7 @@ test('note editing uses English tools while even text matching interface labels 
   assert.match(html, /aria-label="File actions"/);
   assert.match(html, /aria-label="Bold"/);
   assert.match(html, /value="系统黑体"[^>]*>Inter</);
+  assert.match(html, /value="Google Sans"[^>]*>Google Sans</);
   assert.match(html, /Saved/);
   assert.match(html, /导入资料\n笔记本\n我的问题/);
 });
@@ -116,7 +117,7 @@ test('account appearance and language settings use the selected language during 
   assert.match(html, /Choose your interface language/);
   const sheet = render(React.createElement(ThemeProvider, { initialAppearance: { font: 'serif', accent: 'pine', localFont: '' } },
     React.createElement(AppearanceDialog, { onClose() {} })));
-  for (const label of ['Interface font', 'Noto Serif SC', 'LXGW WenKai', 'System', 'Light', 'Dark', 'Accent color', 'Reset appearance']) {
+  for (const label of ['Interface font', 'Noto Serif SC', 'Google Sans', 'LXGW WenKai', 'System', 'Light', 'Dark', 'Accent color', 'Reset appearance']) {
     assert.ok(sheet.includes('>' + label + '<'), label);
   }
   assert.match(sheet, /name="interface-font"[^>]*(?:value="serif"[^>]*checked|checked[^>]*value="serif")/);

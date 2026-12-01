@@ -27,7 +27,7 @@ import {readProgress,recentReader} from './reading-progress';
 import StudyAccount from './StudyAccount';
 import AppearanceDialog from './AppearanceDialog';
 import { chargeLimit, creditNumber, useStudyCredits } from './useStudyCredits';
-import {BookOpen, CaseSensitive, CircleUserRound, MessageSquareText, NotebookPen, Paperclip, PencilLine, Search} from 'lucide-react';
+import {BookOpen, CircleUserRound, MessageSquareText, NotebookPen, Paperclip, PencilLine, Search} from 'lucide-react';
 import './workspace-nav.css';
 /* Selection previews are local data URLs, not remotely optimized images. */
 import { dismissSelection, discussionTitle, discussionTopic, latestQuestionTime, questionTime, documentThreads, selectionLabel, updateThread, type Discussion, type MessageSource, type Selection, type StudyDoc } from '@/lib/workspace-model';
@@ -1169,8 +1169,10 @@ export default function Workspace({showAdmin=false,accountSource='chatgpt',accou
        onChange={profile=>{setGatewayActive(false);setPersonal(profile)}}/>
      {reading&&<button type="button" className="bar-control bar-import" aria-label={t('导入讲义')} title={t('导入讲义')}
        onClick={()=>openImport(doc.course)}><Icon name="upload" size={17}/><span>{t('导入讲义')}</span></button>}
-     <button type="button" className="bar-control bar-appearance" aria-haspopup="dialog" aria-label={t('外观')} title={t('外观')}
-       onClick={()=>setAppearanceOpen(true)}><CaseSensitive size={22} aria-hidden="true"/><span>{t('外观')}</span></button>
+     <button type="button" className="bar-control bar-appearance" aria-haspopup="dialog" title={t('外观')} onClick={()=>setAppearanceOpen(true)}>
+       <span className="bar-appearance-label">{t('外观')}</span>
+       {locale==='en'&&<span className="bar-appearance-compact">{t('样式')}</span>}
+     </button>
      <button type="button" className="bar-control bar-icon" aria-haspopup="dialog" title={t('我的账户与学习积分')}
        aria-label={t('我的账户与学习积分')} onClick={()=>setAccount(true)}><CircleUserRound size={20} aria-hidden="true"/></button>
    </div>
