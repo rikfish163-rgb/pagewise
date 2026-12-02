@@ -46,11 +46,11 @@
 .tutor-settings-panel label > span, .tutor-settings-panel small { color: var(--muted); font-size: 11px; }
 .tutor-settings-panel select {
   width: 100%;
-  min-height: 32px;
-  padding: 4px 6px;
-  border: 1px solid var(--line);
+  min-height: 34px;
+  padding: 5px 28px 5px 9px;
+  border: 1px solid var(--line-strong);
   border-radius: var(--radius-control);
-  background: var(--surface);
+  background-color: var(--surface);
   color: var(--ink);
   font: inherit;
 }

@@ -18,9 +18,10 @@
 .personal-row{display:grid;grid-template-columns:76px minmax(0,1fr);gap:16px;align-items:start;margin-bottom:18px}
 .personal-row>label,.personal-row>.personal-label{padding-top:8px;text-align:right;color:var(--muted);font-size:14px}
 .personal-row>div{min-width:0}
-.personal-dialog input,.personal-dialog select{box-sizing:border-box;width:100%;min-height:36px;padding:7px 11px;color:var(--ink);font-family:inherit;font-size:14px;line-height:1.45;background:var(--paper);border:1px solid var(--line);border-radius:5px}
+.personal-dialog input,.personal-dialog select{box-sizing:border-box;width:100%;min-height:36px;padding:7px 11px;color:var(--ink);font-family:inherit;font-size:14px;line-height:1.45;background-color:var(--paper);border:1px solid var(--line-strong);border-radius:var(--radius-control)}
+.personal-dialog select{padding-inline:11px 30px}
 .personal-dialog input::placeholder{color:var(--muted);opacity:.8}
-.personal-dialog input:disabled,.personal-dialog select:disabled{background:var(--surface)}
+.personal-dialog input:disabled,.personal-dialog select:disabled{background-color:var(--surface)}
 .personal-protocol{display:flex;flex-wrap:wrap;gap:3px;background:var(--surface);padding:3px;border-radius:6px}
 .personal-protocol>button{flex:1 1 auto;min-height:32px;padding:4px 9px;font-size:13px!important;color:var(--muted);border:1px solid transparent;border-radius:4px;white-space:nowrap}
 .personal-protocol>button[aria-pressed=true]{background:var(--paper);border-color:var(--line);color:var(--ink);box-shadow:0 1px 3px #1d1b1609}

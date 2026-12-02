@@ -3,7 +3,7 @@
   min-height: 0;
   color: var(--ink);
   background: var(--paper);
-  font: 14px/1.6 var(--font-sans, system-ui);
+  font: 15px/1.6 var(--font-sans, system-ui);
 }
 .notebook-library:not([hidden]) { display: flex; flex-direction: column; }
 .nl-full { height: calc(100dvh - 48px); }
@@ -40,7 +40,7 @@
 .nl-search svg { color: var(--muted); }
 .nl-search input { min-width: 0; width: 100%; border: 0; background: transparent; color: var(--ink); outline-offset: 0; }
 .nl-filters { display: flex; gap: 6px; margin-top: 10px; }
-.nl-filters select { width: 50%; min-width: 0; min-height: 34px; padding: 4px 7px; border: 1px solid var(--line-strong, var(--line)); border-radius: var(--radius-control, 8px); background: var(--paper); color: var(--ink); text-overflow: ellipsis; }
+.nl-filters select { width: 50%; min-width: 0; min-height: 36px; padding: 5px 28px 5px 10px; border: 1px solid var(--line-strong, var(--line)); border-radius: var(--radius-control, 8px); background-color: var(--paper); color: var(--ink); font-size: 13.5px; text-overflow: ellipsis; }
 .nl-count { margin: 12px 4px 6px; font-size: 13px; color: var(--muted); }
 .nl-note-list { min-height: 0; overflow: auto; scrollbar-width: thin; }
 .nl-note { display: block; width: 100%; margin-block: 2px; padding: 13px 11px; border: 1px solid transparent; border-radius: var(--radius-control, 8px); text-align: left; transition: transform var(--dur-hover, 160ms), border-color var(--dur-hover, 160ms), background-color var(--dur-hover, 160ms), box-shadow var(--dur-hover, 160ms); }
@@ -101,7 +101,7 @@
 .nl-document .nb-editor { min-height: 280px; border-radius: var(--radius-card, 14px); }
 .nl-document :is(.nb-header, .nb-status, .nb-typography, .nb-format, .nb-layout, .nb-conflict, .nb-import-error, .nl-retry-save) { flex-shrink: 0; }
 .notebook-library .nb select, .notebook-library .nb-number, .notebook-library .nb-custom {
-  border-color: var(--control-line, var(--line)); background: var(--paper);
+  border-color: var(--line-strong, var(--line)); background-color: var(--paper);
 }
 .notebook-library .nb-format { border-bottom-color: var(--line); }
 .notebook-library .nb-format button { color: var(--ink); }
@@ -144,7 +144,7 @@
 .nl-dialog p { margin: 12px 0; color: var(--muted); font-size: 15px; }
 .nl-dialog .nl-error { color: var(--error); }
 .nl-dialog label { display: block; margin: 14px 0; font-size: 14px; }
-.nl-dialog select { display: block; width: 100%; min-width: 0; margin-top: 6px; min-height: 38px; padding: 6px 9px; border: 1px solid var(--line-strong, var(--line)); border-radius: var(--radius-control, 8px); background: var(--paper); color: var(--ink); }
+.nl-dialog select { display: block; width: 100%; min-width: 0; margin-top: 6px; min-height: 38px; padding: 6px 30px 6px 10px; border: 1px solid var(--line-strong, var(--line)); border-radius: var(--radius-control, 8px); background-color: var(--paper); color: var(--ink); }
 .nl-dialog-actions { justify-content: flex-end; margin-top: 22px; }
 .nl-dialog-actions button { min-height: 36px; padding: 7px 14px; border: 1px solid var(--line); border-radius: var(--radius-control, 8px); background: var(--glass-strong, var(--paper)); box-shadow: inset 0 1px 0 var(--edge-highlight, transparent); transition: transform var(--dur-hover, 160ms), border-color var(--dur-hover, 160ms), box-shadow var(--dur-hover, 160ms); }
 .nl-dialog-actions button:hover:not(:disabled) { border-color: var(--line-strong, var(--line)); box-shadow: var(--shadow-1, 0 8px 22px -18px var(--ink)); transform: translateY(-1px); }

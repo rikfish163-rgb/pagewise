@@ -80,6 +80,11 @@ test('home navigation switches language while saved document and project names r
   assert.match(chinese, /全部项目/);
   assert.match(chinese, /导入资料/);
   assert.match(chinese, /aria-label="不再提示示例讲义"/);
+  const withSavedSample = render(React.createElement(StudyHome, {
+    ...props,
+    docs: [{ id: 'doc-sample', name: '采样与混叠.pdf', kind: 'pdf', course: '信号与系统', visited: 2 }],
+  }), 'zh-CN');
+  assert.doesNotMatch(withSavedSample, /class="sh-example-card"/);
 });
 
 test('the shelf marks the open document and groups recent visits in descending order', () => {

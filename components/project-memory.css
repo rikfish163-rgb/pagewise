@@ -16,11 +16,11 @@
 }
 .memory-control select, .memory-search {
   border: 1px solid var(--line-strong, var(--line)); border-radius: var(--radius-control, 8px);
-  background: var(--glass-strong, var(--paper)); color: var(--ink); padding: 7px 10px;
+  background-color: var(--glass-strong, var(--paper)); color: var(--ink); padding: 7px 10px;
   box-shadow: inset 0 1px 0 var(--edge-highlight, transparent);
   transition: border-color var(--dur-hover, 160ms), box-shadow var(--dur-hover, 160ms);
 }
-.memory-control select { max-width: min(155px, 100%); }
+.memory-control select { max-width: min(175px, 100%); padding-inline: 10px 28px; }
 .memory-control input { accent-color: var(--accent-ink); }
 .memory-control select:focus-visible, .memory-search:focus-visible {
   border-color: var(--accent);
