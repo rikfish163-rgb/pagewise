@@ -1102,3 +1102,22 @@ test('moving one document into an empty project keeps its original project and d
   assert.equal(state.docs[0].course,'目标项目');
   assert.deepEqual(state.threads.map(t=>[t.id,t.docId]),[[thread,doc]]);
 });
+
+test('sample document upload reuses the existing sample instead of creating duplicates', async () => {
+  const s = setup();
+  const makeSampleForm = () => {
+    const form = new FormData();
+    form.set('course', '信号与系统');
+    form.set('sample', '1');
+    form.set('file', new File(['%PDF-1.7\nsample'], '采样与混叠.pdf', { type: 'application/pdf' }));
+    return form;
+  };
+  const first = await s.req('docs', 'POST', makeSampleForm());
+  assert.equal(first.status, 200);
+  const second = await s.req('docs', 'POST', makeSampleForm());
+  assert.equal(second.status, 200);
+  assert.equal(second.data.id, first.data.id);
+  const state = (await s.req('state')).data;
+  assert.equal(state.docs.length, 1);
+  assert.equal(s.objects.size, 1);
+});

@@ -28,12 +28,12 @@ test('a saved appearance loads the same from browser and server cookies', () => 
   assert.deepEqual(readAppearance(), defaultAppearance);
 });
 
-test('first visits, reset and legacy default cookies all select Noto Serif SC', () => {
-  assert.equal(readAppearance().font, 'serif');
-  assert.equal(defaultAppearance.font, 'serif');
+test('first visits, reset and legacy default cookies all select the sans-serif UI stack', () => {
+  assert.equal(readAppearance().font, 'sans');
+  assert.equal(defaultAppearance.font, 'sans');
   for (const font of ['default', 'retired']) {
     const raw = JSON.stringify({ font, accent: 'pine', localFont: 'My Font' });
-    assert.deepEqual(readAppearance(encodeURIComponent(raw)), { font: 'serif', accent: 'pine', localFont: 'My Font' });
+    assert.deepEqual(readAppearance(encodeURIComponent(raw)), { font: 'sans', accent: 'pine', localFont: 'My Font' });
   }
 });
 

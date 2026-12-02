@@ -38,6 +38,7 @@ import { parseWorkspaceRoute, workspaceReaderStart, workspaceRouteUrl } from '@/
 import { practicePrompt } from '@/lib/practice-draft';
 
 const sample: StudyDoc = { id:'sample',name:'采样与混叠.pdf',kind:'pdf',course:'信号与系统' };
+const isSampleDoc = (item: Pick<StudyDoc,'name'|'kind'|'course'>) => item.name===sample.name&&item.kind===sample.kind&&item.course===sample.course;
 /* Stable identity keeps draft persistence from re-running on every render. */
 const EMPTY_CITATIONS:CitationItem[]=[];
 const processingTiers={default:'标准',fast:'Fast',priority:'Fast',ultrafast:'Ultrafast',flex:'Flex',scale:'Scale'};
@@ -298,6 +299,8 @@ function AccountWorkspace({showAdmin=false,accountSource='chatgpt',accountKey=''
  const [settings,changeSettings,availability]=useTutorSettings();
  const [savedProjects,setSavedProjects]=useState<string[]>([]);
  const [docs,setDocs]=useState<StudyDoc[]>([]),[threads,setThreads]=useState<Discussion[]>([]),[docId,setDocId]=useState('sample'),[active,setActive]=useState('draft-initial'),[page,setPage]=useState(1);
+ const docsRef=useRef<StudyDoc[]>([]);
+ useEffect(()=>{docsRef.current=docs;},[docs]);
  const [freshUpload,setFreshUpload]=useState<{id:string;file:File}|null>(null);
  useEffect(()=>{
    if(freshUpload&&(home||freshUpload.id!==docId))setFreshUpload(null);
@@ -1016,7 +1019,32 @@ function AccountWorkspace({showAdmin=false,accountSource='chatgpt',accountKey=''
    if(source){setDocId(source.id);requestReaderPage(lastPage(source.id),true);}
    setMemoryProject(project);setTab('memory');navigate(true);setMobilePanel(true);
  }
- async function ensureSample(){if(savedDoc.current)return savedDoc.current;if(!samplePromise.current){samplePromise.current=(async()=>{const response=await fetch('/lesson.pdf');if(!response.ok)throw new Error('示例讲义未能载入，请上传自己的讲义。');const form=new FormData();form.append('file',new File([await response.blob()],sample.name,{type:'application/pdf'}));form.append('course',sample.course);const result=await request<{id:string}>('/docs',{method:'POST',body:form});savedDoc.current=result.id;setDocs(v=>[...v,{...sample,id:result.id}]);setThreads(v=>v.map(t=>t.docId==='sample'?{...t,docId:result.id}:t));setDocId(current=>current==='sample'?result.id:current);return result.id;})().catch(e=>{samplePromise.current=null;throw e;});}return samplePromise.current;}
+ async function ensureSample(){
+   const existing=(savedDoc.current?docsRef.current.find(d=>d.id===savedDoc.current):undefined)??docsRef.current.find(isSampleDoc);
+   if(existing){
+     savedDoc.current=existing.id;
+     setThreads(v=>v.map(t=>t.docId==='sample'?{...t,docId:existing.id}:t));
+     setDocId(current=>current==='sample'?existing.id:current);
+     return existing.id;
+   }
+   if(!samplePromise.current){
+     samplePromise.current=(async()=>{
+       const response=await fetch('/lesson.pdf');
+       if(!response.ok)throw new Error('示例讲义未能载入，请上传自己的讲义。');
+       const form=new FormData();
+       form.append('file',new File([await response.blob()],sample.name,{type:'application/pdf'}));
+       form.append('course',sample.course);
+       form.append('sample','1');
+       const result=await request<{id:string}>('/docs',{method:'POST',body:form});
+       savedDoc.current=result.id;
+       setDocs(v=>v.some(d=>d.id===result.id)?v:[...v,{...sample,id:result.id}]);
+       setThreads(v=>v.map(t=>t.docId==='sample'?{...t,docId:result.id}:t));
+       setDocId(current=>current==='sample'?result.id:current);
+       return result.id;
+     })().catch(e=>{samplePromise.current=null;throw e;});
+   }
+   return samplePromise.current;
+ }
  async function ask(value=question){
  if(!ready||cropPending||needsDraftImages||!value.trim()||pending[thread.id]||attachmentReads[thread.id]||sending.current.has(thread.id))return;
  const snapshot=thread, key=snapshot.id, q=value.trim();
@@ -1285,7 +1313,7 @@ function AccountWorkspace({showAdmin=false,accountSource='chatgpt',accountKey=''
    setSavedProjects(values=>[...new Set([...values.filter(name=>name!==project),...(target?[target]:[])])]);
    setMemoryProject(current=>current===project?(target??null):current);
    refreshMemory(value=>value+1);
- }} onOpenMemory={openProjectMemory} onOpenNotebook={project=>openNotebook(project)} onMoveDoc={chooseMove} onPinDoc={item=>void organize(item,{pinned:!item.pinned})} onRemoveDoc={item=>setRemove({kind:'doc',id:item.id,name:item.name})} threads={threads} notes={notes} onOpenNote={id=>openNotebook(undefined,undefined,id)} onPractice={openPracticeDraft} loadMemory={loadProjectMemory} onOpenDoc={openDocument} onViewSource={viewSource} onImport={openImport} onSample={()=>openDocument(sample)}/>:<section className="hub-loading" role="status">{libraryError||t("正在读取资料库…")}{libraryError&&<button onClick={()=>reloadLibrary(n=>n+1)}>{t("重试")}</button>}{libraryError.includes('登录')&&<a href="/login">{t("登录")}</a>}</section>}</div>
+ }} onOpenMemory={openProjectMemory} onOpenNotebook={project=>openNotebook(project)} onMoveDoc={chooseMove} onPinDoc={item=>void organize(item,{pinned:!item.pinned})} onRemoveDoc={item=>setRemove({kind:'doc',id:item.id,name:item.name})} threads={threads} notes={notes} onOpenNote={id=>openNotebook(undefined,undefined,id)} onPractice={openPracticeDraft} loadMemory={loadProjectMemory} onOpenDoc={openDocument} onViewSource={viewSource} onImport={openImport} onSample={()=>openDocument(docs.find(isSampleDoc)??sample)}/>:<section className="hub-loading" role="status">{libraryError||t("正在读取资料库…")}{libraryError&&<button onClick={()=>reloadLibrary(n=>n+1)}>{t("重试")}</button>}{libraryError.includes('登录')&&<a href="/login">{t("登录")}</a>}</section>}</div>
  <Notebook visible={notebookOpen||reading&&tab==='note'} full={notebookOpen} panelHost={notePanelHost}
    docs={docs} threads={threads} projects={notebookProjects} currentSource={doc.id==='sample'?undefined:currentNoteSource(doc,thread)}
    view={noteView} inserts={inserts} retryInsertId={retryInsertId} onInsertResult={onNoteInsertResult} onNotesChange={onNotesChange}

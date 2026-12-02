@@ -188,7 +188,8 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
   const searchGroups = useMemo(() => search
     ? searchStudy({docs: ordered, threads, notes, query, project: searchScope ?? '', locale})
     : [], [ordered, threads, notes, search, searchScope, query, locale]);
-  const sampleMatches = onSample && searchScope === null && search && [t('示例讲义'), t('采样与混叠')]
+  const hasSavedSample = docs.some(doc => doc.name === '采样与混叠.pdf' && doc.kind === 'pdf' && doc.course === '信号与系统');
+  const sampleMatches = onSample && !hasSavedSample && searchScope === null && search && [t('示例讲义'), t('采样与混叠')]
     .some(label => label.toLocaleLowerCase().includes(search));
   const recentDocs=ordered.slice(0,5);
   const sortedVisible = sort === 'name'
@@ -371,7 +372,7 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
       <button type="button" ref={importButton} className="sh-primary" onClick={()=>onImport(activeProject??undefined)}><Plus size={17} aria-hidden="true"/>{t("导入资料")}</button>
       {!visible.length && <small>{t("支持 .pdf、.pptx · 最多 20 MiB")}</small>}
     </div>
-    {onSample && !sampleHidden && <div className="sh-example-card">
+    {onSample && !sampleHidden && !hasSavedSample && <div className="sh-example-card">
       <button type="button" className="sh-example" onClick={onSample}>
         {/* eslint-disable-next-line @next/next/no-img-element -- Pre-sized preview of the actual lecture. */}
         <img src="/lesson-cover.webp" width={756} height={519} alt="" loading={visible.length?'lazy':'eager'}/>
@@ -468,10 +469,14 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
         </section>}
         <section className="sh-documents" aria-label={activeProject === null ? t("最近资料") : t("项目资料")}>
           <div className="sh-materials-head">
-            <div className="sh-document-toolbar"><h2>{activeProject === null ? t("最近资料") : t("项目资料")}</h2>
-              {activeProject!==null && <select className="sh-sort" aria-label={t("文件排序方式")} value={sort} onChange={event=>setSort(event.target.value==='name'?'name':'recent')}><option value="recent">{t("最近活动")}</option><option value="name">{t("文件名称")}</option></select>}
+            <div className="sh-document-toolbar"><h2>{activeProject === null ? t("最近资料") : t("项目资料")}</h2></div>
+            <div className="sh-materials-actions">
+              {activeProject!==null && <div className="sh-segmented" role="group" aria-label={t("文件排序方式")}>
+                <button type="button" aria-pressed={sort==='recent'} onClick={()=>setSort('recent')}>{t("最近活动")}</button>
+                <button type="button" aria-pressed={sort==='name'} onClick={()=>setSort('name')}>{t("文件名称")}</button>
+              </div>}
+              {intake}
             </div>
-            {intake}
           </div>
           {(activeProject === null ? recentDocs : sortedVisible).map(doc => <div className="sh-material-row" key={doc.id}>
             <button type="button" className="sh-document" title={doc.name} onClick={()=>onOpenDoc(doc)}>
@@ -503,7 +508,10 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
               onCompositionStart={()=>setComposing(true)} onCompositionEnd={()=>setComposing(false)} onChange={event=>setQuery(event.target.value)}/>
             {query&&<button type="button" aria-label={t("清除搜索")} onClick={()=>{setQuery('');searchInput.current?.focus();}}><X size={16}/></button>}
           </label>
-          {activeProject!==null&&<select aria-label={t("搜索范围")} value={searchAll?'all':'project'} onChange={event=>setSearchAll(event.target.value==='all')}><option value="project">{t("当前项目")}</option><option value="all">{t("全部项目")}</option></select>}
+          {activeProject!==null&&<div className="sh-segmented sh-search-scope" role="group" aria-label={t("搜索范围")}>
+            <button type="button" aria-pressed={!searchAll} onClick={()=>setSearchAll(false)}>{t("当前项目")}</button>
+            <button type="button" aria-pressed={searchAll} onClick={()=>setSearchAll(true)}>{t("全部项目")}</button>
+          </div>}
         </div>
         {search&&!composing&&<div className="sh-search-results">
           {searchGroups.map(group=><section key={group.kind} aria-label={group.label}><h3>{group.label}</h3>{group.results.map(result=>{

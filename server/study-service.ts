@@ -276,6 +276,11 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
         ? new TextDecoder().decode(await content.slice(0,5).arrayBuffer())==='%PDF-'
         : safePptx(content);
       if(!valid)return invalidFile();
+      if(form.get('sample')==='1'){
+        const existing=await db.prepare('SELECT id FROM documents WHERE owner=? AND name=? AND kind=? AND course=? ORDER BY created ASC LIMIT 1')
+          .bind(owner,file.name,kind,course).first<{id:string}>();
+        if(existing)return json({id:existing.id});
+      }
       const id=crypto.randomUUID();const objectKey=`documents/${id}`;
       const r2StartedAt=performance.now();
       await bucket.put(objectKey,content);

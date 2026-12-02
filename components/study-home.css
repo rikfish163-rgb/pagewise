@@ -1,12 +1,12 @@
 .study-home {
   display: grid;
-  grid-template-columns: 232px minmax(0, 1fr);
+  grid-template-columns: 244px minmax(0, 1fr);
   height: 100%;
   min-height: 0;
   overflow: auto;
   background: transparent;
   color: var(--ink);
-  font: 400 14px/1.7 var(--font-sans);
+  font: 400 15px/1.6 var(--font-sans);
 }
 .study-home *,
 .study-home *::before,
@@ -37,7 +37,7 @@
 }
 
 .study-home .sh-sidebar {
-  padding: 28px 16px;
+  padding: 22px 14px;
   border-right: 1px solid var(--line);
   background: color-mix(in srgb, var(--paper) 64%, transparent);
 }
@@ -45,7 +45,7 @@
   display: flex;
   align-items: center;
   gap: 11px;
-  margin: 0 8px 30px;
+  margin: 0 8px 22px;
 }
 .study-home .sh-space-icon {
   display: grid;
@@ -60,9 +60,9 @@
 }
 .study-home .sh-space strong {
   font-family: var(--font-display);
-  font-size: 16px;
-  font-weight: 550;
-  letter-spacing: 0.01em;
+  font-size: 16.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 .study-home .sh-nav-item {
   position: relative;
@@ -70,13 +70,14 @@
   align-items: center;
   gap: 10px;
   width: 100%;
-  min-height: 44px;
-  margin-bottom: 4px;
-  padding: 10px 12px;
+  min-height: 42px;
+  margin-bottom: 3px;
+  padding: 9px 12px;
   border: 1px solid transparent;
   border-radius: 9px;
   background: transparent;
   color: var(--ink-secondary);
+  font-size: 15px;
   text-align: left;
   transition:
     color var(--dur-hover) var(--ease-state),
@@ -93,7 +94,7 @@
 .study-home .sh-nav-item small {
   min-width: 2ch;
   color: var(--muted);
-  font: 500 11px/1 var(--font-code);
+  font: 500 12px/1 var(--font-code);
   text-align: right;
 }
 .study-home .sh-nav-item:hover {
@@ -105,7 +106,7 @@
   border-color: color-mix(in oklab, var(--accent) 12%, transparent);
   background: var(--accent-soft);
   color: var(--accent-ink);
-  font-weight: 550;
+  font-weight: 600;
   box-shadow: inset 0 1px 0 var(--edge-highlight);
 }
 .study-home .sh-nav-item[aria-current="page"]::before {
@@ -126,20 +127,20 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 4px;
-  margin: 24px 8px 8px;
+  margin: 20px 8px 8px;
   color: var(--muted);
-  font-size: 11px;
-  font-weight: 550;
-  letter-spacing: 0.05em;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
 }
 .study-home .sh-create {
   min-height: 32px;
-  padding: 4px 7px;
+  padding: 4px 8px;
   border-radius: 7px;
   background: transparent;
   color: var(--muted);
-  font-size: 12px;
-  font-weight: 400;
+  font-size: 13px;
+  font-weight: 500;
   letter-spacing: 0;
   transition: color var(--dur-hover) var(--ease-state), background-color var(--dur-hover) var(--ease-state);
 }
@@ -230,25 +231,25 @@
 
 .study-home .sh-main {
   width: 100%;
-  max-width: 1200px;
+  max-width: 960px;
   min-width: 0;
   margin-inline: auto;
-  padding: 30px var(--page-gutter) 56px;
+  padding: 24px clamp(20px, 3vw, 40px) 44px;
 }
 .study-home .sh-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 20px;
-  margin-bottom: 28px;
+  gap: 16px;
+  margin-bottom: 18px;
 }
 .study-home .sh-header h1 {
   overflow-wrap: anywhere;
   font-family: var(--font-display);
-  font-size: 29px;
-  font-weight: 550;
-  line-height: 1.3;
-  letter-spacing: -0.012em;
+  font-size: 30px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
 }
 .study-home .sh-header-actions {
   display: flex;
@@ -259,15 +260,15 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  min-height: 40px;
-  padding: 10px 16px;
+  gap: 7px;
+  min-height: 38px;
+  padding: 9px 16px;
   border: 1px solid var(--primary-border);
   border-radius: var(--radius-control);
   background: var(--primary-fill);
   color: var(--accent-foreground);
-  font-size: 13px;
-  font-weight: 550;
+  font-size: 14px;
+  font-weight: 500;
   line-height: 1;
   letter-spacing: -0.005em;
   white-space: nowrap;
@@ -350,18 +351,19 @@
   gap: 12px 20px;
 }
 .study-home .sh-viewbar {
-  margin-bottom: clamp(18px, 3vh, 30px);
+  margin-bottom: clamp(16px, 2.2vh, 22px);
   border-bottom: 1px solid var(--line);
 }
-.study-home .sh-views { display: flex; gap: 18px; }
+.study-home .sh-views { display: flex; gap: 20px; }
 .study-home .sh-views button, .study-home .sh-related {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  min-height: 44px;
+  min-height: 42px;
   padding: 6px 3px;
   background: transparent;
   color: var(--muted);
+  font-size: 15px;
 }
 .study-home .sh-views button { border-bottom: 2px solid transparent; }
 .study-home .sh-views button[aria-pressed="true"] {
@@ -369,7 +371,7 @@
   color: var(--ink);
   font-weight: 600;
 }
-.study-home .sh-related { font-size: 13px; }
+.study-home .sh-related { font-size: 14px; font-weight: 500; }
 .study-home :is(.sh-related, .sh-views button):hover { color: var(--accent-ink); }
 
 .study-home .sh-intake {
@@ -456,16 +458,22 @@
 }
 .study-home .is-compact .sh-example-caption { display: grid; gap: 0; }
 .study-home .is-compact .sh-example-caption strong { font-size: 14px; }
-.study-home .sh-materials-head { margin: 0 0 10px; }
+.study-home .sh-materials-head { margin: 0 0 12px; gap: 10px 16px; }
 .study-home .sh-materials-head .sh-document-toolbar { margin: 0; }
+.study-home .sh-materials-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
 .study-home .sh-resume {
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 14px 24px;
-  margin-bottom: clamp(20px, 3vh, 32px);
-  padding: clamp(16px, 2.4vw, 28px);
+  margin-bottom: clamp(18px, 2.4vh, 24px);
+  padding: clamp(16px, 2vw, 22px) clamp(18px, 2.4vw, 24px);
   border: 1px solid var(--line);
   border-inline-start: 3px solid var(--accent);
   border-radius: var(--radius-card);
@@ -478,39 +486,40 @@
   gap: 6px;
   margin-bottom: 4px;
   color: var(--accent-ink);
-  font-size: 12px;
-  font-weight: 550;
+  font-size: 13px;
+  font-weight: 600;
 }
 .study-home .sh-resume h2 {
-  font: 550 clamp(21px, 2.2vw, 30px)/1.35 var(--font-display);
+  font: 600 clamp(20px, 2vw, 26px)/1.35 var(--font-display);
+  letter-spacing: -0.015em;
   overflow-wrap: anywhere;
 }
-.study-home .sh-resume-date { margin-top: 5px; font-size: 13px; color: var(--muted); }
+.study-home .sh-resume-date { margin-top: 4px; font-size: 14px; color: var(--muted); }
 
 .study-home .sh-documents { margin-top: 0; }
 .study-home .sh-document-toolbar {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 10px;
   margin-bottom: 12px;
 }
 .study-home .sh-document-toolbar h2 {
   margin-right: auto;
   font-family: var(--font-display);
-  font-size: 20px;
-  font-weight: 550;
-  line-height: 28px;
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 26px;
   letter-spacing: -0.012em;
 }
 .study-home .sh-memory-link {
   min-height: 36px;
-  padding: 7px 11px;
+  padding: 7px 12px;
   border: 1px solid var(--line);
   border-radius: var(--radius-control);
   background: var(--glass);
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13.5px;
   white-space: nowrap;
   transition: color var(--dur-hover) var(--ease-state), background-color var(--dur-hover) var(--ease-state), border-color var(--dur-hover) var(--ease-state);
 }
@@ -519,30 +528,70 @@
   background: var(--paper);
   color: var(--ink);
 }
-.study-home .sh-sort {
-  min-height: 36px;
-  padding: 6px 28px 6px 10px;
+.study-home .sh-segmented {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
   border: 1px solid var(--line);
-  border-radius: var(--radius-control);
+  border-radius: 9px;
+  background: var(--wash);
+  box-shadow: inset 0 1px 2px color-mix(in srgb, var(--ink) 5%, transparent);
+}
+.study-home .sh-segmented button {
+  min-height: 30px;
+  padding: 4px 12px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.25;
+  white-space: nowrap;
+  transition:
+    color var(--dur-hover) var(--ease-state),
+    background-color var(--dur-hover) var(--ease-state),
+    border-color var(--dur-hover) var(--ease-state),
+    box-shadow var(--dur-hover) var(--ease-state);
+}
+.study-home .sh-segmented button:hover:not([aria-pressed="true"]) { color: var(--ink); }
+.study-home .sh-segmented button[aria-pressed="true"] {
+  border-color: var(--line);
   background: var(--paper);
-  color: var(--ink-secondary);
-  font-size: 12px;
-  cursor: pointer;
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgb(var(--shadow-rgb) / 0.08);
 }
 .study-home .sh-material-row {
   position: relative;
   display: flex;
   align-items: center;
   min-width: 0;
-  min-height: 66px;
+  min-height: 64px;
   border: 1px solid transparent;
-  border-bottom-color: var(--line);
   border-radius: 10px;
   transition:
     transform var(--dur-lift) var(--ease-out),
     background-color var(--dur-hover) var(--ease-state),
     border-color var(--dur-hover) var(--ease-state),
     box-shadow var(--dur-lift) var(--ease-state);
+}
+.study-home .sh-material-row::after {
+  content: "";
+  position: absolute;
+  right: 12px;
+  bottom: -1px;
+  left: 12px;
+  height: 1px;
+  background: var(--line);
+  pointer-events: none;
+  transition: opacity var(--dur-hover) var(--ease-state);
+}
+.study-home .sh-material-row:last-child::after,
+.study-home .sh-material-row:is(:hover, :focus-within)::after,
+.study-home .sh-material-row:has(+ .sh-material-row:is(:hover, :focus-within))::after {
+  opacity: 0;
 }
 .study-home .sh-material-row:is(:hover, :focus-within) {
   border-color: var(--line-strong);
@@ -559,8 +608,8 @@
   gap: 14px;
   width: 100%;
   min-width: 0;
-  min-height: 64px;
-  padding: 10px 48px 10px 12px;
+  min-height: 62px;
+  padding: 10px 46px 10px 12px;
   border-radius: inherit;
   background: transparent;
   text-align: left;
@@ -573,17 +622,17 @@
   justify-items: center;
   gap: 3px;
   flex: none;
-  width: 42px;
+  width: 44px;
   height: 46px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 9px;
   background: linear-gradient(145deg, var(--elevated), var(--wash));
   color: var(--accent-ink);
   box-shadow: inset 0 1px 0 var(--edge-highlight), 0 2px 5px -4px rgb(var(--shadow-rgb) / 0.24);
 }
 .study-home .sh-file small {
   color: var(--muted);
-  font: 500 8px/1 var(--font-code);
+  font: 600 9px/1 var(--font-code);
   letter-spacing: 0.04em;
 }
 .study-home .sh-document-copy {
@@ -599,25 +648,25 @@
 }
 .study-home .sh-document-copy strong {
   font-family: var(--font-display);
-  font-size: 15px;
-  font-weight: 500;
-  line-height: 23px;
-  letter-spacing: -0.006em;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
+  letter-spacing: -0.01em;
   transition: color var(--dur-hover) var(--ease-state);
 }
 .study-home .sh-material-row:is(:hover, :focus-within) .sh-document-copy strong { color: var(--accent-ink); }
 .study-home .sh-document-copy > span {
   margin-top: 2px;
   color: var(--muted);
-  font-size: 12.5px;
-  line-height: 19px;
+  font-size: 13.5px;
+  line-height: 20px;
 }
 .study-home .sh-document time {
   flex: none;
-  min-width: 64px;
+  min-width: 68px;
   color: var(--muted);
-  font-size: 12px;
-  line-height: 19px;
+  font-size: 13px;
+  line-height: 20px;
   text-align: right;
   white-space: nowrap;
 }
@@ -704,14 +753,23 @@
   font-size: 22px;
   font-weight: 500;
 }
-.study-home .sh-create-dialog :is(input, select),
-.move-document-dialog select {
+.study-home .sh-create-dialog input {
   width: 100%;
   min-height: 42px;
   padding: 8px 12px;
-  border: 1px solid var(--control-line);
+  border: 1px solid var(--line-strong);
   border-radius: var(--radius-control);
   background: var(--paper);
+  color: var(--ink);
+}
+.study-home .sh-create-dialog select,
+.move-document-dialog select {
+  width: 100%;
+  min-height: 42px;
+  padding: 8px 30px 8px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control);
+  background-color: var(--paper);
   color: var(--ink);
 }
 .study-home .sh-create-actions {
@@ -812,11 +870,12 @@
   .study-home .sh-main { padding-inline: 16px; }
   .study-home .sh-intake.is-empty { padding: 17px; gap: 16px; }
   .study-home .is-empty .sh-example-card { width: min(100%, 300px); }
-  .study-home .sh-intake.is-compact { column-gap: 12px; }
-  .study-home .is-compact .sh-primary { padding-inline: 10px; }
+  .study-home .sh-intake.is-compact { column-gap: 10px; }
+  .study-home .is-compact .sh-primary { padding-inline: 12px; }
   .study-home .sh-materials-head .sh-document-toolbar { flex: 1 1 100%; }
+  .study-home .sh-materials-actions { flex: 1 1 100%; justify-content: space-between; }
   .study-home .sh-document > svg { display: none; }
-  .study-home .sh-document-copy strong { font-size: 15px; }
+  .study-home .sh-document-copy strong { font-size: 15.5px; }
 }
 @media (max-height: 700px) {
   .study-home .sh-main { padding-top: 12px; }
@@ -827,7 +886,7 @@
 }
 @media (pointer: coarse) {
   .study-home :is(button, summary, select) { min-height: 44px; }
-  .study-home :is(.sh-primary, .sh-resume-button, .sh-project-switch, .sh-search-trigger, .sh-sort, .sh-create) { min-height: 44px; }
+  .study-home :is(.sh-primary, .sh-resume-button, .sh-project-switch, .sh-search-trigger, .sh-segmented button, .sh-create) { min-height: 44px; }
   .study-home .sh-project-menu summary { min-width: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {
