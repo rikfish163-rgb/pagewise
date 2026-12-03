@@ -39,7 +39,9 @@
 .study-home .sh-sidebar {
   padding: 22px 14px;
   border-right: 1px solid var(--line);
-  background: color-mix(in srgb, var(--paper) 64%, transparent);
+  background: color-mix(in srgb, var(--paper) 74%, transparent);
+  -webkit-backdrop-filter: blur(20px) saturate(145%);
+  backdrop-filter: blur(20px) saturate(145%);
 }
 .study-home .sh-space {
   display: flex;
@@ -52,17 +54,17 @@
   place-items: center;
   width: 38px;
   height: 38px;
-  border: 1px solid color-mix(in oklab, var(--accent) 12%, transparent);
+  border: 1px solid color-mix(in oklab, var(--accent) 18%, transparent);
   border-radius: 11px;
-  background: var(--accent-soft);
+  background: linear-gradient(155deg, color-mix(in oklab, var(--accent) 16%, var(--paper)), var(--accent-soft));
   color: var(--accent-ink);
-  box-shadow: inset 0 1px 0 var(--edge-highlight);
+  box-shadow: var(--bevel-pill, inset 0 1px 0 var(--edge-highlight)), 0 4px 12px -6px var(--glow-accent);
 }
 .study-home .sh-space strong {
   font-family: var(--font-display);
   font-size: 16.5px;
   font-weight: 600;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.015em;
 }
 .study-home .sh-nav-item {
   position: relative;
@@ -72,17 +74,18 @@
   width: 100%;
   min-height: 42px;
   margin-bottom: 3px;
-  padding: 9px 12px;
+  padding: 9px 12px 9px 14px;
   border: 1px solid transparent;
-  border-radius: 9px;
+  border-radius: 10px;
   background: transparent;
   color: var(--ink-secondary);
-  font-size: 15px;
+  font-size: 14.5px;
   text-align: left;
   transition:
     color var(--dur-hover) var(--ease-state),
     background-color var(--dur-hover) var(--ease-state),
-    border-color var(--dur-hover) var(--ease-state);
+    border-color var(--dur-hover) var(--ease-state),
+    box-shadow var(--dur-hover) var(--ease-state);
 }
 .study-home .sh-nav-item > span:not(.sh-project-dot) {
   flex: 1;
@@ -98,28 +101,29 @@
   text-align: right;
 }
 .study-home .sh-nav-item:hover {
-  border-color: color-mix(in oklab, var(--ink) 5%, transparent);
-  background: var(--wash);
+  border-color: color-mix(in oklab, var(--ink) 6%, transparent);
+  background: color-mix(in srgb, var(--wash) 80%, transparent);
   color: var(--ink);
 }
 .study-home .sh-nav-item[aria-current="page"] {
-  border-color: color-mix(in oklab, var(--accent) 12%, transparent);
-  background: var(--accent-soft);
-  color: var(--accent-ink);
+  border-color: var(--line);
+  background: var(--paper);
+  color: var(--ink);
   font-weight: 600;
-  box-shadow: inset 0 1px 0 var(--edge-highlight);
+  box-shadow: var(--bevel-pill, inset 0 1px 0 var(--edge-highlight)), 0 2px 8px -3px rgb(var(--shadow-rgb) / 0.12);
 }
 .study-home .sh-nav-item[aria-current="page"]::before {
   content: "";
   position: absolute;
   top: 50%;
-  left: 4px;
-  width: 2px;
-  height: 18px;
-  border-radius: 2px;
+  left: 5px;
+  width: 3px;
+  height: 16px;
+  border-radius: 99px;
   background: var(--accent);
   transform: translateY(-50%);
 }
+.study-home .sh-nav-item[aria-current="page"] svg { color: var(--accent-ink); }
 .study-home .sh-nav-item[aria-current="page"] small { color: var(--accent-ink); }
 .study-home .sh-project-heading {
   display: flex;
@@ -355,6 +359,7 @@
   border-bottom: 1px solid var(--line);
 }
 .study-home .sh-views { display: flex; gap: 20px; }
+.study-home .sh-viewbar-actions { display: inline-flex; align-items: center; gap: 14px; flex-wrap: wrap; }
 .study-home .sh-views button, .study-home .sh-related {
   display: inline-flex;
   align-items: center;
@@ -382,10 +387,11 @@
 .study-home .sh-intake.is-empty {
   justify-content: space-between;
   gap: 20px 36px;
-  padding: clamp(20px, 4vw, 46px);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  background: var(--paper);
+  padding: clamp(22px, 4vw, 46px);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-hero, 22px);
+  background: var(--aura-hero), var(--paper);
+  box-shadow: var(--bevel-card, inset 0 1px 0 var(--edge-highlight)), var(--shadow-2);
 }
 .study-home .sh-import {
   display: grid;
@@ -466,35 +472,96 @@
   flex-wrap: wrap;
   gap: 10px;
 }
+/* Asymmetric 12-Column Keynote Bento Hero */
+.study-home .sh-bento-hero {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: clamp(20px, 2.6vh, 28px);
+}
+.study-home .sh-bento-hero > .sh-resume {
+  grid-column: span 7;
+  margin-bottom: 0;
+}
+.study-home .sh-bento-hero > .sh-weakness-banner {
+  grid-column: span 5;
+  margin-bottom: 0;
+}
+.study-home .sh-bento-hero > :only-child {
+  grid-column: 1 / -1;
+}
+.study-home .sh-bento-hero > .sh-weakness-banner:not(:only-child) {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 14px;
+}
+.study-home .sh-bento-hero > .sh-weakness-banner:not(:only-child) .sh-weakness-actions {
+  justify-content: flex-start;
+}
+@media (max-width: 960px) {
+  .study-home .sh-bento-hero > .sh-resume,
+  .study-home .sh-bento-hero > .sh-weakness-banner {
+    grid-column: 1 / -1;
+  }
+  .study-home .sh-bento-hero > .sh-weakness-banner:not(:only-child) {
+    flex-direction: row;
+    align-items: center;
+  }
+}
+
 .study-home .sh-resume {
+  position: relative;
+  overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 14px 24px;
+  gap: 16px 24px;
   margin-bottom: clamp(18px, 2.4vh, 24px);
-  padding: clamp(16px, 2vw, 22px) clamp(18px, 2.4vw, 24px);
-  border: 1px solid var(--line);
-  border-inline-start: 3px solid var(--accent);
-  border-radius: var(--radius-card);
-  background: var(--paper);
+  padding: 20px 24px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-hero, 22px);
+  background: var(--aura-hero), var(--paper);
+  box-shadow: var(--bevel-card, inset 0 1px 0 var(--edge-highlight)), var(--shadow-2);
+  transition:
+    transform 220ms var(--ease-out),
+    box-shadow 220ms var(--ease-state),
+    border-color 180ms var(--ease-state);
 }
-.study-home .sh-resume-body { min-width: 0; }
+.study-home .sh-resume::before {
+  content: "";
+  position: absolute;
+  inset: 16px auto 16px 0;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: linear-gradient(180deg, var(--accent), color-mix(in oklab, var(--accent) 52%, transparent));
+}
+.study-home .sh-resume:hover {
+  border-color: color-mix(in oklab, var(--accent) 30%, var(--line-strong));
+  box-shadow: var(--bevel-card, inset 0 1px 0 var(--edge-highlight)), var(--shadow-3);
+  transform: translateY(-1px);
+}
+.study-home .sh-resume-body { flex: 1 1 220px; min-width: 0; }
 .study-home .sh-resume-label {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin-bottom: 4px;
+  margin-bottom: 8px;
+  padding: 3px 10px 3px 8px;
+  border-radius: 99px;
+  background: var(--accent-soft);
   color: var(--accent-ink);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
+  box-shadow: var(--bevel-pill, inset 0 1px 0 var(--edge-highlight));
 }
 .study-home .sh-resume h2 {
-  font: 600 clamp(20px, 2vw, 26px)/1.35 var(--font-display);
-  letter-spacing: -0.015em;
+  font: 600 clamp(20px, 2vw, 25px)/1.32 var(--font-display);
+  letter-spacing: -0.02em;
   overflow-wrap: anywhere;
 }
-.study-home .sh-resume-date { margin-top: 4px; font-size: 14px; color: var(--muted); }
+.study-home .sh-resume-date { margin-top: 6px; font-size: 13.5px; color: var(--muted); }
 
 .study-home .sh-documents { margin-top: 0; }
 .study-home .sh-document-toolbar {
@@ -563,41 +630,30 @@
   font-weight: 600;
   box-shadow: 0 1px 2px rgb(var(--shadow-rgb) / 0.08);
 }
+/* Museum-Grade Document Shelf Cards */
 .study-home .sh-material-row {
   position: relative;
   display: flex;
   align-items: center;
   min-width: 0;
-  min-height: 64px;
-  border: 1px solid transparent;
-  border-radius: 10px;
+  min-height: 70px;
+  margin-bottom: 8px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--paper) 84%, transparent);
+  box-shadow: var(--bevel-pill, inset 0 1px 0 var(--edge-highlight));
   transition:
     transform var(--dur-lift) var(--ease-out),
     background-color var(--dur-hover) var(--ease-state),
     border-color var(--dur-hover) var(--ease-state),
     box-shadow var(--dur-lift) var(--ease-state);
 }
-.study-home .sh-material-row::after {
-  content: "";
-  position: absolute;
-  right: 12px;
-  bottom: -1px;
-  left: 12px;
-  height: 1px;
-  background: var(--line);
-  pointer-events: none;
-  transition: opacity var(--dur-hover) var(--ease-state);
-}
-.study-home .sh-material-row:last-child::after,
-.study-home .sh-material-row:is(:hover, :focus-within)::after,
-.study-home .sh-material-row:has(+ .sh-material-row:is(:hover, :focus-within))::after {
-  opacity: 0;
-}
+.study-home .sh-material-row::after { display: none; }
 .study-home .sh-material-row:is(:hover, :focus-within) {
   border-color: var(--line-strong);
   background: var(--paper);
-  box-shadow: var(--shadow-1);
-  transform: translateY(-1px);
+  box-shadow: var(--bevel-card, inset 0 1px 0 var(--edge-highlight)), var(--shadow-2);
+  transform: translateY(-2px);
 }
 .study-home .sh-material-row:has(> .sh-project-menu[open]) {
   z-index: 7;
@@ -608,8 +664,8 @@
   gap: 14px;
   width: 100%;
   min-width: 0;
-  min-height: 62px;
-  padding: 10px 46px 10px 12px;
+  min-height: 68px;
+  padding: 11px 46px 11px 13px;
   border-radius: inherit;
   background: transparent;
   text-align: left;
@@ -617,18 +673,22 @@
 .study-home .sh-document:hover { color: var(--ink); }
 .study-home .sh-document:focus-visible { outline-offset: -3px; }
 .study-home .sh-file {
+  position: relative;
   display: grid;
   place-content: center;
   justify-items: center;
   gap: 3px;
   flex: none;
   width: 44px;
-  height: 46px;
+  height: 50px;
   border: 1px solid var(--line);
-  border-radius: 9px;
-  background: linear-gradient(145deg, var(--elevated), var(--wash));
+  border-radius: 10px;
+  background: linear-gradient(155deg, var(--elevated) 0%, var(--wash) 100%);
   color: var(--accent-ink);
-  box-shadow: inset 0 1px 0 var(--edge-highlight), 0 2px 5px -4px rgb(var(--shadow-rgb) / 0.24);
+  box-shadow:
+    inset 3px 0 0 color-mix(in oklab, var(--accent) 44%, transparent),
+    inset 0 1px 0 var(--edge-highlight),
+    0 3px 8px -4px rgb(var(--shadow-rgb) / 0.24);
 }
 .study-home .sh-file small {
   color: var(--muted);
@@ -639,27 +699,50 @@
   flex: 1;
   min-width: 0;
 }
-.study-home .sh-document-copy strong,
-.study-home .sh-document-copy > span {
+.study-home .sh-document-copy strong {
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.study-home .sh-document-copy strong {
   font-family: var(--font-display);
   font-size: 16px;
   font-weight: 600;
   line-height: 24px;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.012em;
   transition: color var(--dur-hover) var(--ease-state);
 }
 .study-home .sh-material-row:is(:hover, :focus-within) .sh-document-copy strong { color: var(--accent-ink); }
-.study-home .sh-document-copy > span {
-  margin-top: 2px;
+.study-home .sh-document-copy > .sh-document-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 6px;
+  min-width: 0;
+  margin-top: 4px;
+  overflow: hidden;
+}
+.study-home .sh-meta-chip {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  padding: 2px 8px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--wash) 72%, var(--paper));
   color: var(--muted);
-  font-size: 13.5px;
-  line-height: 20px;
+  font-size: 12px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.study-home .sh-meta-chip.is-page {
+  flex: none;
+  border-color: color-mix(in oklab, var(--accent) 18%, transparent);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-weight: 550;
 }
 .study-home .sh-document time {
   flex: none;
@@ -835,9 +918,11 @@
 }
 
 @media (min-width: 768px) and (max-width: 1050px) {
-  .study-home { grid-template-columns: 195px minmax(0, 1fr); }
-  .study-home .sh-sidebar { padding-inline: 12px; }
-  .study-home .sh-main { padding-inline: 24px; }
+  .study-home { grid-template-columns: 228px minmax(0, 1fr); }
+  .study-home .sh-sidebar { padding: 20px 10px; }
+  .study-home .sh-nav-item { gap: 8px; padding: 9px 10px; }
+  .study-home .sh-project-row > .sh-nav-item { padding-right: 30px; }
+  .study-home .sh-main { padding-inline: 22px; }
 }
 @media (max-width: 767px) {
   .study-home { display: block; }
@@ -895,9 +980,22 @@
     transition: none !important;
     scroll-behavior: auto !important;
   }
-  .study-home :is(.sh-material-row, .sh-document > svg, .sh-primary, .sh-resume-button, .sh-search-trigger):is(:hover, :focus-within, :active) {
+  .study-home :is(
+    .sh-material-row,
+    .sh-document > svg,
+    .sh-primary,
+    .sh-resume,
+    .sh-resume-button,
+    .sh-weakness-drill,
+    .sh-review-entry,
+    .sh-topic-list li,
+    .sh-search-trigger
+  ):is(:hover, :focus-within, :active) {
     transform: none !important;
   }
+}
+@supports not (backdrop-filter: blur(1px)) {
+  .study-home .sh-sidebar { background: var(--paper); }
 }
 
 /* Search snippets and the review surface share the home paper language. */
@@ -958,44 +1056,80 @@
   color: var(--accent-ink);
 }
 
+/* Tactile Active Recall Flashcards in Review Tab */
 .study-home .sh-review-doc {
-  margin-top: 10px;
+  margin-top: 12px;
   padding-block: 4px;
+}
+.study-home .sh-review-doc > header {
+  margin-bottom: 10px;
 }
 .study-home .sh-review-doc > header button {
   display: flex;
   align-items: baseline;
+  justify-content: flex-start;
   gap: 8px;
   width: 100%;
   min-height: 36px;
-  padding: 4px 6px 6px 0;
+  padding: 6px 10px;
+  border-radius: 10px;
   color: var(--ink);
   text-align: start;
+  transition: background-color var(--dur-hover) var(--ease-state);
+}
+.study-home .sh-review-doc > header button:hover {
+  background: var(--wash);
 }
 .study-home .sh-review-doc > header svg { align-self: center; color: var(--accent-ink); flex: none; }
 .study-home .sh-review-doc > header strong {
   font-family: var(--font-display);
   font-size: 17px;
-  font-weight: 550;
+  font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .study-home .sh-review-doc > header small { color: var(--muted); font-size: 12px; }
-.study-home .sh-review-doc ul { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.study-home .sh-review-doc ul { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
 .study-home .sh-review-entry {
+  position: relative;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: start;
-  gap: 6px 14px;
-  padding: 14px 0;
-  border-top: 1px solid var(--line);
+  gap: 10px 16px;
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--paper);
+  box-shadow: var(--bevel-card, inset 0 1px 0 var(--edge-highlight)), var(--shadow-1);
+  transition:
+    border-color 160ms var(--ease-state),
+    box-shadow 200ms var(--ease-state),
+    transform 200ms var(--ease-out);
 }
-.study-home .sh-round { display: grid; justify-items: start; gap: 4px; min-width: 0; }
+.study-home .sh-review-entry:hover {
+  border-color: var(--line-strong);
+  box-shadow: var(--bevel-card, inset 0 1px 0 var(--edge-highlight)), var(--shadow-2);
+  transform: translateY(-1px);
+}
+.study-home .sh-review-entry[data-band="weak"] {
+  border-inline-start: 3px solid var(--error);
+}
+.study-home .sh-review-entry[data-band="shaky"] {
+  border-inline-start: 3px solid var(--warning);
+}
+.study-home .sh-review-entry[data-band="developing"] {
+  border-inline-start: 3px solid var(--info);
+}
+.study-home .sh-review-entry[data-band="mastered"] {
+  border-inline-start: 3px solid var(--success);
+}
+.study-home .sh-round { display: grid; justify-items: start; gap: 6px; min-width: 0; }
 .study-home .sh-round > h3 {
-  padding-block: 3px;
+  padding-block: 2px;
   color: var(--ink);
-  font: 550 clamp(16px, 1.6vw, 19px)/1.5 var(--font-display);
+  font: 600 clamp(16px, 1.6vw, 19px)/1.5 var(--font-display);
+  letter-spacing: -0.01em;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -1003,26 +1137,39 @@
 .study-home .sh-reveal {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   min-height: 36px;
-  padding: 4px 8px 4px 3px;
-  border-radius: var(--radius-control);
+  padding: 6px 13px 6px 9px;
+  border: 1px solid color-mix(in oklab, var(--accent) 22%, transparent);
+  border-radius: 99px;
   background: var(--accent-soft);
   color: var(--accent-ink);
   font-size: 13px;
-  font-weight: 550;
+  font-weight: 600;
+  box-shadow: var(--bevel-pill, inset 0 1px 0 var(--edge-highlight));
+  transition:
+    background-color var(--dur-hover) var(--ease-state),
+    border-color var(--dur-hover) var(--ease-state);
 }
+.study-home .sh-reveal:hover {
+  border-color: color-mix(in oklab, var(--accent) 42%, transparent);
+  background: color-mix(in oklab, var(--accent) 16%, var(--paper));
+}
+.study-home .sh-reveal svg { transition: transform var(--dur-hover) var(--ease-state); }
 .study-home .sh-reveal[aria-expanded="true"] svg { transform: rotate(90deg); }
 .study-home .sh-explanation {
   min-width: 0;
-  margin: 8px 0 4px;
-  padding: 10px 14px;
-  border-inline-start: 2px solid var(--line-strong);
-  background: var(--paper);
+  margin: 10px 0 6px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-inline-start: 3px solid var(--accent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface) 82%, var(--paper));
+  box-shadow: inset 0 1px 2px rgb(var(--shadow-rgb) / 0.04);
   overflow-wrap: anywhere;
 }
 .study-home .sh-explanation .markdown-answer { max-width: 72ch; overflow-x: auto; }
-.study-home .sh-explanation .sh-review-actions { margin-top: 6px; }
+.study-home .sh-explanation .sh-review-actions { margin-top: 8px; }
 .study-home .sh-recall-sources { margin-top: 6px; }
 .study-home .sh-recall-sources summary {
   width: fit-content;
@@ -1040,14 +1187,15 @@
 .study-home .sh-review-page {
   min-width: 64px;
   min-height: 32px;
-  padding: 4px 9px;
-  border: 1px solid var(--line);
+  padding: 4px 10px;
+  border: 1px solid var(--line-strong);
   border-radius: 999px;
-  background: var(--paper);
+  background: color-mix(in srgb, var(--surface) 75%, var(--paper));
   color: var(--accent-ink);
   font: 600 12px/1 var(--font-code);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  box-shadow: var(--bevel-pill, inset 0 1px 0 var(--edge-highlight));
 }
 .study-home .sh-review-page:hover { border-color: var(--line-hover); background: var(--accent-soft); }
 .study-home .sh-review-copy { display: grid; gap: 2px; min-width: 0; }
@@ -1065,23 +1213,45 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.study-home .sh-review-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.study-home .sh-review-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  margin-top: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
 .study-home .sh-review-actions button {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   min-height: 32px;
-  padding: 4px 9px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-control);
-  color: var(--muted);
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--surface) 60%, var(--paper));
+  color: var(--ink-secondary);
   font-size: 12.5px;
+  font-weight: 500;
   white-space: nowrap;
+  box-shadow: var(--bevel-pill, inset 0 1px 0 var(--edge-highlight));
+  transition:
+    background-color var(--dur-hover) var(--ease-state),
+    border-color var(--dur-hover) var(--ease-state),
+    color var(--dur-hover) var(--ease-state);
 }
 .study-home .sh-review-actions button:hover {
-  border-color: var(--line);
-  background: var(--paper);
+  border-color: var(--line-hover);
+  background: var(--accent-soft);
   color: var(--accent-ink);
+}
+.study-home .sh-topic-list .sh-review-actions {
+  width: auto;
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
 }
 .study-home .sh-review-note-links {
   grid-column: 2 / -1;
@@ -1098,16 +1268,26 @@
 }
 .study-home .sh-review-note-links button:hover { color: var(--accent-ink); border-color: var(--line-hover); }
 
-.study-home .sh-topic-list { display: grid; gap: 8px; margin: 10px 0 0; padding: 0; list-style: none; }
+.study-home .sh-topic-list { display: grid; gap: 10px; margin: 10px 0 0; padding: 0; list-style: none; }
 .study-home .sh-topic-list li {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 4px 12px;
-  padding: 11px 12px;
+  padding: 14px 16px;
   border: 1px solid var(--line);
-  border-radius: var(--radius-card);
+  border-radius: 15px;
   background: var(--paper);
+  box-shadow: var(--bevel-card, inset 0 1px 0 var(--edge-highlight)), var(--shadow-1);
+  transition:
+    border-color 160ms var(--ease-state),
+    box-shadow 200ms var(--ease-state),
+    transform 200ms var(--ease-out);
+}
+.study-home .sh-topic-list li:hover {
+  border-color: var(--line-strong);
+  box-shadow: var(--bevel-card, inset 0 1px 0 var(--edge-highlight)), var(--shadow-2);
+  transform: translateY(-1px);
 }
 .study-home .sh-topic-stage {
   padding: 2px 8px;
@@ -1141,11 +1321,21 @@
 }
 .study-home .sh-review-error button { color: inherit; text-decoration: underline; }
 
-.study-home .sh-note-review { display: grid; gap: 2px; margin: 8px 0 0; padding: 0; list-style: none; }
+.study-home .sh-note-review { display: grid; gap: 8px; margin: 10px 0 0; padding: 0; list-style: none; }
 .study-home .sh-note-review > li {
   display: flex;
   align-items: center;
   gap: 8px;
+  padding: 4px 10px 4px 4px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--paper);
+  box-shadow: var(--bevel-pill, inset 0 1px 0 var(--edge-highlight)), var(--shadow-1);
+  transition: border-color 160ms var(--ease-state), box-shadow 200ms var(--ease-state);
+}
+.study-home .sh-note-review > li:hover {
+  border-color: var(--line-strong);
+  box-shadow: var(--bevel-card, inset 0 1px 0 var(--edge-highlight)), var(--shadow-2);
 }
 .study-home .sh-note-content {
   display: grid;
@@ -1158,7 +1348,7 @@
   border-radius: 10px;
   text-align: start;
 }
-.study-home .sh-note-content:hover { background: var(--wash); }
+.study-home .sh-note-content:hover { background: color-mix(in srgb, var(--wash) 70%, transparent); }
 .study-home .sh-review-number { color: var(--accent-ink); font: 600 12px/1 var(--font-code); font-variant-numeric: tabular-nums; }
 .study-home .sh-note-review small { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -1178,5 +1368,272 @@
   .study-home .sh-review-doc > header small { min-width: 0; overflow-wrap: anywhere; }
 }
 @media (pointer: coarse) {
-  .study-home :is(.sh-reveal,.sh-review-page,.sh-review-actions button,.sh-review-note-links button) { min-height: 44px; }
+  .study-home :is(.sh-reveal,.sh-review-page,.sh-review-actions button,.sh-review-note-links button,.sh-weakness-drill) { min-height: 44px; }
+}
+
+/* Weakness Diagnosis Spotlight — Apple Health Insight Card */
+.study-home .sh-weakness-banner {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px 20px;
+  margin-bottom: clamp(18px, 2.2vh, 24px);
+  padding: 18px 22px;
+  border: 1px solid color-mix(in oklab, var(--error) 18%, var(--line-strong));
+  border-radius: var(--radius-hero, 22px);
+  background:
+    radial-gradient(ellipse 72% 96% at 96% -8%, color-mix(in oklab, var(--error) 13%, transparent), transparent 64%),
+    radial-gradient(ellipse 48% 68% at 4% 108%, color-mix(in oklab, var(--warning) 9%, transparent), transparent 70%),
+    var(--paper);
+  box-shadow: var(--bevel-card, inset 0 1px 0 var(--edge-highlight)), var(--shadow-2);
+}
+.study-home .sh-weakness-banner::before {
+  content: "";
+  position: absolute;
+  inset: 14px auto 14px 0;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: linear-gradient(180deg, var(--error), color-mix(in oklab, var(--warning) 75%, var(--error)));
+}
+.study-home .sh-weakness-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  flex: 1 1 240px;
+  min-width: 0;
+}
+.study-home .sh-weakness-gauge {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin-top: 2px;
+}
+.study-home .sh-weakness-gauge svg { transform: rotate(-90deg); }
+.study-home .sh-gauge-track {
+  fill: none;
+  stroke: color-mix(in oklab, var(--error) 14%, var(--wash));
+  stroke-width: 3.5;
+}
+.study-home .sh-gauge-fill {
+  fill: none;
+  stroke: var(--success);
+  stroke-width: 3.5;
+  stroke-linecap: round;
+  transition: stroke-dasharray 420ms var(--ease-out);
+}
+.study-home .sh-weakness-gauge > span {
+  position: absolute;
+  color: var(--ink);
+  font: 650 10px/1 var(--font-code);
+  font-variant-numeric: tabular-nums;
+}
+.study-home .sh-weakness-body {
+  display: grid;
+  gap: 5px;
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.study-home .sh-weakness-kicker {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: var(--error);
+  font-size: 12px;
+  font-weight: 600;
+}
+.study-home .sh-weakness-kicker > span {
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: color-mix(in oklab, var(--error) 11%, var(--paper));
+  color: var(--error);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.study-home .sh-weakness-kicker small {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--ink) 6%, var(--paper));
+  color: var(--ink-secondary);
+  font-size: 11.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.study-home .sh-weakness-body strong {
+  color: var(--ink);
+  font: 600 17px/1.38 var(--font-display);
+  letter-spacing: -0.015em;
+  overflow-wrap: anywhere;
+}
+.study-home .sh-weakness-body p {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.55;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.study-home .sh-weakness-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: none;
+}
+.study-home .sh-weakness-drill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 8px 16px;
+  border: 1px solid var(--primary-border);
+  border-radius: 10px;
+  background: var(--primary-fill);
+  color: var(--accent-foreground);
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.28),
+    0 8px 20px -10px var(--glow-accent);
+  transition:
+    filter var(--dur-hover) var(--ease-state),
+    box-shadow var(--dur-hover) var(--ease-state),
+    transform var(--dur-press) var(--ease-state);
+}
+.study-home .sh-weakness-drill:hover {
+  filter: brightness(1.04);
+  transform: translateY(-1px);
+  color: var(--accent-foreground);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.34),
+    0 12px 24px -10px var(--glow-accent);
+}
+.study-home .sh-weakness-drill:active { transform: translateY(0) scale(0.98); }
+.study-home .sh-topic-list li[data-band="weak"] .sh-topic-stage {
+  background: color-mix(in oklab, var(--error) 14%, var(--paper));
+  color: var(--error);
+}
+.study-home .sh-topic-list li[data-band="shaky"] .sh-topic-stage {
+  background: color-mix(in oklab, var(--warning) 14%, var(--paper));
+  color: var(--warning);
+}
+.study-home .sh-topic-list li[data-band="developing"] .sh-topic-stage {
+  background: color-mix(in oklab, var(--info) 14%, var(--paper));
+  color: var(--info);
+}
+.study-home .sh-topic-list li[data-band="mastered"] .sh-topic-stage {
+  background: color-mix(in oklab, var(--success) 14%, var(--paper));
+  color: var(--success);
+}
+:root[data-surface="crisp"] .study-home .sh-weakness-banner {
+  background: var(--paper);
+}
+
+/* Weakness-first Review Surface & Touch Ergonomics */
+.study-home .sh-review-flat {
+  display: grid;
+  gap: 12px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.study-home .sh-review-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 2px;
+}
+.study-home .sh-review-band {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--wash);
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+.study-home .sh-review-band[data-band="weak"] {
+  background: color-mix(in oklab, var(--error) 14%, var(--paper));
+  color: var(--error);
+}
+.study-home .sh-review-band[data-band="shaky"] {
+  background: color-mix(in oklab, var(--warning) 15%, var(--paper));
+  color: var(--warning);
+}
+.study-home .sh-review-band[data-band="developing"] {
+  background: color-mix(in oklab, var(--info) 14%, var(--paper));
+  color: var(--info);
+}
+.study-home .sh-review-band[data-band="mastered"] {
+  background: color-mix(in oklab, var(--success) 14%, var(--paper));
+  color: var(--success);
+}
+.study-home .sh-review-topic-tag {
+  color: var(--ink-secondary);
+  font-size: 12px;
+  font-weight: 500;
+}
+.study-home .sh-review-doc-tag {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.study-home .sh-review-doc-tag::before {
+  content: "·";
+  margin-right: 6px;
+  color: var(--faint);
+}
+.study-home .sh-review-actions button.sh-mastery-toggle,
+.study-home .sh-mastery-toggle {
+  color: var(--success);
+}
+.study-home .sh-review-actions button.sh-mastery-toggle:hover {
+  border-color: color-mix(in oklab, var(--success) 38%, transparent);
+  background: color-mix(in oklab, var(--success) 12%, var(--paper));
+  color: var(--success);
+}
+.study-home .sh-mastery-toggle:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+.study-home .sh-review-mastered {
+  margin-top: 16px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line-strong);
+}
+.study-home .sh-review-mastered > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 4px 8px;
+  border-radius: var(--radius-control);
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.study-home .sh-review-mastered > summary:hover {
+  background: var(--wash);
+  color: var(--ink);
+}
+@media (max-width: 767px) {
+  .study-home .sh-review-page,
+  .study-home .sh-review-actions button,
+  .study-home .sh-review-note-links button,
+  .study-home .sh-mastery-toggle {
+    min-height: 38px;
+    padding-block: 6px;
+  }
 }

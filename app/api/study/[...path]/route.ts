@@ -13,4 +13,4 @@ async function handle(request:Request,context:{params:Promise<{path:string[]}>})
   const user=await getSiteAccount();
   return handleStudy(request,(await context.params).path,{db:bindings.DB,bucket:bindings.BUCKET,owner:user?.userId??'',displayName:user?.displayName??null,siteUsagePricing:true,key:projectKey(bindings),answer:answerSelectionWithMetadata,models:discoverTutorModels});
 }
-export {handle as GET,handle as POST,handle as DELETE};
+export {handle as GET,handle as POST,handle as PATCH,handle as DELETE};

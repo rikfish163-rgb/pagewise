@@ -24,13 +24,17 @@ export async function manageProject(db:D1Database,owner:string,input:unknown){
   if(!target&&(await db.prepare('SELECT 1 FROM documents WHERE owner=? AND course=? LIMIT 1').bind(owner,from).first()))
     return reply('项目仍有资料，请先选择移入的项目。',409);
 
+  const hasTopicState = Boolean(
+    await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='memory_topic_state'").first(),
+  );
   const removeEmpty=db.prepare(`DELETE FROM study_projects WHERE owner=?1 AND name=?2
     AND NOT EXISTS(SELECT 1 FROM documents WHERE owner=?1 AND course=?2)`).bind(owner,from);
   if(!target){
     const abandoned=`NOT ${exists}`;
     await db.batch([removeEmpty,
       db.prepare('DELETE FROM memory_jobs WHERE owner=?1 AND course=?2 AND '+abandoned).bind(owner,from),
-      db.prepare('DELETE FROM memory_mastery WHERE owner=?1 AND course=?2 AND '+abandoned).bind(owner,from)]);
+      db.prepare('DELETE FROM memory_mastery WHERE owner=?1 AND course=?2 AND '+abandoned).bind(owner,from),
+      ...(hasTopicState ? [db.prepare('DELETE FROM memory_topic_state WHERE owner=?1 AND course=?2 AND '+abandoned).bind(owner,from)] : [])]);
     if((await check(from))?.present)return reply('项目仍有资料，请先选择移入的项目。',409);
     return {body:{name:from},status:200};
   }
@@ -52,6 +56,24 @@ export async function manageProject(db:D1Database,owner:string,input:unknown){
         SELECT owner,?,topic_key FROM memory_mastery WHERE owner=? AND course=?
         ON CONFLICT(owner,course,topic_key) DO NOTHING`).bind(target,owner,from),
       db.prepare('DELETE FROM memory_mastery WHERE owner=? AND course=?').bind(owner,from),
+      ...(hasTopicState ? [
+        db.prepare(`INSERT INTO memory_topic_state(owner,course,topic_key,mastery_score,weakness_score,gap_count,progress_count,practice_count,last_gap_at,last_progress_at,last_reviewed_at,next_review_at,summary,updated_at)
+          SELECT owner,?,topic_key,mastery_score,weakness_score,gap_count,progress_count,practice_count,last_gap_at,last_progress_at,last_reviewed_at,next_review_at,summary,updated_at
+          FROM memory_topic_state WHERE owner=? AND course=?
+          ON CONFLICT(owner,course,topic_key) DO UPDATE SET
+            mastery_score=MIN(memory_topic_state.mastery_score,excluded.mastery_score),
+            weakness_score=MAX(memory_topic_state.weakness_score,excluded.weakness_score),
+            gap_count=memory_topic_state.gap_count+excluded.gap_count,
+            progress_count=memory_topic_state.progress_count+excluded.progress_count,
+            practice_count=memory_topic_state.practice_count+excluded.practice_count,
+            last_gap_at=MAX(COALESCE(memory_topic_state.last_gap_at,0),COALESCE(excluded.last_gap_at,0)),
+            last_progress_at=MAX(COALESCE(memory_topic_state.last_progress_at,0),COALESCE(excluded.last_progress_at,0)),
+            last_reviewed_at=MAX(COALESCE(memory_topic_state.last_reviewed_at,0),COALESCE(excluded.last_reviewed_at,0)),
+            next_review_at=COALESCE(MIN(memory_topic_state.next_review_at,excluded.next_review_at),memory_topic_state.next_review_at,excluded.next_review_at),
+            summary=COALESCE(memory_topic_state.summary,excluded.summary),
+            updated_at=MAX(memory_topic_state.updated_at,excluded.updated_at)`).bind(target,owner,from),
+        db.prepare('DELETE FROM memory_topic_state WHERE owner=? AND course=?').bind(owner,from),
+      ] : []),
       db.prepare('DELETE FROM memory_jobs WHERE owner=? AND course IN (?,?)').bind(owner,from,target),
       removeEmpty]);
   }catch(error){

@@ -1,5 +1,16 @@
-type Turn = { role: string; content: string };
+import type { PendingSignal } from '../lib/learning-memory.ts';
+
+type Turn = { role: string; content: string; page?: number };
 export type MemoryCandidate = { id: string; selection_text: string | null; messages: string };
+export type PendingFrictionThread = {
+  threadId: string;
+  docId: string;
+  file: string;
+  page: number;
+  selectionText?: string | null;
+  messages: string | Turn[];
+  askedAt?: number;
+};
 type Query = { selection?: string | null; question: string };
 
 // UI actions and conversational wording are instructions, not topic evidence.
@@ -34,7 +45,7 @@ export function retrieveMemories<T extends MemoryCandidate>(query: Query, candid
     // A previous image can have a user-supplied topic even without OCR text.
     // Use its answered question, never model-generated prose or a pending turn.
     const topic = features(candidate.selection_text?.trim() || lastAnsweredQuestion(messages) || '');
-    if (evidence.shortTerm) return evidence.shortTerm === topic.shortTerm ? [{candidate,score:3}] : [];
+    if (evidence.shortTerm) return evidence.shortTerm === topic.shortTerm ? [{ candidate, score: 3 }] : [];
     const sharedAnchors = [...evidence.anchors].filter(term => topic.anchors.has(term)).length;
     const sharedGrams = [...evidence.grams].filter(term => topic.grams.has(term)).length;
     // One isolated Chinese bigram is too weak; require a contiguous concept
@@ -59,22 +70,99 @@ export function memoryContent(candidate: MemoryCandidate): string {
   return JSON.stringify({ selection: candidate.selection_text?.slice(0, 2000), messages });
 }
 
-const difficultySignal = /没懂|不懂|不会|不理解|搞不清|困惑|没明白|卡住|还是不清楚|分不清/;
+export const difficultySignal = /没懂|不懂|不会|不理解|搞不清|搞混|困惑|没明白|卡住|还是不清楚|分不清|算错了|推不出来|为什么还是|confused|don't understand|do not understand|not sure why|stuck|mixed up|why does it still/i;
 
-export function difficultyQuestions(turns:Turn[]): string[] {
-  return [...new Set(turns.filter(turn=>turn.role==='user'&&difficultySignal.test(turn.content)).map(turn=>turn.content))];
+export function hasDifficultySignal(text: string): boolean {
+  return difficultySignal.test(text);
 }
 
-export function projectLearningContext<T extends MemoryCandidate & {doc_id:string; page:number; document_name:string; mastered?:string}>(candidates:T[], preferred:T[]) {
+export function difficultyQuestions(turns: Turn[]): string[] {
+  return [...new Set(turns.filter(turn => turn.role === 'user' && difficultySignal.test(turn.content)).map(turn => turn.content))];
+}
+
+function cleanExcerpt(text: string, max = 160): string {
+  return text.trim().replace(/\s+/g, ' ').slice(0, max);
+}
+
+function parseTurns(messages: string | Turn[]): Turn[] {
+  if (Array.isArray(messages)) return messages;
+  try {
+    const parsed = JSON.parse(messages);
+    return Array.isArray(parsed) ? parsed as Turn[] : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Zero-cost instant friction detector over unindexed completed threads.
+ * Surfaces newly detected confusion cues or repeated multi-turn follow-ups
+ * before LLM indexing runs, without mutating memory_evidence.
+ */
+export function detectPendingFriction(unindexedThreads: readonly PendingFrictionThread[], limit = 8): PendingSignal[] {
+  const signals: PendingSignal[] = [];
+  const seen = new Set<string>();
+
+  for (const thread of unindexedThreads) {
+    if (!thread.threadId || seen.has(thread.threadId)) continue;
+    const turns = parseTurns(thread.messages);
+    const lastAssistant = turns.findLastIndex(turn => turn.role === 'assistant');
+    if (lastAssistant < 0) continue;
+
+    const answeredUsers = turns
+      .slice(0, lastAssistant)
+      .filter(turn => turn.role === 'user' && typeof turn.content === 'string' && turn.content.trim().length > 0);
+    if (!answeredUsers.length) continue;
+
+    const latestDifficulty = [...answeredUsers].reverse().find(turn => difficultySignal.test(turn.content));
+    if (latestDifficulty) {
+      const page = typeof latestDifficulty.page === 'number' && Number.isSafeInteger(latestDifficulty.page) && latestDifficulty.page > 0
+        ? latestDifficulty.page
+        : thread.page;
+      signals.push({
+        threadId: thread.threadId,
+        docId: thread.docId,
+        file: thread.file,
+        page,
+        excerpt: cleanExcerpt(latestDifficulty.content),
+        reason: 'difficulty_cue',
+      });
+      seen.add(thread.threadId);
+    } else if (answeredUsers.length >= 3) {
+      const latestUser = answeredUsers.at(-1)!;
+      const page = typeof latestUser.page === 'number' && Number.isSafeInteger(latestUser.page) && latestUser.page > 0
+        ? latestUser.page
+        : thread.page;
+      const excerpt = cleanExcerpt(latestUser.content) || cleanExcerpt(thread.selectionText ?? '');
+      if (excerpt) {
+        signals.push({
+          threadId: thread.threadId,
+          docId: thread.docId,
+          file: thread.file,
+          page,
+          excerpt,
+          reason: 'multi_turn_friction',
+        });
+        seen.add(thread.threadId);
+      }
+    }
+
+    if (signals.length >= limit) break;
+  }
+
+  return signals;
+}
+
+export function projectLearningContext<T extends MemoryCandidate & { doc_id: string; page: number; document_name: string; mastered?: string }>(candidates: T[], preferred: T[]) {
   const completed = candidates.flatMap(candidate => {
     const turns = JSON.parse(candidate.messages) as Turn[];
     const question = lastAnsweredQuestion(turns);
     if (!question) return [];
     const latestAnswer = turns.findLast(turn => turn.role === 'assistant')?.content;
     const mastered = new Set<string>(JSON.parse(candidate.mastered ?? '[]'));
-    const difficulty = difficultyQuestions(turns).filter(question=>!mastered.has(question)).at(-1);
-    const masteredQuestion=mastered.has(question);
-    return [{candidate, question, latestAnswer, difficulty, masteredQuestion}];
+    const difficulty = difficultyQuestions(turns).filter(question => !mastered.has(question)).at(-1);
+    const masteredQuestion = mastered.has(question);
+    return [{ candidate, question, latestAnswer, difficulty, masteredQuestion }];
   });
   const ranked = [
     ...completed.filter(entry => preferred.some(candidate => candidate.id === entry.candidate.id)),
@@ -82,12 +170,12 @@ export function projectLearningContext<T extends MemoryCandidate & {doc_id:strin
     ...completed,
   ];
   const unique = [...new Map(ranked.map(entry => [entry.candidate.id, entry])).values()].slice(0, 12);
-  return unique.map(({candidate, question, difficulty, latestAnswer, masteredQuestion}) => ({
+  return unique.map(({ candidate, question, difficulty, latestAnswer, masteredQuestion }) => ({
     文件: candidate.document_name,
     页码: candidate.page,
     问过: question.slice(0, 450),
     曾表示困惑: difficulty?.slice(0, 450),
-    ...(masteredQuestion ? {已掌握:true} : {}),
+    ...(masteredQuestion ? { 已掌握: true } : {}),
     当时选文: candidate.selection_text?.slice(0, 200),
     当时讲解: latestAnswer?.slice(0, 350),
   }));

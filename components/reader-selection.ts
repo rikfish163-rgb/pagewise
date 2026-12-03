@@ -1,13 +1,45 @@
-import {nearestTextRun, normalizedRect, type Rect} from './reader-geometry';
+import {mergeSelectionRects, nearestTextRun, normalizedRect, rectsBounds, type Rect} from './reader-geometry';
 
 const selectableRun = 'span:not(.markedContent):not([role="img"])';
+const CONTEXT_CHARS = 64;
 export type TextCaret = {node: Text; offset: number};
 
 export type TextPassage = {
-  source: {page: number; text: string; rect?: Rect};
+  source: {
+    page: number;
+    text: string;
+    rect?: Rect;
+    rects?: Rect[];
+    prefix?: string;
+    suffix?: string;
+  };
   range: Range;
   backwards: boolean;
 };
+
+function selectionContext(layer: HTMLElement, range: Range): {prefix?: string; suffix?: string} {
+  try {
+    const doc = layer.ownerDocument;
+    const preRange = doc.createRange();
+    preRange.setStart(layer, 0);
+    preRange.setEnd(range.startContainer, range.startOffset);
+    const rawPrefix = preRange.toString().replace(/\s+/g, ' ').trimEnd();
+    const prefix = rawPrefix.slice(-CONTEXT_CHARS).trim();
+
+    const postRange = doc.createRange();
+    postRange.setStart(range.endContainer, range.endOffset);
+    postRange.setEnd(layer, layer.childNodes.length);
+    const rawSuffix = postRange.toString().replace(/\s+/g, ' ').trimStart();
+    const suffix = rawSuffix.slice(0, CONTEXT_CHARS).trim();
+
+    return {
+      ...(prefix ? {prefix} : {}),
+      ...(suffix ? {suffix} : {}),
+    };
+  } catch {
+    return {};
+  }
+}
 
 export function selectedTextPassage(viewport: HTMLElement, selection: Selection | null): TextPassage | null {
   if (!selection?.rangeCount || selection.isCollapsed) return null;
@@ -19,12 +51,26 @@ export function selectedTextPassage(viewport: HTMLElement, selection: Selection 
   const text = selection.toString().trim();
   if (!text) return null;
 
-  const source: TextPassage['source'] = {page: Number(layer.dataset.selectionPage), text};
+  const {prefix, suffix} = selectionContext(layer, range);
+  const source: TextPassage['source'] = {
+    page: Number(layer.dataset.selectionPage),
+    text,
+    ...(prefix ? {prefix} : {}),
+    ...(suffix ? {suffix} : {}),
+  };
   const sheet = layer.closest('.reader-page');
   if (sheet) {
+    const pageBox = sheet.getBoundingClientRect();
+    const mergedRects = mergeSelectionRects(range.getClientRects(), pageBox);
     const bounds = range.getBoundingClientRect();
-    const rect = normalizedRect([bounds.left, bounds.top], [bounds.right, bounds.bottom], sheet.getBoundingClientRect());
-    if (rect) source.rect = rect;
+    const fallbackRect = normalizedRect([bounds.left, bounds.top], [bounds.right, bounds.bottom], pageBox);
+    if (mergedRects.length > 0) {
+      source.rects = mergedRects;
+      source.rect = fallbackRect ?? rectsBounds(mergedRects) ?? undefined;
+    } else if (fallbackRect) {
+      source.rect = fallbackRect;
+      source.rects = [fallbackRect];
+    }
   }
   return {
     source, range: range.cloneRange(),

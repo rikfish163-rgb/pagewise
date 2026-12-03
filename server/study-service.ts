@@ -4,6 +4,8 @@ import {holdForOperation,openSiteOperation,runSiteCall,siteReceipt,UnpricedSiteU
 import {makeSearchTask, memoryMatches, memoryPromptData, type ModelTask, type MemorySourceRef} from '../lib/learning-memory.ts';
 import {ProjectMemory, memorySourceRefs} from './project-memory.ts';
 import {notebook,shelf} from './study-organizer.ts';
+import {handleHighlights} from './study-highlights.ts';
+import {handleNoteIntelligence} from './study-note-graph.ts';
 import {handleNotes} from './study-notes.ts';
 import {handleProviderSettings,selectedPersonalModel} from './provider-settings.ts';
 import type {probeVision} from './vision-probe.ts';
@@ -154,17 +156,37 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
       ...(typeof excerpt==='string'?{excerpt:excerpt.slice(0,700)}:{}),
     };
   }
+  async function cleanupHighlights(statement:D1PreparedStatement){
+    try{await statement.run();}
+    catch(error){
+      if(!(error instanceof Error)||!/no such table: (main\.)?study_highlights/i.test(error.message))throw error;
+    }
+  }
   const isDocumentUpload=request.method==='POST'&&path.length===1&&path[0]==='docs';
   const uploadStartedAt=isDocumentUpload?performance.now():0;
   let bodyReceivedAt=uploadStartedAt;
   try {
-    if(request.method==='POST') {
-      const body=await boundedBody(request,isDocumentUpload?MAX_FILE+128*1024:path[0]==='personal-api'?64*1024:3_100_000);
+    if(request.method==='POST'||request.method==='PATCH') {
+      const maxBody=request.method==='PATCH'
+        ?128*1024
+        :isDocumentUpload
+          ?MAX_FILE+128*1024
+          :path[0]==='personal-api'
+            ?(path[1]==='import'?512*1024:64*1024)
+            :3_100_000;
+      const body=await boundedBody(request,maxBody);
       if(!body)return json({error:'请求过大，请缩小文件或选区。'},413);
       if(isDocumentUpload)bodyReceivedAt=performance.now();
       request=new Request(request.url,{method:request.method,headers:request.headers,body:body as BodyInit});
     }
     if(path.join('/')==='notebook' && ['GET','POST'].includes(request.method))return notebook(request,db,owner);
+    if(path[0]==='highlights')return await handleHighlights(request,path,db,owner);
+    if(path[0]==='notes'&&(path[1]==='graph'||path[1]==='synthesize')) {
+      return await handleNoteIntelligence(request,path,{
+        db,bucket,owner,key:ctx.key,siteModelPause:ctx.siteModelPause,siteUsagePricing:ctx.siteUsagePricing,
+        answer:ctx.answer,personalFor,runMemoryModel,
+      });
+    }
     if(path[0]==='notes')return await handleNotes(request,path,db,owner);
     if(path[0]==='personal-api')return await handleProviderSettings(request,path,{bucket,owner,probe:ctx.probe,diagnose:ctx.diagnose});
     if(path[0]==='memory') {
@@ -337,6 +359,7 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
         for(const {image} of images.results)await bucket.delete(image);
         await bucket.delete(doc.object_key);
         await db.prepare('UPDATE threads SET refs=(SELECT json_group_array(value) FROM json_each(threads.refs) WHERE value NOT IN (SELECT id FROM threads WHERE doc_id=? AND owner=?)) WHERE owner=?').bind(doc.id,owner,owner).run();
+        await cleanupHighlights(db.prepare('DELETE FROM study_highlights WHERE doc_id=? AND owner=?').bind(doc.id,owner));
         await db.prepare('DELETE FROM threads WHERE doc_id=? AND owner=?').bind(doc.id,owner).run();
         await db.prepare('DELETE FROM documents WHERE id=? AND owner=?').bind(doc.id,owner).run();
         return json({ok:true});
@@ -389,6 +412,7 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
       if(path.length===2&&request.method==='DELETE') {
         if(thread.image)await bucket.delete(thread.image);
         await db.prepare('UPDATE threads SET refs=(SELECT json_group_array(value) FROM json_each(threads.refs) WHERE value<>?) WHERE owner=?').bind(thread.id,owner).run();
+        await cleanupHighlights(db.prepare('UPDATE study_highlights SET thread_id=NULL, updated_at=? WHERE thread_id=? AND owner=?').bind(Date.now(),thread.id,owner));
         await db.prepare('DELETE FROM threads WHERE id=? AND owner=?').bind(thread.id,owner).run();return json({ok:true});
       }
       if(path.length===3&&path[2]==='mastery'&&request.method==='POST'){

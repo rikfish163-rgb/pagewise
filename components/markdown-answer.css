@@ -8,47 +8,49 @@
 
 .assistant-message .markdown-answer {
   max-width: 68ch;
-  font: 400 15px/1.65 var(--font-sans);
-  letter-spacing: 0;
+  font: 400 15.25px/1.72 var(--font-sans);
+  letter-spacing: -0.003em;
 }
 
 .markdown-answer > :first-child { margin-top: 0; }
 .markdown-answer > :last-child { margin-bottom: 0; }
-.markdown-answer p { margin: 0 0 .85em; }
+.markdown-answer p { margin: 0 0 .9em; }
 
 .markdown-answer :is(h1, h2, h3, h4, h5, h6) {
-  margin: 1.45em 0 .6em;
-  color: inherit;
-  font-weight: 600;
-  line-height: 1.45;
-  letter-spacing: -.01em;
+  margin: 1.5em 0 .6em;
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-weight: 650;
+  line-height: 1.4;
+  letter-spacing: -.018em;
   text-wrap: balance;
 }
 
-.markdown-answer h1 { font-size: 1.22em; }
-.markdown-answer h2 { font-size: 1.14em; }
+.markdown-answer h1 { font-size: 1.24em; }
+.markdown-answer h2 { font-size: 1.15em; }
 .markdown-answer :is(h3, h4, h5, h6) { font-size: 1.05em; }
-.markdown-answer strong { font-weight: 650; }
+.markdown-answer strong { font-weight: 650; color: var(--ink); }
 
 .markdown-answer :is(ul, ol) {
-  margin: .55em 0 .95em;
+  margin: .6em 0 1em;
   padding-left: 1.55em;
 }
 
 .markdown-answer ul { list-style: disc; }
 .markdown-answer ol { list-style: decimal; }
-.markdown-answer li { margin: .25em 0; padding-left: .15em; }
-.markdown-answer li::marker { color: var(--muted); }
-.markdown-answer li > :is(ul, ol) { margin: .2em 0; }
+.markdown-answer li { margin: .3em 0; padding-left: .18em; }
+.markdown-answer li::marker { color: color-mix(in oklab, var(--accent-ink) 72%, var(--muted)); }
+.markdown-answer li > :is(ul, ol) { margin: .25em 0; }
 .markdown-answer li > p { margin: .25em 0; }
 
 .markdown-answer blockquote {
-  margin: 1em 0;
-  padding: .45em .85em .45em 1em;
-  border-left: 2px solid color-mix(in oklab, var(--accent) 48%, var(--line));
-  border-radius: 0 var(--radius-control) var(--radius-control) 0;
-  background: color-mix(in srgb, var(--wash) 58%, transparent);
-  color: var(--muted);
+  margin: 1.05em 0;
+  padding: .65em 1em;
+  border-left: 3px solid var(--accent);
+  border-radius: 0 10px 10px 0;
+  background: color-mix(in oklab, var(--accent-soft) 45%, var(--wash));
+  box-shadow: var(--bevel-pill, inset 0 1px 0 var(--edge-highlight));
+  color: var(--ink-secondary);
 }
 
 .markdown-answer blockquote > :last-child { margin-bottom: 0; }
@@ -66,48 +68,50 @@
 
 .markdown-answer code {
   font-family: var(--font-code);
-  font-size: .88em;
+  font-size: .87em;
 }
 
 .markdown-answer :not(pre) > code {
-  padding: .13em .38em;
+  padding: .14em .42em;
   border: 1px solid var(--line);
-  border-radius: 5px;
-  background: var(--wash);
-  box-shadow: inset 0 1px 0 var(--edge-highlight);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--wash) 84%, var(--paper));
+  color: var(--ink);
+  box-shadow: var(--bevel-pill, inset 0 1px 0 var(--edge-highlight));
 }
 
 .markdown-answer pre {
   max-width: 100%;
-  margin: 1em 0;
-  padding: 1em;
+  margin: 1.05em 0;
+  padding: 1em 1.15em;
   overflow-x: auto;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-control);
-  background: var(--wash);
-  box-shadow: inset 0 1px 0 var(--edge-highlight);
-  line-height: 1.6;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface) 88%, var(--wash));
+  box-shadow: var(--bevel-pill, inset 0 1px 0 var(--edge-highlight)), var(--shadow-1);
+  line-height: 1.65;
   overflow-wrap: normal;
   white-space: pre;
 }
 
 .markdown-answer pre code { padding: 0; border: 0; background: none; box-shadow: none; }
-.markdown-answer hr { margin: 1.5em 0; border: 0; border-top: 1px solid var(--line); }
+.markdown-answer hr { margin: 1.6em 0; border: 0; border-top: 1px solid var(--line); }
 
 .markdown-answer table {
   display: block;
   max-width: 100%;
-  margin: 1em 0;
+  margin: 1.1em 0;
   overflow-x: auto;
   border-spacing: 0;
   border-collapse: separate;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-control);
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
   background: var(--paper);
+  box-shadow: var(--shadow-1);
 }
 
 .markdown-answer :is(th, td) {
-  padding: .5em .75em;
+  padding: .55em .85em;
   border-right: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
   text-align: left;
@@ -115,9 +119,15 @@
 }
 
 .markdown-answer th {
-  background: var(--wash);
+  background: color-mix(in srgb, var(--wash) 84%, var(--paper));
   color: var(--ink-secondary);
+  font-size: .92em;
   font-weight: 600;
+  letter-spacing: .01em;
+}
+
+.markdown-answer tbody tr:nth-child(even) > td {
+  background: color-mix(in srgb, var(--surface) 45%, transparent);
 }
 
 .markdown-answer :is(th, td):last-child { border-right: 0; }
@@ -128,9 +138,12 @@
 .markdown-answer .katex-display {
   max-width: 100%;
   margin: 1.1em 0;
-  padding: .45em .2em;
+  padding: .7em .95em;
   overflow-x: auto;
   overflow-y: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface) 64%, var(--paper));
   scrollbar-width: thin;
 }
 

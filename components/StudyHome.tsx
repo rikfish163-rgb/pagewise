@@ -2,16 +2,17 @@
 
 import { useLocale } from './LocaleProvider';
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { ArrowRight, BookOpen, ChevronRight, FileText, FolderOpen, History, MessageSquareText, MoreHorizontal, NotebookPen, PencilLine, Plus, Quote, RotateCcw, Search, X } from 'lucide-react';
+import { AlertTriangle, ArrowRight, BookOpen, ChevronRight, CircleCheck, FileText, FolderOpen, History, MessageSquareText, MoreHorizontal, Network, NotebookPen, PencilLine, Plus, Quote, RotateCcw, Search, Target, X } from 'lucide-react';
 import type { Discussion, StudyDoc } from '../lib/workspace-model';
 import type { StudyNote } from '../lib/notebook-model';
 import { noteExcerpt, noteNumber } from '../lib/notebook-model';
-import { buildReview } from '../lib/review-model';
+import { buildReview, type ReviewDocument, type ReviewEntry } from '../lib/review-model';
 import { docTitle, searchStudy, type StudySearchResult } from '../lib/study-search';
-import { evidencePageLabel, stageLabels, type ProjectMemoryView } from '../lib/learning-memory';
+import { bandLabels, computeProjectDiagnostics, computeTopicDiagnostics, errorTypeLabels, evidencePageLabel, stageLabels, type MasteryBand, type ProjectMemoryView, type TopicCard, type TopicDiagnostics } from '../lib/learning-memory';
 import './study-home.css';
 import { readProgress, subscribeReadingProgress } from './reading-progress';
 import PaperLeaves from './PaperLeaves';
+import { useTheme } from './ThemeProvider';
 import { translate, type Locale } from '../lib/i18n';
 import { useIsMobile } from '../hooks/use-mobile';
 import MarkdownAnswer from './MarkdownAnswer';
@@ -28,7 +29,10 @@ export type StudyHomeProps = {
   onViewSource?: (doc: StudyDoc, page: number, threadId?: string) => void;
   onOpenNote?: (noteId:string) => void;
   onPractice?: (doc:StudyDoc, threadId:string, round?:{page:number;question:string}) => void;
+  onDrillWeakness?: (card: TopicCard) => void;
+  onMarkTopicMastered?: (course: string, card: TopicCard, mastered: boolean) => Promise<void>;
   loadMemory?: (project:string) => Promise<ProjectMemoryView>;
+  memoryViews?: Record<string, ProjectMemoryView>;
   onMoveDoc: (doc: StudyDoc) => void;
   onPinDoc: (doc: StudyDoc) => void;
   onRemoveDoc: (doc: StudyDoc) => void;
@@ -38,6 +42,7 @@ export type StudyHomeProps = {
   onSample?: () => void;
   onOpenMemory?: (project:string) => void;
   onOpenNotebook?: (project?:string) => void;
+  onOpenSpiderweb?: (project?:string) => void;
   loading?: boolean;
   error?: string;
 };
@@ -46,6 +51,82 @@ function dateLabel(value?: number, locale: Locale = 'zh-CN') {
   return value && Number.isFinite(value) ? new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric' }).format(value) : translate(locale, '尚未阅读');
 }
 const title = (doc: StudyDoc) => docTitle(doc);
+
+const BAND_PRIORITY: Record<MasteryBand, number> = {
+  weak: 0,
+  shaky: 1,
+  developing: 2,
+  mastered: 4,
+};
+
+export type PrioritizedReviewItem = {
+  doc: StudyDoc;
+  entry: ReviewEntry;
+  card?: TopicCard;
+  diagnostics?: TopicDiagnostics;
+};
+
+export function matchTopicCardForEntry(
+  entry: ReviewEntry,
+  cards: readonly TopicCard[],
+): { card: TopicCard; diagnostics: TopicDiagnostics } | null {
+  let best: { card: TopicCard; diagnostics: TopicDiagnostics; rank: number } | null = null;
+  for (const card of cards) {
+    const linked = card.evidence.some(ev => ev.threadId === entry.threadId);
+    if (!linked) continue;
+    const diagnostics = card.diagnostics ?? computeTopicDiagnostics(card.evidence, card.stage === 'mastered');
+    const rank = BAND_PRIORITY[diagnostics.band];
+    if (
+      !best
+      || rank < best.rank
+      || (rank === best.rank && diagnostics.weaknessScore > best.diagnostics.weaknessScore)
+    ) {
+      best = { card, diagnostics, rank };
+    }
+  }
+  return best ? { card: best.card, diagnostics: best.diagnostics } : null;
+}
+
+export function prioritizeReviewEntries(
+  reviewDocs: readonly ReviewDocument[],
+  cards: readonly TopicCard[],
+): { active: PrioritizedReviewItem[]; mastered: PrioritizedReviewItem[] } {
+  const items: Array<PrioritizedReviewItem & { index: number }> = [];
+  let index = 0;
+  for (const { doc, entries } of reviewDocs) {
+    for (const entry of entries) {
+      const matched = matchTopicCardForEntry(entry, cards);
+      items.push({
+        doc,
+        entry,
+        ...(matched ? { card: matched.card, diagnostics: matched.diagnostics } : {}),
+        index: index++,
+      });
+    }
+  }
+  const active: Array<PrioritizedReviewItem & { index: number }> = [];
+  const mastered: Array<PrioritizedReviewItem & { index: number }> = [];
+  for (const item of items) {
+    if (item.diagnostics?.band === 'mastered' || item.card?.stage === 'mastered') mastered.push(item);
+    else active.push(item);
+  }
+  active.sort((a, b) => {
+    const rankA = a.diagnostics ? BAND_PRIORITY[a.diagnostics.band] : 3;
+    const rankB = b.diagnostics ? BAND_PRIORITY[b.diagnostics.band] : 3;
+    if (rankA !== rankB) return rankA - rankB;
+    const weakA = a.diagnostics?.weaknessScore ?? -1;
+    const weakB = b.diagnostics?.weaknessScore ?? -1;
+    if (weakA !== weakB) return weakB - weakA;
+    const dueA = a.diagnostics?.dueForReview ? 1 : 0;
+    const dueB = b.diagnostics?.dueForReview ? 1 : 0;
+    if (dueA !== dueB) return dueB - dueA;
+    return a.index - b.index;
+  });
+  return {
+    active: active.map(item => ({ doc: item.doc, entry: item.entry, ...(item.card ? { card: item.card } : {}), ...(item.diagnostics ? { diagnostics: item.diagnostics } : {}) })),
+    mastered: mastered.map(item => ({ doc: item.doc, entry: item.entry, ...(item.card ? { card: item.card } : {}), ...(item.diagnostics ? { diagnostics: item.diagnostics } : {}) })),
+  };
+}
 
 function Highlight({text, term}:{text:string; term:string}) {
   const index = term ? text.toLocaleLowerCase().indexOf(term.toLocaleLowerCase()) : -1;
@@ -84,8 +165,9 @@ function RecallAnswer({answer, sourcePages, onViewPage}: {answer:string; sourceP
   </div>;
 }
 
-export default function StudyHome({ accountKey = '', docs, savedProjects = [], onCreateProject, onManageProject, onMoveDoc, onPinDoc, onRemoveDoc, active, backgroundPaused, threads = [], notes = [], onOpenDoc, onViewSource = onOpenDoc, onOpenNote, onPractice, loadMemory, onImport, onSample, onOpenMemory, onOpenNotebook, loading = false, error }: StudyHomeProps) {
+export default function StudyHome({ accountKey = '', docs, savedProjects = [], onCreateProject, onManageProject, onMoveDoc, onPinDoc, onRemoveDoc, active, backgroundPaused, threads = [], notes = [], onOpenDoc, onViewSource = onOpenDoc, onOpenNote, onPractice, onDrillWeakness, onMarkTopicMastered, loadMemory, memoryViews, onImport, onSample, onOpenMemory, onOpenNotebook, onOpenSpiderweb, loading = false, error }: StudyHomeProps) {
   const { t, locale } = useLocale();
+  const { resolved } = useTheme();
   const samplePreference = 'pagewise:hide-sample:' + accountKey;
   const [sampleDismissed, setSampleDismissed] = useState(false);
   const storedSampleHidden = useSyncExternalStore(onChange => {
@@ -105,6 +187,8 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
   const projectTrigger=useRef<HTMLButtonElement>(null);
   const projectClose=useRef<HTMLButtonElement>(null);
   const [sort, setSort] = useState<'recent' | 'name'>('recent');
+  const [reviewSort, setReviewSort] = useState<'weakness' | 'document'>('weakness');
+  const [markingTopic, setMarkingTopic] = useState<string | null>(null);
   const searchId = useId();
   const searchDialog=useRef<HTMLDialogElement>(null);
   const searchButton=useRef<HTMLButtonElement>(null);
@@ -199,9 +283,11 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
   const review = useMemo(()=>buildReview({docs:ordered, threads, notes, project:activeProject}), [ordered, threads, notes, activeProject]);
   const [memoryTick,setMemoryTick]=useState(0);
   const [memoryResult,setMemoryResult]=useState<{course:string; request:number; view?:ProjectMemoryView; error?:string}|null>(null);
-  const memoryProject = surface==='review' && loadMemory && activeProject ? activeProject : null;
+  const cachedProjectMemory = activeProject ? memoryViews?.[activeProject] : undefined;
+  const memoryProject = loadMemory && activeProject && (surface==='review' || !cachedProjectMemory) ? activeProject : null;
   const memory = memoryResult?.course===memoryProject && memoryResult?.request===memoryTick ? memoryResult : null;
-  const memoryLoading = !!memoryProject && !memory;
+  const effectiveProjectMemory = memory?.view ?? cachedProjectMemory;
+  const memoryLoading = surface==='review' && !!memoryProject && !memory && !cachedProjectMemory;
   useEffect(()=>{
     if(!memoryProject || !loadMemory) return;
     let current=true;
@@ -210,6 +296,40 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
       .catch(reason=>{if(current)setMemoryResult({course:memoryProject,request:memoryTick,error:reason instanceof Error?reason.message:'主题暂时无法读取。'});});
     return()=>{current=false;};
   },[memoryProject,loadMemory,memoryTick]);
+
+  const homeWeaknessSummary = useMemo(() => {
+    const cards: TopicCard[] = [];
+    const seen = new Set<string>();
+    const addView = (view?: ProjectMemoryView) => {
+      if (!view) return;
+      for (const card of view.cards) {
+        if (!seen.has(card.key)) {
+          seen.add(card.key);
+          cards.push(card);
+        }
+      }
+    };
+    if (activeProject !== null) {
+      addView(effectiveProjectMemory);
+    } else if (memoryViews) {
+      for (const view of Object.values(memoryViews)) addView(view);
+    }
+    if (!cards.length) return null;
+    const diagnostics = computeProjectDiagnostics(cards);
+    const attentionCount = diagnostics.weakCount + diagnostics.shakyCount;
+    if (attentionCount === 0 && diagnostics.dueCount === 0) return null;
+    const topWeak = diagnostics.topWeaknesses[0];
+    const topCard = (topWeak ? cards.find(card => card.key === topWeak.topicKey) : undefined)
+      ?? cards.find(card => {
+        const diag = card.diagnostics ?? computeTopicDiagnostics(card.evidence, card.stage === 'mastered');
+        return diag.dueForReview && card.stage !== 'mastered';
+      })
+      ?? cards.find(card => card.stage !== 'mastered');
+    if (!topCard) return null;
+    const totalCards = cards.length;
+    const masteryPct = totalCards > 0 ? Math.round((diagnostics.masteredCount / totalCards) * 100) : 0;
+    return { diagnostics, attentionCount, totalCards, masteryPct, topWeak, topCard };
+  }, [activeProject, effectiveProjectMemory, memoryViews]);
 
   function openSearchResult(doc:StudyDoc,page?:number,threadId?:string){
     returningToSearch.current=true;
@@ -265,9 +385,147 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
     return ()=>window.removeEventListener('keydown',shortcut);
   },[active]);
 
+  useEffect(()=>{
+    if(!searching)return;
+    function onEscape(event:KeyboardEvent){
+      if(event.key==='Escape'&&!event.isComposing&&searchDialog.current?.open){
+        event.preventDefault();
+        searchDialog.current.close();
+      }
+    }
+    window.addEventListener('keydown',onEscape,true);
+    return ()=>window.removeEventListener('keydown',onEscape,true);
+  },[searching]);
+
   const {documents:reviewDocs, notes:reviewNotes} = review;
-  const reviewCards = memory?.view?.cards ?? [];
+  const reviewCards = useMemo(() => {
+    if (activeProject !== null) return effectiveProjectMemory?.cards ?? [];
+    if (!memoryViews) return [];
+    const seen = new Set<string>();
+    const list: TopicCard[] = [];
+    for (const view of Object.values(memoryViews)) {
+      for (const card of view.cards) {
+        if (!seen.has(card.key)) { seen.add(card.key); list.push(card); }
+      }
+    }
+    return list;
+  }, [activeProject, effectiveProjectMemory, memoryViews]);
+  const hasWeaknessData = reviewCards.length > 0;
+  const effectiveReviewSort = hasWeaknessData ? reviewSort : 'document';
+  const prioritizedReview = useMemo(
+    () => prioritizeReviewEntries(reviewDocs, reviewCards),
+    [reviewDocs, reviewCards],
+  );
   const reviewEmpty = !reviewDocs.length && !reviewNotes.length && !reviewCards.length;
+
+  async function toggleTopicMastery(course: string, card: TopicCard, mastered: boolean) {
+    if (!onMarkTopicMastered || markingTopic) return;
+    setMarkingTopic(card.key);
+    try {
+      await onMarkTopicMastered(course, card, mastered);
+      setMemoryTick(value => value + 1);
+    } finally {
+      setMarkingTopic(null);
+    }
+  }
+
+  function triggerWeaknessDrill(card: TopicCard) {
+    if (onDrillWeakness) {
+      onDrillWeakness(card);
+      return;
+    }
+    const evidence = card.evidence.find(source => source.kind === 'gap') ?? card.evidence[0];
+    const thread = evidence ? threads.find(item => item.id === evidence.threadId) : undefined;
+    const doc = thread ? ordered.find(item => item.id === thread.docId) : undefined;
+    if (doc && evidence && onPractice) {
+      onPractice(doc, evidence.threadId);
+      return;
+    }
+    if (activeProject && onOpenMemory) onOpenMemory(activeProject);
+  }
+
+  const weaknessBanner = homeWeaknessSummary && <section className="sh-weakness-banner" aria-label={t("薄弱点诊断")}>
+    <div className="sh-weakness-main">
+      <div className="sh-weakness-gauge" aria-hidden="true">
+        <svg viewBox="0 0 44 44" width="44" height="44">
+          <circle className="sh-gauge-track" cx="22" cy="22" r="17" />
+          <circle
+            className="sh-gauge-fill"
+            cx="22"
+            cy="22"
+            r="17"
+            strokeDasharray={`${Math.round((homeWeaknessSummary.masteryPct / 100) * 106.81)} 106.81`}
+          />
+        </svg>
+        <span>{homeWeaknessSummary.masteryPct}%</span>
+      </div>
+      <div className="sh-weakness-body">
+        <div className="sh-weakness-kicker">
+          <AlertTriangle size={14} aria-hidden="true"/>
+          <span>{t("薄弱点诊断")}</span>
+          {homeWeaknessSummary.attentionCount > 0 && <small>{t("{0} 个待巩固", { 0: homeWeaknessSummary.attentionCount })}</small>}
+          {homeWeaknessSummary.diagnostics.dueCount > 0 && <small>{t("{0} 项待复习", { 0: homeWeaknessSummary.diagnostics.dueCount })}</small>}
+        </div>
+        <strong>{homeWeaknessSummary.topCard.topic}</strong>
+        {(homeWeaknessSummary.topWeak?.misconception || homeWeaknessSummary.topCard.evidence[0]?.detail) && (
+          <p>{homeWeaknessSummary.topWeak?.misconception ?? homeWeaknessSummary.topCard.evidence[0]?.detail}</p>
+        )}
+      </div>
+    </div>
+    <div className="sh-weakness-actions">
+      <button type="button" className="sh-weakness-drill" onClick={() => triggerWeaknessDrill(homeWeaknessSummary.topCard)}>
+        <Target size={15} aria-hidden="true"/>{t("针对性巩固")}
+      </button>
+      {surface !== 'review' && <button type="button" className="sh-memory-link" onClick={() => setSurface('review')}>{t("查看复习")}</button>}
+    </div>
+  </section>;
+
+  const resumeCard = recent && <section className="sh-resume" aria-labelledby="sh-resume-title">
+    <div className="sh-resume-body">
+      <div className="sh-resume-label"><History size={15} aria-hidden="true"/>{t("继续学习")}</div>
+      <h2 id="sh-resume-title">{title(recent)}</h2>
+      <p className="sh-resume-date">{[activeProject===null && recent.course, t("上次读到第 {0} 页", {0:checkpoints.get(recent.id)})].filter(Boolean).join(' · ')}</p>
+    </div>
+    <button type="button" className="sh-resume-button" onClick={()=>onOpenDoc(recent)}>{t("继续阅读")}<ArrowRight size={16} aria-hidden="true"/></button>
+  </section>;
+
+  function renderReviewEntryItem(doc: StudyDoc, entry: ReviewEntry, showDocName: boolean, matched?: { card?: TopicCard; diagnostics?: TopicDiagnostics }) {
+    const resolvedMatch = matched ?? matchTopicCardForEntry(entry, reviewCards) ?? undefined;
+    const card = resolvedMatch?.card;
+    const diag = resolvedMatch?.diagnostics;
+    const isMastered = card?.stage === 'mastered' || diag?.band === 'mastered';
+    return <li className="sh-review-entry" key={entry.key} data-band={diag?.band}>
+      <button type="button" className="sh-review-page" onClick={()=>onViewSource(doc,entry.page,entry.threadId)}>
+        {entry.threadStart ? t("讨论起点 · 第 {0} 页", {0:entry.page}) : t("第 {0} 页", {0:entry.page})}
+      </button>
+      <div className="sh-round">
+        {(showDocName || (card && diag)) && <div className="sh-review-tags">
+          {card && diag && <span className="sh-review-band" data-band={diag.band}>
+            {t(bandLabels[diag.band])}{diag.latestErrorType && !isMastered ? ` · ${t(errorTypeLabels[diag.latestErrorType])}` : ''}
+          </span>}
+          {card && <span className="sh-review-topic-tag">{card.topic}</span>}
+          {showDocName && <span className="sh-review-doc-tag">{title(doc)}</span>}
+        </div>}
+        <h3>{entry.question}</h3>
+        {entry.answer ? <RecallAnswer answer={entry.answer} sourcePages={entry.sourcePages}
+          onViewPage={page=>onViewSource(doc,page,entry.threadId)}/>
+          : <span className="sh-review-meta">{t("还没有回答")}</span>}
+        <div className="sh-review-actions">
+          <button type="button" onClick={()=>onViewSource(doc,entry.page,entry.threadId)}><BookOpen size={14} aria-hidden="true"/>{t("回到原文")}</button>
+          <button type="button" onClick={()=>onOpenDoc(doc,entry.page,entry.threadId)}><MessageSquareText size={14} aria-hidden="true"/>{t("查看讨论")}</button>
+          {entry.answer && onPractice && <button type="button" onClick={()=>onPractice(doc,entry.threadId,{page:entry.page,question:entry.question})}><PencilLine size={14} aria-hidden="true"/>{t("自测")}</button>}
+          {card && onMarkTopicMastered && <button type="button" className="sh-mastery-toggle" disabled={markingTopic===card.key}
+            onClick={()=>void toggleTopicMastery(doc.course,card,!isMastered)}>
+            <CircleCheck size={14} aria-hidden="true"/>{isMastered ? t("移回待巩固") : t("标记已掌握")}
+          </button>}
+        </div>
+      </div>
+      {entry.noteIds.length>0&&<div className="sh-review-note-links">{entry.noteIds.map(id=>{
+        const note=notes.find(item=>item.id===id);
+        return note?<button type="button" key={id} onClick={()=>openReviewNote(note,doc.id,entry.page,entry.threadId)}>{noteNumber(note.number)} {note.title||t("未命名笔记")}</button>:null;
+      })}</div>}
+    </li>;
+  }
 
   function reviewSurface(){
     if(reviewEmpty && !memoryLoading && !memory?.error) return <div className="sh-review-empty">
@@ -278,29 +536,26 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
     </div>;
     return <div className="sh-review">
       {reviewDocs.length>0&&<section className="sh-review-docs" aria-labelledby="sh-review-docs-title">
-        <div className="sh-document-toolbar"><h2 id="sh-review-docs-title">{t("按资料和页码")}</h2></div>
-        {reviewDocs.map(({doc,entries})=><article className="sh-review-doc" key={doc.id}>
+        <div className="sh-document-toolbar">
+          <h2 id="sh-review-docs-title">{effectiveReviewSort==='weakness'?t("薄弱优先复习"):t("按资料和页码")}</h2>
+          {hasWeaknessData && <div className="sh-segmented" role="group" aria-label={t("复习排序方式")}>
+            <button type="button" aria-pressed={effectiveReviewSort==='weakness'} onClick={()=>setReviewSort('weakness')}>{t("薄弱优先")}</button>
+            <button type="button" aria-pressed={effectiveReviewSort==='document'} onClick={()=>setReviewSort('document')}>{t("按资料和页码")}</button>
+          </div>}
+        </div>
+        {effectiveReviewSort==='weakness' ? <>
+          {prioritizedReview.active.length>0 && <ul className="sh-review-flat">
+            {prioritizedReview.active.map(item=>renderReviewEntryItem(item.doc,item.entry,true,item))}
+          </ul>}
+          {prioritizedReview.mastered.length>0 && <details className="sh-review-mastered" open={prioritizedReview.active.length===0}>
+            <summary>{t("已掌握的复习记录 ({0})", { 0: prioritizedReview.mastered.length })}</summary>
+            <ul className="sh-review-flat">
+              {prioritizedReview.mastered.map(item=>renderReviewEntryItem(item.doc,item.entry,true,item))}
+            </ul>
+          </details>}
+        </> : reviewDocs.map(({doc,entries})=><article className="sh-review-doc" key={doc.id}>
           <header><button type="button" onClick={()=>onViewSource(doc,entries[0].page)}><FileText size={16} aria-hidden="true"/><strong>{title(doc)}</strong><small>{doc.course}</small></button></header>
-          <ul>{entries.map(entry=><li className="sh-review-entry" key={entry.key}>
-            <button type="button" className="sh-review-page" onClick={()=>onViewSource(doc,entry.page,entry.threadId)}>
-              {entry.threadStart ? t("讨论起点 · 第 {0} 页", {0:entry.page}) : t("第 {0} 页", {0:entry.page})}
-            </button>
-            <div className="sh-round">
-              <h3>{entry.question}</h3>
-              {entry.answer ? <RecallAnswer answer={entry.answer} sourcePages={entry.sourcePages}
-                onViewPage={page=>onViewSource(doc,page,entry.threadId)}/>
-                : <span className="sh-review-meta">{t("还没有回答")}</span>}
-              <div className="sh-review-actions">
-                <button type="button" onClick={()=>onViewSource(doc,entry.page,entry.threadId)}><BookOpen size={14} aria-hidden="true"/>{t("回到原文")}</button>
-                <button type="button" onClick={()=>onOpenDoc(doc,entry.page,entry.threadId)}><MessageSquareText size={14} aria-hidden="true"/>{t("查看讨论")}</button>
-                {entry.answer && onPractice && <button type="button" onClick={()=>onPractice(doc,entry.threadId,{page:entry.page,question:entry.question})}><PencilLine size={14} aria-hidden="true"/>{t("自测")}</button>}
-              </div>
-            </div>
-            {entry.noteIds.length>0&&<div className="sh-review-note-links">{entry.noteIds.map(id=>{
-              const note=notes.find(item=>item.id===id);
-              return note?<button type="button" key={id} onClick={()=>openReviewNote(note,doc.id,entry.page,entry.threadId)}>{noteNumber(note.number)} {note.title||t("未命名笔记")}</button>:null;
-            })}</div>}
-          </li>)}</ul>
+          <ul>{entries.map(entry=>renderReviewEntryItem(doc,entry,false))}</ul>
         </article>)}
       </section>}
       {activeProject&&loadMemory&&<section className="sh-review-topics" aria-labelledby="sh-review-topics-title">
@@ -309,16 +564,22 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
         {memoryLoading?<p className="sh-review-hint" role="status">{t("正在读取项目主题…")}</p>
           :memory?.error?<div className="sh-review-error" role="alert"><span>{t(memory.error)}</span><button type="button" onClick={()=>setMemoryTick(value=>value+1)}>{t("重新读取")}</button></div>
           :reviewCards.length>0?<ul className="sh-topic-list">{reviewCards.map(card=>{
+            const diag=card.diagnostics??computeTopicDiagnostics(card.evidence,card.stage==='mastered');
             const evidence=card.evidence.find(source=>source.kind==='gap')??card.evidence[0];
             const thread=evidence?threads.find(item=>item.id===evidence.threadId):undefined;
             const doc=thread?ordered.find(item=>item.id===thread.docId):undefined;
-            return <li key={card.key} data-stage={card.stage}>
-              <span className="sh-topic-stage">{t(stageLabels[card.stage])}</span>
+            const isMastered=card.stage==='mastered';
+            return <li key={card.key} data-stage={card.stage} data-band={diag.band}>
+              <span className="sh-topic-stage">{t(card.diagnostics?bandLabels[diag.band]:stageLabels[card.stage])}</span>
               <strong>{card.topic}</strong>
               {evidence&&<small>{evidence.file} · {evidencePageLabel(evidence, locale)}</small>}
               <div className="sh-review-actions">
-                {doc&&evidence&&onPractice&&card.stage!=='mastered'&&<button type="button" onClick={()=>onPractice(doc,evidence.threadId)}><PencilLine size={14} aria-hidden="true"/>{t("自测")}</button>}
+                {!isMastered&&(onDrillWeakness||(doc&&evidence&&onPractice))&&<button type="button" onClick={()=>triggerWeaknessDrill(card)}><Target size={14} aria-hidden="true"/>{t("针对性巩固")}</button>}
                 {doc&&evidence&&<button type="button" onClick={()=>onViewSource(doc,evidence.page,evidence.threadId)}>{t("回到来源")}</button>}
+                {onMarkTopicMastered&&<button type="button" className="sh-mastery-toggle" disabled={markingTopic===card.key}
+                  onClick={()=>void toggleTopicMastery(activeProject,card,!isMastered)}>
+                  <CircleCheck size={14} aria-hidden="true"/>{isMastered?t("移回待巩固"):t("标记已掌握")}
+                </button>}
               </div>
             </li>;
           })}</ul>
@@ -346,6 +607,7 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
   const projectNavigation = <>
       <button type="button" className="sh-nav-item" aria-current={activeProject === null ? 'page' : undefined} onClick={() => {setProject(null);closeProjects();}}><FolderOpen size={18} /><span>{t("全部项目")}</span><small>{projects.length}</small></button>
       {onOpenNotebook&&<button type="button" className="sh-nav-item" onClick={()=>{closeProjects();onOpenNotebook();}}><NotebookPen size={17}/><span>{t("笔记本")}</span></button>}
+      {onOpenSpiderweb&&<button type="button" className="sh-nav-item" onClick={()=>{closeProjects();onOpenSpiderweb(activeProject??undefined);}}><Network size={17} aria-hidden="true"/><span>{t("知识蛛网")}</span></button>}
       <div className="sh-project-heading">
         <span>{t("我的项目")}</span>
         <button type="button" className="sh-create" onClick={()=>{setName('');setCreateError('');createDialog.current?.showModal();}}><Plus size={15} aria-hidden="true"/>{t("新建项目")}</button>
@@ -387,7 +649,7 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
   </section>;
 
   return <section className="study-home" aria-label={t("学习项目首页")} aria-busy={loading}>
-    <PaperLeaves active={active&&activeProject===null&&surface==='library'} paused={backgroundPaused||searching||mobileProjects}/>
+    <PaperLeaves active={active&&activeProject===null&&surface==='library'} paused={backgroundPaused||searching||mobileProjects||resolved.motion==='off'}/>
     {!isMobile && <aside className="sh-sidebar" aria-label={t("项目导航")}>
       <div className="sh-space"><span className="sh-space-icon"><BookOpen size={20}/></span><strong>{t("我的学习空间")}</strong></div>
       {projectNavigation}
@@ -453,20 +715,15 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
           <button type="button" aria-pressed={surface==='library'} onClick={()=>setSurface('library')}><FileText size={16} aria-hidden="true"/>{t("资料")}</button>
           <button type="button" aria-pressed={surface==='review'} onClick={()=>setSurface('review')}><RotateCcw size={16} aria-hidden="true"/>{t("复习")}</button>
         </div>
-        {activeProject!==null && onOpenNotebook && <button type="button" className="sh-related" onClick={()=>onOpenNotebook(activeProject)}><NotebookPen size={15} aria-hidden="true"/>{t("项目笔记")}</button>}
       </div>
       {error && <div className="sh-error" role="alert"><strong>{t("资料暂时未能完整载入")}</strong><span>{t(error)}</span><span>{t("请刷新页面后重试。")}</span></div>}
       {loading ? <div className="sh-loading" role="status"><BookOpen size={26} /><p>{t("正在载入你的学习项目…")}</p></div>
-        : surface==='review' ? (!error || !reviewEmpty) && reviewSurface()
-        : !visible.length ? !error && intake : <>
-        {recent && <section className="sh-resume" aria-labelledby="sh-resume-title">
-          <div className="sh-resume-body">
-            <div className="sh-resume-label"><History size={15} aria-hidden="true"/>{t("继续学习")}</div>
-            <h2 id="sh-resume-title">{title(recent)}</h2>
-            <p className="sh-resume-date">{[activeProject===null && recent.course, t("上次读到第 {0} 页", {0:checkpoints.get(recent.id)})].filter(Boolean).join(' · ')}</p>
-          </div>
-          <button type="button" className="sh-resume-button" onClick={()=>onOpenDoc(recent)}>{t("继续阅读")}<ArrowRight size={16} aria-hidden="true"/></button>
-        </section>}
+        : surface==='review' ? (!error || !reviewEmpty) && <>{weaknessBanner}{reviewSurface()}</>
+        : !visible.length ? !error && <>{weaknessBanner}{intake}</> : <>
+        {(resumeCard || weaknessBanner) && <div className="sh-bento-hero">
+          {resumeCard}
+          {weaknessBanner}
+        </div>}
         <section className="sh-documents" aria-label={activeProject === null ? t("最近资料") : t("项目资料")}>
           <div className="sh-materials-head">
             <div className="sh-document-toolbar"><h2>{activeProject === null ? t("最近资料") : t("项目资料")}</h2></div>
@@ -481,7 +738,13 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
           {(activeProject === null ? recentDocs : sortedVisible).map(doc => <div className="sh-material-row" key={doc.id}>
             <button type="button" className="sh-document" title={doc.name} onClick={()=>onOpenDoc(doc)}>
               <span className="sh-file"><FileText size={20}/><small>{doc.kind.toUpperCase()}</small></span>
-              <span className="sh-document-copy"><strong>{title(doc)}</strong><span>{doc.course}{checkpoints.has(doc.id)?t(" · 第 {0} 页", { 0: checkpoints.get(doc.id) }):''}</span></span>
+              <span className="sh-document-copy">
+                <strong>{title(doc)}</strong>
+                <span className="sh-document-meta">
+                  <span className="sh-meta-chip">{doc.course}</span>
+                  {checkpoints.has(doc.id) && <span className="sh-meta-chip is-page">{t("第 {0} 页", { 0: checkpoints.get(doc.id) })}</span>}
+                </span>
+              </span>
               <time>{dateLabel(doc.visited, locale)}</time><ChevronRight size={17}/>
             </button>
             <details className="sh-project-menu" name="study-material-actions">
@@ -497,6 +760,7 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
       </>}
     </div>
     <dialog ref={searchDialog} className="sh-search-dialog" aria-labelledby={searchId+'-title'}
+      onCancel={event=>{event.preventDefault();searchDialog.current?.close();}}
       onClose={()=>{setSearching(false);if(active)searchButton.current?.focus();}}
       onKeyDown={event=>{if(event.key==='Escape'&&!event.nativeEvent.isComposing){event.preventDefault();searchDialog.current?.close();}}}
       onClick={event=>{if(event.target===event.currentTarget)searchDialog.current?.close();}}>
@@ -505,6 +769,7 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
         <div className="sh-search-tools">
           <label className="sh-search" htmlFor={searchId}><Search size={17}/><span className="sh-sr-only">{t("搜索项目、资料、提问、回答、摘录或笔记")}</span>
             <input ref={searchInput} id={searchId} type="search" autoFocus value={query} placeholder={t("搜索项目、资料、提问、回答、摘录或笔记")}
+              onKeyDown={event=>{if(event.key==='Escape'&&!event.nativeEvent.isComposing){event.preventDefault();searchDialog.current?.close();}}}
               onCompositionStart={()=>setComposing(true)} onCompositionEnd={()=>setComposing(false)} onChange={event=>setQuery(event.target.value)}/>
             {query&&<button type="button" aria-label={t("清除搜索")} onClick={()=>{setQuery('');searchInput.current?.focus();}}><X size={16}/></button>}
           </label>

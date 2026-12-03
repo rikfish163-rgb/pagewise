@@ -346,3 +346,153 @@
     transition: none !important;
   }
 }
+
+/* ==========================================================================
+   Pagewise 2.0 — Adaptive Surface Material, Background Harmony & Readability
+   ========================================================================== */
+
+/* WCAG 2.2 AA Focus Not Obscured on primary scroll containers */
+.workspace :is(.reader-scroll, .conversation, .memory-list, .nl-document) {
+  scroll-padding-top: 64px;
+  scroll-padding-bottom: 72px;
+}
+
+/* Flagship editorial focus rings & control polish */
+.workspace :is(button, a, summary, input:not([type="range"]), select, textarea):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* Ambient & custom background surface integration (balanced / frosted) */
+:root:is([data-background]:not([data-background="paper"]), [data-surface="frosted"]) .workspace .masthead {
+  background: var(--panel-glass-strong);
+  -webkit-backdrop-filter: blur(var(--panel-blur)) saturate(var(--panel-saturate));
+  backdrop-filter: blur(var(--panel-blur)) saturate(var(--panel-saturate));
+}
+
+:root:is([data-background]:not([data-background="paper"]), [data-surface="frosted"]) .workspace :is(
+  .library,
+  .margin-panel,
+  .document-heading,
+  .reader-toolbar,
+  .study-home .sh-sidebar,
+  .notebook-library .nl-index
+) {
+  background: var(--panel-glass);
+  -webkit-backdrop-filter: blur(var(--panel-blur)) saturate(var(--panel-saturate));
+  backdrop-filter: blur(var(--panel-blur)) saturate(var(--panel-saturate));
+}
+
+:root:is([data-background]:not([data-background="paper"]), [data-surface="frosted"]) .workspace .reader-scroll {
+  background: var(--desk-surface);
+}
+
+:root:is([data-background]:not([data-background="paper"]), [data-surface="frosted"]) .workspace .notebook-library {
+  background: var(--panel-glass-strong);
+  -webkit-backdrop-filter: blur(var(--panel-blur)) saturate(var(--panel-saturate));
+  backdrop-filter: blur(var(--panel-blur)) saturate(var(--panel-saturate));
+}
+
+:root:is([data-background]:not([data-background="paper"]), [data-surface="frosted"]) .workspace :is(
+  .study-home .sh-resume,
+  .study-home .sh-document,
+  .study-home .sh-card,
+  .dialog,
+  .personal-dialog,
+  .study-account,
+  .appearance-sheet
+) {
+  background: var(--panel-glass-strong);
+  -webkit-backdrop-filter: blur(var(--panel-blur)) saturate(var(--panel-saturate));
+  backdrop-filter: blur(var(--panel-blur)) saturate(var(--panel-saturate));
+  box-shadow: var(--bevel-card), var(--shadow-2);
+}
+
+/* High-contrast crisp solid material override */
+:root[data-surface="crisp"] .workspace :is(
+  .masthead,
+  .library,
+  .margin-panel,
+  .document-heading,
+  .reader-toolbar,
+  .study-home .sh-sidebar,
+  .notebook-library,
+  .notebook-library .nl-header,
+  .notebook-library .nl-index,
+  .study-home .sh-search-sheet,
+  .study-home .sh-project-actions,
+  .appearance-sheet
+) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+:root[data-surface="crisp"] .workspace :is(.masthead, .margin-panel, .document-heading, .notebook-library, .appearance-sheet) {
+  background: var(--paper);
+}
+:root[data-surface="crisp"] .workspace :is(.library, .reader-toolbar, .notebook-library .nl-index) {
+  background: var(--surface);
+}
+:root[data-surface="crisp"] .workspace .study-home .sh-sidebar {
+  background: var(--paper);
+}
+:root[data-surface="crisp"] .workspace .reader-scroll {
+  background: var(--desk);
+}
+
+@supports not (backdrop-filter: blur(1px)) {
+  .workspace :is(
+    .masthead,
+    .library,
+    .margin-panel,
+    .document-heading,
+    .reader-toolbar,
+    .study-home .sh-sidebar,
+    .notebook-library,
+    .notebook-library .nl-index,
+    .appearance-sheet
+  ) {
+    background: var(--paper);
+  }
+  .workspace .reader-scroll {
+    background: var(--desk);
+  }
+}
+
+/* ==========================================================================
+   Sacred Document Readability Guarantee (PDF, PPTX, Code Blocks, KaTeX, Notes)
+   ========================================================================== */
+.workspace .reader-page {
+  background: #ffffff;
+  color: #111111;
+  opacity: 1;
+  border-radius: 5px;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: var(--shadow-sheet);
+}
+
+.workspace :is(.nb-editor, .nb textarea, .nb-flow, .nb-slide) {
+  background: color-mix(in srgb, var(--paper) 97%, transparent);
+}
+
+.workspace :is(.assistant-message pre, .nb pre, .md-body pre, pre) {
+  background: var(--wash);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  opacity: 1;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.workspace :is(.assistant-message :not(pre) > code, .nb :not(pre) > code, .md-body :not(pre) > code) {
+  background: var(--wash);
+  color: var(--ink);
+}
+
+.workspace :is(.katex, .katex-display) {
+  color: var(--ink);
+  opacity: 1;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}

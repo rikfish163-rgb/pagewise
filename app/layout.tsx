@@ -9,8 +9,9 @@ import './absolutely-fonts.css';
 import ThemeProvider from '@/components/ThemeProvider';
 import LocaleProvider from '@/components/LocaleProvider';
 import { localeCookieName, resolveLocale, translate } from '@/lib/i18n';
-import { appearanceCookie, readAppearance } from '@/lib/appearance';
+import { appearanceCookie, readAppearance, resolvedAppearance } from '@/lib/appearance';
 import './workspace-theme.css';
+
 export async function generateMetadata(): Promise<Metadata> {
   const locale = resolveLocale((await cookies()).get(localeCookieName)?.value);
   return {
@@ -19,6 +20,7 @@ export async function generateMetadata(): Promise<Metadata> {
     icons: { icon: '/favicon.svg' },
   };
 }
+
 const initializeTheme = `
   (() => {
     let theme;
@@ -29,13 +31,43 @@ const initializeTheme = `
   })();
 `;
 
-export default async function RootLayout({children}:Readonly<{children:React.ReactNode}>){
+export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const jar = await cookies();
   const locale = resolveLocale(jar.get(localeCookieName)?.value);
   const appearance = readAppearance(jar.get(appearanceCookie)?.value);
-  const localStyle = appearance.localFont ? { '--local-typeface': JSON.stringify(appearance.localFont) } as CSSProperties : undefined;
-  return <html lang={locale} data-typeface={appearance.font} data-accent={appearance.accent} style={localStyle} suppressHydrationWarning>
-    <head>{appearance.font === 'sans' && <link rel="preload" href="/fonts/inter/InterVariable.woff2" as="font" type="font/woff2" crossOrigin="anonymous"/>}<script dangerouslySetInnerHTML={{__html:initializeTheme}} /></head>
-    <body><LocaleProvider initialLocale={locale}><ThemeProvider initialAppearance={appearance}>{children}</ThemeProvider></LocaleProvider></body>
-  </html>;
+  const resolved = resolvedAppearance(appearance);
+  const localStyle = resolved.localFont
+    ? ({ '--local-typeface': JSON.stringify(resolved.localFont) } as CSSProperties)
+    : undefined;
+
+  return (
+    <html
+      lang={locale}
+      data-typeface={resolved.font}
+      data-accent={resolved.accent}
+      data-background={resolved.background}
+      data-surface={resolved.surface}
+      data-background-motion={resolved.motion}
+      style={localStyle}
+      suppressHydrationWarning
+    >
+      <head>
+        {resolved.font === 'sans' && (
+          <link
+            rel="preload"
+            href="/fonts/inter/InterVariable.woff2"
+            as="font"
+            type="font/woff2"
+            crossOrigin="anonymous"
+          />
+        )}
+        <script dangerouslySetInnerHTML={{ __html: initializeTheme }} />
+      </head>
+      <body>
+        <LocaleProvider initialLocale={locale}>
+          <ThemeProvider initialAppearance={appearance}>{children}</ThemeProvider>
+        </LocaleProvider>
+      </body>
+    </html>
+  );
 }

@@ -1,4 +1,7 @@
-import {appendNoteBody, noteSourceKey, type NoteSource, type NoteSourceInput, type StudyNote} from '../lib/notebook-model.ts';
+import {
+  appendNoteBody, NOTE_ORIGINS, noteSourceKey,
+  type NoteOrigin, type NoteSource, type NoteSourceInput, type StudyNote,
+} from '../lib/notebook-model.ts';
 import {discussionTopic, type Discussion} from '../lib/workspace-model.ts';
 import {changed, learningCreditAward, persistWithCredit, validRequestId} from './learning-credits.ts';
 import {projectName} from './study-projects.ts';
@@ -6,6 +9,7 @@ import {projectName} from './study-projects.ts';
 type NoteRow = {
   id: string; owner: string; number: number; title: string; body: string;
   revision: number; write_token: string; created_at: number; updated_at: number;
+  origin?: string | null; summary?: string | null; tags?: string | null;
 };
 type SourceRow = {
   note_id: string; source_key: string; project: string; doc_id: string | null;
@@ -90,6 +94,73 @@ const validId = (value: unknown): value is string =>
 const validNumber = (value: unknown): value is number =>
   typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 999999999;
 
+function isNoteOrigin(value: unknown): value is NoteOrigin {
+  return typeof value === 'string' && (NOTE_ORIGINS as readonly string[]).includes(value);
+}
+
+function parseOrigin(value: unknown): NoteOrigin | undefined {
+  if (value === undefined) return undefined;
+  if (!isNoteOrigin(value)) throw new NoteError('笔记来源类型无效。');
+  return value;
+}
+
+function parseSummary(value: unknown): string | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (typeof value !== 'string') throw new NoteError('笔记摘要格式无效。');
+  const clean = value.trim().replace(/\s+/g, ' ');
+  if (clean.length > 500) throw new NoteError('笔记摘要最多 500 字。');
+  return clean || null;
+}
+
+function parseTags(value: unknown): string[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) throw new NoteError('笔记标签格式无效。');
+  const seen = new Set<string>();
+  const tags: string[] = [];
+  for (const item of value) {
+    if (typeof item !== 'string') throw new NoteError('笔记标签格式无效。');
+    const clean = item.trim().replace(/\s+/g, ' ');
+    if (!clean) continue;
+    if (clean.length > 40) throw new NoteError('单个标签最多 40 字。');
+    const key = clean.toLocaleLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    tags.push(clean);
+    if (tags.length > 20) throw new NoteError('每条笔记最多 20 个标签。');
+  }
+  return tags;
+}
+
+function decodeStoredTags(raw: string | null | undefined): string[] | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((item): item is string => typeof item === 'string' && item.trim().length > 0).slice(0, 20);
+  } catch {
+    return [];
+  }
+}
+
+async function hasNoteMetaColumns(db: D1Database): Promise<boolean> {
+  try {
+    await db.prepare('SELECT origin,summary,tags FROM study_notes LIMIT 0').all();
+    return true;
+  } catch (error) {
+    if (error instanceof Error && /no such column/i.test(error.message)) return false;
+    throw error;
+  }
+}
+
+async function existingOptionalTables(db: D1Database, names: readonly string[]): Promise<Set<string>> {
+  const placeholders = names.map(() => '?').join(',');
+  const {results} = await db.prepare(
+    `SELECT name FROM sqlite_master WHERE type='table' AND name IN (${placeholders})`,
+  ).bind(...names).all<{name: string}>();
+  return new Set(results.map(row => row.name));
+}
+
 function parseSources(input: unknown): NoteSourceInput[] {
   if (!Array.isArray(input)) throw new NoteError('请选择有效的笔记来源。');
   if (input.length > 50) throw new NoteError('每条笔记最多关联 50 个来源。');
@@ -172,7 +243,7 @@ async function importLegacyNotebook(db: D1Database, owner: string) {
     .bind(id, owner, number, old.body, Math.max(1, old.revision), crypto.randomUUID()).run();
 }
 
-async function readNotes(db: D1Database, owner: string, id?: string): Promise<StudyNote[]> {
+export async function readNotes(db: D1Database, owner: string, id?: string): Promise<StudyNote[]> {
   const [rows, sources, catalog] = await Promise.all([
     db.prepare(`SELECT * FROM study_notes WHERE owner=?${id ? ' AND id=?' : ''}
       ORDER BY updated_at DESC,number DESC`).bind(owner, ...(id ? [id] : [])).all<NoteRow>(),
@@ -188,10 +259,16 @@ async function readNotes(db: D1Database, owner: string, id?: string): Promise<St
     if (!list.some(entry => entry.key === source.key)) list.push(source);
     byNote.set(row.note_id, list);
   }
-  return rows.results.map(row => ({
-    id: row.id, number: row.number, title: row.title, body: row.body, revision: row.revision,
-    createdAt: row.created_at, updatedAt: row.updated_at, sources: byNote.get(row.id) ?? [],
-  }));
+  return rows.results.map(row => {
+    const tags = decodeStoredTags(row.tags);
+    return {
+      id: row.id, number: row.number, title: row.title, body: row.body, revision: row.revision,
+      createdAt: row.created_at, updatedAt: row.updated_at, sources: byNote.get(row.id) ?? [],
+      ...(isNoteOrigin(row.origin) ? {origin: row.origin} : {}),
+      ...(typeof row.summary === 'string' && row.summary.trim() ? {summary: row.summary} : {}),
+      ...(tags !== undefined ? {tags} : {}),
+    };
+  });
 }
 
 function sourceWrites(db: D1Database, owner: string, id: string, token: string, sources: NoteSource[]) {
@@ -240,9 +317,16 @@ export async function handleNotes(request: Request, path: string[], db: D1Databa
       .bind(id, owner).first<NoteRow>() : null;
     if (id && !previous) return reply({error: '找不到这条笔记。'}, 404);
     if (request.method === 'DELETE' && previous) {
-      // No document/discussion is deleted with a note.
+      // No document/discussion is deleted with a note. Clean up v2 references safely when tables exist.
+      const optional = await existingOptionalTables(db, ['study_highlights', 'study_note_edges']);
       await db.batch([
         db.prepare('DELETE FROM study_note_sources WHERE note_id=? AND owner=?').bind(id, owner),
+        ...(optional.has('study_highlights')
+          ? [db.prepare('UPDATE study_highlights SET note_id=NULL WHERE owner=? AND note_id=?').bind(owner, id)]
+          : []),
+        ...(optional.has('study_note_edges')
+          ? [db.prepare('DELETE FROM study_note_edges WHERE owner=? AND (source_note_id=? OR target_note_id=?)').bind(owner, id, id)]
+          : []),
         ...(id === legacyNoteId(owner) ? [db.prepare('DELETE FROM notebooks WHERE owner=?').bind(owner)] : []),
         db.prepare('DELETE FROM study_notes WHERE id=? AND owner=?').bind(id, owner),
       ]);
@@ -313,16 +397,26 @@ export async function handleNotes(request: Request, path: string[], db: D1Databa
     if (typeof body !== 'string' || body.length > 250000) throw new NoteError('每条笔记最多 25 万字。');
     if (typeof title !== 'string' || title.trim().length > 120) throw new NoteError('笔记标题最多 120 字。');
     if (input.number !== undefined && !validNumber(input.number)) throw new NoteError('笔记编号须为 1 到 999999999 的整数。');
+    const suppliedOrigin = parseOrigin(input.origin);
+    const suppliedSummary = parseSummary(input.summary);
+    const suppliedTags = parseTags(input.tags);
     const oldSources = previous ? (await readNotes(db, owner, previous.id))[0].sources : [];
     const sources = resolveSources(suppliedSources ?? oldSources, await sourceCatalog(db, owner), oldSources);
     if (previous && (!Number.isSafeInteger(input.revision) || Number(input.revision) < 1))
       throw new NoteError('请提供笔记的已保存版本。');
     const number = input.number as number | undefined ?? previous?.number ?? await allocateNumber(db, owner);
     const cleanTitle = title.trim() || '未命名笔记';
+    const supportsMeta = await hasNoteMetaColumns(db);
+    const nextOrigin: NoteOrigin = suppliedOrigin ?? (isNoteOrigin(previous?.origin) ? previous.origin : 'manual');
+    const nextSummary: string | null = suppliedSummary !== undefined ? suppliedSummary : (previous?.summary ?? null);
+    const nextTags: string[] = suppliedTags !== undefined ? suppliedTags : (decodeStoredTags(previous?.tags) ?? []);
     const replayEdit = async () => {
       const current = (await readNotes(db, owner, noteId as string))[0];
       if (!current || current.body !== body || current.title !== cleanTitle || current.number !== number
-        || JSON.stringify(current.sources.map(sourceIdentity)) !== JSON.stringify(sources.map(sourceIdentity)))
+        || JSON.stringify(current.sources.map(sourceIdentity)) !== JSON.stringify(sources.map(sourceIdentity))
+        || (supportsMeta && suppliedOrigin !== undefined && current.origin !== nextOrigin)
+        || (supportsMeta && suppliedSummary !== undefined && (current.summary ?? null) !== nextSummary)
+        || (supportsMeta && suppliedTags !== undefined && JSON.stringify(current.tags ?? []) !== JSON.stringify(nextTags)))
         throw new NoteError('请使用新的保存标识提交修改。', 409);
       return reply({note: current});
     };
@@ -334,14 +428,24 @@ export async function handleNotes(request: Request, path: string[], db: D1Databa
     // Concurrent attempts with the same client requestId need distinct guards.
     const writeToken = crypto.randomUUID();
     const action = previous
-      ? db.prepare(`UPDATE study_notes SET number=?,title=?,body=?,revision=revision+1,write_token=?,updated_at=?
-        WHERE id=? AND owner=? AND revision=?${legacy
-          ? ' AND NOT EXISTS(SELECT 1 FROM notebooks WHERE owner=? AND revision>?)' : ''}`)
-        .bind(number, cleanTitle, body, writeToken, now, noteId, owner, input.revision,
-          ...(legacy ? [owner, input.revision] : []))
-      : db.prepare(`INSERT INTO study_notes(id,owner,number,title,body,revision,write_token,created_at,updated_at)
-        VALUES(?,?,?,?,?,1,?,?,?) ON CONFLICT(id) DO NOTHING`)
-        .bind(noteId, owner, number, cleanTitle, body, writeToken, now, now);
+      ? (supportsMeta
+        ? db.prepare(`UPDATE study_notes SET number=?,title=?,body=?,origin=?,summary=?,tags=?,revision=revision+1,write_token=?,updated_at=?
+          WHERE id=? AND owner=? AND revision=?${legacy
+            ? ' AND NOT EXISTS(SELECT 1 FROM notebooks WHERE owner=? AND revision>?)' : ''}`)
+          .bind(number, cleanTitle, body, nextOrigin, nextSummary, JSON.stringify(nextTags), writeToken, now, noteId, owner, input.revision,
+            ...(legacy ? [owner, input.revision] : []))
+        : db.prepare(`UPDATE study_notes SET number=?,title=?,body=?,revision=revision+1,write_token=?,updated_at=?
+          WHERE id=? AND owner=? AND revision=?${legacy
+            ? ' AND NOT EXISTS(SELECT 1 FROM notebooks WHERE owner=? AND revision>?)' : ''}`)
+          .bind(number, cleanTitle, body, writeToken, now, noteId, owner, input.revision,
+            ...(legacy ? [owner, input.revision] : [])))
+      : (supportsMeta
+        ? db.prepare(`INSERT INTO study_notes(id,owner,number,title,body,origin,summary,tags,revision,write_token,created_at,updated_at)
+          VALUES(?,?,?,?,?,?,?,?,1,?,?,?) ON CONFLICT(id) DO NOTHING`)
+          .bind(noteId, owner, number, cleanTitle, body, nextOrigin, nextSummary, JSON.stringify(nextTags), writeToken, now, now)
+        : db.prepare(`INSERT INTO study_notes(id,owner,number,title,body,revision,write_token,created_at,updated_at)
+          VALUES(?,?,?,?,?,1,?,?,?) ON CONFLICT(id) DO NOTHING`)
+          .bind(noteId, owner, number, cleanTitle, body, writeToken, now, now));
     const following = sourceWrites(db, owner, noteId as string, writeToken, sources);
     if (legacy) following.push(db.prepare(`UPDATE notebooks SET body=?,revision=?
       WHERE owner=? AND EXISTS(SELECT 1 FROM study_notes WHERE id=? AND owner=? AND write_token=?)`)

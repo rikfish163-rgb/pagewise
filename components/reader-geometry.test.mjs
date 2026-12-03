@@ -162,6 +162,16 @@ test('pdf text keeps latin word gaps and drops empty runs', () => {
   assert.equal(layoutPdfText([]), '');
 });
 
+test('pdf text separates CJK headers and footers from distant right-edge labels', () => {
+  const items = [
+    { str: '信号与系统/采样与混叠', transform: [10, 0, 0, 10, 40, 780], width: 110 },
+    { str: 'LECTURE / 03', transform: [10, 0, 0, 10, 460, 780], width: 70 },
+    { str: '页边 / 示例讲义', transform: [10, 0, 0, 10, 40, 40], width: 80 },
+    { str: '3 / 3', transform: [10, 0, 0, 10, 510, 40], width: 25 },
+  ];
+  assert.equal(layoutPdfText(items), '信号与系统/采样与混叠 LECTURE / 03\n\n页边 / 示例讲义 3 / 3');
+});
+
 test('sparse text is reported instead of pretending the page has a text layer', () => {
   assert.equal(isSparseText(''), true);
   assert.equal(isSparseText('图 1'), true);

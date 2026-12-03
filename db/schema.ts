@@ -25,9 +25,34 @@ export const memoryEvidence = sqliteTable('memory_evidence', {
   detail: text('detail'),
   kind: text('kind'),
   askedAt: integer('asked_at').notNull(),
+  confidence: integer('confidence'),
+  misconception: text('misconception'),
+  errorType: text('error_type'),
 }, t => [
   primaryKey({columns:[t.owner,t.threadId,t.turn]}),
   index('memory_evidence_thread').on(t.threadId),
+]);
+
+export const memoryTopicState = sqliteTable('memory_topic_state', {
+  owner: text('owner').notNull(),
+  course: text('course').notNull(),
+  topicKey: text('topic_key').notNull(),
+  masteryScore: integer('mastery_score').notNull().default(50),
+  weaknessScore: integer('weakness_score').notNull().default(0),
+  gapCount: integer('gap_count').notNull().default(0),
+  progressCount: integer('progress_count').notNull().default(0),
+  practiceCount: integer('practice_count').notNull().default(0),
+  lastGapAt: integer('last_gap_at'),
+  lastProgressAt: integer('last_progress_at'),
+  lastReviewedAt: integer('last_reviewed_at'),
+  nextReviewAt: integer('next_review_at'),
+  summary: text('summary'),
+  updatedAt: integer('updated_at').notNull(),
+}, t => [
+  primaryKey({columns:[t.owner,t.course,t.topicKey]}),
+  index('memory_topic_state_weakness').on(t.owner,t.course,t.weaknessScore),
+  check('memory_topic_state_mastery', sql`${t.masteryScore} BETWEEN 0 AND 100`),
+  check('memory_topic_state_weakness_range', sql`${t.weaknessScore} BETWEEN 0 AND 100`),
 ]);
 
 export const memoryMastery = sqliteTable('memory_mastery', {
@@ -117,6 +142,9 @@ export const studyNotes = sqliteTable('study_notes', {
   writeToken: text('write_token').notNull(),
   createdAt: integer('created_at').notNull(),
   updatedAt: integer('updated_at').notNull(),
+  origin: text('origin').notNull().default('manual'),
+  summary: text('summary'),
+  tags: text('tags').notNull().default('[]'),
 }, t => [
   uniqueIndex('study_notes_owner_number').on(t.owner, t.number),
   index('study_notes_owner_updated').on(t.owner, t.updatedAt),
@@ -145,4 +173,51 @@ export const studyNoteSources = sqliteTable('study_note_sources', {
   primaryKey({columns:[t.noteId, t.key]}),
   index('study_note_sources_owner_thread').on(t.owner, t.threadId),
   index('study_note_sources_owner_project').on(t.owner, t.project),
+]);
+
+export const studyHighlights = sqliteTable('study_highlights', {
+  id: text('id').primaryKey(),
+  owner: text('owner').notNull(),
+  docId: text('doc_id').notNull().references(() => documents.id, {onDelete:'cascade'}),
+  page: integer('page').notNull(),
+  kind: text('kind', {enum:['text','area']}).notNull().default('text'),
+  color: text('color', {enum:['amber','coral','sage','sky','lavender']}).notNull().default('amber'),
+  quote: text('quote'),
+  prefix: text('prefix'),
+  suffix: text('suffix'),
+  rects: text('rects').notNull(),
+  annotation: text('annotation'),
+  threadId: text('thread_id').references(() => threads.id, {onDelete:'set null'}),
+  noteId: text('note_id').references(() => studyNotes.id, {onDelete:'set null'}),
+  createdAt: integer('created_at').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+}, t => [
+  index('study_highlights_owner_doc_page').on(t.owner, t.docId, t.page),
+  index('study_highlights_owner_thread').on(t.owner, t.threadId),
+  index('study_highlights_owner_note').on(t.owner, t.noteId),
+  check('study_highlights_page_positive', sql`${t.page} >= 1`),
+  check('study_highlights_kind', sql`${t.kind} IN ('text','area')`),
+  check('study_highlights_color', sql`${t.color} IN ('amber','coral','sage','sky','lavender')`),
+]);
+
+export const studyNoteEdges = sqliteTable('study_note_edges', {
+  id: text('id').primaryKey(),
+  owner: text('owner').notNull(),
+  sourceNoteId: text('source_note_id').notNull().references(() => studyNotes.id, {onDelete:'cascade'}),
+  targetNoteId: text('target_note_id').notNull().references(() => studyNotes.id, {onDelete:'cascade'}),
+  relation: text('relation', {enum:['prerequisite','contrast','extends','applies_to','resolves_weakness','related','manual']}).notNull(),
+  label: text('label').notNull(),
+  rationale: text('rationale'),
+  weight: integer('weight').notNull().default(60),
+  origin: text('origin', {enum:['ai','manual']}).notNull().default('ai'),
+  createdAt: integer('created_at').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+}, t => [
+  uniqueIndex('study_note_edges_unique').on(t.owner, t.sourceNoteId, t.targetNoteId, t.relation),
+  index('study_note_edges_owner_source').on(t.owner, t.sourceNoteId),
+  index('study_note_edges_owner_target').on(t.owner, t.targetNoteId),
+  check('study_note_edges_distinct', sql`${t.sourceNoteId} <> ${t.targetNoteId}`),
+  check('study_note_edges_relation', sql`${t.relation} IN ('prerequisite','contrast','extends','applies_to','resolves_weakness','related','manual')`),
+  check('study_note_edges_origin', sql`${t.origin} IN ('ai','manual')`),
+  check('study_note_edges_weight', sql`${t.weight} BETWEEN 1 AND 100`),
 ]);

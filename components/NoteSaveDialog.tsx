@@ -2,12 +2,24 @@
 
 import { useLocale } from './LocaleProvider';
 import {useEffect, useId, useMemo, useRef, useState} from 'react';
-import {Check, FilePlus2, NotebookPen, Search, X} from 'lucide-react';
+import {AlertTriangle, Check, FilePlus2, NotebookPen, Search, Sparkles, Wand2, X} from 'lucide-react';
+import type { ModelTask } from '../lib/learning-memory';
+import {
+  makeNoteSynthesisTask,
+  NOTE_SYNTHESIS_STYLE_LABELS,
+  NOTE_SYNTHESIS_STYLES,
+  parseNoteSynthesisOutput,
+  synthesizeNoteDeterministic,
+  type NoteSynthesisInput,
+  type NoteSynthesisStyle,
+  type SynthesizedNoteDraft,
+} from '../lib/note-synthesis';
 import {
   noteExcerpt, noteNumber, noteSaveChoiceLabel, noteSaveScopeLabel,
   type NoteSaveChoice, type NoteSaveIntent, type StudyNote,
 } from '../lib/notebook-model';
 import './note-save.css';
+import './note-graph.css';
 import { translate, type Locale } from '../lib/i18n';
 
 export type NoteSaveReceipt = {
@@ -25,6 +37,9 @@ export type NoteSaveDialogProps = {
   onClose: () => void;
   busy?: boolean;
   receipt?: NoteSaveReceipt;
+  onRunNoteAiTask?: (task: ModelTask) => Promise<string>;
+  onAiSynthesize?: (input: NoteSynthesisInput) => Promise<SynthesizedNoteDraft>;
+  modelLabel?: string;
 };
 
 const dateLabel = (value: number, locale: Locale) =>
@@ -35,20 +50,51 @@ function sourceLine(source: NoteSaveIntent['sources'][number], locale: Locale = 
     || translate(locale, '未标注来源');
 }
 
-export default function NoteSaveDialog({intent, notes, onConfirm, onClose, busy = false, receipt}: NoteSaveDialogProps) {
+function buildSynthesisInput(intent: NoteSaveIntent, style: NoteSynthesisStyle): NoteSynthesisInput {
+  const firstSource = intent.sources[0];
+  return {
+    project: firstSource?.project ?? '学习笔记',
+    docId: firstSource?.docId,
+    threadId: firstSource?.threadId,
+    style,
+    titleHint: intent.title,
+    rawText: intent.text,
+    sources: intent.sources,
+  };
+}
+
+export default function NoteSaveDialog({
+  intent, notes, onConfirm, onClose, busy = false, receipt, onRunNoteAiTask, onAiSynthesize, modelLabel,
+}: NoteSaveDialogProps) {
   const { t, locale } = useLocale();
   const dialog = useRef<HTMLDialogElement>(null);
   const doneButton = useRef<HTMLButtonElement>(null);
-  const titleId = useId(), searchId = useId();
+  const titleId = useId(), searchId = useId(), customTitleId = useId();
+  const [prevIntent, setPrevIntent] = useState<NoteSaveIntent | null>(intent);
   const [mode, setMode] = useState<'create' | 'append'>('create');
   const [targetId, setTargetId] = useState('');
   const [query, setQuery] = useState('');
+  const [refineEnabled, setRefineEnabled] = useState(false);
+  const [refineStyle, setRefineStyle] = useState<NoteSynthesisStyle>('structured');
+  const [aiDraft, setAiDraft] = useState<SynthesizedNoteDraft | null>(null);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiError, setAiError] = useState('');
+  const [customTitle, setCustomTitle] = useState<string | null>(null);
+  const [removedTags, setRemovedTags] = useState<string[]>([]);
 
-  useEffect(() => {
+  if (prevIntent !== intent) {
+    setPrevIntent(intent);
     setMode('create');
     setTargetId('');
     setQuery('');
-  }, [intent]);
+    setRefineEnabled(false);
+    setRefineStyle('structured');
+    setAiDraft(null);
+    setAiBusy(false);
+    setAiError('');
+    setCustomTitle(null);
+    setRemovedTags([]);
+  }
 
   useEffect(() => {
     const node = dialog.current;
@@ -57,25 +103,89 @@ export default function NoteSaveDialog({intent, notes, onConfirm, onClose, busy 
     if (!intent && node.open) node.close();
   }, [intent]);
 
+  const deterministicDraft = useMemo(() => {
+    if (!intent || !refineEnabled) return null;
+    return synthesizeNoteDeterministic(buildSynthesisInput(intent, refineStyle));
+  }, [intent, refineEnabled, refineStyle]);
+
+  const activeDraft = refineEnabled ? (aiDraft ?? deterministicDraft) : null;
+  const activeTags = useMemo(() => {
+    if (!activeDraft) return [];
+    const dropped = new Set(removedTags);
+    return activeDraft.tags.filter(tag => !dropped.has(tag));
+  }, [activeDraft, removedTags]);
+
+  const intentThreadIds = useMemo(
+    () => new Set((intent?.sources ?? []).flatMap(source => (source.threadId ? [source.threadId] : []))),
+    [intent],
+  );
+
   const term = query.trim().toLocaleLowerCase();
   const matching = useMemo(() => notes.filter(note => !term || `${noteNumber(note.number)} ${note.number} ${
     note.title} ${note.body} ${note.sources.map(source => source.project).join(' ')}`.toLocaleLowerCase().includes(term))
     .sort((a, b) => b.updatedAt - a.updatedAt), [notes, term]);
   const target = notes.find(note => note.id === targetId);
+  const targetAlreadyHasThread = !!target && intentThreadIds.size > 0
+    && target.sources.some(source => !!source.threadId && intentThreadIds.has(source.threadId));
   const sources = intent ? [...new Map(intent.sources.map(source => [sourceLine(source), source])).values()] : [];
-  const choice: NoteSaveChoice = mode === 'create' ? {mode: 'create'} : {mode: 'append', noteId: targetId};
+  const baseChoice: NoteSaveChoice = mode === 'create' ? {mode: 'create'} : {mode: 'append', noteId: targetId};
   const saved = receipt?.status === 'saved';
   useEffect(() => {
     if (saved) doneButton.current?.focus({preventScroll: true});
   }, [saved]);
   const retrying = receipt?.status === 'error' && !!receipt.noteId;
   const lockDestination = busy || saved || retrying;
-  const canConfirm = !!intent && !busy && !saved && (retrying || mode === 'create' || !!target);
-  const targetLabel = mode === 'append' && target ? noteSaveChoiceLabel(choice, notes, locale) : t('新建笔记');
+  const canConfirm = !!intent && !busy && !aiBusy && !saved && (retrying || mode === 'create' || !!target);
+  const targetLabel = mode === 'append' && target ? noteSaveChoiceLabel(baseChoice, notes, locale) : t('新建笔记');
+  const hasAiRunner = !!(onAiSynthesize || onRunNoteAiTask);
+
+  async function runAiRefine() {
+    if (!intent || aiBusy || lockDestination || !hasAiRunner) return;
+    setRefineEnabled(true);
+    setAiBusy(true);
+    setAiError('');
+    setRemovedTags([]);
+    try {
+      const synthInput = buildSynthesisInput(intent, refineStyle);
+      const draft = onAiSynthesize
+        ? await onAiSynthesize(synthInput)
+        : parseNoteSynthesisOutput(await onRunNoteAiTask!(makeNoteSynthesisTask(synthInput)), synthInput);
+      setAiDraft(draft);
+      setCustomTitle(null);
+    } catch (error) {
+      setAiError((error as Error).message || 'AI 精炼失败，已保留本地结构化整理结果。');
+    } finally {
+      setAiBusy(false);
+    }
+  }
+
+  const defaultTitle = activeDraft ? activeDraft.title : (intent?.title ?? '');
+  const effectiveTitle = (customTitle !== null ? customTitle : defaultTitle).trim() || defaultTitle || t('未命名内容');
+  const titleEdited = customTitle !== null && customTitle.trim() !== (intent?.title ?? '').trim();
 
   function confirm() {
     if (!canConfirm) return;
-    onConfirm(choice);
+    if (activeDraft) {
+      onConfirm({
+        ...baseChoice,
+        refined: {
+          title: effectiveTitle,
+          text: activeDraft.body,
+          summary: activeDraft.summary,
+          tags: activeTags,
+          origin: 'auto_refined',
+        },
+      });
+      return;
+    }
+    if (mode === 'create' && titleEdited) {
+      onConfirm({
+        ...baseChoice,
+        refined: { title: effectiveTitle },
+      });
+      return;
+    }
+    onConfirm(baseChoice);
   }
 
   function dismiss() {
@@ -85,27 +195,118 @@ export default function NoteSaveDialog({intent, notes, onConfirm, onClose, busy 
   }
 
   if (!intent) return null;
-  const preview = (intent.previewText ?? intent.text).trim();
+  const preview = (activeDraft ? activeDraft.body : (intent.previewText ?? intent.text)).trim();
   return <dialog ref={dialog} className="nsd" aria-labelledby={titleId}
-    onCancel={event => {event.preventDefault(); if (!busy) dismiss();}}
-    onClick={event => {if (event.target === event.currentTarget && !busy) dismiss();}}>
+    onCancel={event => {event.preventDefault(); if (!busy && !aiBusy) dismiss();}}
+    onClick={event => {if (event.target === event.currentTarget && !busy && !aiBusy) dismiss();}}>
     <div className="nsd-sheet">
       <header className="nsd-header">
         <div><NotebookPen size={19} aria-hidden="true"/><h2 id={titleId}>{t("存入笔记")}</h2></div>
-        <button type="button" aria-label={t("关闭保存笔记")} disabled={busy} onClick={dismiss}><X size={18}/></button>
+        <button type="button" aria-label={t("关闭保存笔记")} disabled={busy || aiBusy} onClick={dismiss}><X size={18}/></button>
       </header>
 
       <div className="nsd-body">
       <section className="nsd-scope" aria-label={t("要保存的内容")}>
         <p className="nsd-scope-label">{noteSaveScopeLabel(intent, locale)}</p>
-        <h3>{intent.title || t("未命名内容")}</h3>
+        {mode === 'create' ? (
+          <label className="nsd-title-field" htmlFor={customTitleId}>
+            <span className="nsd-sr-only">{t("新笔记标题")}</span>
+            <input
+              id={customTitleId}
+              type="text"
+              maxLength={120}
+              disabled={lockDestination || aiBusy}
+              value={customTitle !== null ? customTitle : defaultTitle}
+              placeholder={t("输入新笔记标题")}
+              onChange={event => setCustomTitle(event.target.value)}
+            />
+          </label>
+        ) : (
+          <h3>{effectiveTitle}</h3>
+        )}
         <pre className="nsd-preview">{preview || t("没有可保存的正文")}</pre>
         {sources.length > 0 && <ul className="nsd-sources" aria-label={t("内容来源")}>
           {sources.map(source => <li key={sourceLine(source)}>{sourceLine(source, locale)}</li>)}
         </ul>}
-        <p className="nsd-count">{t(intent.kind === 'selection'
-          ? "{0} 字符 · 保留原文和来源页码"
-          : "{0} 字符 · 保留原文", { 0: preview.length.toLocaleString() })}</p>
+        <p className="nsd-count">{activeDraft
+          ? t("{0} 字符 · {1}", { 0: preview.length.toLocaleString(), 1: aiDraft ? t('AI 精炼笔记') : t('零成本结构化整理') })
+          : t(intent.kind === 'selection'
+            ? "{0} 字符 · 保留原文和来源页码"
+            : "{0} 字符 · 保留原文", { 0: preview.length.toLocaleString() })}</p>
+      </section>
+
+      <section className="nsd-refine" aria-label={t("精致结构化整理")}>
+        <div className="nsd-refine-head">
+          <label className="nsd-refine-toggle">
+            <input
+              type="checkbox"
+              checked={refineEnabled}
+              disabled={lockDestination || aiBusy}
+              onChange={event => {
+                const next = event.target.checked;
+                setRefineEnabled(next);
+                setRemovedTags([]);
+                if (!next) { setAiDraft(null); setAiError(''); setCustomTitle(null); }
+              }}
+            />
+            <Wand2 size={14} aria-hidden="true"/>
+            <span>{t("精致结构化整理")}</span>
+          </label>
+          <div className="nsd-refine-actions">
+            {hasAiRunner && (
+              <button
+                type="button"
+                className="nsd-refine-ai-btn"
+                disabled={lockDestination || aiBusy}
+                title={modelLabel ? t("当前模型：{0}", { 0: modelLabel }) : undefined}
+                onClick={() => { void runAiRefine(); }}
+              >
+                <Sparkles size={13} aria-hidden="true"/>
+                {aiBusy ? t("正在精炼…") : aiDraft ? t("重新 AI 精炼") : t("AI 精炼笔记")}
+                {modelLabel && !aiBusy && <small className="nsd-ai-model-hint">· {modelLabel}</small>}
+              </button>
+            )}
+          </div>
+        </div>
+        {refineEnabled && (
+          <>
+            <div className="nsd-refine-styles" role="group" aria-label={t("笔记风格")}>
+              {NOTE_SYNTHESIS_STYLES.map(styleKey => (
+                <button
+                  key={styleKey}
+                  type="button"
+                  aria-pressed={refineStyle === styleKey}
+                  disabled={lockDestination || aiBusy}
+                  onClick={() => { setRefineStyle(styleKey); setAiDraft(null); setRemovedTags([]); }}
+                >
+                  {t(NOTE_SYNTHESIS_STYLE_LABELS[styleKey])}
+                </button>
+              ))}
+            </div>
+            <div className="nsd-refine-meta">
+              <span>{aiDraft ? t("已由 AI 提炼并保留来源锚点") : t("已自动生成结构化笔记与来源锚点（0 积分，未调用模型）")}</span>
+              {aiDraft && modelLabel && <span>· {modelLabel}</span>}
+            </div>
+            {activeTags.length > 0 && (
+              <div className="nsd-refine-tags" aria-label={t("自动标签")}>
+                {activeTags.slice(0, 8).map(tag => (
+                  <span key={tag} className="nsd-tag-chip">
+                    {tag}
+                    <button
+                      type="button"
+                      disabled={lockDestination || aiBusy}
+                      aria-label={t("移除标签：{0}", { 0: tag })}
+                      onClick={() => setRemovedTags(prev => [...prev, tag])}
+                    >
+                      <X size={11} aria-hidden="true"/>
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+        {aiError && <p className="nsd-refine-error" role="alert">{t(aiError)}</p>}
       </section>
 
       <section className="nsd-choice" aria-label={t("保存方式")}>
@@ -119,7 +320,7 @@ export default function NoteSaveDialog({intent, notes, onConfirm, onClose, busy 
         </div>
 
         {mode === 'create'
-          ? <p className="nsd-hint">{t("新笔记会以「{0}」为题，并关联上面列出的来源。", { 0: intent.title || t('未命名笔记') })}</p>
+          ? <p className="nsd-hint">{t("新笔记会以「{0}」为题，并关联上面列出的来源。", { 0: effectiveTitle || t('未命名笔记') })}</p>
           : <div className="nsd-targets">
             <label className="nsd-search" htmlFor={searchId}><Search size={15} aria-hidden="true"/>
               <span className="nsd-sr-only">{t("搜索要追加的笔记")}</span>
@@ -127,17 +328,28 @@ export default function NoteSaveDialog({intent, notes, onConfirm, onClose, busy 
                 disabled={lockDestination} onChange={event => setQuery(event.target.value)}/>
             </label>
             {matching.length > 0
-              ? <ul className="nsd-list" aria-label={t("选择要追加的笔记")}>{matching.map(note =>
-                <li key={note.id}><button type="button" aria-pressed={note.id === targetId} disabled={lockDestination}
+              ? <ul className="nsd-list" aria-label={t("选择要追加的笔记")}>{matching.map(note => {
+                const hasDup = intentThreadIds.size > 0
+                  && note.sources.some(source => !!source.threadId && intentThreadIds.has(source.threadId));
+                return <li key={note.id}><button type="button" aria-pressed={note.id === targetId} disabled={lockDestination}
                   onClick={() => setTargetId(note.id)}>
                   <span className="nsd-note-head"><span className="nsd-number">{noteNumber(note.number)}</span>
-                    <strong>{note.title || t("未命名笔记")}</strong>{note.id === targetId && <Check size={15} aria-hidden="true"/>}</span>
+                    <strong>{note.title || t("未命名笔记")}</strong>
+                    {hasDup && <span className="nsd-dup-pill">{t("已存过此对话")}</span>}
+                    {note.id === targetId && <Check size={15} aria-hidden="true"/>}</span>
                   <span className="nsd-note-excerpt">{noteExcerpt(note.body) || t("还没有正文")}</span>
                   <small>{[...new Set(note.sources.map(source => source.project))].join('、') || t("独立笔记")}
                     {dateLabel(note.updatedAt, locale) && ` · ${dateLabel(note.updatedAt, locale)}`}</small>
-                </button></li>)}
+                </button></li>;
+              })}
               </ul>
               : <p className="nsd-empty" role="status">{notes.length ? t("没有匹配的笔记。") : t("还没有笔记，先新建一条。")}</p>}
+            {targetAlreadyHasThread && (
+              <p className="nsd-dup-warn" role="alert">
+                <AlertTriangle size={14} aria-hidden="true"/>
+                <span>{t("该对话已存入此笔记，再次追加会产生重复段落。")}</span>
+              </p>
+            )}
             {target && <p className="nsd-hint" role="status">{t("追加到正文末尾，原有内容保持不动：{0}", { 0: noteExcerpt(target.body) || t('（空白笔记）') })}</p>}
           </div>}
       </section>
@@ -156,7 +368,7 @@ export default function NoteSaveDialog({intent, notes, onConfirm, onClose, busy 
         {saved
           ? <button ref={doneButton} type="button" className="nsd-primary" onClick={dismiss}><Check size={16} aria-hidden="true"/>{t("完成")}</button>
           : <>
-            <button type="button" disabled={busy} onClick={dismiss}>{t("取消")}</button>
+            <button type="button" disabled={busy || aiBusy} onClick={dismiss}>{t("取消")}</button>
             {receipt?.status === 'error' && <button type="button" className="nsd-primary" disabled={!canConfirm} onClick={confirm}>
               {busy ? t("保存中…") : t("重试保存")}
             </button>}
