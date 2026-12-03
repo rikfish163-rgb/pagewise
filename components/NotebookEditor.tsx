@@ -1,7 +1,7 @@
 'use client';
 import { useLocale } from './LocaleProvider';
-import {useCallback,useEffect,useMemo,useRef,useState,type CSSProperties,type KeyboardEvent as ReactKeyboardEvent} from 'react';
-import { Bold, Check, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, Eye, FileText, Highlighter, List, Maximize2, PencilLine, Sigma, SpellCheck, SplitSquareVertical } from 'lucide-react';
+import {useCallback,useEffect,useMemo,useRef,useState,type CSSProperties,type KeyboardEvent as ReactKeyboardEvent,type MouseEvent as ReactMouseEvent} from 'react';
+import { Bold, Check, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, Eye, FileText, Highlighter, Link2, List, Maximize2, PencilLine, Sigma, SpellCheck, SplitSquareVertical } from 'lucide-react';
 import {DropdownMenu} from 'radix-ui';
 import {notebookNavigation} from '../lib/markdown';
 import './notebook.css';
@@ -39,9 +39,52 @@ function scrollPreview(event:ReactKeyboardEvent<HTMLDivElement>){
  surface.scrollTop+=down?48:-48;
 }
 
-export default function NotebookEditor({body,title,number,status,blocked,onChange,onRetry,onReload,reloading}:{
+type QuickNoteRef = {id:string;number:number;title:string};
+
+function normalizeWikiTitleKey(value:string):string{
+ return value.normalize('NFKC').toLocaleLowerCase().replace(/[\s\p{P}]+/gu,'');
+}
+
+function linkifyWikiLinksForPreview(markdown:string,notes?:QuickNoteRef[]):string{
+ if(!notes?.length||!markdown.includes('[['))return markdown;
+ const byNumber=new Map<number,QuickNoteRef>();
+ const byTitle=new Map<string,QuickNoteRef>();
+ for(const item of notes){
+  byNumber.set(item.number,item);
+  const key=normalizeWikiTitleKey(item.title);
+  if(key&&!byTitle.has(key))byTitle.set(key,item);
+ }
+ let inFence='';
+ return markdown.split('\n').map(line=>{
+  const fence=line.trimStart().match(/^(`{3,}|~{3,}|\$\$)/)?.[0];
+  if(fence){
+   if(!inFence)inFence=fence;
+   else if(fence.startsWith(inFence))inFence='';
+   return line;
+  }
+  if(inFence||!line.includes('[['))return line;
+  // Leave inline code (`...`) and inline math ($...$) spans untouched
+  return line.split(/(`[^`\n]+`|\$(?!\s)[^$\n]+?(?<!\s)\$)/g).map((segment,idx)=>{
+   if(idx%2===1||!segment.includes('[['))return segment;
+   return segment.replace(/\[\[([^\[\]\n]{1,120})\]\]/g,(full,raw:string)=>{
+    const trimmed=raw.trim();
+    const numMatch=trimmed.match(/^#?0*(\d{1,9})$/);
+    const match=numMatch?byNumber.get(Number(numMatch[1])):byTitle.get(normalizeWikiTitleKey(trimmed));
+    if(!match)return full;
+    const numStr=`#${String(match.number).padStart(3,'0')}`;
+    const shortTitle=(match.title||'').trim();
+    const label=(shortTitle?`${numStr} ${shortTitle.slice(0,22)}${shortTitle.length>22?'…':''}`:numStr).replace(/[\[\]]/g,'');
+    return `[${label}](#pagewise-note:${encodeURIComponent(match.id)})`;
+   });
+  }).join('');
+ }).join('\n');
+}
+
+export default function NotebookEditor({body,title,number,status,blocked,onChange,onRetry,onReload,reloading,quickInsertNotes,onOpenWikiLink}:{
  body:string;title:string;number:number;status:string;blocked:boolean;
  onChange:(body:string)=>void;onRetry:()=>void;onReload:()=>void;reloading:boolean;
+ quickInsertNotes?:QuickNoteRef[];
+ onOpenWikiLink?:(noteId:string)=>void;
 }){
   const { t } = useLocale();
  const [preview,setPreview]=useState(false);
@@ -95,9 +138,21 @@ export default function NotebookEditor({body,title,number,status,blocked,onChang
  const font=fontFamilies[prefs.font]||(`"${prefs.font.replace(/["\\]/g,'')}", system-ui, sans-serif`);
  const style={'--note-font':font,'--note-size':prefs.size+'pt','--note-leading':prefs.spacing==='compact'?1.45:1.75,'--slide-ratio-number':prefs.layout==='wide'?16/9:4/3,'--slide-ratio':prefs.layout==='wide'?'16 / 9':'4 / 3'} as CSSProperties;
  const slide=prefs.layout!=='continuous';
+ const handlePreviewClick=useCallback((event:ReactMouseEvent<HTMLDivElement>)=>{
+   if(!onOpenWikiLink||event.defaultPrevented||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+   const anchor=(event.target as Element|null)?.closest<HTMLAnchorElement>('a[href^="#pagewise-note:"]');
+   if(!anchor)return;
+   const rawId=anchor.getAttribute('href')?.slice('#pagewise-note:'.length);
+   if(!rawId)return;
+   event.preventDefault();
+   event.stopPropagation();
+   stage.current?.close();
+   onOpenWikiLink(decodeURIComponent(rawId));
+ },[onOpenWikiLink]);
  function previewContent(){
-   const content=slide?pages[index]||'':body;
-   return <div key={slide?index:'document'} className={slide?'nb-slide':'nb-flow'}>{content.trim()?<MarkdownAnswer content={content}/>:<p className="nb-empty">{t("在「编辑」中写下第一段笔记。")}</p>}</div>;
+   const rawContent=slide?pages[index]||'':body;
+   const content=linkifyWikiLinksForPreview(rawContent,quickInsertNotes);
+   return <div key={slide?index:'document'} className={slide?'nb-slide':'nb-flow'} onClick={handlePreviewClick}>{content.trim()?<MarkdownAnswer content={content}/>:<p className="nb-empty">{t("在「编辑」中写下第一段笔记。")}</p>}</div>;
  }
  const onOutlineClose=useCallback((event:Event,inDialog:boolean)=>{
    const headingIndex=outlineTarget;
@@ -164,6 +219,7 @@ export default function NotebookEditor({body,title,number,status,blocked,onChang
      {preview?<div className="nb-layout"><label>{t("版式 ")}<select value={prefs.layout} aria-label={t("预览版式")} onChange={e=>{setPage(0);preference({layout:e.target.value as Layout})}}><option value="continuous">{t("连续文档")}</option><option value="standard">{t("标准幻灯片 · 4:3")}</option><option value="wide">{t("宽屏幻灯片 · 16:9")}</option></select></label>{outline()}{slide&&navigation()}</div>:<fieldset className="nb-format" aria-label={t("Markdown 格式")}>
        <select aria-label={t("插入标题")} value="" onChange={e=>wrap('#'.repeat(Number(e.target.value))+' ','',true)}><option value="" disabled>{t("标题")}</option>{[1,2,3,4,5,6].map(n=><option value={n} key={n}>H{n}</option>)}</select>
        <FormatTool label="加粗" Icon={Bold} onAction={()=>wrap('**','**')}/><FormatTool label="高亮" Icon={Highlighter} onAction={()=>wrap('==','==')}/><FormatTool label="公式" Icon={Sigma} onAction={()=>wrap('$','$')}/><FormatTool label="列表" Icon={List} onAction={()=>wrap('- ','',true)}/><FormatTool label="插入幻灯片分页线" Icon={SplitSquareVertical} onAction={()=>wrap('\n\n---\n\n','')}/><FormatTool label="规范排版" Icon={SpellCheck} onAction={normalize}/>
+       {quickInsertNotes&&quickInsertNotes.length>0?<select className="nb-wiki-select" aria-label={t("引用其他笔记")} value="" onChange={e=>{if(e.target.value)wrap(`[[#${String(Number(e.target.value)).padStart(3,'0')}]]`,'');}}><option value="" disabled>{t("引用笔记")}</option>{quickInsertNotes.slice(0,30).map(item=><option key={item.id} value={item.number}>{`#${String(item.number).padStart(3,'0')} ${(item.title||t('未命名笔记')).slice(0,20)}`}</option>)}</select>:<FormatTool label="插入双链引用" Icon={Link2} onAction={()=>wrap('[[#',']]')}/>}
      </fieldset>}
      {preview?<div ref={node=>{previewHost.current=node;setPreviewHostElement(node)}} className={'nb-preview'+(slide?' paper-stage':'')} tabIndex={0}
        role="region" aria-label={t("笔记预览")} onKeyDown={scrollPreview}>{previewContent()}</div>:

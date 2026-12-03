@@ -1,4 +1,18 @@
-import {profilePath,profileFrom,personalModels,publicProfile,probePersonal,checkRuntimeEndpoint,PersonalError,type PersonalProfile} from './personal-api.ts';
+import {
+ profilePath,
+ profileFrom,
+ personalModels,
+ probePersonal,
+ checkRuntimeEndpoint,
+ buildVault,
+ normalizeVault,
+ publicVault,
+ MAX_VAULT_PROFILES,
+ PersonalError,
+ type PersonalProfile,
+ type StoredPersonalProfile,
+ type PersonalProfileVault,
+} from './personal-api.ts';
 import {probeVision} from './vision-probe.ts';
 
 type Dependencies={bucket:R2Bucket;owner:string;probe?:typeof probeVision;diagnose?:typeof probePersonal};
@@ -12,42 +26,147 @@ export function selectedPersonalModel(p:PersonalProfile,id:unknown):PersonalProf
  return {...p,model,vision:verified(p).includes(model)};
 }
 
+function activeOf(vault:PersonalProfileVault|null):StoredPersonalProfile|null {
+ if(!vault)return null;
+ return vault.profiles.find(p=>p.id===vault.activeProfileId)??vault.profiles[0]??null;
+}
+
 export async function handleProviderSettings(request:Request,path:string[],ctx:Dependencies){
  const action=path.slice(1).join('/'),key=profilePath(ctx.owner);
- if(!action&&request.method==='DELETE'){await ctx.bucket.delete(key);return reply({profile:null});}
+ if(!action&&request.method==='DELETE'){
+  await ctx.bucket.delete(key);
+  return reply({profile:null,profiles:[],activeProfileId:null});
+ }
+
  const object=await ctx.bucket.get(key);
- const saved=object?JSON.parse(new TextDecoder().decode(await object.arrayBuffer())) as PersonalProfile:null;
- if(!action&&request.method==='GET')return reply({profile:saved?publicProfile(saved):null});
- if(request.method!=='POST'||!['','models','probe','vision','reveal'].includes(action))return reply({error:'不存在的配置操作。'},404);
+ const vault=object?normalizeVault(JSON.parse(new TextDecoder().decode(await object.arrayBuffer()))):null;
+ const active=activeOf(vault);
+
+ if(!action&&request.method==='GET')return reply(publicVault(vault));
+
+ const writeVault=async(nextVault:PersonalProfileVault,extra?:Record<string,unknown>)=>{
+  const updated=await ctx.bucket.put(
+   key,
+   new TextEncoder().encode(JSON.stringify(nextVault)),
+   object?{onlyIf:{etagMatches:object.etag}}:{onlyIf:{etagDoesNotMatch:'*'}},
+  );
+  return updated?reply({...publicVault(nextVault),...(extra??{})}):conflict();
+ };
+
+ // DELETE /api/study/personal-api/profiles/:id
+ if(request.method==='DELETE'&&path.length===3&&path[1]==='profiles') {
+  if(!vault)return reply({error:'尚未配置自带 API。'},404);
+  const targetId=decodeURIComponent(path[2]);
+  if(!vault.profiles.some(p=>p.id===targetId))return reply({error:'找不到要移除的配置。'},404);
+  const remaining=vault.profiles.filter(p=>p.id!==targetId);
+  if(!remaining.length) {
+   await ctx.bucket.delete(key);
+   return reply({profile:null,profiles:[],activeProfileId:null});
+  }
+  const nextActiveId=vault.activeProfileId===targetId?remaining[0].id:vault.activeProfileId;
+  return writeVault(buildVault(remaining,nextActiveId));
+ }
+
+ if(request.method!=='POST'||!['','models','probe','vision','reveal','activate','import'].includes(action)) {
+  return reply({error:'不存在的配置操作。'},404);
+ }
+
  const v=await request.json() as Record<string,unknown>;
  if(!v||typeof v!=='object'||Array.isArray(v))throw new PersonalError('无效配置。');
- if((action==='vision'||action==='reveal')&&!saved)return reply({error:'尚未配置自带 API。'},404);
- if(v.revision!==undefined&&v.revision!==saved?.revision)return conflict();
- if(action==='reveal'&&saved)return v.revision===saved.revision?reply({key:saved.key}):conflict();
- const write=async(p:PersonalProfile)=>{
-  const updated=await ctx.bucket.put(key,new TextEncoder().encode(JSON.stringify(p)),object?{onlyIf:{etagMatches:object.etag}}:{onlyIf:{etagDoesNotMatch:'*'}});
-  return updated?reply({profile:publicProfile(p)}):conflict();
- };
- if(action==='vision'&&saved){
-  if(v.revision!==saved.revision)return conflict();
-  const target=selectedPersonalModel(saved,v.model);checkRuntimeEndpoint(target,request.url);
-  const ok=await (ctx.probe??probeVision)(target);const set=new Set(verified(saved));
-  if(ok)set.add(target.model);else set.delete(target.model);
-  return write({...saved,vision:set.has(saved.model),visionModels:[...set]});
+
+ // POST /api/study/personal-api/activate
+ if(action==='activate') {
+  if(!vault||!active)return reply({error:'尚未配置自带 API。'},404);
+  if(v.revision!==undefined&&v.revision!==active.revision)return conflict();
+  const profileId=typeof v.profileId==='string'?v.profileId.trim():'';
+  const target=vault.profiles.find(p=>p.id===profileId);
+  if(!target)return reply({error:'找不到指定的配置。'},404);
+  return writeVault(buildVault(vault.profiles,target.id));
  }
+
+ // POST /api/study/personal-api/import (batch import, 0 tokens — skips auto vision probe)
+ if(action==='import') {
+  if(v.revision!==undefined&&v.revision!==active?.revision)return conflict();
+  if(!Array.isArray(v.profiles)||!v.profiles.length)throw new PersonalError('请选择至少一个要导入的配置。');
+  if(v.profiles.length>MAX_VAULT_PROFILES)throw new PersonalError(`单次最多导入 ${MAX_VAULT_PROFILES} 个配置。`);
+  const existing=[...(vault?.profiles??[])];
+  const importedIds:string[]=[];
+  for(const rawEntry of v.profiles) {
+   if(!rawEntry||typeof rawEntry!=='object'||Array.isArray(rawEntry))throw new PersonalError('导入列表中存在无效配置。');
+   const entry=rawEntry as Record<string,unknown>;
+   const parsed=profileFrom(entry);
+   checkRuntimeEndpoint(parsed,request.url);
+   const requestedId=typeof entry.id==='string'&&/^[-\w]{1,40}$/.test(entry.id.trim())?entry.id.trim():'';
+   const matchIndex=existing.findIndex(item=>(requestedId&&item.id===requestedId)||(item.name===parsed.name&&item.base===parsed.base&&item.protocol===parsed.protocol));
+   if(matchIndex>=0) {
+    const id=existing[matchIndex].id;
+    existing[matchIndex]={...parsed,id};
+    importedIds.push(id);
+   } else {
+    if(existing.length>=MAX_VAULT_PROFILES)throw new PersonalError(`最多保存 ${MAX_VAULT_PROFILES} 个云端配置，请先移除不需要的配置。`);
+    const id=requestedId&&!existing.some(item=>item.id===requestedId)?requestedId:crypto.randomUUID().slice(0,12);
+    existing.push({...parsed,id});
+    importedIds.push(id);
+   }
+  }
+  const nextActiveId=!vault||v.activateFirst===true?importedIds[0]:vault.activeProfileId;
+  return writeVault(buildVault(existing,nextActiveId),{importedCount:importedIds.length});
+ }
+
+ const requestedProfileId=typeof v.profileId==='string'&&v.profileId.trim()?v.profileId.trim():undefined;
+ const targetProfile=requestedProfileId&&vault?vault.profiles.find(p=>p.id===requestedProfileId)??null:active;
+
+ if((action==='vision'||action==='reveal')&&!targetProfile)return reply({error:'尚未配置自带 API。'},404);
+
+ const creatingNew=action===''&&v.createNew===true;
+ const editing=creatingNew?null:targetProfile;
+ const expectedRevision=creatingNew?active?.revision:editing?.revision;
+ if(v.revision!==undefined&&v.revision!==expectedRevision)return conflict();
+
+ if(action==='reveal'&&targetProfile) {
+  return v.revision===targetProfile.revision?reply({key:targetProfile.key}):conflict();
+ }
+
+ if(action==='vision'&&vault&&targetProfile) {
+  if(v.revision!==targetProfile.revision)return conflict();
+  const target=selectedPersonalModel(targetProfile,v.model);
+  checkRuntimeEndpoint(target,request.url);
+  const ok=await (ctx.probe??probeVision)(target);
+  const set=new Set(verified(targetProfile));
+  if(ok)set.add(target.model);else set.delete(target.model);
+  const updatedProfile:StoredPersonalProfile={...targetProfile,vision:set.has(targetProfile.model),visionModels:[...set]};
+  const nextProfiles=vault.profiles.map(item=>item.id===targetProfile.id?updatedProfile:item);
+  return writeVault(buildVault(nextProfiles,vault.activeProfileId));
+ }
+
  const reuse=v.key===undefined||v.key===null||v.key==='';
- if(reuse&&(!saved||v.revision!==saved.revision))throw new PersonalError('请输入当前服务商的 API Key。');
- const p=profileFrom({...v,model:action==='models'||(action==='probe'&&v.kind==='connect'&&!v.model)?'list':v.model,key:reuse?saved!.key:v.key});
- if(reuse&&p.base!==saved!.base)throw new PersonalError('Base URL 已改变，请为新地址重新输入 API Key。');
+ if(reuse&&(!editing||v.revision!==editing.revision))throw new PersonalError('请输入当前服务商的 API Key。');
+ const p=profileFrom({...v,model:action==='models'||(action==='probe'&&v.kind==='connect'&&!v.model)?'list':v.model,key:reuse?editing!.key:v.key});
+ if(reuse&&p.base!==editing!.base)throw new PersonalError('Base URL 已改变，请为新地址重新输入 API Key。');
  // An edit of a v8 endpoint must not silently add a version prefix to its URLs.
- if(saved&&!saved.endpointVersion&&v.revision===saved.revision&&p.base===saved.base&&p.protocol===saved.protocol)delete p.endpointVersion;
+ if(editing&&!editing.endpointVersion&&v.revision===editing.revision&&p.base===editing.base&&p.protocol===editing.protocol)delete p.endpointVersion;
  checkRuntimeEndpoint(p,request.url);
  if(action==='models')return reply({models:await personalModels(p)});
  if(action==='probe'){
   if(v.kind!=='connect'&&v.kind!=='model'&&v.kind!=='protocol')throw new PersonalError('请选择有效的检测方式。');
   return reply(await (ctx.diagnose??probePersonal)(p,v.kind));
  }
- const set=new Set(saved&&saved.base===p.base&&saved.key===p.key&&saved.protocol===p.protocol?verified(saved).filter(m=>(p.models??[p.model]).includes(m)):[]);
- p.vision=await (ctx.probe??probeVision)(p);if(p.vision)set.add(p.model);else set.delete(p.model);
- return write({...p,visionModels:[...set]});
+
+ const set=new Set(editing&&editing.base===p.base&&editing.key===p.key&&editing.protocol===p.protocol?verified(editing).filter(m=>(p.models??[p.model]).includes(m)):[]);
+ p.vision=await (ctx.probe??probeVision)(p);
+ if(p.vision)set.add(p.model);else set.delete(p.model);
+
+ const existingProfiles=[...(vault?.profiles??[])];
+ const id=editing?editing.id:existingProfiles.length?crypto.randomUUID().slice(0,12):'default';
+ const stored:StoredPersonalProfile={...p,visionModels:[...set],id};
+ if(p.endpointVersion===undefined)delete stored.endpointVersion;
+
+ let nextProfiles:StoredPersonalProfile[];
+ if(editing) {
+  nextProfiles=existingProfiles.map(item=>item.id===editing.id?stored:item);
+ } else {
+  if(existingProfiles.length>=MAX_VAULT_PROFILES)throw new PersonalError(`最多保存 ${MAX_VAULT_PROFILES} 个云端配置，请先移除不需要的配置。`);
+  nextProfiles=[...existingProfiles,stored];
+ }
+ return writeVault(buildVault(nextProfiles,stored.id));
 }

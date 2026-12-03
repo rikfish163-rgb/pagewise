@@ -115,7 +115,11 @@ export function TutorControls({ value, onChange, availability }: {
             event.currentTarget.querySelector('summary')?.focus();
           }
         }}>
-          <summary><SlidersHorizontal size={14} aria-hidden="true" />{t('设置')}</summary>
+          <summary title={status === 'unavailable' ? t(availability.message) : undefined}>
+            <SlidersHorizontal size={14} aria-hidden="true" />
+            <span>{t('设置')}</span>
+            {status === 'unavailable' && <i className="tutor-settings-dot" aria-hidden="true" />}
+          </summary>
           <div className="tutor-settings-panel">
             <label><span>{t('思考强度')}</span>
               <select aria-label={t('思考强度')} disabled={!ready || !selected}
@@ -135,10 +139,14 @@ export function TutorControls({ value, onChange, availability }: {
               </select>
             </label>
             {premium && <small id={premiumId}>{premiumMessage}</small>}
+            {status === 'unavailable' && <div className="tutor-model-status" role="status">
+              <span id={statusId}>{t(availability.message)}</span>
+              <button type="button" onClick={availability.reload}>{t('重查')}</button>
+            </div>}
           </div>
         </details>
       </div>
-      {status !== 'ready' && <div className="tutor-model-status" role="status">
+      {(status === 'empty' || status === 'loading') && <div className="tutor-model-status" role="status">
         <span id={statusId}>{t(availability.message)}</span>
         {status !== 'loading' && <button type="button" onClick={availability.reload}>{t('重查')}</button>}
       </div>}

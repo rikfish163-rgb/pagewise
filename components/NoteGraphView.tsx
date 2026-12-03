@@ -1,0 +1,1185 @@
+'use client';
+
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type WheelEvent as ReactWheelEvent,
+} from 'react';
+import {
+  AlertTriangle,
+  Compass,
+  ExternalLink,
+  Focus,
+  GitBranch,
+  Link2,
+  List,
+  Minus,
+  Network,
+  Plus,
+  Search,
+  Sparkles,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { useLocale } from './LocaleProvider';
+import type { TopicCard } from '../lib/learning-memory';
+import {
+  buildNoteGraph,
+  layoutNoteGraph,
+  NOTE_EDGE_RELATIONS,
+  NOTE_GRAPH_RELATION_LABELS,
+  type NoteGraph,
+  type NoteGraphEdge,
+  type NoteGraphNode,
+  type PersistedEdgeRelation,
+  type PersistedNoteEdge,
+} from '../lib/note-graph';
+import { noteNumber, type StudyNote } from '../lib/notebook-model';
+import './note-graph.css';
+
+export type EdgeFilterGroup = 'all' | 'explicit_manual' | 'source' | 'topic' | 'semantic';
+
+export type NoteGraphViewProps = {
+  notes: StudyNote[];
+  persistedEdges: PersistedNoteEdge[];
+  topicCards?: TopicCard[];
+  projects: string[];
+  initialProject?: string;
+  selectedNoteId?: string;
+  compactPreview?: boolean;
+  enriching?: boolean;
+  enrichError?: string;
+  canDiscoverLinks?: boolean;
+  onSelectNote: (noteId: string) => void;
+  onOpenNote?: (noteId: string) => void;
+  onCreateEdge?: (input: {
+    sourceNoteId: string;
+    targetNoteId: string;
+    relation: PersistedEdgeRelation;
+    label?: string;
+    rationale?: string;
+  }) => Promise<void>;
+  onDeleteEdge?: (edgeId: string) => Promise<void>;
+  onDiscoverLinks?: (project: string) => Promise<void>;
+  onDismissError?: () => void;
+};
+
+const NODE_W = 188;
+const NODE_H = 62;
+
+function matchesEdgeFilter(edge: NoteGraphEdge, group: EdgeFilterGroup): boolean {
+  if (group === 'all') return true;
+  if (group === 'explicit_manual') return edge.relation === 'explicit_link' || edge.origin === 'manual';
+  if (group === 'source') return edge.relation === 'shared_source';
+  if (group === 'topic') return edge.relation === 'shared_topic' || edge.relation === 'resolves_weakness';
+  return edge.relation === 'concept_similarity' || edge.origin === 'ai';
+}
+
+function edgeStyleClass(edge: NoteGraphEdge): string {
+  if (edge.relation === 'resolves_weakness') return 'is-weakness';
+  if (edge.relation === 'shared_topic') return 'is-topic';
+  if (edge.origin === 'manual') return 'is-manual';
+  if (edge.relation === 'explicit_link') return 'is-explicit';
+  if (edge.origin === 'ai') return 'is-ai';
+  if (edge.relation === 'concept_similarity') return 'is-concept';
+  return 'is-source';
+}
+
+function edgePathGeometry(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  edgeIndex = 0,
+  isWeaknessOrAi = false,
+): { d: string; mx: number; my: number } {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const len = Math.hypot(dx, dy) || 1;
+  // Smooth curved cubic-Bezier arc fanning bundles gracefully instead of rigid straight sticks
+  const sign = edgeIndex % 2 === 0 ? 1 : -1;
+  const factor = isWeaknessOrAi ? 0.19 : 0.12;
+  const bend = Math.max(16, Math.min(46, len * factor)) * sign;
+  const nx = -dy / len;
+  const ny = dx / len;
+  const c1x = x1 + dx * 0.34 + nx * bend;
+  const c1y = y1 + dy * 0.34 + ny * bend;
+  const c2x = x1 + dx * 0.66 + nx * bend;
+  const c2y = y1 + dy * 0.66 + ny * bend;
+  // Cubic Bezier midpoint at t = 0.5
+  return {
+    d: `M ${x1} ${y1} C ${c1x} ${c1y} ${c2x} ${c2y} ${x2} ${y2}`,
+    mx: 0.125 * x1 + 0.375 * c1x + 0.375 * c2x + 0.125 * x2,
+    my: 0.125 * y1 + 0.375 * c1y + 0.375 * c2y + 0.125 * y2,
+  };
+}
+
+function truncateLabel(text: string, max = 11): string {
+  const clean = text.trim();
+  return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
+}
+
+function formatEdgeLabel(label: string, t: (key: string) => string): string {
+  return label.split(' · ').map(part => t(part)).join(' · ');
+}
+
+function cleanPreviewExcerpt(raw: string): string {
+  return raw
+    .replace(/```[\s\S]*?```/g, ' [代码] ')
+    .replace(/\$\$[\s\S]*?(\$\$|$)/g, ' [公式] ')
+    .replace(/\$(?!\s)([^$\n]{1,180}?)(\$|(?=\s|$))/g, (_m, inner: string) => {
+      if (/\\(?:sum|frac|dfrac|int|prod|lim|sqrt|infty|delta|omega|alpha|beta|gamma|partial|nabla|left|right|begin|end)\b/.test(inner)) {
+        return ' [公式] ';
+      }
+      return inner.replace(/\\[A-Za-z]+/g, ' ').replace(/[{}^_]/g, '');
+    })
+    .replace(/\\[A-Za-z]+/g, '')
+    .replace(/\[\[#?(\d+)\]\]/g, '#$1')
+    .replace(/[#>*_`{}$]+/g, '')
+    .replace(/(?:\[公式\]\s*){2,}/g, '[公式] ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export default function NoteGraphView({
+  notes,
+  persistedEdges,
+  topicCards = [],
+  projects,
+  initialProject = '',
+  selectedNoteId = '',
+  compactPreview = false,
+  enriching = false,
+  enrichError = '',
+  canDiscoverLinks = true,
+  onSelectNote,
+  onOpenNote,
+  onCreateEdge,
+  onDeleteEdge,
+  onDiscoverLinks,
+  onDismissError,
+}: NoteGraphViewProps) {
+  const { t } = useLocale();
+  const stageRef = useRef<HTMLDivElement>(null);
+  const [stageSize, setStageSize] = useState({ width: 920, height: 580 });
+  const [projectOverride, setProjectOverride] = useState<{ base: string; value: string } | null>(null);
+  const projectFilter = projectOverride?.base === initialProject ? projectOverride.value : initialProject;
+  const setProjectFilter = (value: string) => setProjectOverride({ base: initialProject, value });
+  const [edgeFilter, setEdgeFilter] = useState<EdgeFilterGroup>('all');
+  const [weaknessOnly, setWeaknessOnly] = useState(false);
+  const [query, setQuery] = useState('');
+  const [layoutMode, setLayoutMode] = useState<'force' | 'radial'>('force');
+  const [viewMode, setViewMode] = useState<'canvas' | 'list'>(() =>
+    typeof window !== 'undefined' && window.matchMedia('(max-width: 480px)').matches ? 'list' : 'canvas',
+  );
+  const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
+  const [hoveredEdgeId, setHoveredEdgeId] = useState<string | null>(null);
+  const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
+  const [dismissedPreviewForId, setDismissedPreviewForId] = useState<string | null>(null);
+  const previewDismissed = dismissedPreviewForId === selectedNoteId;
+
+  // Pan & zoom transform
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [zoom, setZoom] = useState(1);
+  const [panning, setPanning] = useState(false);
+  const panOrigin = useRef<{ x: number; y: number; startX: number; startY: number } | null>(null);
+
+  // Manual dragged node offsets keyed by current layout parameters
+  const layoutKey = `${layoutMode}|${projectFilter}|${weaknessOnly}`;
+  const [draggedState, setDraggedState] = useState<{ key: string; map: Record<string, { x: number; y: number }> }>({ key: '', map: {} });
+  const draggedPos = useMemo(
+    () => (draggedState.key === layoutKey ? draggedState.map : {}),
+    [draggedState, layoutKey],
+  );
+  const dragState = useRef<{
+    id: string;
+    startClientX: number;
+    startClientY: number;
+    origX: number;
+    origY: number;
+    moved: boolean;
+  } | null>(null);
+
+  // Manual connect form
+  const [connectOpen, setConnectOpen] = useState(false);
+  const [connectSource, setConnectSource] = useState('');
+  const [connectTarget, setConnectTarget] = useState('');
+  const [connectRelation, setConnectRelation] = useState<PersistedEdgeRelation>('manual');
+  const [connectRationale, setConnectRationale] = useState('');
+  const [connectBusy, setConnectBusy] = useState(false);
+  const [connectError, setConnectError] = useState('');
+
+  useEffect(() => {
+    const node = stageRef.current;
+    if (!node || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(entries => {
+      const rect = entries[0]?.contentRect;
+      if (rect && rect.width > 120 && rect.height > 120) {
+        setStageSize({ width: Math.round(rect.width), height: Math.round(rect.height) });
+      }
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  // Build Layer A + Layer B graph
+  const rawGraph: NoteGraph = useMemo(
+    () => buildNoteGraph(notes, { topics: topicCards, persistedEdges, project: projectFilter || undefined }),
+    [notes, topicCards, persistedEdges, projectFilter],
+  );
+
+  // Filter edges & weakness-linked nodes
+  const graph: NoteGraph = useMemo(() => {
+    const filteredEdges = rawGraph.edges.filter(edge => matchesEdgeFilter(edge, edgeFilter));
+    if (!weaknessOnly) {
+      return { nodes: rawGraph.nodes, edges: filteredEdges };
+    }
+    const weakIds = new Set(rawGraph.nodes.filter(n => n.weaknessLevel !== 'none').map(n => n.id));
+    const kept = new Set(weakIds);
+    for (const edge of filteredEdges) {
+      if (weakIds.has(edge.sourceNoteId) || weakIds.has(edge.targetNoteId)) {
+        kept.add(edge.sourceNoteId);
+        kept.add(edge.targetNoteId);
+      }
+    }
+    return {
+      nodes: rawGraph.nodes.filter(n => kept.has(n.id)),
+      edges: filteredEdges.filter(e => kept.has(e.sourceNoteId) && kept.has(e.targetNoteId)),
+    };
+  }, [rawGraph, edgeFilter, weaknessOnly]);
+
+  const basePositions = useMemo(() => {
+    const raw = layoutNoteGraph(graph, {
+      width: stageSize.width,
+      height: stageSize.height,
+      mode: layoutMode,
+      focusNoteId: selectedNoteId || undefined,
+    });
+    // Gently scale small/medium graph coordinates so sculpted 188x62 cards breathe effortlessly
+    if (graph.nodes.length <= 1 || graph.nodes.length > 40) return raw;
+    const cx = stageSize.width / 2;
+    const cy = stageSize.height / 2;
+    const spread = layoutMode === 'radial' ? 1.16 : 1.14;
+    const expanded: Record<string, { id: string; x: number; y: number }> = {};
+    for (const [id, pt] of Object.entries(raw)) {
+      expanded[id] = {
+        id,
+        x: Math.round((cx + (pt.x - cx) * spread) * 10) / 10,
+        y: Math.round((cy + (pt.y - cy) * spread) * 10) / 10,
+      };
+    }
+    return expanded;
+  }, [graph, stageSize.width, stageSize.height, layoutMode, selectedNoteId]);
+
+  const positions = useMemo(() => {
+    const merged: Record<string, { x: number; y: number }> = {};
+    for (const node of graph.nodes) {
+      const override = draggedPos[node.id];
+      const base = basePositions[node.id] ?? { x: stageSize.width / 2, y: stageSize.height / 2 };
+      merged[node.id] = override ?? { x: base.x, y: base.y };
+    }
+    return merged;
+  }, [graph.nodes, draggedPos, basePositions, stageSize.width, stageSize.height]);
+
+  // Auto-fit scale so sculpted 188x62 cards sit comfortably between floating top/bottom HUD pills
+  const autoFitScale = useMemo(() => {
+    if (!graph.nodes.length) return 1;
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const node of graph.nodes) {
+      const p = basePositions[node.id];
+      if (!p) continue;
+      if (p.x < minX) minX = p.x;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.y > maxY) maxY = p.y;
+    }
+    if (!Number.isFinite(minX)) return 1;
+    const hudVerticalReserve = compactPreview ? 28 : 136;
+    const contentW = (maxX - minX) + NODE_W + 72;
+    const contentH = (maxY - minY) + NODE_H + 56;
+    const fitW = stageSize.width / Math.max(1, contentW);
+    const fitH = Math.max(140, stageSize.height - hudVerticalReserve) / Math.max(1, contentH);
+    return Math.max(0.42, Math.min(1, Math.round(Math.min(fitW, fitH) * 100) / 100));
+  }, [graph.nodes, basePositions, stageSize.width, stageSize.height, compactPreview]);
+
+  const effectiveZoom = Math.round(zoom * autoFitScale * 100) / 100;
+  const manualEdgeCount = useMemo(() => graph.edges.filter(e => e.origin === 'manual').length, [graph.edges]);
+  const aiEdgeCount = useMemo(() => graph.edges.filter(e => e.origin === 'ai').length, [graph.edges]);
+
+  const nodeMap = useMemo(() => new Map(graph.nodes.map(n => [n.id, n])), [graph.nodes]);
+
+  // Adjacency for 1-hop hover lens and list view
+  const adjacency = useMemo(() => {
+    const map = new Map<string, Array<{ neighbor: NoteGraphNode; edge: NoteGraphEdge }>>();
+    for (const node of graph.nodes) map.set(node.id, []);
+    for (const edge of graph.edges) {
+      const s = nodeMap.get(edge.sourceNoteId);
+      const tgt = nodeMap.get(edge.targetNoteId);
+      if (!s || !tgt) continue;
+      map.get(s.id)?.push({ neighbor: tgt, edge });
+      map.get(tgt.id)?.push({ neighbor: s, edge });
+    }
+    return map;
+  }, [graph.nodes, graph.edges, nodeMap]);
+
+  const searchTerm = query.trim().toLocaleLowerCase();
+  const matchedSearchIds = useMemo(() => {
+    if (!searchTerm) return null;
+    return new Set(
+      graph.nodes
+        .filter(n => `${noteNumber(n.number)} ${n.number} ${n.title} ${n.project} ${n.summary} ${n.tags.join(' ')}`
+          .toLocaleLowerCase()
+          .includes(searchTerm))
+        .map(n => n.id),
+    );
+  }, [graph.nodes, searchTerm]);
+
+  const activeLensId = hoveredNodeId || (selectedNoteId && nodeMap.has(selectedNoteId) ? selectedNoteId : null);
+  const lensNeighbors = useMemo(() => {
+    if (!activeLensId) return null;
+    const set = new Set<string>([activeLensId]);
+    for (const item of adjacency.get(activeLensId) ?? []) set.add(item.neighbor.id);
+    return set;
+  }, [activeLensId, adjacency]);
+
+  const activeEdge = useMemo(() => {
+    const id = hoveredEdgeId ?? selectedEdgeId;
+    return id ? graph.edges.find(e => e.id === id) ?? null : null;
+  }, [graph.edges, hoveredEdgeId, selectedEdgeId]);
+
+  const selectedNode = selectedNoteId ? nodeMap.get(selectedNoteId) ?? null : null;
+
+  const fitView = useCallback(() => {
+    setPan({ x: 0, y: 0 });
+    setZoom(1);
+    setDraggedState({ key: '', map: {} });
+  }, []);
+
+  function onWheel(event: ReactWheelEvent<SVGSVGElement>) {
+    event.preventDefault();
+    const factor = event.deltaY < 0 ? 1.12 : 0.89;
+    setZoom(prev => Math.max(0.42, Math.min(2.4, Math.round(prev * factor * 100) / 100)));
+  }
+
+  function onSvgPointerDown(event: ReactPointerEvent<SVGSVGElement>) {
+    if ((event.target as Element).closest('.ng-node, .ng-edge-hit')) return;
+    setSelectedEdgeId(null);
+    setPanning(true);
+    panOrigin.current = { x: pan.x, y: pan.y, startX: event.clientX, startY: event.clientY };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function onSvgPointerMove(event: ReactPointerEvent<SVGSVGElement>) {
+    if (dragState.current) {
+      const ds = dragState.current;
+      const dx = (event.clientX - ds.startClientX) / effectiveZoom;
+      const dy = (event.clientY - ds.startClientY) / effectiveZoom;
+      if (Math.hypot(dx, dy) > 4) ds.moved = true;
+      if (ds.moved) {
+        setDraggedState(prev => ({
+          key: layoutKey,
+          map: { ...(prev.key === layoutKey ? prev.map : {}), [ds.id]: { x: ds.origX + dx, y: ds.origY + dy } },
+        }));
+      }
+      return;
+    }
+    if (panning && panOrigin.current) {
+      setPan({
+        x: panOrigin.current.x + (event.clientX - panOrigin.current.startX),
+        y: panOrigin.current.y + (event.clientY - panOrigin.current.startY),
+      });
+    }
+  }
+
+  function onSvgPointerUp(event: ReactPointerEvent<SVGSVGElement>) {
+    if (dragState.current) {
+      const ds = dragState.current;
+      dragState.current = null;
+      if (!ds.moved) {
+        onSelectNote(ds.id);
+        setSelectedEdgeId(null);
+      }
+      return;
+    }
+    if (panning) {
+      setPanning(false);
+      panOrigin.current = null;
+      try { event.currentTarget.releasePointerCapture(event.pointerId); } catch { /* ignore */ }
+    }
+  }
+
+  function onNodePointerDown(event: ReactPointerEvent<SVGGElement>, nodeId: string) {
+    event.stopPropagation();
+    const pos = positions[nodeId];
+    if (!pos) return;
+    dragState.current = {
+      id: nodeId,
+      startClientX: event.clientX,
+      startClientY: event.clientY,
+      origX: pos.x,
+      origY: pos.y,
+      moved: false,
+    };
+  }
+
+  function openConnectPanel(defaultSourceId?: string) {
+    const src = defaultSourceId || selectedNoteId || graph.nodes[0]?.id || '';
+    const tgt = graph.nodes.find(n => n.id !== src)?.id || '';
+    setConnectSource(src);
+    setConnectTarget(tgt);
+    setConnectRelation('manual');
+    setConnectRationale('');
+    setConnectError('');
+    setConnectOpen(true);
+  }
+
+  async function submitConnect(event: React.FormEvent) {
+    event.preventDefault();
+    if (!onCreateEdge || !connectSource || !connectTarget || connectSource === connectTarget || connectBusy) return;
+    setConnectBusy(true);
+    setConnectError('');
+    try {
+      await onCreateEdge({
+        sourceNoteId: connectSource,
+        targetNoteId: connectTarget,
+        relation: connectRelation,
+        label: NOTE_GRAPH_RELATION_LABELS[connectRelation],
+        rationale: connectRationale.trim() || undefined,
+      });
+      setConnectOpen(false);
+      setConnectRationale('');
+    } catch (error) {
+      setConnectError((error as Error).message || '保存关联失败。');
+    } finally {
+      setConnectBusy(false);
+    }
+  }
+
+  const allProjects = useMemo(
+    () => [...new Set([...projects, ...notes.flatMap(n => n.sources.map(s => s.project))])].filter(Boolean),
+    [projects, notes],
+  );
+
+  return (
+    <div className={`ng-shell ${compactPreview ? 'is-compact' : ''} ${viewMode === 'list' ? 'is-list' : ''}`} aria-label={t('笔记知识蛛网')}>
+      <div className="ng-hud-top">
+        <div className="ng-toolbar">
+          <label className="ng-search">
+            <Search size={14} strokeWidth={1.7} aria-hidden="true" />
+            <input
+              type="search"
+              aria-label={t('定位蛛网节点')}
+              placeholder={t('定位节点、标签或编号…')}
+              value={query}
+              onChange={e => setQuery(e.target.value)}
+            />
+          </label>
+
+          <select
+            className="ng-select"
+            aria-label={t('按项目筛选蛛网')}
+            value={projectFilter}
+            onChange={e => setProjectFilter(e.target.value)}
+          >
+            <option value="">{t('全部项目')}</option>
+            {allProjects.map(name => <option key={name} value={name}>{name}</option>)}
+          </select>
+
+          <select
+            className="ng-select"
+            aria-label={t('按关联类型筛选')}
+            value={edgeFilter}
+            onChange={e => setEdgeFilter(e.target.value as EdgeFilterGroup)}
+          >
+            <option value="all">{t('全部关联')}</option>
+            <option value="explicit_manual">{t('显式引用与手动')}</option>
+            <option value="source">{t('共同讲义来源')}</option>
+            <option value="topic">{t('共同学习主题')}</option>
+            <option value="semantic">{t('概念相似与 AI')}</option>
+          </select>
+
+          <button
+            type="button"
+            className="ng-chip-btn"
+            aria-pressed={weaknessOnly}
+            onClick={() => setWeaknessOnly(v => !v)}
+          >
+            <AlertTriangle size={14} strokeWidth={1.7} aria-hidden="true" />
+            {t('薄弱点相关')}
+          </button>
+
+          <div className="ng-toolbar-spacer">
+            {onCreateEdge && graph.nodes.length >= 2 && (
+              <button
+                type="button"
+                className="ng-chip-btn"
+                aria-expanded={connectOpen}
+                onClick={() => (connectOpen ? setConnectOpen(false) : openConnectPanel())}
+              >
+                <Link2 size={14} strokeWidth={1.7} aria-hidden="true" />
+                {t('手动关联')}
+              </button>
+            )}
+            {onDiscoverLinks && (
+              <button
+                type="button"
+                className="ng-chip-btn is-primary"
+                disabled={enriching || !canDiscoverLinks || graph.nodes.length < 2}
+                onClick={() => { void onDiscoverLinks(projectFilter); }}
+              >
+                <Sparkles size={14} strokeWidth={1.7} aria-hidden="true" />
+                {enriching ? t('正在发现关联…') : t('AI 发现关联')}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {enrichError && (
+          <div className="ng-banner is-error" role="alert">
+            <span>{t(enrichError)}</span>
+            {onDismissError && <button type="button" onClick={onDismissError}>{t('关闭')}</button>}
+          </div>
+        )}
+
+        {connectOpen && onCreateEdge && (
+          <form className="ng-connect-panel" onSubmit={submitConnect}>
+            <label>
+              {t('起始笔记')}
+              <select value={connectSource} onChange={e => setConnectSource(e.target.value)} required>
+                {graph.nodes.map(n => (
+                  <option key={n.id} value={n.id}>{`${noteNumber(n.number)} ${n.title}`}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              {t('关联关系')}
+              <select value={connectRelation} onChange={e => setConnectRelation(e.target.value as PersistedEdgeRelation)}>
+                {NOTE_EDGE_RELATIONS.map(rel => (
+                  <option key={rel} value={rel}>{t(NOTE_GRAPH_RELATION_LABELS[rel])}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              {t('目标笔记')}
+              <select value={connectTarget} onChange={e => setConnectTarget(e.target.value)} required>
+                {graph.nodes.filter(n => n.id !== connectSource).map(n => (
+                  <option key={n.id} value={n.id}>{`${noteNumber(n.number)} ${n.title}`}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              {t('关联说明（可选）')}
+              <input
+                type="text"
+                maxLength={200}
+                placeholder={t('例如：推导前提 / 易混淆对照')}
+                value={connectRationale}
+                onChange={e => setConnectRationale(e.target.value)}
+              />
+            </label>
+            <button type="submit" className="ng-chip-btn is-primary" disabled={connectBusy || !connectTarget || connectSource === connectTarget}>
+              <Link2 size={14} aria-hidden="true" />
+              {connectBusy ? t('保存中…') : t('建立关联')}
+            </button>
+            <button type="button" className="ng-chip-btn" onClick={() => setConnectOpen(false)}>{t('取消')}</button>
+            {connectError && <span className="nsd-refine-error" role="alert">{t(connectError)}</span>}
+          </form>
+        )}
+      </div>
+
+      {!graph.nodes.length ? (
+        <div className="ng-empty">
+          <Network size={32} strokeWidth={1.5} aria-hidden="true" />
+          <h3>{weaknessOnly ? t('当前筛选下没有薄弱点关联笔记') : t('还没有可展示的笔记节点')}</h3>
+          <p>{t('保存几条学习笔记，或在正文中使用 [[#001]] 引用其他笔记，知识蛛网会自动生长出来。')}</p>
+        </div>
+      ) : viewMode === 'list' ? (
+        <div className="ng-list-view" role="region" aria-label={t('笔记关联清单')}>
+          {graph.nodes
+            .filter(n => !matchedSearchIds || matchedSearchIds.has(n.id))
+            .map(node => {
+              const links = adjacency.get(node.id) ?? [];
+              return (
+                <section key={node.id} className={`ng-list-card ${node.id === selectedNoteId ? 'is-selected' : ''}`}>
+                  <div className="ng-list-card-head">
+                    <span className="ng-preview-num">{noteNumber(node.number)}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSelectNote(node.id);
+                        onOpenNote?.(node.id);
+                      }}
+                    >
+                      {node.title}
+                    </button>
+                    {node.weaknessLevel !== 'none' && (
+                      <span className={`ng-weak-badge ${node.weaknessLevel === 'shaky' ? 'is-shaky' : ''}`}>
+                        {node.weaknessLevel === 'weak' ? t('薄弱') : t('待巩固')}
+                      </span>
+                    )}
+                  </div>
+                  <div className="ng-preview-meta">
+                    <span>{node.project}</span>
+                    <span>· {t('{0} 条关联', { 0: links.length })}</span>
+                  </div>
+                  {links.length > 0 ? (
+                    <ul className="ng-list-edges">
+                      {links.map(({ neighbor, edge }) => (
+                        <li key={`${edge.id}:${neighbor.id}`}>
+                          <span className="ng-edge-pill-tag">{formatEdgeLabel(edge.label, t)}</span>
+                          <button
+                            type="button"
+                            className="ng-list-jump"
+                            title={edge.evidence.join('；')}
+                            onClick={() => {
+                              onSelectNote(neighbor.id);
+                              onOpenNote?.(neighbor.id);
+                            }}
+                          >
+                            {`${noteNumber(neighbor.number)} ${neighbor.title}`}
+                          </button>
+                          {edge.origin !== 'auto' && onDeleteEdge && (
+                            <button
+                              type="button"
+                              aria-label={t('移除此条关联')}
+                              className="ng-preview-close"
+                              onClick={() => { void onDeleteEdge(edge.id); }}
+                            >
+                              <Trash2 size={13} aria-hidden="true" />
+                            </button>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <small className="ng-stats">{t('暂无直接关联，可点击上方「手动关联」或「AI 发现关联」')}</small>
+                  )}
+                </section>
+              );
+            })}
+        </div>
+      ) : (
+        <div className="ng-stage" ref={stageRef}>
+          <svg
+            className={`ng-svg ${panning ? 'is-panning' : ''}`}
+            viewBox={`0 0 ${stageSize.width} ${stageSize.height}`}
+            role="img"
+            aria-label={t('笔记知识关联蜘蛛网，共 {0} 条笔记，{1} 条关联', { 0: graph.nodes.length, 1: graph.edges.length })}
+            onWheel={onWheel}
+            onPointerDown={onSvgPointerDown}
+            onPointerMove={onSvgPointerMove}
+            onPointerUp={onSvgPointerUp}
+            onPointerCancel={onSvgPointerUp}
+          >
+            <defs>
+              <filter id="ng-node-shadow" x="-24%" y="-24%" width="148%" height="164%">
+                <feDropShadow dx="0" dy="6" stdDeviation="8" floodColor="rgb(24, 20, 16)" floodOpacity="0.11" />
+                <feDropShadow dx="0" dy="1" stdDeviation="2" floodColor="rgb(24, 20, 16)" floodOpacity="0.06" />
+              </filter>
+              <filter id="ng-weak-glow" x="-35%" y="-35%" width="170%" height="170%">
+                <feGaussianBlur stdDeviation="5.5" result="blur" />
+                <feMerge>
+                  <feMergeNode in="blur" />
+                  <feMergeNode in="SourceGraphic" />
+                </feMerge>
+              </filter>
+              {/* userSpaceOnUse prevents zero-bbox collapse on purely horizontal or vertical curves */}
+              <linearGradient id="ng-edge-accent" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2={stageSize.width} y2={stageSize.height}>
+                <stop offset="0%" stopColor="var(--accent)" stopOpacity="0.48" />
+                <stop offset="50%" stopColor="var(--accent)" stopOpacity="0.92" />
+                <stop offset="100%" stopColor="var(--accent)" stopOpacity="0.48" />
+              </linearGradient>
+              <linearGradient id="ng-edge-topic" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2={stageSize.width} y2={stageSize.height}>
+                <stop offset="0%" stopColor="var(--info)" stopOpacity="0.42" />
+                <stop offset="50%" stopColor="var(--info)" stopOpacity="0.88" />
+                <stop offset="100%" stopColor="var(--info)" stopOpacity="0.42" />
+              </linearGradient>
+              <linearGradient id="ng-edge-weak" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2={stageSize.width} y2={stageSize.height}>
+                <stop offset="0%" stopColor="var(--warning)" stopOpacity="0.52" />
+                <stop offset="50%" stopColor="var(--error)" stopOpacity="0.90" />
+                <stop offset="100%" stopColor="var(--warning)" stopOpacity="0.52" />
+              </linearGradient>
+            </defs>
+
+            <g transform={`translate(${pan.x}, ${pan.y}) translate(${stageSize.width / 2}, ${stageSize.height / 2}) scale(${effectiveZoom}) translate(${-stageSize.width / 2}, ${-stageSize.height / 2})`}>
+              {/* Smooth Luminous Curved Cubic-Bezier Edges */}
+              {graph.edges.map((edge, edgeIdx) => {
+                const p1 = positions[edge.sourceNoteId];
+                const p2 = positions[edge.targetNoteId];
+                if (!p1 || !p2) return null;
+                const isWeaknessOrAi = edge.relation === 'resolves_weakness' || edge.origin === 'ai' || edge.relation === 'concept_similarity';
+                const { d, mx, my } = edgePathGeometry(p1.x, p1.y, p2.x, p2.y, edgeIdx, isWeaknessOrAi);
+                const touchesLens = !activeLensId
+                  || edge.sourceNoteId === activeLensId
+                  || edge.targetNoteId === activeLensId;
+                const matchesSearch = !matchedSearchIds
+                  || (matchedSearchIds.has(edge.sourceNoteId) && matchedSearchIds.has(edge.targetNoteId));
+                const isHovered = hoveredEdgeId === edge.id || selectedEdgeId === edge.id;
+                const dimmed = (!touchesLens && !isHovered) || !matchesSearch;
+                const highlighted = isHovered || (!!activeLensId && touchesLens);
+                const showLabel = highlighted && (effectiveZoom >= 0.55 || isHovered);
+                const edgeLabelText = truncateLabel(formatEdgeLabel(edge.label, t), 15);
+                const pillWidth = Math.max(70, Math.min(156, edgeLabelText.length * 10 + 20));
+
+                return (
+                  <g
+                    key={edge.id}
+                    className={`ng-edge-group ${dimmed ? 'is-dimmed' : ''} ${highlighted ? 'is-highlighted' : ''}`}
+                    onPointerEnter={() => setHoveredEdgeId(edge.id)}
+                    onPointerLeave={() => setHoveredEdgeId(prev => (prev === edge.id ? null : prev))}
+                    onClick={e => {
+                      e.stopPropagation();
+                      setSelectedEdgeId(prev => (prev === edge.id ? null : edge.id));
+                    }}
+                  >
+                    <path className="ng-edge-hit" d={d} />
+                    <path className={`ng-edge-path ${edgeStyleClass(edge)}`} d={d} />
+                    {highlighted && (
+                      <circle className="ng-edge-mid-dot" cx={mx} cy={my} r={2.5} />
+                    )}
+                    {showLabel && (
+                      <g transform={`translate(${mx}, ${my})`}>
+                        <rect className="ng-edge-label-bg" x={-pillWidth / 2} y={-10} width={pillWidth} height={20} rx={10} />
+                        <text className="ng-edge-label" dy="3.5">{edgeLabelText}</text>
+                      </g>
+                    )}
+                  </g>
+                );
+              })}
+
+              {/* Sculpted Elevated Glass/Paper Nodes (ZERO dashed boxes!) */}
+              {graph.nodes.map(node => {
+                const pos = positions[node.id];
+                if (!pos) return null;
+                const isSelected = node.id === selectedNoteId;
+                const inLens = !lensNeighbors || lensNeighbors.has(node.id);
+                const inSearch = !matchedSearchIds || matchedSearchIds.has(node.id);
+                const dimmed = !inLens || !inSearch;
+                const scale = 1 + Math.min(0.1, node.degree * 0.018);
+                const w = NODE_W * scale;
+                const h = NODE_H * scale;
+
+                return (
+                  <g
+                    key={node.id}
+                    className={`ng-node ${isSelected ? 'is-selected' : ''} ${dimmed ? 'is-dimmed' : ''}`}
+                    transform={`translate(${pos.x}, ${pos.y})`}
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`${noteNumber(node.number)} ${node.title} · ${node.project}`}
+                    onPointerDown={e => onNodePointerDown(e, node.id)}
+                    onPointerEnter={() => setHoveredNodeId(node.id)}
+                    onPointerLeave={() => setHoveredNodeId(prev => (prev === node.id ? null : prev))}
+                    onFocus={() => setHoveredNodeId(node.id)}
+                    onBlur={() => setHoveredNodeId(prev => (prev === node.id ? null : prev))}
+                    onDoubleClick={e => {
+                      e.stopPropagation();
+                      onSelectNote(node.id);
+                      onOpenNote?.(node.id);
+                    }}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        onSelectNote(node.id);
+                        if (e.key === 'Enter') onOpenNote?.(node.id);
+                      }
+                    }}
+                  >
+                    {/* Soft breathing glow halo on weakness-linked nodes (solid soft luminance, never dashed) */}
+                    {node.weaknessLevel !== 'none' && (
+                      <rect
+                        className={`ng-node-halo ${node.weaknessLevel === 'shaky' ? 'is-shaky' : 'is-weak'}`}
+                        x={-w / 2 - 4}
+                        y={-h / 2 - 4}
+                        width={w + 8}
+                        height={h + 8}
+                        rx={16}
+                        filter="url(#ng-weak-glow)"
+                      />
+                    )}
+                    {/* Main sculpted paper/glass card plate */}
+                    <rect
+                      className="ng-node-card"
+                      x={-w / 2}
+                      y={-h / 2}
+                      width={w}
+                      height={h}
+                      rx={13}
+                      filter="url(#ng-node-shadow)"
+                    />
+                    {/* 1px specular top bevel */}
+                    <line
+                      className="ng-node-specular"
+                      x1={-w / 2 + 12}
+                      y1={-h / 2 + 1}
+                      x2={w / 2 - 12}
+                      y2={-h / 2 + 1}
+                    />
+                    {/* Semantic jewel accent bar */}
+                    <rect
+                      className={`ng-node-jewel ${node.weaknessLevel !== 'none' ? `is-${node.weaknessLevel}` : ''}`}
+                      x={-w / 2 + 5}
+                      y={-h / 2 + 11}
+                      width={3.5}
+                      height={h - 22}
+                      rx={2}
+                    />
+                    {/* Top row: tabular mono badge + project & degree */}
+                    <text className="ng-node-num" x={-w / 2 + 16} y={-h / 2 + 22}>
+                      {noteNumber(node.number)}
+                    </text>
+                    <text className="ng-node-meta" x={w / 2 - 12} y={-h / 2 + 22} textAnchor="end">
+                      {`${truncateLabel(node.project, 7)} · ${node.degree}`}
+                    </text>
+                    {/* Bottom row: generously padded title, never collides with status dot */}
+                    <text className="ng-node-title" x={-w / 2 + 16} y={h / 2 - 15}>
+                      {truncateLabel(node.title, node.weaknessLevel !== 'none' ? 11 : 13)}
+                    </text>
+                    {node.weaknessLevel !== 'none' && (
+                      <circle
+                        className={`ng-node-weak-dot ${node.weaknessLevel === 'shaky' ? 'is-shaky' : ''}`}
+                        cx={w / 2 - 13}
+                        cy={h / 2 - 19}
+                        r={4}
+                      />
+                    )}
+                  </g>
+                );
+              })}
+            </g>
+          </svg>
+
+          {/* Edge Evidence Tooltip Pill */}
+          {activeEdge && (
+            <div className="ng-edge-pill" role="status">
+              <div className="ng-edge-pill-head">
+                <span className="ng-edge-pill-tag">{formatEdgeLabel(activeEdge.label, t)}</span>
+                <strong>
+                  {`${noteNumber(nodeMap.get(activeEdge.sourceNoteId)?.number ?? 0)} ↔ ${noteNumber(nodeMap.get(activeEdge.targetNoteId)?.number ?? 0)}`}
+                </strong>
+                <span className="ng-stats">
+                  {activeEdge.origin === 'manual' ? t('手动') : activeEdge.origin === 'ai' ? t('AI 发现') : t('自动提取')}
+                </span>
+                <div className="ng-edge-pill-actions">
+                  {activeEdge.origin !== 'auto' && onDeleteEdge && (
+                    <button
+                      type="button"
+                      className="ng-edge-pill-del"
+                      onClick={() => {
+                        void onDeleteEdge(activeEdge.id);
+                        setSelectedEdgeId(null);
+                      }}
+                    >
+                      <Trash2 size={12} aria-hidden="true" />
+                      {t('移除')}
+                    </button>
+                  )}
+                  {selectedEdgeId === activeEdge.id && (
+                    <button type="button" className="ng-preview-close" aria-label={t('关闭')} onClick={() => setSelectedEdgeId(null)}>
+                      <X size={13} aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+              </div>
+              {activeEdge.evidence.length > 0 && (
+                <ul className="ng-edge-pill-evidence">
+                  {activeEdge.evidence.slice(0, 3).map(item => <li key={item}>{item}</li>)}
+                </ul>
+              )}
+            </div>
+          )}
+
+          {/* Keynote Floating Slide-Over Preview Sheet (full spiderweb mode) */}
+          {!compactPreview && selectedNode && !previewDismissed && (
+            <aside className="ng-preview-card" aria-label={t('选中笔记预览')}>
+              <div className="ng-preview-head">
+                <div>
+                  <span className="ng-preview-num">{noteNumber(selectedNode.number)}</span>
+                  <h3>{selectedNode.title}</h3>
+                </div>
+                <button
+                  type="button"
+                  className="ng-preview-close"
+                  aria-label={t('关闭预览')}
+                  onClick={() => setDismissedPreviewForId(selectedNode.id)}
+                >
+                  <X size={15} aria-hidden="true" />
+                </button>
+              </div>
+              <div className="ng-preview-meta">
+                <span>{selectedNode.project}</span>
+                <span>· {t('{0} 个来源', { 0: selectedNode.sourceCount })}</span>
+                <span>· {t('{0} 条关联', { 0: selectedNode.degree })}</span>
+                {selectedNode.weaknessLevel !== 'none' && (
+                  <span className={`ng-weak-badge ${selectedNode.weaknessLevel === 'shaky' ? 'is-shaky' : ''}`}>
+                    {selectedNode.weaknessLevel === 'weak' ? t('关联薄弱点') : t('待巩固主题')}
+                  </span>
+                )}
+              </div>
+              {selectedNode.summary && (
+                <p className="ng-preview-summary">{cleanPreviewExcerpt(selectedNode.summary)}</p>
+              )}
+              {selectedNode.tags.length > 0 && (
+                <div className="ng-preview-tags">
+                  {selectedNode.tags.slice(0, 6).map(tag => <span key={tag} className="ng-tag">{tag}</span>)}
+                </div>
+              )}
+              {(adjacency.get(selectedNode.id)?.length ?? 0) > 0 && (
+                <div className="ng-preview-neighbors">
+                  <h4>{t('直接关联笔记')}</h4>
+                  <ul>
+                    {(adjacency.get(selectedNode.id) ?? []).slice(0, 5).map(({ neighbor, edge }) => (
+                      <li key={`${edge.id}:${neighbor.id}`}>
+                        <button
+                          type="button"
+                          className="ng-neighbor-jump"
+                          onClick={() => onSelectNote(neighbor.id)}
+                        >
+                          <strong>{`${noteNumber(neighbor.number)} ${neighbor.title}`}</strong>
+                          <small>{`${formatEdgeLabel(edge.label, t)} · ${edge.evidence[0] ?? ''}`}</small>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              <div className="ng-preview-actions">
+                {onOpenNote && (
+                  <button type="button" className="is-primary" onClick={() => onOpenNote(selectedNode.id)}>
+                    <ExternalLink size={13} aria-hidden="true" />
+                    {t('打开笔记')}
+                  </button>
+                )}
+                {onCreateEdge && graph.nodes.length >= 2 && (
+                  <button type="button" onClick={() => openConnectPanel(selectedNode.id)}>
+                    <Link2 size={13} aria-hidden="true" />
+                    {t('关联笔记')}
+                  </button>
+                )}
+              </div>
+            </aside>
+          )}
+        </div>
+      )}
+
+      {/* Floating Frosted Glass Bottom HUD */}
+      <div className="ng-bottom-bar">
+        <div className="ng-segmented" role="group" aria-label={t('布局模式')}>
+          <button
+            type="button"
+            aria-pressed={layoutMode === 'force' && viewMode === 'canvas'}
+            onClick={() => { setViewMode('canvas'); setLayoutMode('force'); }}
+          >
+            <Network size={13} aria-hidden="true" />
+            {t('力导向')}
+          </button>
+          <button
+            type="button"
+            aria-pressed={layoutMode === 'radial' && viewMode === 'canvas'}
+            onClick={() => { setViewMode('canvas'); setLayoutMode('radial'); }}
+          >
+            <Compass size={13} aria-hidden="true" />
+            {t('径向聚焦')}
+          </button>
+          <button
+            type="button"
+            aria-pressed={viewMode === 'list'}
+            onClick={() => setViewMode('list')}
+          >
+            <List size={13} aria-hidden="true" />
+            {t('清单视图')}
+          </button>
+        </div>
+
+        <span className="ng-stats-pill ng-stats">
+          {t('{0} 条笔记 · {1} 条关联', { 0: graph.nodes.length, 1: graph.edges.length })}
+          {manualEdgeCount > 0 && ` · ${t('{0} 条手动', { 0: manualEdgeCount })}`}
+          {aiEdgeCount > 0 && ` · ${t('{0} 条 AI', { 0: aiEdgeCount })}`}
+        </span>
+
+        {viewMode === 'canvas' && (
+          <div className="ng-zoom-bar" role="group" aria-label={t('画布缩放')}>
+            <button
+              type="button"
+              aria-label={t('缩小')}
+              onClick={() => setZoom(z => Math.max(0.42, Math.round((z - 0.15) * 100) / 100))}
+            >
+              <Minus size={13} aria-hidden="true" />
+            </button>
+            <button type="button" aria-label={t('重置缩放')} onClick={fitView}>
+              {`${Math.round(zoom * 100)}%`}
+            </button>
+            <button
+              type="button"
+              aria-label={t('放大')}
+              onClick={() => setZoom(z => Math.min(2.4, Math.round((z + 0.15) * 100) / 100))}
+            >
+              <Plus size={13} aria-hidden="true" />
+            </button>
+            <button type="button" title={t('居中适配')} aria-label={t('居中适配')} onClick={fitView}>
+              <Focus size={13} aria-hidden="true" />
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* Compact 1-Hop Local Backlinks & Mini-Graph Drawer for inside the Note Editor */
+export function NoteLocalGraphDrawer({
+  noteId,
+  graph,
+  onSelectNote,
+  onOpenSpiderweb,
+  onQuickConnect,
+}: {
+  noteId: string;
+  graph: NoteGraph;
+  onSelectNote: (id: string) => void;
+  onOpenSpiderweb?: () => void;
+  onQuickConnect?: () => void;
+}) {
+  const { t } = useLocale();
+  const nodeMap = useMemo(() => new Map(graph.nodes.map(n => [n.id, n])), [graph.nodes]);
+  const centerNode = nodeMap.get(noteId);
+  const neighbors = useMemo(() => {
+    const out: Array<{ node: NoteGraphNode; edge: NoteGraphEdge; direction: 'out' | 'in' }> = [];
+    for (const edge of graph.edges) {
+      if (edge.sourceNoteId === noteId) {
+        const node = nodeMap.get(edge.targetNoteId);
+        if (node) out.push({ node, edge, direction: 'out' });
+      } else if (edge.targetNoteId === noteId) {
+        const node = nodeMap.get(edge.sourceNoteId);
+        if (node) out.push({ node, edge, direction: 'in' });
+      }
+    }
+    return out;
+  }, [graph.edges, noteId, nodeMap]);
+
+  if (!centerNode) return null;
+
+  const miniNeighbors = neighbors.slice(0, 7);
+  const cx = 84;
+  const cy = 56;
+  const directedRelations = new Set(['explicit_link', 'prerequisite', 'extends', 'applies_to', 'resolves_weakness', 'manual']);
+
+  return (
+    <details className="ng-local-drawer" open={neighbors.length > 0 && neighbors.length <= 5}>
+      <summary className="ng-local-summary">
+        <GitBranch size={14} strokeWidth={1.7} aria-hidden="true" />
+        <strong>{t('本条关联')} · {neighbors.length}</strong>
+        {centerNode.weaknessLevel !== 'none' && (
+          <span className={`ng-weak-badge ${centerNode.weaknessLevel === 'shaky' ? 'is-shaky' : ''}`}>
+            {centerNode.weaknessLevel === 'weak' ? t('薄弱关联') : t('待巩固')}
+          </span>
+        )}
+        <span className="ng-local-summary-actions">
+          {onQuickConnect && graph.nodes.length >= 2 && (
+            <button
+              type="button"
+              className="ng-local-link-btn"
+              onClick={e => { e.preventDefault(); e.stopPropagation(); onQuickConnect(); }}
+            >
+              <Link2 size={12} aria-hidden="true" />
+              {t('关联')}
+            </button>
+          )}
+          {onOpenSpiderweb && (
+            <button
+              type="button"
+              className="ng-local-link-btn"
+              onClick={e => { e.preventDefault(); e.stopPropagation(); onOpenSpiderweb(); }}
+            >
+              <Network size={12} aria-hidden="true" />
+              {t('在蛛网中查看')}
+            </button>
+          )}
+        </span>
+      </summary>
+      <div className="ng-local-body">
+        {miniNeighbors.length > 0 ? (
+          <>
+            <svg className="ng-mini-svg" viewBox="0 0 168 112" role="img" aria-label={t('当前笔记的局部知识关联小图')}>
+              <defs>
+                <marker id="ng-mini-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+                  <path d="M 0 1 L 7 4 L 0 7 z" fill="var(--accent)" opacity="0.78" />
+                </marker>
+              </defs>
+              {miniNeighbors.map(({ node, edge, direction }, idx) => {
+                const angle = -Math.PI / 2 + (2 * Math.PI * idx) / miniNeighbors.length;
+                const nx = cx + Math.cos(angle) * 56;
+                const ny = cy + Math.sin(angle) * 38;
+                const dx = nx - cx;
+                const dy = ny - cy;
+                const dist = Math.hypot(dx, dy) || 1;
+                const sx = cx + (dx / dist) * 15;
+                const sy = cy + (dy / dist) * 15;
+                const ex = nx - (dx / dist) * 12;
+                const ey = ny - (dy / dist) * 12;
+                const isDirected = directedRelations.has(edge.relation);
+                const { d } = edgePathGeometry(
+                  direction === 'out' ? sx : ex,
+                  direction === 'out' ? sy : ey,
+                  direction === 'out' ? ex : sx,
+                  direction === 'out' ? ey : sy,
+                  idx,
+                  false,
+                );
+                return (
+                  <g key={`${edge.id}:${node.id}`}>
+                    <path
+                      d={d}
+                      className={`ng-mini-edge ${edgeStyleClass(edge)}`}
+                      markerEnd={isDirected ? 'url(#ng-mini-arrow)' : undefined}
+                    />
+                    <g
+                      className="ng-node"
+                      transform={`translate(${nx}, ${ny})`}
+                      onClick={() => onSelectNote(node.id)}
+                    >
+                      <circle r={11.5} className="ng-node-card" />
+                      <text className="ng-node-num" textAnchor="middle" dy="3.5">
+                        {String(node.number)}
+                      </text>
+                    </g>
+                  </g>
+                );
+              })}
+              <g transform={`translate(${cx}, ${cy})`}>
+                <circle r={14.5} fill="var(--accent-soft)" stroke="var(--accent)" strokeWidth={1.8} />
+                <text className="ng-node-num" textAnchor="middle" dy="3.5">
+                  {String(centerNode.number)}
+                </text>
+              </g>
+            </svg>
+            <ul className="ng-local-list">
+              {neighbors.map(({ node, edge, direction }) => (
+                <li key={`${edge.id}:${node.id}`}>
+                  <button
+                    type="button"
+                    className="ng-local-neighbor"
+                    title={edge.evidence.join('；')}
+                    onClick={() => onSelectNote(node.id)}
+                  >
+                    <span className="ng-preview-num">{noteNumber(node.number)}</span>
+                    <span className="ng-local-title">{node.title}</span>
+                    <small>{`${directedRelations.has(edge.relation) ? (direction === 'out' ? '→ ' : '← ') : ''}${formatEdgeLabel(edge.label, t)}`}</small>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : (
+          <small className="ng-stats">
+            {t('暂无关联笔记。在正文中输入 [[#001]] 或点击「关联」即可织入知识蛛网。')}
+          </small>
+        )}
+      </div>
+    </details>
+  );
+}

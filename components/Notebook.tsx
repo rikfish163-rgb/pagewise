@@ -2,19 +2,58 @@
 
 import { useLocale } from './LocaleProvider';
 import { translate, type Locale } from '../lib/i18n';
-import {useCallback, useEffect, useId, useLayoutEffect, useRef, useState} from 'react';
+import {useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
-import {BookOpen, ChevronLeft, FileText, Link2, MessageSquare, NotebookPen, Pencil, Plus, Search, Trash2, X} from 'lucide-react';
+import {
+  BookOpen, ChevronLeft, Columns2, FileText, Link2, MessageSquare, Network,
+  NotebookPen, Pencil, Plus, Search, Sparkles, Tag, Trash2, Wand2, X,
+} from 'lucide-react';
+import type { ModelTask, TopicCard } from '../lib/learning-memory';
+import {
+  buildNoteGraph,
+  makeGraphEnrichTask,
+  NOTE_EDGE_RELATIONS,
+  NOTE_GRAPH_RELATION_LABELS,
+  parseGraphEnrichOutput,
+  type PersistedEdgeRelation,
+  type PersistedNoteEdge,
+} from '../lib/note-graph';
+import {
+  makeNoteSynthesisTask,
+  NOTE_SYNTHESIS_STYLE_LABELS,
+  NOTE_SYNTHESIS_STYLES,
+  parseNoteSynthesisOutput,
+  synthesizeNoteDeterministic,
+  type NoteSynthesisInput,
+  type NoteSynthesisStyle,
+  type SynthesizedNoteDraft,
+} from '../lib/note-synthesis';
 import {discussionTitle, type Discussion, type StudyDoc} from '../lib/workspace-model';
 import {
   currentNoteSource, matchingNotes, noteExcerpt, noteNumber, noteSourceKey, notebookInsertMode, notebookInsertRequest,
   type NotebookInsert, type NotebookInsertResult, type NoteSource, type NoteSourceInput, type StudyNote,
 } from '../lib/notebook-model';
 import {completeNoteSave, editNoteEntry, savedNoteEntry, type NoteEntry} from '../lib/notebook-drafts';
+import NoteGraphView, { NoteLocalGraphDrawer } from './NoteGraphView';
 import NotebookEditor from './NotebookEditor';
 import './notebook-library.css';
 
-export type NotebookView = {version: number; project?: string; threadId?: string; noteId?: string};
+export type NotebookSurfaceMode = 'document' | 'graph' | 'split';
+export type NotebookView = {
+  version: number;
+  project?: string;
+  threadId?: string;
+  noteId?: string;
+  mode?: NotebookSurfaceMode;
+};
+export type NoteAiRequestParams = {
+  source?: 'personal';
+  revision?: string;
+  model?: string;
+  reasoningEffort?: string;
+  speed?: string;
+  maxCredits?: number;
+};
 export type NotebookProps = {
   visible: boolean;
   full: boolean;
@@ -31,6 +70,10 @@ export type NotebookProps = {
   onExpand: (noteId?: string) => void;
   onClose: () => void;
   onOpenSource: (source: NoteSource) => void;
+  topicCards?: TopicCard[];
+  modelLabel?: string;
+  onRunNoteAiTask?: (task: ModelTask) => Promise<string>;
+  getNoteAiRequestParams?: () => Promise<NoteAiRequestParams | null> | NoteAiRequestParams | null;
 };
 type Store = Record<string, NoteEntry>;
 class NoteApiError extends Error {
@@ -97,6 +140,7 @@ function NoteNumberField({number, onSave}: {number: number; onSave: (value: numb
 export default function Notebook({
   visible, full, panelHost, docs, threads, projects, currentSource, view, inserts, retryInsertId,
   onInsertResult, onNotesChange, onExpand, onClose, onOpenSource,
+  topicCards = [], modelLabel, onRunNoteAiTask, getNoteAiRequestParams,
 }: NotebookProps) {
   const { t, locale } = useLocale();
   const [store, setStore] = useState<Store>({});
@@ -110,8 +154,20 @@ export default function Notebook({
   const loadingRef = useRef(false), mounted = useRef(true);
   const [project, setProject] = useState(''), [threadId, setThreadId] = useState(''), [query, setQuery] = useState('');
   const [activeId, setActiveId] = useState(''), [mobileEditing, setMobileEditing] = useState(false);
+  const [surfaceMode, setSurfaceMode] = useState<NotebookSurfaceMode>('document');
   const [creating, setCreating] = useState(false), [operationError, setOperationError] = useState('');
+  const [canRetryOperation, setCanRetryOperation] = useState(false);
   const [reloading, setReloading] = useState(false);
+  const [prevView, setPrevView] = useState(view);
+  if (prevView !== view) {
+    setPrevView(view);
+    setProject(view.project ?? '');
+    setThreadId(view.threadId ?? '');
+    setQuery('');
+    setActiveId(view.noteId ?? '');
+    setMobileEditing(!!view.noteId);
+    if (view.mode) setSurfaceMode(view.mode);
+  }
   const saving = useRef(new Set<string>());
   const manualCreate = useRef<{id: string; title: string; body: string; sources: NoteSourceInput[]} | null>(null);
   const [queueTick, setQueueTick] = useState(0);
@@ -119,12 +175,33 @@ export default function Notebook({
   const [sourceProject, setSourceProject] = useState(''), [sourceDoc, setSourceDoc] = useState(''), [sourceThread, setSourceThread] = useState('');
   const [sourceError, setSourceError] = useState('');
   const sourceDialog = useRef<HTMLDialogElement>(null), deleteDialog = useRef<HTMLDialogElement>(null);
+  const connectDialog = useRef<HTMLDialogElement>(null), synthDialog = useRef<HTMLDialogElement>(null);
   const [removing, setRemoving] = useState<StudyNote | null>(null), [deleting, setDeleting] = useState(false);
   const indexHost = useRef<HTMLElement>(null);
   const backToList = useRef<HTMLButtonElement>(null);
   const focusAfterSwitch = useRef<'list' | 'editor' | null>(null);
   const sourcesId = useId();
   const [sourcesOpen, setSourcesOpen] = useState(true);
+
+  // Spiderweb persisted edges + AI enrich state
+  const [persistedEdges, setPersistedEdges] = useState<PersistedNoteEdge[]>([]);
+  const [enriching, setEnriching] = useState(false);
+  const [enrichError, setEnrichError] = useState('');
+  const [connectTargetId, setConnectTargetId] = useState('');
+  const [connectRelation, setConnectRelation] = useState<PersistedEdgeRelation>('manual');
+  const [connectRationale, setConnectRationale] = useState('');
+  const [connectBusy, setConnectBusy] = useState(false);
+  const [connectError, setConnectError] = useState('');
+
+  // Quick tag editor
+  const [tagDraft, setTagDraft] = useState('');
+
+  // Synthesis dialog state
+  const [synthThreadId, setSynthThreadId] = useState('');
+  const [synthProject, setSynthProject] = useState('');
+  const [synthStyle, setSynthStyle] = useState<NoteSynthesisStyle>('structured');
+  const [synthBusy, setSynthBusy] = useState(false);
+  const [synthError, setSynthError] = useState('');
 
   useEffect(() => {
     const compact = window.matchMedia('(max-width: 767px)');
@@ -144,9 +221,25 @@ export default function Notebook({
   }, [mobileEditing]);
 
   useEffect(() => {mounted.current = true; return () => {mounted.current = false;};}, []);
+
+  const loadGraphEdges = useCallback(async () => {
+    try {
+      const data = await noteRequest<{persistedEdges?: PersistedNoteEdge[]}>('/graph');
+      if (mounted.current && Array.isArray(data.persistedEdges)) {
+        setPersistedEdges(data.persistedEdges);
+      }
+    } catch (error) {
+      // Pre-0010 DB (503 schema_migration_required) gracefully keeps deterministic Layer A graph alive.
+      if (error instanceof NoteApiError && error.code === 'schema_migration_required') return;
+    }
+  }, []);
+
   const load = useCallback(async () => {
     if (loadingRef.current) return;
-    loadingRef.current = true; setLoading(true); setLoadError('');
+    loadingRef.current = true;
+    await Promise.resolve();
+    if (!mounted.current) { loadingRef.current = false; return; }
+    setLoading(true); setLoadError('');
     const startedAt = Date.now();
     try {
       const {notes} = await noteRequest<{notes: StudyNote[]}>();
@@ -163,22 +256,22 @@ export default function Notebook({
         return next;
       });
       setLoaded(true);
+      void loadGraphEdges();
     } catch (error) {if (mounted.current) setLoadError((error as Error).message);}
     finally {loadingRef.current = false; if (mounted.current) setLoading(false);}
-  }, [changeStore]);
-  useEffect(() => {void load();}, [load]);
+  }, [changeStore, loadGraphEdges]);
+  useEffect(() => {
+    const timer = setTimeout(() => {void load();}, 0);
+    return () => clearTimeout(timer);
+  }, [load]);
   useEffect(() => {
     if (!visible) return;
-    void load();
+    const timer = setTimeout(() => {void load();}, 0);
     const refresh = () => {void load();};
     window.addEventListener('focus', refresh);
-    return () => window.removeEventListener('focus', refresh);
+    return () => {clearTimeout(timer); window.removeEventListener('focus', refresh);};
   }, [visible, load]);
   useEffect(() => {onNotesChange(Object.values(store).map(entry => entry.note));}, [store, onNotesChange]);
-  useEffect(() => {
-    setProject(view.project ?? ''); setThreadId(view.threadId ?? ''); setQuery('');
-    setActiveId(view.noteId ?? ''); setMobileEditing(!!view.noteId);
-  }, [view]);
 
   const save = useCallback(async (id: string) => {
     const entry = storeRef.current[id];
@@ -190,6 +283,9 @@ export default function Notebook({
       const {note} = await noteRequest<{note: StudyNote}>(`/${encodeURIComponent(id)}`, {
         title: pending.note.title, number: pending.note.number, body: pending.note.body,
         sources: pending.note.sources, revision: pending.revision, requestId: pending.requestId,
+        ...(pending.note.origin ? {origin: pending.note.origin} : {}),
+        ...(pending.note.summary !== undefined ? {summary: pending.note.summary} : {}),
+        ...(pending.note.tags !== undefined ? {tags: pending.note.tags} : {}),
       });
       if (!mounted.current) return;
       changeStore(previous => previous[id] ? {...previous, [id]: completeNoteSave(previous[id], pending, note)} : previous);
@@ -257,12 +353,12 @@ export default function Notebook({
         onInsertResult({id: item.id, noteId: note.id, mode, noteTitle: note.title, noteNumber: note.number, status: 'saved'});
       }).catch(error => {
         if (!mounted.current) return;
-        failed.current.add(item.id); setOperationError(error.message);
+        failed.current.add(item.id); setOperationError(error.message); setCanRetryOperation(true);
         onInsertResult({id: item.id, noteId: item.noteId, mode, status: 'error', error: error.message});
       }).finally(() => {processing.current = false; if (mounted.current) setQueueTick(value => value + 1);});
   }, [inserts, loaded, queueTick, acceptCreated, acceptAppended, onInsertResult]);
 
-  const notes = Object.values(store).map(entry => entry.note);
+  const notes = useMemo(() => Object.values(store).map(entry => entry.note), [store]);
   const filtered = matchingNotes(notes, {project, threadId, query});
   const entry = store[activeId] ?? (filtered[0] ? store[filtered[0].id] : undefined);
   const note = entry?.note;
@@ -275,6 +371,20 @@ export default function Notebook({
     return {...source, ...(doc ? {project: doc.course, documentName: doc.name} : {}),
       available: source.available && (!source.docId || !!doc) && (!source.threadId || !!thread)};
   });
+
+  // Live deterministic + persisted spiderweb graph for local backlinks & full/split canvas
+  const fullGraph = useMemo(
+    () => buildNoteGraph(notes, { topics: topicCards, persistedEdges }),
+    [notes, topicCards, persistedEdges],
+  );
+
+  const quickInsertNotes = useMemo(
+    () => notes
+      .filter(item => item.id !== note?.id)
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .map(item => ({ id: item.id, number: item.number, title: item.title })),
+    [notes, note?.id],
+  );
 
   function edit(change: Partial<StudyNote>) {
     if (!note) return;
@@ -291,11 +401,17 @@ export default function Notebook({
     manualCreate.current = attempt; setCreating(true); setOperationError('');
     try {
       const {note: created} = await noteRequest<{note: StudyNote}>('', attempt);
-      if (mounted.current) {acceptCreated(created); manualCreate.current = null;}
+      if (mounted.current) {
+        acceptCreated(created);
+        manualCreate.current = null;
+        setCanRetryOperation(failed.current.size > 0);
+        if (full && surfaceMode === 'graph') setSurfaceMode('split');
+      }
     } catch (error) {
       if (mounted.current) {
         if (error instanceof NoteApiError && error.status >= 400 && error.status < 500) manualCreate.current = null;
         setOperationError((error as Error).message);
+        setCanRetryOperation(!!manualCreate.current || failed.current.size > 0);
       }
     }
     finally {if (mounted.current) setCreating(false);}
@@ -349,18 +465,221 @@ export default function Notebook({
         if (!(error instanceof NoteApiError) || error.status !== 404) throw error;
       });
       changeStore(previous => {const next = {...previous}; delete next[removing.id]; return next;});
+      setPersistedEdges(prev => prev.filter(edge => edge.sourceNoteId !== removing.id && edge.targetNoteId !== removing.id));
       if (activeId === removing.id) setActiveId('');
       setMobileEditing(false); deleteDialog.current?.close(); setRemoving(null);
     } catch (error) {setOperationError((error as Error).message);}
     finally {setDeleting(false);}
   }
   function retryOperations() {
-    failed.current.clear(); setQueueTick(value => value + 1); setOperationError('');
+    failed.current.clear(); setQueueTick(value => value + 1); setOperationError(''); setCanRetryOperation(false);
     if (manualCreate.current) void create();
   }
+
+  // Persisted edge operations
+  const handleCreateEdge = useCallback(async (input: {
+    sourceNoteId: string;
+    targetNoteId: string;
+    relation: PersistedEdgeRelation;
+    label?: string;
+    rationale?: string;
+  }) => {
+    const { edge } = await noteRequest<{ edge: PersistedNoteEdge }>('/graph/edges', input);
+    if (!mounted.current) return;
+    setPersistedEdges(prev => {
+      const next = prev.filter(item => item.id !== edge.id);
+      next.push(edge);
+      return next;
+    });
+  }, []);
+
+  const handleDeleteEdge = useCallback(async (edgeId: string) => {
+    await noteRequest(`/graph/edges/${encodeURIComponent(edgeId)}`, undefined, 'DELETE');
+    if (!mounted.current) return;
+    setPersistedEdges(prev => prev.filter(item => item.id !== edgeId));
+  }, []);
+
+  const handleDiscoverLinks = useCallback(async (targetProject: string) => {
+    if (enriching) return;
+    setEnriching(true);
+    setEnrichError('');
+    try {
+      const scopedNotes = targetProject
+        ? notes.filter(n => n.sources.some(s => s.project === targetProject))
+        : notes;
+      if (scopedNotes.length < 2) return;
+      if (onRunNoteAiTask) {
+        const task = makeGraphEnrichTask(scopedNotes);
+        const raw = await onRunNoteAiTask(task);
+        const parsed = parseGraphEnrichOutput(raw, scopedNotes);
+        if (parsed.length > 0) {
+          const { edges } = await noteRequest<{ edges: PersistedNoteEdge[] }>('/graph/edges/batch', { edges: parsed });
+          if (mounted.current && Array.isArray(edges)) {
+            setPersistedEdges(prev => {
+              const map = new Map(prev.map(e => [e.id, e]));
+              for (const edge of edges) map.set(edge.id, edge);
+              return [...map.values()];
+            });
+          }
+        }
+      } else {
+        const aiParams = (await getNoteAiRequestParams?.()) ?? {};
+        const { edges } = await noteRequest<{ edges: PersistedNoteEdge[] }>('/graph/enrich', {
+          project: targetProject || undefined,
+          requestId: crypto.randomUUID(),
+          ...aiParams,
+        });
+        if (mounted.current && Array.isArray(edges)) {
+          setPersistedEdges(prev => {
+            const map = new Map(prev.map(e => [e.id, e]));
+            for (const edge of edges) map.set(edge.id, edge);
+            return [...map.values()];
+          });
+          window.dispatchEvent(new Event('pagewise:credits-changed'));
+        }
+      }
+    } catch (error) {
+      if (mounted.current) setEnrichError((error as Error).message || 'AI 关联发现失败，请稍后重试。');
+    } finally {
+      if (mounted.current) setEnriching(false);
+    }
+  }, [enriching, notes, onRunNoteAiTask, getNoteAiRequestParams]);
+
+  function openQuickConnect() {
+    if (!note) return;
+    const candidate = notes.find(n => n.id !== note.id)?.id ?? '';
+    setConnectTargetId(candidate);
+    setConnectRelation('manual');
+    setConnectRationale('');
+    setConnectError('');
+    connectDialog.current?.showModal();
+  }
+
+  async function submitQuickConnect(event: React.FormEvent) {
+    event.preventDefault();
+    if (!note || !connectTargetId || connectBusy) return;
+    setConnectBusy(true);
+    setConnectError('');
+    try {
+      await handleCreateEdge({
+        sourceNoteId: note.id,
+        targetNoteId: connectTargetId,
+        relation: connectRelation,
+        label: NOTE_GRAPH_RELATION_LABELS[connectRelation],
+        rationale: connectRationale.trim() || undefined,
+      });
+      connectDialog.current?.close();
+    } catch (error) {
+      setConnectError((error as Error).message || '建立关联失败。');
+    } finally {
+      setConnectBusy(false);
+    }
+  }
+
+  function openSynthDialog() {
+    const defaultProj = currentSource?.project || project || allProjects[0] || '';
+    const defaultThread = currentSource?.threadId || threadId || threads.find(th => !th.id.startsWith('draft-'))?.id || '';
+    setSynthProject(defaultProj);
+    setSynthThreadId(defaultThread);
+    setSynthStyle('structured');
+    setSynthError('');
+    synthDialog.current?.showModal();
+  }
+
+  function buildDialogSynthInput(): NoteSynthesisInput {
+    const chosenThread = threads.find(th => th.id === synthThreadId);
+    const chosenDoc = chosenThread ? docs.find(d => d.id === chosenThread.docId) : undefined;
+    const proj = chosenDoc?.course || synthProject || allProjects[0] || '学习笔记';
+    const reviewWeaknesses = topicCards
+      .filter(card => card.stage === 'review')
+      .slice(0, 8)
+      .map(card => ({ topic: card.topic, detail: card.evidence[0]?.detail ?? '' }));
+    const messages = chosenThread
+      ? chosenThread.messages.map(m => ({ role: m.role, content: m.content, page: m.page ?? chosenThread.page }))
+      : [];
+    const sources: NoteSourceInput[] = chosenDoc && chosenThread
+      ? [currentNoteSource(chosenDoc, chosenThread)]
+      : proj ? [{ project: proj }] : [];
+    return {
+      project: proj,
+      ...(chosenDoc ? { docId: chosenDoc.id, documentName: chosenDoc.name } : {}),
+      ...(chosenThread && !chosenThread.id.startsWith('draft-') ? { threadId: chosenThread.id } : {}),
+      style: synthStyle,
+      messages,
+      weaknesses: reviewWeaknesses,
+      sources,
+    };
+  }
+
+  async function saveSynthesizedDraft(draft: SynthesizedNoteDraft) {
+    const validSources = draft.sources.filter(src => src.project && allProjects.includes(src.project));
+    const { note: created } = await noteRequest<{ note: StudyNote }>('', {
+      id: crypto.randomUUID(),
+      title: draft.title,
+      body: draft.body,
+      origin: draft.origin,
+      summary: draft.summary,
+      tags: draft.tags,
+      sources: validSources,
+    });
+    if (!mounted.current) return;
+    acceptCreated(created);
+    if (full && surfaceMode === 'graph') setSurfaceMode('split');
+    synthDialog.current?.close();
+  }
+
+  async function runSynthesis(mode: 'deterministic' | 'ai') {
+    if (synthBusy || !loaded) return;
+    setSynthBusy(true);
+    setSynthError('');
+    try {
+      const synthInput = buildDialogSynthInput();
+      let draft: SynthesizedNoteDraft;
+      if (mode === 'deterministic') {
+        draft = synthesizeNoteDeterministic(synthInput);
+      } else if (onRunNoteAiTask) {
+        const raw = await onRunNoteAiTask(makeNoteSynthesisTask(synthInput));
+        draft = parseNoteSynthesisOutput(raw, synthInput);
+      } else {
+        const aiParams = (await getNoteAiRequestParams?.()) ?? {};
+        const res = await noteRequest<{ draft: SynthesizedNoteDraft }>('/synthesize', {
+          project: synthInput.project,
+          docId: synthInput.docId,
+          threadId: synthInput.threadId,
+          style: synthInput.style,
+          messages: synthInput.messages,
+          weaknesses: synthInput.weaknesses,
+          sources: synthInput.sources,
+          requestId: crypto.randomUUID(),
+          ...aiParams,
+        });
+        draft = res.draft;
+      }
+      await saveSynthesizedDraft(draft);
+    } catch (error) {
+      if (mounted.current) setSynthError((error as Error).message || '笔记提炼失败，请稍后重试。');
+    } finally {
+      if (mounted.current) setSynthBusy(false);
+    }
+  }
+
+  function addTag(raw: string) {
+    if (!note) return;
+    const clean = raw.trim().replace(/\s+/g, ' ').slice(0, 40);
+    if (!clean) return;
+    const existing = note.tags ?? [];
+    if (existing.some(tItem => tItem.toLocaleLowerCase() === clean.toLocaleLowerCase()) || existing.length >= 20) {
+      setTagDraft('');
+      return;
+    }
+    edit({ tags: [...existing, clean] });
+    setTagDraft('');
+  }
+
   const sourceDocs = docs.filter(doc => doc.course === sourceProject);
   const sourceThreads = threads.filter(thread => !thread.id.startsWith('draft-') &&
     sourceDocs.some(doc => doc.id === thread.docId) && (!sourceDoc || thread.docId === sourceDoc));
+  const allSavedThreads = threads.filter(thread => !thread.id.startsWith('draft-'));
 
   function noteList() {
     return <>
@@ -383,8 +702,9 @@ export default function Notebook({
             setActiveId(item.id); setMobileEditing(true);
           }}>
           <span className="nl-note-heading"><span className="nl-number">{noteNumber(item.number)}</span><strong>{item.title || t("未命名笔记")}</strong>
+            {item.origin === 'auto_refined' && <span className="nl-origin-pill">{t("精炼")}</span>}
             {store[item.id].status !== 'saved' && <span className="nl-unsaved" aria-label={t(saveLabels[store[item.id].status])}/>}</span>
-          <span className="nl-note-excerpt">{noteExcerpt(item.body) || t("还没有正文")}</span>
+          <span className="nl-note-excerpt">{item.summary || noteExcerpt(item.body) || t("还没有正文")}</span>
           <small>{[...new Set(item.sources.map(source => source.project))].join('、') || t("独立笔记")}
             {discussions > 0 && t(" · {0} 个对话", {0: discussions})}</small>
         </button>;
@@ -393,63 +713,190 @@ export default function Notebook({
         <span>{query || project || threadId ? t("调整筛选条件，或在这里新建。") : t("在对话中记录想法，或新建一条独立笔记。")}</span></div>}
     </>;
   }
-  const content = <section className={`notebook-library ${full ? 'nl-full' : 'nl-compact'} ${mobileEditing ? 'nl-editing' : ''}`}
-    hidden={!visible} aria-label={t("学习笔记本")}>
-    <header className="nl-header"><div><NotebookPen size={21}/><h1>{t("笔记本")}</h1></div><div className="nl-header-actions">
-      {full ? <button type="button" onClick={onClose}><BookOpen size={16}/>{t("返回")}</button> : <button type="button" onClick={() => onExpand(note?.id)}>{t("全部笔记本")}</button>}
-      <button type="button" className="nl-create" disabled={!loaded || creating} onClick={() => {void create();}}><Plus size={16}/>{creating ? t("创建中…") : t("新建笔记")}</button>
-    </div></header>
-    {loadError && <div className="nl-error" role="alert"><span>{t(loadError)}</span><button type="button" disabled={loading} onClick={() => {void load();}}>{t("重新读取")}</button></div>}
-    {operationError && <div className="nl-error" role="alert"><span>{t(operationError)}</span>
-      {manualCreate.current||failed.current.size>0?<button type="button" disabled={creating} onClick={retryOperations}>{t("重试")}</button>:<button type="button" onClick={()=>setOperationError('')}>{t("关闭")}</button>}</div>}
-    {!loaded && !loadError && <p className="nl-loading" role="status">{t("正在读取笔记本…")}</p>}
-    <div className="nl-body">
-      {full ? <aside className="nl-index" ref={indexHost}>{noteList()}</aside> : <details className="nl-switcher" open={!note}>
-        <summary><FileText size={15}/><span>{note ? note.title || t("未命名笔记") : t("选择笔记")}</span><small>{t("{0} 条", { 0: notes.length })}</small></summary>
-        <div className="nl-index">{noteList()}</div>
-      </details>}
-      {entry && note ? <article className="nl-document">
-        <div className="nl-document-header">
-          {full && <button ref={backToList} type="button" className="nl-back-list" onClick={() => {
-            focusAfterSwitch.current = 'list'; setMobileEditing(false);
-          }}><ChevronLeft size={17}/>{t("笔记列表")}</button>}
-          <NoteNumberField key={`${note.id}:${note.number}`} number={note.number} onSave={number => edit({number})}/>
-          <button type="button" className="nl-delete" aria-label={t("删除这条笔记")} disabled={entry.status === 'saving'}
-            onClick={() => {setRemoving(note); deleteDialog.current?.showModal();}}><Trash2 size={16}/></button>
+
+  function renderNoteDocument() {
+    if (!entry || !note) {
+      return full && loaded ? (
+        <div className="nl-document-empty">
+          <NotebookPen size={38}/>
+          <h2>{t("把思考留在笔记里")}</h2>
+          <p>{t("选择一条笔记继续写，或新建一条。")}<br/>{t("笔记可以关联来自不同项目的对话。")}</p>
+          <button type="button" disabled={creating} onClick={() => {void create();}}><Plus size={16}/>{t("新建笔记")}</button>
         </div>
-        <input className="nl-note-title" aria-label={t("笔记标题")} placeholder={t("未命名笔记")} maxLength={120} value={note.title} onChange={event => edit({title: event.target.value})}/>
-        <div className="nl-sources">
-          <button className="nl-source-toggle" type="button" aria-expanded={sourcesOpen} aria-controls={sourcesId} onClick={() => setSourcesOpen(!sourcesOpen)}>
-            <Link2 size={14}/>{t("关联来源")} · {displaySources.length}<ChevronLeft size={14} aria-hidden="true"/>
-          </button>
-          <div id={sourcesId} hidden={!sourcesOpen}>
-            {displaySources.length > 0 && <ul>{displaySources.map(source => {
-              const page = source.page !== undefined ? t('第 {page} 页', {page: source.page}) : undefined;
-              const name = source.documentName ?? (source.docId ? t('资料') : t('整个项目'));
-              const label = [source.project, name, source.discussionTitle, page].filter(Boolean).join(' · ');
-              return <li key={source.key}>
-                <button type="button" className="nl-source-link" disabled={!source.available || !source.docId} title={label}
-                  onClick={() => onOpenSource(source)}>{source.threadId ? <MessageSquare size={14}/> : <FileText size={14}/>}
-                  <span><strong>{source.project}</strong>{page && <b className="nl-source-page">{page}</b>}
-                    <span>{name}</span>{source.discussionTitle && <small>{source.discussionTitle}</small>}
-                    {!source.available && <small>{t("来源已删除，笔记仍保留")}</small>}
-                  </span>
-                </button>
-                <button type="button" className="nl-source-remove" aria-label={t("移除关联：{0}", {0: label})}
-                  onClick={() => edit({sources: note.sources.filter(item => item.key !== source.key)})}><X size={14}/></button>
-              </li>;
-            })}</ul>}
-            <div className="nl-sources-heading">
-              {currentSource?.threadId && !note.sources.some(source => source.key === noteSourceKey(currentSource)) && <button type="button" onClick={addCurrentSource}><MessageSquare size={14}/>{t("关联当前对话")}</button>}
-              <button type="button" onClick={openSources}><Plus size={14}/>{t("关联项目或对话")}</button>
-            </div>
+      ) : null;
+    }
+    return <article className="nl-document">
+      <div className="nl-document-header">
+        {full && surfaceMode === 'document' && <button ref={backToList} type="button" className="nl-back-list" onClick={() => {
+          focusAfterSwitch.current = 'list'; setMobileEditing(false);
+        }}><ChevronLeft size={17}/>{t("笔记列表")}</button>}
+        <NoteNumberField key={`${note.id}:${note.number}`} number={note.number} onSave={number => edit({number})}/>
+        {note.origin === 'auto_refined' && <span className="nl-origin-pill is-header"><Sparkles size={12} aria-hidden="true"/>{t("精炼笔记")}</span>}
+        <button type="button" className="nl-delete" aria-label={t("删除这条笔记")} disabled={entry.status === 'saving'}
+          onClick={() => {setRemoving(note); deleteDialog.current?.showModal();}}><Trash2 size={16}/></button>
+      </div>
+      <input className="nl-note-title" aria-label={t("笔记标题")} placeholder={t("未命名笔记")} maxLength={120} value={note.title} onChange={event => edit({title: event.target.value})}/>
+      <div className="nl-tags-row" aria-label={t("笔记标签")}>
+        <Tag size={13} aria-hidden="true" className="nl-tags-icon"/>
+        {(note.tags ?? []).map(tag => (
+          <span key={tag} className="nl-tag-chip">
+            {tag}
+            <button type="button" aria-label={t("移除标签：{0}", { 0: tag })}
+              onClick={() => edit({ tags: (note.tags ?? []).filter(item => item !== tag) })}><X size={11} aria-hidden="true"/></button>
+          </span>
+        ))}
+        <input
+          className="nl-tag-input"
+          type="text"
+          maxLength={40}
+          aria-label={t("添加笔记标签")}
+          placeholder={t("+ 标签")}
+          value={tagDraft}
+          onChange={e => setTagDraft(e.target.value)}
+          onKeyDown={e => {
+            if (e.nativeEvent.isComposing) return;
+            if (e.key === 'Enter' || e.key === ',') {
+              e.preventDefault();
+              addTag(tagDraft);
+            }
+          }}
+          onBlur={() => { if (tagDraft.trim()) addTag(tagDraft); }}
+        />
+      </div>
+      <div className="nl-sources">
+        <button className="nl-source-toggle" type="button" aria-expanded={sourcesOpen} aria-controls={sourcesId} onClick={() => setSourcesOpen(!sourcesOpen)}>
+          <Link2 size={14}/>{t("关联来源")} · {displaySources.length}<ChevronLeft size={14} aria-hidden="true"/>
+        </button>
+        <div id={sourcesId} hidden={!sourcesOpen}>
+          {displaySources.length > 0 && <ul>{displaySources.map(source => {
+            const page = source.page !== undefined ? t('第 {page} 页', {page: source.page}) : undefined;
+            const name = source.documentName ?? (source.docId ? t('资料') : t('整个项目'));
+            const label = [source.project, name, source.discussionTitle, page].filter(Boolean).join(' · ');
+            return <li key={source.key}>
+              <button type="button" className="nl-source-link" disabled={!source.available || !source.docId} title={label}
+                onClick={() => onOpenSource(source)}>{source.threadId ? <MessageSquare size={14}/> : <FileText size={14}/>}
+                <span><strong>{source.project}</strong>{page && <b className="nl-source-page">{page}</b>}
+                  <span>{name}</span>{source.discussionTitle && <small>{source.discussionTitle}</small>}
+                  {!source.available && <small>{t("来源已删除，笔记仍保留")}</small>}
+                </span>
+              </button>
+              <button type="button" className="nl-source-remove" aria-label={t("移除关联：{0}", {0: label})}
+                onClick={() => edit({sources: note.sources.filter(item => item.key !== source.key)})}><X size={14}/></button>
+            </li>;
+          })}</ul>}
+          <div className="nl-sources-heading">
+            {currentSource?.threadId && !note.sources.some(source => source.key === noteSourceKey(currentSource)) && <button type="button" onClick={addCurrentSource}><MessageSquare size={14}/>{t("关联当前对话")}</button>}
+            <button type="button" onClick={openSources}><Plus size={14}/>{t("关联项目或对话")}</button>
           </div>
         </div>
-        <NotebookEditor key={note.id} body={note.body} title={note.title} number={note.number}
-          status={entry.error ?? saveLabels[entry.status]} blocked={entry.status === 'conflict'}
-          onChange={body => edit({body})} onRetry={() => {void save(note.id);}} onReload={() => {void reloadSaved();}} reloading={reloading}/>
-        {entry.status === 'error' && <button type="button" className="nl-retry-save" onClick={() => {void save(note.id);}}>{t("重试保存")}</button>}
-      </article> : full && loaded && <div className="nl-document-empty"><NotebookPen size={38}/><h2>{t("把思考留在笔记里")}</h2><p>{t("选择一条笔记继续写，或新建一条。")}<br/>{t("笔记可以关联来自不同项目的对话。")}</p><button type="button" disabled={creating} onClick={() => {void create();}}><Plus size={16}/>{t("新建笔记")}</button></div>}
+      </div>
+      {surfaceMode !== 'split' && (
+        <NoteLocalGraphDrawer
+          noteId={note.id}
+          graph={fullGraph}
+          onSelectNote={id => { setActiveId(id); setMobileEditing(true); }}
+          onQuickConnect={openQuickConnect}
+          onOpenSpiderweb={() => {
+            if (full) setSurfaceMode('graph');
+            else {
+              setSurfaceMode('graph');
+              onExpand(note.id);
+            }
+          }}
+        />
+      )}
+      <NotebookEditor key={note.id} body={note.body} title={note.title} number={note.number}
+        status={entry.error ?? saveLabels[entry.status]} blocked={entry.status === 'conflict'}
+        quickInsertNotes={quickInsertNotes}
+        onOpenWikiLink={id => { setActiveId(id); setMobileEditing(true); }}
+        onChange={body => edit({body})} onRetry={() => {void save(note.id);}} onReload={() => {void reloadSaved();}} reloading={reloading}/>
+      {entry.status === 'error' && <button type="button" className="nl-retry-save" onClick={() => {void save(note.id);}}>{t("重试保存")}</button>}
+    </article>;
+  }
+
+  const content = <section className={`notebook-library ${full ? 'nl-full' : 'nl-compact'} ${mobileEditing ? 'nl-editing' : ''} ${full ? `nl-mode-${surfaceMode}` : ''}`}
+    hidden={!visible} aria-label={t("学习笔记本")}>
+    <header className="nl-header">
+      <div className="nl-header-brand"><NotebookPen size={21}/><h1>{t("笔记本")}</h1></div>
+      {full && (
+        <div className="nl-header-nav">
+          <div className="nl-view-switch" role="group" aria-label={t("笔记本视图模式")}>
+            <button type="button" aria-pressed={surfaceMode === 'document'} onClick={() => setSurfaceMode('document')}>
+              <FileText size={14} aria-hidden="true"/>{t("文档")}
+            </button>
+            <button type="button" aria-pressed={surfaceMode === 'graph'} onClick={() => setSurfaceMode('graph')}>
+              <Network size={14} aria-hidden="true"/>{t("知识蛛网")}
+            </button>
+            <button type="button" className="nl-split-btn" aria-pressed={surfaceMode === 'split'} onClick={() => setSurfaceMode('split')}>
+              <Columns2 size={14} aria-hidden="true"/>{t("分屏")}
+            </button>
+          </div>
+          <button type="button" className="nl-synth-trigger" disabled={!loaded} onClick={openSynthDialog}>
+            <Sparkles size={15} aria-hidden="true"/>{t("提炼笔记")}
+          </button>
+        </div>
+      )}
+      <div className="nl-header-actions">
+        {full ? <button type="button" onClick={onClose}><BookOpen size={16}/>{t("返回")}</button> : <button type="button" onClick={() => onExpand(note?.id)}>{t("全部笔记本")}</button>}
+        <button type="button" className="nl-create" disabled={!loaded || creating} onClick={() => {void create();}}><Plus size={16}/>{creating ? t("创建中…") : t("新建笔记")}</button>
+      </div>
+    </header>
+    {loadError && <div className="nl-error" role="alert"><span>{t(loadError)}</span><button type="button" disabled={loading} onClick={() => {void load();}}>{t("重新读取")}</button></div>}
+    {operationError && <div className="nl-error" role="alert"><span>{t(operationError)}</span>
+      {canRetryOperation?<button type="button" disabled={creating} onClick={retryOperations}>{t("重试")}</button>:<button type="button" onClick={()=>{setOperationError(''); setCanRetryOperation(false);}}>{t("关闭")}</button>}</div>}
+    {!loaded && !loadError && <p className="nl-loading" role="status">{t("正在读取笔记本…")}</p>}
+    <div className="nl-body">
+      {full && surfaceMode === 'graph' ? (
+        <NoteGraphView
+          notes={notes}
+          persistedEdges={persistedEdges}
+          topicCards={topicCards}
+          projects={allProjects}
+          initialProject={project}
+          selectedNoteId={note?.id ?? activeId}
+          enriching={enriching}
+          enrichError={enrichError}
+          onSelectNote={id => setActiveId(id)}
+          onOpenNote={id => { setActiveId(id); setMobileEditing(true); setSurfaceMode('document'); }}
+          onCreateEdge={handleCreateEdge}
+          onDeleteEdge={handleDeleteEdge}
+          onDiscoverLinks={handleDiscoverLinks}
+          onDismissError={() => setEnrichError('')}
+        />
+      ) : full && surfaceMode === 'split' ? (
+        <div className="nl-split-pane">
+          <div className="nl-split-graph">
+            <NoteGraphView
+              notes={notes}
+              persistedEdges={persistedEdges}
+              topicCards={topicCards}
+              projects={allProjects}
+              initialProject={project}
+              selectedNoteId={note?.id ?? activeId}
+              compactPreview
+              enriching={enriching}
+              enrichError={enrichError}
+              onSelectNote={id => { setActiveId(id); setMobileEditing(true); }}
+              onOpenNote={id => { setActiveId(id); setMobileEditing(true); }}
+              onCreateEdge={handleCreateEdge}
+              onDeleteEdge={handleDeleteEdge}
+              onDiscoverLinks={handleDiscoverLinks}
+              onDismissError={() => setEnrichError('')}
+            />
+          </div>
+          <div className="nl-split-editor">
+            {renderNoteDocument()}
+          </div>
+        </div>
+      ) : (
+        <>
+          {full ? <aside className="nl-index" ref={indexHost}>{noteList()}</aside> : <details className="nl-switcher" open={!note}>
+            <summary><FileText size={15}/><span>{note ? note.title || t("未命名笔记") : t("选择笔记")}</span><small>{t("{0} 条", { 0: notes.length })}</small></summary>
+            <div className="nl-index">{noteList()}</div>
+          </details>}
+          {renderNoteDocument()}
+        </>
+      )}
     </div>
     <dialog className="nl-dialog" ref={sourceDialog} aria-labelledby="note-source-title">
       <form onSubmit={addSource}><h2 id="note-source-title">{t("关联项目或对话")}</h2><p>{t("选择来源，同一条笔记可以关联多个项目。")}</p>
@@ -460,6 +907,69 @@ export default function Notebook({
         {!projects.length && <p>{t("先新建项目或导入资料，即可关联来源。")}</p>}
         {sourceError && <p className="nl-error" role="alert">{sourceError}</p>}
         <div className="nl-dialog-actions"><button type="button" onClick={() => sourceDialog.current?.close()}>{t("取消")}</button><button type="submit" disabled={!sourceProject}><Link2 size={15}/>{t("添加关联")}</button></div>
+      </form>
+    </dialog>
+    <dialog className="nl-dialog" ref={connectDialog} aria-labelledby="note-connect-title">
+      <form onSubmit={submitQuickConnect}>
+        <h2 id="note-connect-title">{t("关联其他笔记")}</h2>
+        <p>{t("为当前笔记建立明确的语义连接，它会立即呈现在知识蛛网中。")}</p>
+        <label>{t("目标笔记")}
+          <select required value={connectTargetId} onChange={e => setConnectTargetId(e.target.value)}>
+            <option value="" disabled>{t("选择要关联的笔记")}</option>
+            {notes.filter(item => item.id !== note?.id).map(item => (
+              <option key={item.id} value={item.id}>{`${noteNumber(item.number)} ${item.title || t('未命名笔记')}`}</option>
+            ))}
+          </select>
+        </label>
+        <label>{t("关联关系")}
+          <select value={connectRelation} onChange={e => setConnectRelation(e.target.value as PersistedEdgeRelation)}>
+            {NOTE_EDGE_RELATIONS.map(rel => (
+              <option key={rel} value={rel}>{t(NOTE_GRAPH_RELATION_LABELS[rel])}</option>
+            ))}
+          </select>
+        </label>
+        <label>{t("关联说明（可选）")}
+          <input className="nl-dialog-input" type="text" maxLength={200} placeholder={t("例如：先修定理 / 易混淆辨析")} value={connectRationale} onChange={e => setConnectRationale(e.target.value)}/>
+        </label>
+        {connectError && <p className="nl-error" role="alert">{t(connectError)}</p>}
+        <div className="nl-dialog-actions">
+          <button type="button" disabled={connectBusy} onClick={() => connectDialog.current?.close()}>{t("取消")}</button>
+          <button type="submit" disabled={connectBusy || !connectTargetId}><Link2 size={15}/>{connectBusy ? t("保存中…") : t("建立关联")}</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog className="nl-dialog" ref={synthDialog} aria-labelledby="note-synth-title">
+      <form onSubmit={e => { e.preventDefault(); void runSynthesis('ai'); }}>
+        <h2 id="note-synth-title">{t("提炼精炼笔记")}</h2>
+        <p>{t("将讨论、讲义高亮与薄弱点整合为结构化 Markdown 笔记，并自动保留原文页码锚点。")}</p>
+        <label>{t("来源项目")}
+          <select value={synthProject} onChange={e => setSynthProject(e.target.value)}>
+            <option value="">{t("自动识别项目")}</option>
+            {allProjects.map(name => <option key={name} value={name}>{name}</option>)}
+          </select>
+        </label>
+        <label>{t("来源讨论（可选）")}
+          <select value={synthThreadId} onChange={e => setSynthThreadId(e.target.value)}>
+            <option value="">{t("仅按项目薄弱点整理")}</option>
+            {allSavedThreads.map(th => <option key={th.id} value={th.id}>{threadLabel(th, locale)}</option>)}
+          </select>
+        </label>
+        <label>{t("笔记风格")}
+          <select value={synthStyle} onChange={e => setSynthStyle(e.target.value as NoteSynthesisStyle)}>
+            {NOTE_SYNTHESIS_STYLES.map(st => <option key={st} value={st}>{t(NOTE_SYNTHESIS_STYLE_LABELS[st])}</option>)}
+          </select>
+        </label>
+        {modelLabel && <p className="nl-synth-model">{t("当前模型：{0}", { 0: modelLabel })}</p>}
+        {synthError && <p className="nl-error" role="alert">{t(synthError)}</p>}
+        <div className="nl-dialog-actions">
+          <button type="button" disabled={synthBusy} onClick={() => synthDialog.current?.close()}>{t("取消")}</button>
+          <button type="button" disabled={synthBusy} onClick={() => { void runSynthesis('deterministic'); }}>
+            <Wand2 size={15} aria-hidden="true"/>{t("零成本结构化整理")}
+          </button>
+          <button type="submit" disabled={synthBusy}>
+            <Sparkles size={15} aria-hidden="true"/>{synthBusy ? t("正在提炼…") : t("AI 精炼笔记")}
+          </button>
+        </div>
       </form>
     </dialog>
     <dialog className="nl-dialog" ref={deleteDialog} aria-labelledby="note-delete-title" onCancel={event => {if (deleting) event.preventDefault();}}>

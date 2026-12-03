@@ -1,8 +1,20 @@
 'use client';
 
 import { useLocale } from './LocaleProvider';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { AlignLeft, ChevronLeft, ChevronRight, Scan, TextSelect, ZoomIn, ZoomOut } from 'lucide-react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { AlignLeft, ChevronLeft, ChevronRight, Eye, EyeOff, Highlighter, MessageSquare, Scan, StickyNote, TextSelect, X, ZoomIn, ZoomOut } from 'lucide-react';
+import {
+  HIGHLIGHT_COLORS,
+  HIGHLIGHT_COLOR_LABELS,
+  highlightBounds,
+  hitTestHighlights,
+  type HighlightColor,
+  type HighlightCreateInput,
+  type HighlightUpdateInput,
+  type NormalizedRect,
+  type StudyHighlight,
+} from '../lib/highlights-model';
+import { HighlightInspector, PageHighlightLayer } from './HighlightOverlay';
 import { normalizedRect, pixelRect, pageWithin, selectionMenuPosition, type Rect } from './reader-geometry';
 import { locateAnchor, pageProgressAt, scrollTopFor, scrollTopForProgress, type PageBox } from './reading-position';
 import { annotationsVisible, pageRenderState } from './reader-page-state';
@@ -12,11 +24,39 @@ import 'pdfjs-dist/web/pdf_viewer.css';
 import './reader.css';
 import {readProgress,recentReader,saveProgress,type ReadingProgress} from './reading-progress';
 
-export type ReaderSelection = { page: number; text?: string; image?: string; rect?: number[]; captureId?:string };
+export type ReaderSelection = { page: number; text?: string; image?: string; rect?: number[]; rects?: Rect[]; prefix?: string; suffix?: string; captureId?:string };
 export type ReaderAnnotation = {id:string;page:number;label:string;rect?:number[]};
 import type {ReaderLocation} from './study-context';
 export type {ReaderLocation} from './study-context';
-export type Props = { documentId:string; navigation:{resume:boolean;revision:number;temporary?:boolean}; lookup: React.RefObject<import('./study-context').PageReader|null>; url: string; localFile?: File; kind: 'pdf'|'pptx'; page: number; onSelect: (s:ReaderSelection,action?:'ask'|'add'|'save')=>void; onCrop: (s:ReaderSelection)=>boolean; onCropStart:()=>string; onCropState:(pending:boolean,captureId:string)=>void; onPage: (page:number)=>void; onDismiss:()=>void; onReady?:()=>void; focusRect?: number[]; focusPage?: number; annotations?:ReaderAnnotation[]; onOpenAnnotation?:(id:string,page:number)=>void };
+export type Props = {
+  documentId:string;
+  navigation:{resume:boolean;revision:number;temporary?:boolean};
+  lookup: React.RefObject<import('./study-context').PageReader|null>;
+  url: string;
+  localFile?: File;
+  kind: 'pdf'|'pptx';
+  page: number;
+  onSelect: (s:ReaderSelection,action?:'ask'|'add'|'save')=>void;
+  onCrop: (s:ReaderSelection)=>boolean;
+  onCropStart:()=>string;
+  onCropState:(pending:boolean,captureId:string)=>void;
+  onPage: (page:number)=>void;
+  onDismiss:()=>void;
+  onReady?:()=>void;
+  focusRect?: number[];
+  focusPage?: number;
+  annotations?:ReaderAnnotation[];
+  onOpenAnnotation?:(id:string,page:number)=>void;
+  highlights?: StudyHighlight[];
+  focusHighlightId?: string | null;
+  onCreateHighlight?: (input: HighlightCreateInput) => Promise<StudyHighlight | null> | void;
+  onUpdateHighlight?: (id: string, patch: HighlightUpdateInput) => Promise<StudyHighlight | null> | void;
+  onDeleteHighlight?: (id: string) => Promise<void> | void;
+  onAskHighlight?: (highlight: StudyHighlight) => void;
+  onSaveHighlightToNote?: (highlight: StudyHighlight) => void;
+  onOpenHighlightThread?: (threadId: string) => void;
+  onOpenHighlightNote?: (noteId: string) => void;
+};
 type PdfDocument = import('pdfjs-dist').PDFDocumentProxy;
 type Deck = { pres: Awaited<ReturnType<typeof import('@office-kit/pptx').loadPresentation>>; slides: ReturnType<typeof import('@office-kit/pptx').getSlides> };
 
@@ -71,7 +111,10 @@ function pageBoxes(reader: HTMLDivElement, pages: HTMLDivElement): PageBox[] {
   });
 }
 
-export default function Reader({documentId,navigation,lookup:lookupRef,url,localFile,kind,page,onPage,onSelect,onCrop,onCropStart,onCropState,onDismiss,onReady,focusRect,focusPage,annotations=[],onOpenAnnotation}: Props) {
+export default function Reader({
+  documentId,navigation,lookup:lookupRef,url,localFile,kind,page,onPage,onSelect,onCrop,onCropStart,onCropState,onDismiss,onReady,focusRect,focusPage,annotations=[],onOpenAnnotation,
+  highlights=[],focusHighlightId=null,onCreateHighlight,onUpdateHighlight,onDeleteHighlight,onAskHighlight,onSaveHighlightToNote,onOpenHighlightThread,onOpenHighlightNote,
+}: Props) {
   const { t } = useLocale();
   const [pdf, setPdf] = useState<PdfDocument|null>(null);
   const [deck, setDeck] = useState<Deck|null>(null);
@@ -80,7 +123,18 @@ export default function Reader({documentId,navigation,lookup:lookupRef,url,local
   const [layout,setLayout]=useState<'continuous'|'single'>(kind==='pptx'?'single':'continuous');
   const [pageRatio,setPageRatio]=useState(kind==='pdf'?1/Math.SQRT2:16/9);
   const [thumbnailsOpen,setThumbnailsOpen]=useState(false);
+  const [showHighlights,setShowHighlights]=useState(true);
+  const [activeHighlightState,setActiveHighlightState]=useState<{docId:string;id:string}|null>(null);
+  const [optimisticHighlight,setOptimisticHighlight]=useState<StudyHighlight|null>(null);
+  const [lastHighlightColor,setLastHighlightColor]=useState<HighlightColor>('amber');
+  const [highlightScope,setHighlightScope]=useState<'page'|'doc'>('page');
+  const [highlightColorFilter,setHighlightColorFilter]=useState<HighlightColor|'all'>('all');
+  const [hoveredHighlightColor,setHoveredHighlightColor]=useState<HighlightColor|null>(null);
+  const [focusPulseState,setFocusPulseState]=useState<{docId:string;id:string}|null>(null);
+  const highlightPatchQueues=useRef(new Map<string, Promise<unknown>>());
+  const highlightPatchSeqs=useRef(new Map<string, number>());
   const thumbnailsMenu=useRef<HTMLDetailsElement>(null);
+  const highlightsMenu=useRef<HTMLDetailsElement>(null);
   const toolsMenu=useRef<HTMLDetailsElement>(null);
   useEffect(()=>{
     const media=window.matchMedia('(min-width: 768px)');
@@ -201,9 +255,11 @@ export default function Reader({documentId,navigation,lookup:lookupRef,url,local
   function goToPage(next:number){
     stopRestoring();
     const reader=scroll.current,pages=stack.current;
-    if(layout==='continuous'&&reader&&pages&&count&&pages.children.length===count){
+    if(layout==='continuous'&&!textMode&&reader&&pages&&count&&pages.children.length===count){
       startRestoring({anchorPage:next,fraction:0},reader,pages);
-      saveLocation(reader,pages,next);
+    }
+    if(!navigation.temporary){
+      saveProgress(documentId,{page:next,anchorPage:next,fraction:0});
     }
     if(textReading)scroll.current?.scrollTo({top:0});
     reported.current=next;
@@ -248,7 +304,14 @@ export default function Reader({documentId,navigation,lookup:lookupRef,url,local
     if(!reader||!count)return;
     const explicit=navigationSeen.current!==navigation.revision;
     if(textMode){
-      if(explicit){navigationSeen.current=navigation.revision;reader.scrollTop=0;}
+      if(explicit||reported.current!==current){
+        navigationSeen.current=navigation.revision;
+        reported.current=current;
+        reader.scrollTop=0;
+        if(!navigation.temporary&&!(explicit&&navigation.resume)){
+          saveProgress(documentId,{page:current,anchorPage:current,fraction:0});
+        }
+      }
       return;
     }
     if(!pages)return;
@@ -257,14 +320,20 @@ export default function Reader({documentId,navigation,lookup:lookupRef,url,local
     navigationSeen.current=navigation.revision;
     layoutSeen.current=layout;
     stopRestoring();
-    if(layout==='single'){reported.current=current;return;}
+    if(layout==='single'){
+      reported.current=current;
+      if(!navigation.temporary&&!(explicit&&navigation.resume)){
+        saveProgress(documentId,{page:current,anchorPage:current,fraction:0});
+      }
+      return;
+    }
     const position=explicit&&navigation.resume?readProgress(documentId):null;
     const target=position?pageWithin(position.anchorPage,count):current;
     reported.current=position?pageWithin(position.page,count):current;
     startRestoring({anchorPage:target,fraction:position?.fraction??0},reader,pages);
     if(position){if(reported.current!==current)onPage(reported.current);}
-    else saveLocation(reader,pages,current);
-  },[count,current,documentId,navigation.revision,navigation.resume,layout,textMode,onPage,saveLocation,startRestoring]);
+    else if(!navigation.temporary){saveProgress(documentId,{page:current,anchorPage:current,fraction:0});}
+  },[count,current,documentId,navigation.revision,navigation.resume,navigation.temporary,layout,textMode,onPage,startRestoring]);
 
   useEffect(()=>{
     function flush(){if(scrollFrame.current){cancelAnimationFrame(scrollFrame.current);scrollFrame.current=0;readScroll();}}
@@ -315,6 +384,71 @@ export default function Reader({documentId,navigation,lookup:lookupRef,url,local
     };
   }, [textMode, mode]);
 
+  const activeHighlightId = activeHighlightState?.docId === documentId ? activeHighlightState.id : null;
+  const focusPulseId = focusPulseState?.docId === documentId ? focusPulseState.id : null;
+  const setActiveHighlightId = useCallback((id: string | null) => {
+    setActiveHighlightState(id ? { docId: documentId, id } : null);
+  }, [documentId]);
+
+  const mergedHighlights = useMemo(() => {
+    if (!optimisticHighlight || optimisticHighlight.docId !== documentId) return highlights;
+    return highlights.some(h => h.id === optimisticHighlight.id)
+      ? highlights
+      : [...highlights, optimisticHighlight];
+  }, [highlights, optimisticHighlight, documentId]);
+
+  const currentPageHighlights = useMemo(
+    () => mergedHighlights.filter(h => h.page === current),
+    [mergedHighlights, current],
+  );
+
+  const activeHighlight = useMemo(
+    () => (activeHighlightId ? mergedHighlights.find(h => h.id === activeHighlightId) ?? null : null),
+    [activeHighlightId, mergedHighlights],
+  );
+
+  const filteredHighlights = useMemo(() => {
+    const base = highlightScope === 'page' ? currentPageHighlights : mergedHighlights;
+    return highlightColorFilter === 'all' ? base : base.filter(h => h.color === highlightColorFilter);
+  }, [highlightScope, currentPageHighlights, mergedHighlights, highlightColorFilter]);
+
+  const pageHighlightColors = useMemo(() => {
+    const source = currentPageHighlights.length > 0 ? currentPageHighlights : mergedHighlights;
+    return HIGHLIGHT_COLORS.filter(c => source.some(h => h.color === c));
+  }, [currentPageHighlights, mergedHighlights]);
+
+  const navStateRef = useRef({ current, count, goToPage });
+  useEffect(() => {
+    navStateRef.current = { current, count, goToPage };
+  });
+
+  // Respond to external focusHighlightId deep links (?highlight=<id>).
+  useEffect(() => {
+    if (!focusHighlightId) return;
+    const target = mergedHighlights.find(h => h.id === focusHighlightId);
+    if (!target) return;
+    const frame = window.requestAnimationFrame(() => {
+      setShowHighlights(true);
+      setFocusPulseState({ docId: documentId, id: target.id });
+      const nav = navStateRef.current;
+      if (target.page !== nav.current && nav.count > 0) {
+        nav.goToPage(target.page);
+      }
+    });
+    const scrollTimer = window.setTimeout(() => {
+      const el = scroll.current?.querySelector<HTMLElement>(`[data-highlight-id="${CSS.escape(target.id)}"]`);
+      el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }, 120);
+    const clearPulse = window.setTimeout(() => {
+      setFocusPulseState(prev => (prev?.id === target.id ? null : prev));
+    }, 2600);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.clearTimeout(scrollTimer);
+      window.clearTimeout(clearPulse);
+    };
+  }, [focusHighlightId, mergedHighlights, documentId]);
+
   function finishSelection(action?: 'ask' | 'add' | 'save') {
     setSelectionAction(null);
     const selected = window.getSelection();
@@ -323,9 +457,193 @@ export default function Reader({documentId,navigation,lookup:lookupRef,url,local
     else scroll.current?.focus({preventScroll:true});
   }
 
+  async function createTextHighlight(color: HighlightColor) {
+    if (!selectionAction || !onCreateHighlight) return;
+    const { page: selPage, text: quote, rects, rect, prefix, suffix } = selectionAction.source;
+    const finalRects: NormalizedRect[] = rects?.length ? rects : (rect?.length === 4 ? [rect as NormalizedRect] : []);
+    if (!finalRects.length) return;
+    const id = crypto.randomUUID();
+    const now = Date.now();
+    const input: HighlightCreateInput = {
+      id,
+      docId: documentId,
+      page: selPage,
+      kind: 'text',
+      color,
+      quote,
+      ...(prefix ? { prefix } : {}),
+      ...(suffix ? { suffix } : {}),
+      rects: finalRects,
+    };
+    const optimistic: StudyHighlight = {
+      id,
+      docId: documentId,
+      page: selPage,
+      kind: 'text',
+      color,
+      quote,
+      ...(prefix ? { prefix } : {}),
+      ...(suffix ? { suffix } : {}),
+      rects: finalRects,
+      createdAt: now,
+      updatedAt: now,
+    };
+    setLastHighlightColor(color);
+    setShowHighlights(true);
+    setSelectionAction(null);
+    const selected = window.getSelection();
+    if (selected && scroll.current?.contains(selected.anchorNode)) selected.removeAllRanges();
+    setOptimisticHighlight(optimistic);
+    setActiveHighlightId(id);
+    try {
+      const saved = await onCreateHighlight(input);
+      if (saved) {
+        setOptimisticHighlight(saved);
+        setActiveHighlightId(saved.id);
+      } else if (saved === null) {
+        setOptimisticHighlight(null);
+        setActiveHighlightState(prev => (prev?.id === id ? null : prev));
+      }
+    } catch {
+      setOptimisticHighlight(null);
+      setActiveHighlightState(prev => (prev?.id === id ? null : prev));
+    }
+  }
+
+  async function createAreaHighlight(targetPage: number, rect: number[]) {
+    if (!onCreateHighlight || rect.length !== 4) return;
+    const id = crypto.randomUUID();
+    const now = Date.now();
+    const normRect = rect as NormalizedRect;
+    const input: HighlightCreateInput = {
+      id,
+      docId: documentId,
+      page: targetPage,
+      kind: 'area',
+      color: lastHighlightColor,
+      rects: [normRect],
+    };
+    const optimistic: StudyHighlight = {
+      id,
+      docId: documentId,
+      page: targetPage,
+      kind: 'area',
+      color: lastHighlightColor,
+      rects: [normRect],
+      createdAt: now,
+      updatedAt: now,
+    };
+    setShowHighlights(true);
+    setCropFeedback(null);
+    setOptimisticHighlight(optimistic);
+    setActiveHighlightId(id);
+    try {
+      const saved = await onCreateHighlight(input);
+      if (saved) {
+        setOptimisticHighlight(saved);
+        setActiveHighlightId(saved.id);
+      } else if (saved === null) {
+        setOptimisticHighlight(null);
+        setActiveHighlightState(prev => (prev?.id === id ? null : prev));
+      }
+    } catch {
+      setOptimisticHighlight(null);
+      setActiveHighlightState(prev => (prev?.id === id ? null : prev));
+    }
+  }
+
+  function jumpToHighlight(target: StudyHighlight) {
+    setShowHighlights(true);
+    setFocusPulseState({ docId: documentId, id: target.id });
+    setActiveHighlightId(target.id);
+    if (highlightsMenu.current) highlightsMenu.current.open = false;
+    if (target.page !== current && count > 0) goToPage(target.page);
+    window.setTimeout(() => {
+      const el = scroll.current?.querySelector<HTMLElement>(`[data-highlight-id="${CSS.escape(target.id)}"]`);
+      el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }, 80);
+    window.setTimeout(() => setFocusPulseState(prev => (prev?.id === target.id ? null : prev)), 2400);
+  }
+
+  const handleUpdateHighlight = useCallback((id: string, patch: HighlightUpdateInput) => {
+    const seq = (highlightPatchSeqs.current.get(id) ?? 0) + 1;
+    highlightPatchSeqs.current.set(id, seq);
+    setOptimisticHighlight(prev => (prev && prev.id === id ? {
+      ...prev,
+      ...(patch.color ? { color: patch.color } : {}),
+      ...(patch.annotation !== undefined ? { annotation: patch.annotation ?? undefined } : {}),
+      ...(patch.threadId !== undefined ? { threadId: patch.threadId ?? undefined } : {}),
+      ...(patch.noteId !== undefined ? { noteId: patch.noteId ?? undefined } : {}),
+      ...(patch.rects ? { rects: patch.rects } : {}),
+      updatedAt: Date.now(),
+    } : prev));
+    if (!onUpdateHighlight) return Promise.resolve(null);
+    const prevChain = highlightPatchQueues.current.get(id) ?? Promise.resolve();
+    const nextTask = prevChain.catch(() => {}).then(async () => {
+      const updated = await onUpdateHighlight(id, patch);
+      if (updated && highlightPatchSeqs.current.get(id) === seq) {
+        setOptimisticHighlight(prev => (prev && prev.id === id ? updated : prev));
+      }
+      return updated ?? null;
+    });
+    highlightPatchQueues.current.set(id, nextTask);
+    return nextTask;
+  }, [onUpdateHighlight]);
+
+  const handleDeleteHighlight = useCallback(async (id: string) => {
+    setOptimisticHighlight(prev => (prev && prev.id === id ? null : prev));
+    setActiveHighlightState(prev => (prev?.id === id ? null : prev));
+    if (onDeleteHighlight) await onDeleteHighlight(id);
+  }, [onDeleteHighlight]);
+
+  const handleAskHighlight = useCallback((highlight: StudyHighlight) => {
+    if (onAskHighlight) {
+      onAskHighlight(highlight);
+      return;
+    }
+    const bounds = highlightBounds(highlight.rects);
+    if (highlight.quote) {
+      onSelect({ page: highlight.page, text: highlight.quote, ...(bounds ? { rect: bounds } : {}) }, 'ask');
+    }
+  }, [onAskHighlight, onSelect]);
+
+  const handleSaveHighlightToNote = useCallback((highlight: StudyHighlight) => {
+    if (onSaveHighlightToNote) {
+      onSaveHighlightToNote(highlight);
+      return;
+    }
+    const bounds = highlightBounds(highlight.rects);
+    if (highlight.quote) {
+      onSelect({ page: highlight.page, text: highlight.quote, ...(bounds ? { rect: bounds } : {}) }, 'save');
+    }
+  }, [onSaveHighlightToNote, onSelect]);
+
+  // Keyboard shortcuts 1..5 trigger highlight colors while text selection popover is active.
+  useEffect(() => {
+    if (!selectionAction || !onCreateHighlight) return;
+    if (!(selectionAction.source.rects?.length || selectionAction.source.rect?.length === 4)) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target;
+      if (target instanceof HTMLElement && (target.isContentEditable || target.closest('input,textarea,select'))) return;
+      const index = Number(event.key) - 1;
+      if (Number.isInteger(index) && index >= 0 && index < HIGHLIGHT_COLORS.length) {
+        event.preventDefault();
+        void createTextHighlight(HIGHLIGHT_COLORS[index]);
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  });
+
   useEffect(()=>{
     function dismiss(e:KeyboardEvent) {
       if(e.key!=='Escape'||e.defaultPrevented||e.isComposing||document.querySelector('dialog[open], [aria-modal="true"]')) return;
+      if (activeHighlightId) {
+        e.preventDefault();
+        setActiveHighlightId(null);
+        return;
+      }
       if (selectionAction) {
         e.preventDefault();
         finishSelection();
@@ -600,6 +918,42 @@ export default function Reader({documentId,navigation,lookup:lookupRef,url,local
         <summary aria-label={t("更多阅读工具")}>{t("工具")}</summary>
         <div className="reader-tools-body">
           <details ref={thumbnailsMenu} className="reader-thumbnails" onToggle={event=>setThumbnailsOpen(event.currentTarget.open)}><summary aria-label={t("打开页面缩略图")}>{t("缩略图")}</summary><div role="listbox" aria-label={t("选择页面")}>{thumbnailsOpen&&thumbnailPages.map(number=><button type="button" role="option" aria-selected={current===number} key={number} value={number} onClick={chooseThumbnail}><span>{t("第 {0} 页", { 0: number })}</span><div className="reader-thumbnail"><ContinuousPage current={number} pdf={pdf} deck={deck} kind={kind} zoom={1} defaultRatio={pageRatio} mode="text" onCrop={()=>false} onCropStart={()=>''} onCropState={()=>{}} feedback={null} priority focusRect={undefined}/></div></button>)}</div></details>
+          {mergedHighlights.length>0&&<details ref={highlightsMenu} className="reader-highlights-menu">
+            <summary aria-label={t("页面高亮列表")}>
+              <Highlighter size={15} aria-hidden="true"/>
+              <span>{currentPageHighlights.length>0?t("本页高亮 · {0}", { 0: currentPageHighlights.length }):t("文档高亮 · {0}", { 0: mergedHighlights.length })}</span>
+              {pageHighlightColors.length>0&&<span className="reader-hl-summary-dots" aria-hidden="true">{pageHighlightColors.map(color=><span key={color} className="hl-list-dot" data-color={color}/>)}</span>}
+            </summary>
+            <div className="reader-highlights-popover">
+              <div className="reader-hl-popover-bar">
+                <div className="reader-hl-scope" role="group" aria-label={t("高亮范围")}>
+                  <button type="button" aria-pressed={highlightScope==='page'} onClick={()=>setHighlightScope('page')}>{t("本页 ({0})", { 0: currentPageHighlights.length })}</button>
+                  <button type="button" aria-pressed={highlightScope==='doc'} onClick={()=>setHighlightScope('doc')}>{t("全篇 ({0})", { 0: mergedHighlights.length })}</button>
+                </div>
+                <button type="button" className="reader-hl-visibility" aria-pressed={showHighlights} onClick={()=>setShowHighlights(v=>!v)}>
+                  {showHighlights?<Eye size={14}/>:<EyeOff size={14}/>}
+                  <span>{showHighlights?t("隐藏高亮"):t("显示高亮")}</span>
+                </button>
+              </div>
+              <div className="reader-hl-filter-row" role="group" aria-label={t("按颜色筛选高亮")}>
+                <button type="button" className="reader-hl-filter-all" aria-pressed={highlightColorFilter==='all'} onClick={()=>setHighlightColorFilter('all')}>{t("全部")}</button>
+                {HIGHLIGHT_COLORS.map(color=><button key={color} type="button" className="hl-dot" data-color={color} aria-pressed={highlightColorFilter===color} title={t(HIGHLIGHT_COLOR_LABELS[color])} aria-label={t("筛选{0}", { 0: t(HIGHLIGHT_COLOR_LABELS[color]) })} onClick={()=>setHighlightColorFilter(prev=>prev===color?'all':color)}/>)}
+                {highlightColorFilter!=='all'&&<span className="reader-hl-filter-tag" data-color={highlightColorFilter}>{t(HIGHLIGHT_COLOR_LABELS[highlightColorFilter])}</span>}
+              </div>
+              <div className="reader-hl-list">
+                {filteredHighlights.length===0
+                  ? <p className="reader-hl-empty">{t("当前筛选下暂无高亮")}</p>
+                  : filteredHighlights.map(item=><button type="button" key={item.id} className="reader-hl-list-item" onClick={()=>jumpToHighlight(item)}>
+                    <span className="hl-list-dot" data-color={item.color} aria-hidden="true"/>
+                    <span className="reader-hl-list-body">
+                      <span className="reader-hl-list-quote">{item.quote?.trim()||item.annotation?.trim()||t("区域高亮")}</span>
+                      {item.annotation?.trim()&&<span className="reader-hl-list-note"><StickyNote size={11} aria-hidden="true"/><span>{item.annotation.trim()}</span></span>}
+                    </span>
+                    <span className="reader-hl-list-page">P{item.page}</span>
+                  </button>)}
+              </div>
+            </div>
+          </details>}
           {annotations.some(item=>item.page===current)&&<details className="reader-annotation-list"><summary>{t("本页批注 · {0}", { 0: annotations.filter(item=>item.page===current).length })}</summary><div>{annotations.filter(item=>item.page===current).map(item=><button type="button" key={item.id} onClick={()=>onOpenAnnotation?.(item.id,item.page)}>{item.label}</button>)}</div></details>}
           <div className="reader-mode"><button aria-pressed={mode==='text'} onClick={()=>setMode('text')}><TextSelect size={16}/>{t("选文字")}</button>
           <button aria-pressed={mode==='crop'} onClick={()=>setMode('crop')}><Scan size={16}/>{t("框选图片")}</button>
@@ -608,8 +962,10 @@ export default function Reader({documentId,navigation,lookup:lookupRef,url,local
           <summary>{t("显示")}</summary><div>
           <button aria-pressed={layout==='continuous'} onClick={()=>setLayout('continuous')}>{t("连续")}</button>
           <button aria-pressed={layout==='single'} onClick={()=>setLayout('single')}>{t("单页")}</button>
+          <span className="reader-display-sep" aria-hidden="true"/>
           <button type="button" aria-label={t("适应宽度")} onClick={()=>changeZoom(1)}>{t("适应")}</button>
           <button aria-label={t("缩小")} disabled={zoom<=0.75} onClick={()=>changeZoom(Math.max(.75,zoom-.25))}><ZoomOut size={17}/></button>
+          <span className="reader-zoom-value" aria-live="polite">{Math.round(zoom*100)}%</span>
           <button aria-label={t("放大")} disabled={zoom>=3} onClick={()=>changeZoom(Math.min(3,zoom+.25))}><ZoomIn size={17}/></button></div>
           </details>
         </div>
@@ -632,21 +988,58 @@ export default function Reader({documentId,navigation,lookup:lookupRef,url,local
           const added=onCrop(selection);
           setCropFeedback({message:added?`已加入问题草稿 · 第 ${selection.page} 页`:'引用已满，请在提问框删除后再添加',rect:selection.rect??[],page:selection.page});
           if(feedbackTimer.current!==null)window.clearTimeout(feedbackTimer.current);
-          feedbackTimer.current=window.setTimeout(()=>setCropFeedback(null),2400);
+          feedbackTimer.current=window.setTimeout(()=>setCropFeedback(null),onCreateHighlight?4800:2400);
           return added;
         }} onCropStart={onCropStart} onCropState={onCropState} feedback={cropFeedback?.page===pageNumber?cropFeedback:null}
+        onHighlightArea={onCreateHighlight?createAreaHighlight:undefined}
         priority={Math.abs(pageNumber-current)<=1}
         onPageRendered={pageNumber===current?recordFirstPage:undefined}
         focusRect={(focusPage??current)===pageNumber?focusRect:undefined}
-        annotations={annotations.filter(item=>item.page===pageNumber)} onOpenAnnotation={onOpenAnnotation}/></div>)}</div>}
+        annotations={annotations.filter(item=>item.page===pageNumber)} onOpenAnnotation={onOpenAnnotation}
+        highlights={showHighlights?mergedHighlights.filter(h=>h.page===pageNumber):[]}
+        activeHighlightId={activeHighlightId}
+        focusHighlightId={focusPulseId}
+        onInspectHighlight={h=>setActiveHighlightId(h.id)}/></div>)}</div>}
     </div>
     {selectionAction&&<div ref={selectionTools} className="reader-selection-actions" role="group" aria-label={t("选区操作")}>
-      <span title={selectionAction.source.text}>{t("{0} · 第 {1} 页",{0:selectionAction.source.text,1:selectionAction.source.page})}</span>
-      <button type="button" onClick={()=>finishSelection('ask')}>{t("提问")}</button>
-      <button type="button" onClick={()=>finishSelection('add')}>{t("加入当前问题")}</button>
-      <button type="button" onClick={()=>finishSelection('save')}>{t("存为摘录")}</button>
-      <button type="button" aria-label={t("取消选区操作")} onClick={()=>finishSelection()}>{t("取消")}</button>
+      {onCreateHighlight&&(selectionAction.source.rects?.length||selectionAction.source.rect?.length===4)&&<div className="reader-selection-tier-colors" onMouseLeave={()=>setHoveredHighlightColor(null)}>
+        <div className="hl-color-swatches" role="group" aria-label={t("高亮颜色")}>
+          {HIGHLIGHT_COLORS.map((color,idx)=><button
+            key={color}
+            type="button"
+            className="hl-dot"
+            data-color={color}
+            aria-label={t("高亮为{0}", { 0: t(HIGHLIGHT_COLOR_LABELS[color]) })}
+            title={`${t(HIGHLIGHT_COLOR_LABELS[color])} (${idx+1})`}
+            onMouseEnter={()=>setHoveredHighlightColor(color)}
+            onFocus={()=>setHoveredHighlightColor(color)}
+            onBlur={()=>setHoveredHighlightColor(prev=>prev===color?null:prev)}
+            onClick={()=>{setHoveredHighlightColor(null);void createTextHighlight(color);}}
+          />)}
+        </div>
+        {hoveredHighlightColor
+          ? <span className="reader-selection-color-hint" data-color={hoveredHighlightColor}>{t(HIGHLIGHT_COLOR_LABELS[hoveredHighlightColor])} · {HIGHLIGHT_COLORS.indexOf(hoveredHighlightColor)+1}</span>
+          : <span className="reader-selection-page-pill" title={selectionAction.source.text}>{t("第 {0} 页", { 0: selectionAction.source.page })}<kbd className="reader-selection-kbd" aria-hidden="true">1–5</kbd></span>}
+      </div>}
+      <div className="reader-selection-tier-actions">
+        <button type="button" className="reader-selection-primary" onClick={()=>{setHoveredHighlightColor(null);finishSelection('ask');}}>{t("提问")}</button>
+        <button type="button" onClick={()=>{setHoveredHighlightColor(null);finishSelection('add');}}>{t("加入上下文")}</button>
+        <button type="button" onClick={()=>{setHoveredHighlightColor(null);finishSelection('save');}}>{t("存入笔记")}</button>
+        <button type="button" className="reader-selection-close" aria-label={t("取消选区操作")} title={t("取消")} onClick={()=>{setHoveredHighlightColor(null);finishSelection();}}><X size={14}/></button>
+      </div>
     </div>}
+    {activeHighlight&&!selectionAction&&<HighlightInspector
+      key={activeHighlight.id}
+      highlight={activeHighlight}
+      scrollRef={scroll}
+      onClose={()=>setActiveHighlightId(null)}
+      onUpdate={onUpdateHighlight?handleUpdateHighlight:undefined}
+      onDelete={onDeleteHighlight?handleDeleteHighlight:undefined}
+      onAsk={handleAskHighlight}
+      onSaveToNote={handleSaveHighlightToNote}
+      onOpenThread={onOpenHighlightThread}
+      onOpenNote={onOpenHighlightNote}
+    />}
     {count>0&&<div className="reader-pagination">
       <span aria-hidden="true">1</span>
       <input
@@ -662,17 +1055,27 @@ export default function Reader({documentId,navigation,lookup:lookupRef,url,local
       />
       <span aria-hidden="true">{count}</span>
     </div>}
-    <p className="reader-hint">{textMode?t("文字阅读来自 PDF 文本层，查看原文图像可回到版式与图表。"):mode==='crop'?t("拖动框选图表，按 Esc 取消选区。"):t("划选文字开始讨论，按 Esc 取消选区。")}{kind==='pptx'?t(" PPTX 为静态预览，复杂版式建议使用 PDF。"):''}</p>
+    <p className="reader-hint">{textMode
+      ? t("文字阅读来自 PDF 文本层，查看原文图像可回到版式与图表。")
+      : mode==='crop'
+        ? <><span className="reader-hint-pointer">{t("拖动框选图表，按 Esc 取消选区。")}</span><span className="reader-hint-touch">{t("拖动框选图表。")}</span></>
+        : <><span className="reader-hint-pointer">{t("划选文字开始讨论，按 Esc 取消选区。")}</span><span className="reader-hint-touch">{t("长按划选文字开始讨论或高亮。")}</span></>
+    }{kind==='pptx'?t(" PPTX 为静态预览，复杂版式建议使用 PDF。"):''}</p>
   </section>;
 }
 
 type ContinuousPageProps=Pick<Props,'kind'|'focusRect'|'annotations'|'onOpenAnnotation'> & {
   onCrop:(selection:ReaderSelection)=>boolean;onCropStart:()=>string;onCropState:(pending:boolean,captureId:string)=>void;feedback:{message:string;rect:number[];page:number}|null;
+  onHighlightArea?:(page:number,rect:number[])=>void;
   current:number;zoom:number;mode:'text'|'crop';pdf:PdfDocument|null;deck:Deck|null;priority:boolean;defaultRatio:number;
   onPageRendered?:(startedAt:number)=>void;
+  highlights?:StudyHighlight[];
+  activeHighlightId?:string|null;
+  focusHighlightId?:string|null;
+  onInspectHighlight?:(highlight:StudyHighlight)=>void;
 };
 
-function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,defaultRatio,onCrop,onCropStart,onCropState,feedback,focusRect,annotations=[],onOpenAnnotation,onPageRendered}:ContinuousPageProps){
+function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,defaultRatio,onCrop,onCropStart,onCropState,feedback,onHighlightArea,focusRect,annotations=[],onOpenAnnotation,onPageRendered,highlights=[],activeHighlightId=null,focusHighlightId=null,onInspectHighlight}:ContinuousPageProps){
   const { t } = useLocale();
   const [busy,setBusy]=useState(true),[error,setError]=useState('');
   const [hasText,setHasText]=useState(kind!=='pdf'),[attempt,setAttempt]=useState(0);
@@ -683,6 +1086,7 @@ function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,defaultRatio,o
   const [drag,setDrag]=useState<Rect|null>(null);
   const surface=useRef<HTMLDivElement>(null),canvas=useRef<HTMLCanvasElement>(null),text=useRef<HTMLDivElement>(null);
   const start=useRef<number[]|null>(null),svg=useRef(''),rendered=useRef(0);
+  const pointerDownPos=useRef<[number,number]|null>(null);
   const renderStartedAt=useRef(0);
   const selectionFrame=useRef(0);
   const marginAnchor=useRef<TextCaret|undefined>(undefined);
@@ -802,6 +1206,7 @@ function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,defaultRatio,o
         onPointerDown={event=>{
           cancelAnimationFrame(selectionFrame.current);
           marginAnchor.current=undefined;
+          pointerDownPos.current=event.button===0?[event.clientX,event.clientY]:null;
           cancelled.current=false;gesture.current++;
           if(!nearby||busy||error)return;
           if(mode==='crop'){
@@ -823,27 +1228,92 @@ function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,defaultRatio,o
             if(selected&&text.current)snapTextSelection(selected,text.current,target,clientX,clientY,marginAnchor.current);
           });
         }}
-        onPointerCancel={()=>{cancelAnimationFrame(selectionFrame.current);marginAnchor.current=undefined;if(cropId.current)onCropState(false,cropId.current);cropId.current=null;start.current=null;setDrag(null);}}
+        onPointerCancel={()=>{cancelAnimationFrame(selectionFrame.current);marginAnchor.current=undefined;pointerDownPos.current=null;if(cropId.current)onCropState(false,cropId.current);cropId.current=null;start.current=null;setDrag(null);}}
         onPointerUp={e=>{
           cancelAnimationFrame(selectionFrame.current);
           const anchor=marginAnchor.current;
+          const downPos=pointerDownPos.current;
           marginAnchor.current=undefined;
+          pointerDownPos.current=null;
           if(cancelled.current){window.getSelection()?.removeAllRanges();return;}
           if(start.current) {const rect=normalizedRect(start.current,[e.clientX,e.clientY],e.currentTarget.getBoundingClientRect());const captureId=cropId.current;start.current=null;cropId.current=null;setDrag(null);if(rect&&captureId) void crop(rect,captureId);else if(captureId)onCropState(false,captureId);return;}
           if(mode!=='text'||busy||error||!nearby)return;
-          const selected=window.getSelection();if(!selected?.rangeCount||selected.isCollapsed)return;
+          const selected=window.getSelection();
+          if(!selected?.rangeCount||selected.isCollapsed){
+            if(downPos&&highlights.length>0&&onInspectHighlight&&surface.current&&!(e.target instanceof Element&&e.target.closest('button,a'))){
+              const moved=Math.hypot(e.clientX-downPos[0],e.clientY-downPos[1]);
+              if(moved<5){
+                const box=surface.current.getBoundingClientRect();
+                if(box.width>0&&box.height>0){
+                  const hit=hitTestHighlights(highlights,(e.clientX-box.left)/box.width,(e.clientY-box.top)/box.height);
+                  if(hit)onInspectHighlight(hit);
+                }
+              }
+            }
+            return;
+          }
           if(e.pointerType==='mouse'&&e.button===0&&!e.shiftKey&&text.current)snapTextSelection(selected,text.current,e.target,e.clientX,e.clientY,anchor);
         }}>
         {nearby&&<>
           <canvas ref={canvas} hidden={kind!=='pdf'||busy}/>
           <div ref={text} data-selection-page={current} className={kind==='pdf'?'textLayer':'slideLayer'} style={{visibility:busy?'hidden':'visible'}}/>
         </>}
+        {annotationsVisible(renderState)&&highlights.length>0&&onInspectHighlight&&(
+          <PageHighlightLayer
+            highlights={highlights}
+            activeHighlightId={activeHighlightId}
+            focusHighlightId={focusHighlightId}
+            onInspectHighlight={onInspectHighlight}
+          />
+        )}
         {nearby&&renderState==='loading'&&<div className="reader-page-status" role="status">{t("正在渲染第 {0} 页…", { 0: current })}</div>}
         {nearby&&renderState==='empty-text'&&<div className="reader-page-status is-empty" role="status">{t("本页没有可选择的文字，可用文字阅读或框选图片。")}</div>}
         {error&&nearby&&<div className="reader-error" role="alert" title={error}>{/[一-鿿]/.test(error)?t(error):t("第 {0} 页渲染失败，请重试。", { 0: current })}<button type="button" onClick={()=>setAttempt(n=>n+1)}>{t("重试")}</button></div>}
         {(highlight&&annotationsVisible(renderState)) && <div className="reader-highlight" style={{left:`${highlight[0]*100}%`,top:`${highlight[1]*100}%`,width:`${highlight[2]*100}%`,height:`${highlight[3]*100}%`}}/>}
-        {feedback&&<div className="reader-crop-feedback" role="status" aria-live="polite" style={{left:`${Math.min(72,Math.max(4,feedback.rect[0]*100))}%`,top:`${Math.min(82,Math.max(4,(feedback.rect[1]+feedback.rect[3])*100+2))}%`}}>{t(feedback.message)}</div>}
-        {annotationsVisible(renderState)&&annotations.map((annotation,index)=><button type="button" className="reader-page-annotation" key={annotation.id} title={annotation.label} style={annotation.rect?{left:`${annotation.rect[0]*100}%`,top:`${annotation.rect[1]*100}%`}:{right:8,top:8+index*38}} onClick={()=>onOpenAnnotation?.(annotation.id,annotation.page)}>{annotation.label}</button>)}
+        {feedback&&<div className="reader-crop-feedback" role="status" aria-live="polite" style={{left:`${Math.min(72,Math.max(4,feedback.rect[0]*100))}%`,top:`${Math.min(82,Math.max(4,(feedback.rect[1]+feedback.rect[3])*100+2))}%`}} onPointerDown={event=>event.stopPropagation()}>
+          <span>{t(feedback.message)}</span>
+          {onHighlightArea&&feedback.rect.length===4&&<button type="button" className="reader-crop-hl-btn" onClick={()=>onHighlightArea(feedback.page,feedback.rect)}><Highlighter size={13} aria-hidden="true"/>{t("标为页面高亮")}</button>}
+        </div>}
+        {annotationsVisible(renderState)&&annotations.length===1&&(()=>{
+          const annotation=annotations[0];
+          const topPercent=annotation.rect?Math.min(86,Math.max(11,annotation.rect[1]*100)):11;
+          return <button
+            type="button"
+            className="reader-page-annotation"
+            key={annotation.id}
+            title={annotation.label}
+            aria-label={t("查看本页讨论：{0}", { 0: annotation.label })}
+            style={{right:8,top:`${topPercent}%`}}
+            onPointerDown={event=>event.stopPropagation()}
+            onClick={event=>{event.stopPropagation();onOpenAnnotation?.(annotation.id,annotation.page);}}
+          >
+            <MessageSquare size={13} aria-hidden="true"/>
+            <span className="reader-page-annotation-count">1</span>
+            <span className="reader-page-annotation-tip" aria-hidden="true">{annotation.label}</span>
+          </button>;
+        })()}
+        {annotationsVisible(renderState)&&annotations.length>1&&<details className="reader-page-annotation-group" style={{right:8,top:'11%'}} onPointerDown={event=>event.stopPropagation()}>
+          <summary className="reader-page-annotation" title={t("本页讨论 · {0}", { 0: annotations.length })} aria-label={t("本页讨论 · {0}", { 0: annotations.length })}>
+            <MessageSquare size={13} aria-hidden="true"/>
+            <span className="reader-page-annotation-count">{annotations.length}</span>
+          </summary>
+          <div className="reader-page-annotation-popover" role="menu" aria-label={t("本页讨论列表")}>
+            {annotations.map(annotation=><button
+              type="button"
+              key={annotation.id}
+              className="reader-page-annotation-item"
+              title={annotation.label}
+              onClick={event=>{
+                const details=event.currentTarget.closest('details');
+                if(details)details.open=false;
+                onOpenAnnotation?.(annotation.id,annotation.page);
+              }}
+            >
+              <MessageSquare size={12} aria-hidden="true"/>
+              <span className="reader-page-annotation-label">{annotation.label}</span>
+            </button>)}
+          </div>
+        </details>}
       </div>;
 }
 

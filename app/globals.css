@@ -41,138 +41,242 @@ html{scrollbar-color:var(--rail) var(--surface);scrollbar-width:thin}::-webkit-s
 
 :root {
   color-scheme: light;
-  --surface: #f9f8f5;
-  --paper: #fefdfa;
-  --elevated: #fffefa;
-  --desk: #efeee9;
-  --wash: #f1f0ec;
-  --ink: #24231f;
-  --ink-secondary: #4c4a45;
-  --muted: #6d6a63;
-  --faint: #8a867e;
-  --line: color-mix(in oklab, var(--ink) 9%, transparent);
-  --line-strong: color-mix(in oklab, var(--ink) 17%, transparent);
-  --line-hover: color-mix(in oklab, var(--accent) 42%, transparent);
-  --control-line: color-mix(in oklab, var(--ink) 32%, transparent);
+  --surface: #f6f4ef;
+  --paper: #ffffff;
+  --elevated: #fdfcfa;
+  --desk: #e9e6de;
+  --wash: #f0eee8;
+  --ink: #181715;
+  --ink-secondary: #45433d;
+  --muted: #68655e;
+  --faint: #8f8b83;
+  --line: color-mix(in oklab, var(--ink) 8%, transparent);
+  --line-strong: color-mix(in oklab, var(--ink) 14%, transparent);
+  --line-hover: color-mix(in oklab, var(--accent) 44%, transparent);
+  --control-line: color-mix(in oklab, var(--ink) 24%, transparent);
   --rail: var(--control-line);
-  --swatch-clay: #a44c3d;
-  --swatch-blue: #365e85;
-  --swatch-pine: #336758;
-  --swatch-plum: #765374;
+
+  /* Curated Editorial Ink Accents */
+  --swatch-clay: #b44b3a;
+  --swatch-blue: #295c8f;
+  --swatch-pine: #246854;
+  --swatch-plum: #7a4b7a;
+  --swatch-amber: #a16207;
+  --swatch-slate: #3b4454;
   --accent: var(--swatch-clay);
   --accent-ink: var(--accent);
-  --accent-soft: #f5e8e4;
-  --accent-foreground: #fefdfa;
-  --accent-hover: #8d3d30;
-  --edge-highlight: rgb(255 255 255 / 0.78);
+  --accent-soft: color-mix(in oklab, var(--accent) 10%, var(--paper));
+  --accent-foreground: #fffdf9;
+  --accent-hover: color-mix(in oklab, var(--accent) 86%, black);
+
+  /* Specular Bevels & Translucent Glass */
+  --edge-highlight: rgb(255 255 255 / 0.88);
+  --edge-highlight-strong: rgb(255 255 255 / 0.96);
+  --bevel-card: inset 0 1px 0 var(--edge-highlight), inset 0 0 0 1px rgb(255 255 255 / 0.35);
+  --bevel-pill: inset 0 1px 0 var(--edge-highlight);
+  --bevel-button: inset 0 1px 0 rgb(255 255 255 / 0.34), inset 0 -1px 0 rgb(0 0 0 / 0.10);
+  --panel-opacity: 0.88;
+  --panel-strong-opacity: 0.94;
+  --desk-opacity: 0.90;
+  --panel-blur: 18px;
+  --panel-saturate: 145%;
+  --panel-glass: color-mix(in srgb, var(--paper) calc(var(--panel-opacity) * 100%), transparent);
+  --panel-glass-strong: color-mix(in srgb, var(--paper) calc(var(--panel-strong-opacity) * 100%), transparent);
+  --panel-surface: color-mix(in srgb, var(--surface) calc(var(--panel-opacity) * 100%), transparent);
+  --desk-surface: color-mix(in srgb, var(--desk) calc(var(--desk-opacity) * 100%), transparent);
+  --wallpaper-dim: 0.36;
+  --wallpaper-blur: 4px;
+  --wallpaper-fit: cover;
+  --wallpaper-veil: color-mix(in srgb, var(--surface) calc(var(--wallpaper-dim, 0.36) * 100%), transparent);
   --glass: color-mix(in srgb, var(--paper) 76%, transparent);
-  --glass-strong: color-mix(in srgb, var(--paper) 92%, transparent);
-  --backdrop: rgb(36 35 31 / 0.30);
-  --shadow-rgb: 48 40 32;
-  --shadow-nav: 0 8px 30px -18px rgb(var(--shadow-rgb) / 0.24);
+  --glass-strong: var(--panel-glass-strong);
+  --backdrop: rgb(20 18 15 / 0.38);
+
+  /* Silky 3-Layer Diffused Studio Shadows */
+  --shadow-rgb: 28 24 19;
+  --shadow-nav:
+    0 1px 0 rgb(var(--shadow-rgb) / 0.04),
+    0 10px 30px -16px rgb(var(--shadow-rgb) / 0.16);
   --shadow-1:
     0 1px 2px rgb(var(--shadow-rgb) / 0.04),
-    0 8px 22px -16px rgb(var(--shadow-rgb) / 0.20);
+    0 6px 18px -10px rgb(var(--shadow-rgb) / 0.12);
   --shadow-2:
-    0 2px 4px rgb(var(--shadow-rgb) / 0.05),
-    0 18px 42px -22px rgb(var(--shadow-rgb) / 0.26),
-    0 32px 72px -48px rgb(var(--shadow-rgb) / 0.24);
+    0 1px 2px rgb(var(--shadow-rgb) / 0.04),
+    0 12px 32px -14px rgb(var(--shadow-rgb) / 0.16),
+    0 24px 60px -32px rgb(var(--shadow-rgb) / 0.14);
   --shadow-3:
-    0 3px 8px rgb(var(--shadow-rgb) / 0.07),
-    0 28px 80px -20px rgb(var(--shadow-rgb) / 0.30),
-    0 48px 140px -48px rgb(var(--shadow-rgb) / 0.28);
-  --glow-accent: color-mix(in oklab, var(--accent) 12%, transparent);
-  --glow-card: color-mix(in oklab, var(--accent) 6%, transparent);
-  --sheen: rgb(255 255 255 / 0.68);
+    0 2px 6px rgb(var(--shadow-rgb) / 0.06),
+    0 24px 64px -18px rgb(var(--shadow-rgb) / 0.24),
+    0 48px 120px -36px rgb(var(--shadow-rgb) / 0.20);
+  --shadow-sheet:
+    0 0 0 1px rgb(17 17 17 / 0.06),
+    0 4px 12px -4px rgb(var(--shadow-rgb) / 0.10),
+    0 24px 56px -20px rgb(var(--shadow-rgb) / 0.20);
+  --shadow-island:
+    0 1px 2px rgb(var(--shadow-rgb) / 0.05),
+    0 10px 28px -12px rgb(var(--shadow-rgb) / 0.18);
+  --glow-accent: color-mix(in oklab, var(--accent) 14%, transparent);
+  --glow-card: color-mix(in oklab, var(--accent) 7%, transparent);
+  --sheen: rgb(255 255 255 / 0.72);
   --aura-hero:
-    radial-gradient(62% 95% at 88% 4%, var(--glow-accent), transparent 72%),
-    radial-gradient(48% 70% at 2% 100%, color-mix(in oklab, #c99759 8%, transparent), transparent 76%);
-  --primary-fill: linear-gradient(180deg, color-mix(in srgb, var(--accent) 92%, white) 0%, var(--accent) 52%, color-mix(in srgb, var(--accent) 94%, black) 100%);
-  --primary-border: color-mix(in oklab, var(--accent) 72%, black);
-  --radius-control: 8px;
-  --radius-card: 14px;
-  --radius-hero: 20px;
+    radial-gradient(64% 110% at 94% -8%, color-mix(in oklab, var(--accent) 14%, transparent), transparent 68%),
+    radial-gradient(50% 80% at 4% 106%, color-mix(in oklab, #d4a059 10%, transparent), transparent 72%);
+  --primary-fill: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--accent) 88%, white) 0%,
+    var(--accent) 48%,
+    color-mix(in srgb, var(--accent) 90%, black) 100%
+  );
+  --primary-border: color-mix(in oklab, var(--accent) 76%, black);
+  --radius-control: 9px;
+  --radius-card: 16px;
+  --radius-hero: 22px;
   --page-gutter: clamp(20px, 4vw, 64px);
   --section-gap: clamp(40px, 5vw, 72px);
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-state: cubic-bezier(0.25, 1, 0.5, 1);
   --ease-exit: cubic-bezier(0.4, 0, 1, 1);
   --dur-press: 80ms;
+  --dur-popover: 140ms;
   --dur-hover: 160ms;
+  --dur-panel: 200ms;
   --dur-lift: 240ms;
   --dur-dialog: 220ms;
   --dur-enter: 480ms;
   --dur-hero: 560ms;
+  --dur-focus-pulse: 600ms;
   --stagger: 45ms;
-  --success: #37634f;
-  --warning: #795719;
-  --error: #952a49;
-  --info: #335f85;
+  --success: #246a4e;
+  --warning: #9a600c;
+  --error: #b8294a;
+  --info: #265c91;
   --ring: var(--accent);
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --surface: #111113;
-  --paper: #18181b;
-  --elevated: #1d1d20;
-  --desk: #0c0c0e;
-  --wash: #202023;
-  --ink: #f4f2ed;
-  --ink-secondary: #d0cec8;
-  --muted: #a3a19b;
-  --faint: #73717a;
-  --line: rgb(255 255 255 / 0.08);
-  --line-strong: rgb(255 255 255 / 0.15);
-  --line-hover: color-mix(in oklab, var(--accent) 55%, transparent);
-  --control-line: rgb(255 255 255 / 0.28);
-  --swatch-clay: #e39382;
-  --swatch-blue: #93bde5;
-  --swatch-pine: #93c6b1;
-  --swatch-plum: #cfa5c8;
+  --surface: #0c0c0f;
+  --paper: #16161b;
+  --elevated: #1e1e25;
+  --desk: #08080a;
+  --wash: #222229;
+  --ink: #f5f4f0;
+  --ink-secondary: #cccac3;
+  --muted: #97958f;
+  --faint: #67666e;
+  --line: rgb(255 255 255 / 0.085);
+  --line-strong: rgb(255 255 255 / 0.145);
+  --line-hover: color-mix(in oklab, var(--accent) 58%, transparent);
+  --control-line: rgb(255 255 255 / 0.24);
+  --swatch-clay: #eb9380;
+  --swatch-blue: #8cc0f2;
+  --swatch-pine: #85cfb2;
+  --swatch-plum: #d9a7d2;
+  --swatch-amber: #f0be6a;
+  --swatch-slate: #b4c1d8;
   --accent: var(--swatch-clay);
   --accent-ink: var(--accent);
-  --accent-soft: #382825;
-  --accent-foreground: #211c1b;
-  --accent-hover: #efa393;
-  --edge-highlight: rgb(255 255 255 / 0.08);
-  --glass: color-mix(in srgb, var(--paper) 78%, transparent);
-  --glass-strong: color-mix(in srgb, var(--paper) 93%, transparent);
-  --backdrop: rgb(0 0 0 / 0.60);
+  --accent-soft: color-mix(in oklab, var(--accent) 16%, #18181d);
+  --accent-foreground: #141110;
+  --accent-hover: color-mix(in oklab, var(--accent) 86%, white);
+  --edge-highlight: rgb(255 255 255 / 0.11);
+  --edge-highlight-strong: rgb(255 255 255 / 0.18);
+  --bevel-card: inset 0 1px 0 var(--edge-highlight), inset 0 0 0 1px rgb(255 255 255 / 0.03);
+  --bevel-pill: inset 0 1px 0 var(--edge-highlight);
+  --bevel-button: inset 0 1px 0 rgb(255 255 255 / 0.26), inset 0 -1px 0 rgb(0 0 0 / 0.22);
+  --glass: color-mix(in srgb, var(--paper) 76%, transparent);
+  --glass-strong: var(--panel-glass-strong);
+  --backdrop: rgb(0 0 0 / 0.68);
   --shadow-rgb: 0 0 0;
-  --shadow-nav: 0 10px 34px -18px rgb(0 0 0 / 0.70);
+  --shadow-nav: 0 12px 36px -14px rgb(0 0 0 / 0.78);
   --shadow-1:
-    0 1px 2px rgb(0 0 0 / 0.24),
-    0 8px 24px -14px rgb(0 0 0 / 0.55);
+    0 1px 2px rgb(0 0 0 / 0.34),
+    0 8px 24px -12px rgb(0 0 0 / 0.62);
   --shadow-2:
-    0 2px 6px rgb(0 0 0 / 0.28),
-    0 18px 48px -20px rgb(0 0 0 / 0.64),
-    0 32px 80px -44px rgb(0 0 0 / 0.75);
+    0 2px 6px rgb(0 0 0 / 0.42),
+    0 20px 52px -18px rgb(0 0 0 / 0.74),
+    0 36px 88px -40px rgb(0 0 0 / 0.80);
   --shadow-3:
-    0 4px 12px rgb(0 0 0 / 0.32),
-    0 32px 96px -20px rgb(0 0 0 / 0.76);
-  --glow-accent: color-mix(in oklab, var(--accent) 18%, transparent);
-  --glow-card: color-mix(in oklab, var(--accent) 10%, transparent);
-  --sheen: rgb(255 255 255 / 0.12);
+    0 4px 12px rgb(0 0 0 / 0.50),
+    0 36px 104px -20px rgb(0 0 0 / 0.88);
+  --shadow-sheet:
+    0 0 0 1px rgb(255 255 255 / 0.09),
+    0 12px 32px -10px rgb(0 0 0 / 0.65),
+    0 32px 84px -24px rgb(0 0 0 / 0.82);
+  --shadow-island:
+    0 2px 6px rgb(0 0 0 / 0.38),
+    0 14px 36px -12px rgb(0 0 0 / 0.72);
+  --glow-accent: color-mix(in oklab, var(--accent) 22%, transparent);
+  --glow-card: color-mix(in oklab, var(--accent) 11%, transparent);
+  --sheen: rgb(255 255 255 / 0.14);
   --aura-hero:
-    radial-gradient(64% 95% at 88% 0%, var(--glow-accent), transparent 72%),
-    radial-gradient(44% 64% at 0% 100%, rgb(255 255 255 / 0.025), transparent 76%);
-  --success: #9ccab3;
-  --warning: #e4bf79;
-  --error: #f0a8bc;
-  --info: #a7c7e6;
+    radial-gradient(66% 100% at 92% -6%, color-mix(in oklab, var(--accent) 18%, transparent), transparent 68%),
+    radial-gradient(48% 72% at 2% 106%, rgb(138 168 232 / 0.08), transparent 72%);
+  --primary-fill: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--accent) 88%, white) 0%,
+    var(--accent) 52%,
+    color-mix(in srgb, var(--accent) 88%, black) 100%
+  );
+  --primary-border: color-mix(in oklab, var(--accent) 65%, white);
+  --success: #82d4ae;
+  --warning: #f2c46d;
+  --error: #f48fa9;
+  --info: #8fc0f0;
 }
 :root[data-typeface="sans"] { --font-sans: var(--type-sans); }
 :root[data-typeface="google"] { --font-sans: var(--type-google); }
 :root[data-typeface="serif"] { --font-sans: var(--type-song); --font-display: var(--type-song); --font-serif: var(--type-song); }
 :root[data-typeface="wenkai"] { --font-sans: var(--type-kai); --font-display: var(--type-kai); --font-serif: var(--type-kai); }
 :root[data-typeface="local"] { --font-sans: var(--local-typeface), var(--type-sans); }
-:root[data-accent="blue"] { --accent: var(--swatch-blue); --accent-soft: #e6edf5; --accent-hover: #284c70; }
-:root[data-accent="pine"] { --accent: var(--swatch-pine); --accent-soft: #e5efe9; --accent-hover: #245346; }
-:root[data-accent="plum"] { --accent: var(--swatch-plum); --accent-soft: #f2e8ef; --accent-hover: #603e5e; }
-:root[data-theme="dark"][data-accent="blue"] { --accent: var(--swatch-blue); --accent-soft: #233041; --accent-hover: #afd0ef; }
-:root[data-theme="dark"][data-accent="pine"] { --accent: var(--swatch-pine); --accent-soft: #21332d; --accent-hover: #abdbc7; }
-:root[data-theme="dark"][data-accent="plum"] { --accent: var(--swatch-plum); --accent-soft: #342735; --accent-hover: #e0bddb; }
+:root[data-accent="blue"] { --accent: var(--swatch-blue); --accent-soft: color-mix(in oklab, var(--swatch-blue) 10%, var(--paper)); --accent-hover: color-mix(in oklab, var(--swatch-blue) 86%, black); }
+:root[data-accent="pine"] { --accent: var(--swatch-pine); --accent-soft: color-mix(in oklab, var(--swatch-pine) 10%, var(--paper)); --accent-hover: color-mix(in oklab, var(--swatch-pine) 86%, black); }
+:root[data-accent="plum"] { --accent: var(--swatch-plum); --accent-soft: color-mix(in oklab, var(--swatch-plum) 10%, var(--paper)); --accent-hover: color-mix(in oklab, var(--swatch-plum) 86%, black); }
+:root[data-accent="amber"] { --accent: var(--swatch-amber); --accent-soft: color-mix(in oklab, var(--swatch-amber) 11%, var(--paper)); --accent-hover: color-mix(in oklab, var(--swatch-amber) 86%, black); }
+:root[data-accent="slate"] { --accent: var(--swatch-slate); --accent-soft: color-mix(in oklab, var(--swatch-slate) 10%, var(--paper)); --accent-hover: color-mix(in oklab, var(--swatch-slate) 86%, black); }
+:root[data-theme="dark"][data-accent="blue"] { --accent: var(--swatch-blue); --accent-soft: color-mix(in oklab, var(--swatch-blue) 16%, #18181d); --accent-hover: color-mix(in oklab, var(--swatch-blue) 86%, white); }
+:root[data-theme="dark"][data-accent="pine"] { --accent: var(--swatch-pine); --accent-soft: color-mix(in oklab, var(--swatch-pine) 16%, #18181d); --accent-hover: color-mix(in oklab, var(--swatch-pine) 86%, white); }
+:root[data-theme="dark"][data-accent="plum"] { --accent: var(--swatch-plum); --accent-soft: color-mix(in oklab, var(--swatch-plum) 16%, #18181d); --accent-hover: color-mix(in oklab, var(--swatch-plum) 86%, white); }
+:root[data-theme="dark"][data-accent="amber"] { --accent: var(--swatch-amber); --accent-soft: color-mix(in oklab, var(--swatch-amber) 16%, #18181d); --accent-hover: color-mix(in oklab, var(--swatch-amber) 86%, white); }
+:root[data-theme="dark"][data-accent="slate"] { --accent: var(--swatch-slate); --accent-soft: color-mix(in oklab, var(--swatch-slate) 16%, #18181d); --accent-hover: color-mix(in oklab, var(--swatch-slate) 86%, white); }
+
+/* Surface translucency presets with WCAG AA readability floors */
+:root[data-surface="balanced"] {
+  --panel-opacity: 0.88;
+  --panel-strong-opacity: 0.94;
+  --desk-opacity: 0.90;
+  --panel-blur: 18px;
+  --panel-saturate: 145%;
+}
+:root[data-surface="crisp"] {
+  --panel-opacity: 0.99;
+  --panel-strong-opacity: 1;
+  --desk-opacity: 0.99;
+  --panel-blur: 0px;
+  --panel-saturate: 100%;
+  --glass: var(--paper);
+  --glass-strong: var(--paper);
+}
+:root[data-surface="frosted"] {
+  --panel-opacity: 0.80;
+  --panel-strong-opacity: 0.86;
+  --desk-opacity: 0.78;
+  --panel-blur: 24px;
+  --panel-saturate: 158%;
+  --glass: color-mix(in srgb, var(--paper) 74%, transparent);
+  --glass-strong: color-mix(in srgb, var(--paper) 84%, transparent);
+}
+@supports not (backdrop-filter: blur(1px)) {
+  :root[data-surface="balanced"],
+  :root[data-surface="frosted"] {
+    --panel-opacity: 0.98;
+    --panel-strong-opacity: 0.99;
+    --desk-opacity: 0.98;
+    --panel-blur: 0px;
+    --glass: var(--paper);
+    --glass-strong: var(--paper);
+  }
+}
 body {
   font-weight: 400;
   line-height: 1.65;
@@ -193,15 +297,148 @@ body{position:relative;background-image:radial-gradient(ellipse at 12% 8%,color-
 body::before,body::after{content:"";position:fixed;z-index:0;pointer-events:none;inset:0}
 body::before{opacity:.38;background:radial-gradient(ellipse at 9% 7%,color-mix(in srgb,#c99759 17%,transparent),transparent 1.3%),radial-gradient(ellipse at 84% 14%,color-mix(in srgb,#b76557 13%,transparent),transparent 1.1%),radial-gradient(ellipse at 91% 83%,color-mix(in srgb,#c99759 14%,transparent),transparent 1.1%),radial-gradient(ellipse at 5% 78%,color-mix(in srgb,#b76557 12%,transparent),transparent 1.1%)}
 body::after{display:none}
+
+/* Curated Keynote Ambient Backdrops — Light theme */
+:root[data-background="linen"] body {
+  background-color: #f4efe6;
+  background-image:
+    radial-gradient(ellipse 75% 60% at 12% 4%, rgb(255 252 245 / 0.92), transparent 62%),
+    radial-gradient(ellipse 62% 58% at 92% 86%, rgb(219 196 164 / 0.34), transparent 60%),
+    radial-gradient(ellipse 46% 42% at 80% 10%, rgb(238 220 198 / 0.36), transparent 64%),
+    repeating-linear-gradient(0deg, rgb(120 100 76 / 0.024) 0 1px, transparent 1px 9px),
+    repeating-linear-gradient(90deg, rgb(120 100 76 / 0.020) 0 1px, transparent 1px 9px);
+  background-size: auto, auto, auto, 9px 9px, 9px 9px;
+}
+:root[data-background="linen"] body::before { opacity: 0.12; }
+
+:root[data-background="mist"] body {
+  background-color: #f0f4f8;
+  background-image:
+    radial-gradient(ellipse 76% 64% at 10% 4%, rgb(202 224 248 / 0.78), transparent 60%),
+    radial-gradient(ellipse 64% 58% at 92% 14%, rgb(204 234 228 / 0.66), transparent 58%),
+    radial-gradient(ellipse 62% 64% at 56% 98%, rgb(232 220 242 / 0.52), transparent 62%);
+  background-size: auto;
+}
+:root[data-background="mist"] body::before { opacity: 0; }
+
+:root[data-background="sage"] body {
+  background-color: #eff4ef;
+  background-image:
+    radial-gradient(ellipse 72% 62% at 88% 6%, rgb(184 220 200 / 0.62), transparent 58%),
+    radial-gradient(ellipse 64% 60% at 8% 90%, rgb(224 222 198 / 0.56), transparent 60%),
+    radial-gradient(ellipse 52% 48% at 48% 42%, rgb(255 254 250 / 0.78), transparent 68%);
+  background-size: auto;
+}
+:root[data-background="sage"] body::before { opacity: 0; }
+
+:root[data-background="dusk"] body {
+  background-color: #f6f0ec;
+  background-image:
+    radial-gradient(ellipse 74% 60% at 50% -10%, rgb(255 224 192 / 0.86), transparent 60%),
+    radial-gradient(ellipse 60% 58% at 92% 76%, rgb(228 194 214 / 0.58), transparent 60%),
+    radial-gradient(ellipse 54% 56% at 6% 84%, rgb(240 208 186 / 0.52), transparent 58%);
+  background-size: auto;
+}
+:root[data-background="dusk"] body::before { opacity: 0; }
+
+:root[data-background="grid"] body {
+  background-color: #f7f6f2;
+  background-image:
+    radial-gradient(ellipse 68% 54% at 86% 6%, color-mix(in srgb, var(--accent-soft) 45%, transparent), transparent 62%),
+    linear-gradient(to right, rgb(24 23 21 / 0.036) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(24 23 21 / 0.036) 1px, transparent 1px),
+    linear-gradient(to right, rgb(24 23 21 / 0.068) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(24 23 21 / 0.068) 1px, transparent 1px);
+  background-size: auto, 24px 24px, 24px 24px, 120px 120px, 120px 120px;
+}
+:root[data-background="grid"] body::before { opacity: 0; }
+
 body:has(.workspace)>.nextjs-portal{position:relative;z-index:20}
 body:has(.workspace) .workspace,body:has(.login-page) .login-page,body:has(.admin-credits) .admin-credits{position:relative;z-index:1}
 .workspace .home-surface{background:transparent}
 @media(max-width:767px){body::before{opacity:.18}body{background-attachment:scroll}}
 :root[data-theme="dark"] body::before{opacity:.2}
-:root[data-theme="dark"] body{background-image:radial-gradient(ellipse at 12% 8%,color-mix(in srgb,var(--paper) 35%,transparent),transparent 43%),radial-gradient(ellipse at 89% 57%,color-mix(in srgb,var(--accent-soft) 20%,transparent),transparent 38%),url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.78' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Cpath filter='url(%23n)' opacity='.2' d='M0 0h180v180H0z'/%3E%3C/svg%3E")}
+:root[data-theme="dark"] body{background-image:radial-gradient(ellipse 68% 58% at 12% 6%,color-mix(in srgb,var(--paper) 42%,transparent),transparent 52%),radial-gradient(ellipse 56% 54% at 90% 62%,color-mix(in srgb,var(--accent-soft) 28%,transparent),transparent 48%),url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.78' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Cpath filter='url(%23n)' opacity='.16' d='M0 0h180v180H0z'/%3E%3C/svg%3E")}
 :root[data-theme="dark"] body::after{opacity:.13}
+
+/* Curated Keynote Ambient Backdrops — Dark theme (OLED Architectural Lighting) */
+:root[data-theme="dark"][data-background="linen"] body {
+  background-color: #11100e;
+  background-image:
+    radial-gradient(ellipse 74% 62% at 14% 6%, rgb(116 92 66 / 0.24), transparent 60%),
+    radial-gradient(ellipse 62% 56% at 88% 86%, rgb(138 102 68 / 0.18), transparent 60%),
+    radial-gradient(ellipse 50% 44% at 50% 45%, rgb(255 245 232 / 0.025), transparent 70%),
+    repeating-linear-gradient(0deg, rgb(255 244 228 / 0.018) 0 1px, transparent 1px 10px),
+    repeating-linear-gradient(90deg, rgb(255 244 228 / 0.015) 0 1px, transparent 1px 10px);
+  background-size: auto, auto, auto, 10px 10px, 10px 10px;
+}
+:root[data-theme="dark"][data-background="linen"] body::before { opacity: 0.05; }
+
+:root[data-theme="dark"][data-background="mist"] body {
+  background-color: #0b1017;
+  background-image:
+    radial-gradient(ellipse 76% 64% at 12% 6%, rgb(58 112 174 / 0.30), transparent 60%),
+    radial-gradient(ellipse 62% 58% at 88% 16%, rgb(44 114 108 / 0.24), transparent 58%),
+    radial-gradient(ellipse 60% 62% at 58% 96%, rgb(96 70 132 / 0.22), transparent 62%);
+  background-size: auto;
+}
+:root[data-theme="dark"][data-background="mist"] body::before { opacity: 0; }
+
+:root[data-theme="dark"][data-background="sage"] body {
+  background-color: #0a120f;
+  background-image:
+    radial-gradient(ellipse 72% 62% at 86% 8%, rgb(48 124 96 / 0.30), transparent 58%),
+    radial-gradient(ellipse 62% 58% at 10% 88%, rgb(86 102 68 / 0.22), transparent 60%),
+    radial-gradient(ellipse 48% 44% at 50% 44%, rgb(38 56 48 / 0.24), transparent 70%);
+  background-size: auto;
+}
+:root[data-theme="dark"][data-background="sage"] body::before { opacity: 0; }
+
+:root[data-theme="dark"][data-background="dusk"] body {
+  background-color: #0e0c12;
+  background-image:
+    radial-gradient(ellipse 76% 58% at 50% -10%, rgb(224 148 86 / 0.26), transparent 58%),
+    radial-gradient(ellipse 62% 58% at 90% 80%, rgb(156 82 126 / 0.24), transparent 60%),
+    radial-gradient(ellipse 52% 54% at 8% 82%, rgb(118 82 146 / 0.18), transparent 58%);
+  background-size: auto;
+}
+:root[data-theme="dark"][data-background="dusk"] body::before { opacity: 0; }
+
+:root[data-theme="dark"][data-background="grid"] body {
+  background-color: #0c0d10;
+  background-image:
+    radial-gradient(ellipse 68% 54% at 86% 6%, color-mix(in srgb, var(--accent-soft) 52%, transparent), transparent 62%),
+    linear-gradient(to right, rgb(255 255 255 / 0.032) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(255 255 255 / 0.032) 1px, transparent 1px),
+    linear-gradient(to right, rgb(255 255 255 / 0.065) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(255 255 255 / 0.065) 1px, transparent 1px);
+  background-size: auto, 24px 24px, 24px 24px, 120px 120px, 120px 120px;
+}
+:root[data-theme="dark"][data-background="grid"] body::before { opacity: 0; }
+
 body:has(.desk:not([hidden]))::after{display:none}
 body:has(.desk:not([hidden]))::before{opacity:.1}
+
+/* Custom local wallpaper layer + adaptive readability veil (overrides desk/mobile suppression) */
+:root[data-background="custom"][data-wallpaper-ready="true"] body {
+  background-image: none;
+}
+:root[data-background="custom"][data-wallpaper-ready="true"] body::before {
+  opacity: 1;
+  background-color: var(--surface);
+  background-image: var(--custom-wallpaper-image);
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: var(--wallpaper-fit, cover);
+  filter: blur(var(--wallpaper-blur, 4px));
+  transform: scale(1.06);
+  transform-origin: center;
+}
+:root[data-background="custom"][data-wallpaper-ready="true"] body::after {
+  display: block;
+  opacity: 1;
+  background: var(--wallpaper-veil);
+}
 @media(min-width:768px) and (max-width:950px){.workspace .desk{grid-template-columns:minmax(0,1fr) minmax(280px,var(--panel-track))}.workspace .desk>.library{display:none}.workspace .desk>.library.is-open{display:flex;position:fixed;z-index:50;top:48px;bottom:0;left:0;width:min(300px,82vw);box-shadow:12px 0 36px color-mix(in srgb,var(--ink) 15%,transparent)}.workspace .desk[data-folded="true"]{grid-template-columns:minmax(0,1fr) var(--panel-track)}.workspace .desk[data-folded="true"]>.library.is-open{display:flex}.workspace .desk[data-folded="true"]>.reader-column{grid-column:1}.workspace .desk[data-folded="true"]>.margin-panel{grid-column:2}.workspace .desk .reader-column{grid-column:1}.workspace .desk>.margin-panel{grid-column:2}}
 @media(max-width:767px){.workspace .desk{display:block;height:calc(100dvh - 48px)}.workspace .desk>.library{display:none}.workspace .desk>.library.is-open{display:flex;position:fixed;z-index:50;top:48px;bottom:0;left:0;width:min(320px,88vw);box-shadow:12px 0 36px color-mix(in srgb,var(--ink) 15%,transparent)}.workspace .desk>.reader-column{display:flex;width:100%;height:100%}.workspace .desk>.margin-panel{inset:48px 0 0}.study-home .sh-sidebar{position:sticky;top:0;z-index:2;box-shadow:0 4px 15px color-mix(in srgb,var(--ink) 4%,transparent)}.study-home .sh-sidebar>nav{scrollbar-width:none}.study-home .sh-sidebar>nav::-webkit-scrollbar{display:none}.workspace .masthead{height:48px;padding-inline:12px}}
 @media(min-width:768px) and (max-width:950px){.workspace .desk{height:calc(100dvh - 64px)}.workspace .desk>.library.is-open{top:64px}}

@@ -41,9 +41,14 @@ export function layoutPdfText(items: PdfTextItem[]): string {
     for (const run of line.runs) {
       if (previousRun) {
         const gap = run.x - previousRun.right;
-        const needsSpace = gap > Math.max(1, run.size * 0.25)
-          && !CJK.test(previousRun.text.slice(-1))
-          && !CJK.test(run.text.slice(0, 1));
+        const maxSize = Math.max(previousRun.size, run.size);
+        const prevCjk = CJK.test(previousRun.text.slice(-1));
+        const nextCjk = CJK.test(run.text.slice(0, 1));
+        const needsSpace = !prevCjk && !nextCjk
+          ? gap > Math.max(1, run.size * 0.25)
+          : prevCjk !== nextCjk
+            ? gap > Math.max(2, maxSize * 0.6)
+            : gap > Math.max(64, maxSize * 6);
         text += needsSpace ? ' ' : '';
       }
       text += run.text;

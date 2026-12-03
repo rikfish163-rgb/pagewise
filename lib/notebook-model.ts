@@ -16,6 +16,9 @@ export type NoteSource = NoteSourceInput & {
   available: boolean;
 };
 
+export const NOTE_ORIGINS = ['manual', 'auto_refined', 'imported'] as const;
+export type NoteOrigin = typeof NOTE_ORIGINS[number];
+
 export type StudyNote = {
   id: string;
   number: number;
@@ -25,6 +28,9 @@ export type StudyNote = {
   createdAt: number;
   updatedAt: number;
   sources: NoteSource[];
+  origin?: NoteOrigin;
+  summary?: string;
+  tags?: string[];
 };
 
 // A save starts from what the student actually selected or read. The dialog
@@ -37,7 +43,17 @@ export type NoteSaveIntent = {
   sources: NoteSourceInput[];
 };
 
-export type NoteSaveChoice = {mode: 'create'} | {mode: 'append'; noteId: string};
+export type NoteSaveOverride = {
+  title?: string;
+  text?: string;
+  summary?: string;
+  tags?: string[];
+  origin?: NoteOrigin;
+};
+
+export type NoteSaveChoice =
+  | {mode: 'create'; refined?: NoteSaveOverride}
+  | {mode: 'append'; noteId: string; refined?: NoteSaveOverride};
 
 export type NotebookInsert = {
   id: number;
@@ -45,6 +61,9 @@ export type NotebookInsert = {
   title: string;
   text: string;
   sources: NoteSourceInput[];
+  origin?: NoteOrigin;
+  summary?: string;
+  tags?: string[];
 } & ({mode?: 'create'} | {mode: 'append'; requestId: string});
 
 export type NotebookInsertResult = {
@@ -98,7 +117,15 @@ export function notebookInsertRequest(insert: NotebookInsert) {
   }
   return {
     path: '',
-    body: {id: insert.noteId, title: insert.title, body: insert.text, sources: insert.sources},
+    body: {
+      id: insert.noteId,
+      title: insert.title,
+      body: insert.text,
+      sources: insert.sources,
+      ...(insert.origin ? {origin: insert.origin} : {}),
+      ...(insert.summary !== undefined ? {summary: insert.summary} : {}),
+      ...(insert.tags !== undefined ? {tags: insert.tags} : {}),
+    },
   };
 }
 
@@ -162,9 +189,36 @@ export function noteNumber(number: number): string {
   return `#${String(number).padStart(3, '0')}`;
 }
 
+function normalizeInlineMathForExcerpt(expr: string): string {
+  if (/\\(?:sum|frac|dfrac|tfrac|int|oint|prod|lim|sqrt|begin|end|matrix|cases|partial|nabla|infty|delta|omega|Omega|alpha|beta|gamma|theta|lambda|sigma|mu|pi|tau|phi|psi|cdot|times|left|right|text|mathrm|mathbf|mathcal|mathbb)\b/.test(expr)) {
+    return '[公式]';
+  }
+  const readable = expr
+    .replace(/\\(?:ge|geq)\b/g, '≥')
+    .replace(/\\(?:le|leq)\b/g, '≤')
+    .replace(/\\neq\b/g, '≠')
+    .replace(/\\approx\b/g, '≈')
+    .replace(/\\[A-Za-z]+/g, ' ')
+    .replace(/[{}^_]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return readable && readable.length <= 24 ? readable : '[公式]';
+}
+
 export function noteExcerpt(body: string): string {
-  return body.replace(/\[[^\]]+\]\([^)]+\)/g, '')
-    .replace(/[#>*_`=~]/g, '').replace(/\s+/g, ' ').trim().slice(0, 100);
+  return body
+    .replace(/```[\s\S]*?```/g, ' [代码] ')
+    .replace(/\$\$[\s\S]*?\$\$/g, ' [公式] ')
+    .replace(/\$(?!\s)([^$\n]{1,200}?)(?<!\s)\$/g, (_, inner: string) => ` ${normalizeInlineMathForExcerpt(inner)} `)
+    .replace(/\[[^\]]+\]\([^)]+\)/g, '')
+    .replace(/\[\[(#?\d{1,9}|[^\[\]\n]+)\]\]/g, '$1')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/\\[A-Za-z]+/g, '')
+    .replace(/[$>*_`=~{}]/g, '')
+    .replace(/(?:\[公式\]\s*){2,}/g, '[公式] ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 100);
 }
 
 export function matchingNotes(notes: StudyNote[], {
@@ -174,7 +228,7 @@ export function matchingNotes(notes: StudyNote[], {
   return notes.filter(note =>
     (!project || note.sources.some(source => source.project === project)) &&
     (!threadId || note.sources.some(source => source.threadId === threadId)) &&
-    (!term || `${noteNumber(note.number)} ${note.number} ${note.title} ${note.body} ${
+    (!term || `${noteNumber(note.number)} ${note.number} ${note.title} ${note.summary ?? ''} ${(note.tags ?? []).join(' ')} ${note.body} ${
       note.sources.map(source => `${source.project} ${source.documentName ?? ''} ${source.discussionTitle ?? ''}`).join(' ')
     }`.toLocaleLowerCase().includes(term)),
   ).sort((a, b) => b.updatedAt - a.updatedAt || b.number - a.number);

@@ -1,20 +1,22 @@
 .nsd {
   margin: auto;
   padding: 0;
-  width: min(660px, calc(100vw - 28px));
-  max-height: min(86dvh, 760px);
+  width: min(680px, calc(100vw - 28px));
+  max-height: min(86dvh, 780px);
   border: 1px solid var(--line-strong, var(--line));
-  border-radius: var(--radius-card, 14px);
-  background: var(--paper);
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--paper) 95%, transparent);
+  -webkit-backdrop-filter: blur(26px) saturate(160%);
+  backdrop-filter: blur(26px) saturate(160%);
   color: var(--ink);
-  box-shadow: inset 0 1px 0 var(--edge-highlight, transparent), var(--shadow-3, 0 32px 80px -28px var(--ink));
+  box-shadow: var(--bevel-card, inset 0 1px 0 var(--edge-highlight, transparent)), var(--shadow-3, 0 32px 80px -28px var(--ink));
   overflow: hidden;
 }
 .nsd[open] { display: flex; flex-direction: column; }
 .nsd::backdrop {
-  background: var(--backdrop, rgb(36 35 31 / .3));
-  -webkit-backdrop-filter: blur(5px);
-  backdrop-filter: blur(5px);
+  background: var(--backdrop, rgb(20 18 15 / .38));
+  -webkit-backdrop-filter: blur(10px) saturate(90%);
+  backdrop-filter: blur(10px) saturate(90%);
 }
 .nsd-sheet { display: flex; flex-direction: column; min-height: 0; max-height: inherit; font: 14px/1.55 var(--font-sans); }
 .nsd-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
@@ -49,14 +51,15 @@
 .nsd-scope h3 { margin: 0 0 8px; font: 600 16px/1.45 var(--font-display); overflow-wrap: anywhere; }
 .nsd-preview {
   margin: 0;
-  max-height: 132px;
+  max-height: 140px;
   overflow: auto;
-  padding: 10px 12px;
+  padding: 11px 13px;
   border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--wash);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface) 78%, var(--paper));
+  box-shadow: inset 0 1px 2px rgb(var(--shadow-rgb, 24 20 16) / 0.04);
   color: var(--ink-secondary);
-  font: 13px/1.6 var(--font-sans);
+  font: 13px/1.62 var(--font-sans);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -71,25 +74,26 @@
 .nsd-count { margin: 6px 0 0; color: var(--faint, var(--muted)); font-size: 12px; font-variant-numeric: tabular-nums; }
 
 .nsd-choice { padding: 8px 16px 12px; }
-.nsd-modes { gap: 6px; padding: 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--wash); }
+.nsd-modes { gap: 4px; padding: 3px; border: 1px solid var(--line); border-radius: 11px; background: var(--wash); }
 .nsd-modes button {
   flex: 1;
   min-height: 36px;
   gap: 6px;
   border: 0;
-  border-radius: 7px;
+  border-radius: 8px;
   background: transparent;
   color: var(--muted);
-  font: 500 13px/1 var(--font-sans);
+  font: 550 13px/1 var(--font-sans);
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
 }
 .nsd-modes button[aria-pressed="true"] {
-  background: var(--paper);
+  background: var(--elevated, var(--paper));
   color: var(--ink);
-  box-shadow: 0 1px 3px -1px rgb(var(--shadow-rgb) / .22), inset 0 0 0 1px var(--line);
+  box-shadow: var(--bevel-pill, inset 0 1px 0 var(--edge-highlight, transparent)), 0 2px 6px -2px rgb(var(--shadow-rgb, 24 20 16) / .18);
 }
 .nsd-hint { margin: 10px 0 0; color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
 .nsd-targets { margin-top: 10px; }
@@ -152,8 +156,9 @@
   border-color: var(--primary-border, var(--accent));
   background: var(--primary-fill, var(--accent));
   color: var(--accent-foreground, #fefdfa);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.3), 0 6px 18px -10px var(--glow-accent, var(--accent));
 }
-.nsd-actions .nsd-primary:hover:not(:disabled) { filter: brightness(1.04); }
+.nsd-actions .nsd-primary:hover:not(:disabled) { filter: brightness(1.05); }
 
 .nsd-sr-only {
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
