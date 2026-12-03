@@ -11,6 +11,7 @@ import LocaleProvider from '@/components/LocaleProvider';
 import { localeCookieName, resolveLocale, translate } from '@/lib/i18n';
 import { appearanceCookie, readAppearance, resolvedAppearance } from '@/lib/appearance';
 import './workspace-theme.css';
+import './design-presets.css';
 
 export async function generateMetadata(): Promise<Metadata> {
   const locale = resolveLocale((await cookies()).get(localeCookieName)?.value);
@@ -45,6 +46,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
       lang={locale}
       data-typeface={resolved.font}
       data-accent={resolved.accent}
+      data-style={resolved.style}
       data-background={resolved.background}
       data-surface={resolved.surface}
       data-background-motion={resolved.motion}
@@ -58,6 +60,15 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
             href="/fonts/inter/InterVariable.woff2"
             as="font"
             type="font/woff2"
+            crossOrigin="anonymous"
+          />
+        )}
+        {resolved.font === 'figtree' && (
+          <link
+            rel="preload"
+            href="/fonts/absolutely/Figtree-400.ttf"
+            as="font"
+            type="font/ttf"
             crossOrigin="anonymous"
           />
         )}

@@ -10,6 +10,7 @@ import {
   Leaf,
   Monitor,
   Moon,
+  Palette,
   Sparkles,
   Sun,
   Trash2,
@@ -22,6 +23,10 @@ import {
   fontLabels,
   localFontName,
   surfaceLabels,
+  styleDescriptions,
+  styleLabels,
+  styleOptions,
+  type StylePreset,
   type Accent,
   type BackgroundPreset,
   type SurfaceStyle,
@@ -143,6 +148,18 @@ export default function AppearanceDialog({ onClose }: { onClose: () => void }) {
     }
   }
 
+  function selectStyle(style: StylePreset) {
+    const preset = styleOptions.find(option => option.value === style);
+    if (!preset) return;
+    setAppearance({
+      style,
+      accent: preset.accent,
+      font: preset.font,
+      background: preset.background,
+      surface: preset.surface,
+    });
+  }
+
   const activeDim = wallpaperMeta?.dim ?? WALLPAPER_DIM_RANGE.default;
   const activeBlur = wallpaperMeta?.blur ?? WALLPAPER_BLUR_RANGE.default;
   const activeFit: WallpaperFit = wallpaperMeta?.fit ?? 'cover';
@@ -199,6 +216,7 @@ export default function AppearanceDialog({ onClose }: { onClose: () => void }) {
           aria-label={t('排版预览')}
           data-preview-bg={resolved.background}
           data-preview-surface={resolved.surface}
+          data-preview-style={resolved.style}
           data-has-wallpaper={hasCustomImage && resolved.background === 'custom' ? 'true' : undefined}
           style={previewStyle}
         >
@@ -247,6 +265,39 @@ export default function AppearanceDialog({ onClose }: { onClose: () => void }) {
                 <span>{t(label)}</span>
               </label>
             ))}
+          </div>
+        </fieldset>
+
+        {/* Ten reference systems from the visual study */}
+        <fieldset className="appearance-field appearance-field--style">
+          <legend className="appearance-legend-icon">
+            <Palette size={14} aria-hidden="true" />
+            <span>{t('设计风格')}</span>
+          </legend>
+          <p className="style-field-note">{t('选择一套完整的品牌语言，字体、色板、材质和阅读密度会一起切换。')}</p>
+          <div className="style-choices">
+            {styleOptions.map(option => {
+              const style = option.value;
+              return <label key={style} className="style-choice">
+                <input
+                  type="radio"
+                  name="design-style"
+                  value={style}
+                  checked={resolved.style === style}
+                  onChange={() => selectStyle(style)}
+                />
+                <span className="style-choice__sample" data-style-preview={style} aria-hidden="true">
+                  <span>{style.slice(0, 1).toUpperCase()}</span>
+                  <i />
+                  <i />
+                </span>
+                <span className="style-choice__copy">
+                  <strong>{t(styleLabels[style])}</strong>
+                  <small>{t(styleDescriptions[style])}</small>
+                </span>
+                <Check className="style-choice__check" size={15} aria-hidden="true" />
+              </label>;
+            })}
           </div>
         </fieldset>
 

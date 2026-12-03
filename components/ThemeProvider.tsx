@@ -167,6 +167,7 @@ export default function ThemeProvider({
     const root = document.documentElement;
     root.dataset.typeface = res.font;
     root.dataset.accent = res.accent;
+    root.dataset.style = res.style;
     root.dataset.background = res.background;
     root.dataset.surface = res.surface;
     root.dataset.backgroundMotion = res.motion;
@@ -204,6 +205,7 @@ export default function ThemeProvider({
     const root = document.documentElement;
     root.dataset.typeface = resolved.font;
     root.dataset.accent = resolved.accent;
+    root.dataset.style = resolved.style;
     root.dataset.background = resolved.background;
     root.dataset.surface = resolved.surface;
     root.dataset.backgroundMotion = resolved.motion;

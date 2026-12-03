@@ -133,13 +133,21 @@ test('account appearance and language settings use the selected language during 
   const html = render(React.createElement(StudyAccount, { onClose() {}, onOpenAppearance() {} }));
   assert.match(html, /Customize appearance/);
   assert.match(html, /Choose your interface language/);
+  assert.match(html, /Claude · Calm paper/, 'the account summary names the active style in English');
   const sheet = render(React.createElement(ThemeProvider, { initialAppearance: { font: 'serif', accent: 'pine', localFont: '' } },
     React.createElement(AppearanceDialog, { onClose() {} })));
-  for (const label of ['Interface font', 'Noto Serif SC', 'Google Sans', 'LXGW WenKai', 'System', 'Light', 'Dark', 'Accent color', 'Reset appearance']) {
+  for (const label of [
+    'Interface font', 'Noto Serif SC', 'Google Sans', 'Figtree', 'LXGW WenKai', 'System', 'Light', 'Dark',
+    'Accent color', 'Reset appearance', 'Design style',
+    'Apple · Quiet white', 'Linear · Night rail', 'Claude · Calm paper', 'Spotify · Immersive green',
+    'Stripe · Spectrum finance', 'Ferrari · Racing red', 'Airbnb · Soft stay', 'NVIDIA · Neon engineering',
+    'Cursor · Tool gray', 'Starbucks · Forest gold',
+  ]) {
     assert.ok(sheet.includes('>' + label + '<'), label);
   }
   assert.match(sheet, /name="interface-font"[^>]*(?:value="serif"[^>]*checked|checked[^>]*value="serif")/);
   assert.match(sheet, /name="accent"[^>]*(?:value="pine"[^>]*checked|checked[^>]*value="pine")/);
+  assert.match(sheet, /name="design-style"[^>]*(?:value="claude"[^>]*checked|checked[^>]*value="claude")/);
 });
 
 test('search and memory page labels use English with their original source data', () => {

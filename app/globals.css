@@ -8,6 +8,7 @@
   --type-sans: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Microsoft YaHei", "Segoe UI", sans-serif;
   --type-song: "Noto Serif SC Variable", "Source Serif 4", "Songti SC", SimSun, serif;
   --type-google: "Google Sans Variable", var(--type-sans);
+  --type-figtree: "Figtree", var(--type-sans);
   --type-kai: var(--wenkai), "Source Serif 4", serif;
   --font-sans: var(--type-sans);
   --font-display: var(--font-sans);
@@ -226,6 +227,7 @@ html{scrollbar-color:var(--rail) var(--surface);scrollbar-width:thin}::-webkit-s
 }
 :root[data-typeface="sans"] { --font-sans: var(--type-sans); }
 :root[data-typeface="google"] { --font-sans: var(--type-google); }
+:root[data-typeface="figtree"] { --font-sans: var(--type-figtree); --font-display: var(--type-figtree); }
 :root[data-typeface="serif"] { --font-sans: var(--type-song); --font-display: var(--type-song); --font-serif: var(--type-song); }
 :root[data-typeface="wenkai"] { --font-sans: var(--type-kai); --font-display: var(--type-kai); --font-serif: var(--type-kai); }
 :root[data-typeface="local"] { --font-sans: var(--local-typeface), var(--type-sans); }

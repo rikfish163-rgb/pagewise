@@ -1,19 +1,19 @@
 .shell {
-  --surface: #f5f7fa;
-  --paper: #ffffff;
-  --ink: #202936;
-  --ink-secondary: #354154;
-  --muted: #657184;
-  --faint: #8792a2;
-  --line: #e2e7ee;
-  --line-strong: #cbd4df;
-  --accent: #244b74;
-  --accent-ink: #244b74;
-  --accent-hover: #193c62;
-  --accent-soft: #eaf1fa;
-  --wash: #f2f5f9;
+  --surface: var(--auth-surface, #f5f7fa);
+  --paper: var(--auth-paper, #ffffff);
+  --ink: var(--auth-ink, #202936);
+  --ink-secondary: var(--auth-ink-secondary, #354154);
+  --muted: var(--auth-muted, #657184);
+  --faint: var(--auth-faint, #8792a2);
+  --line: var(--auth-line, #e2e7ee);
+  --line-strong: var(--auth-line-strong, #cbd4df);
+  --accent: var(--auth-accent, #244b74);
+  --accent-ink: var(--auth-accent-ink, #244b74);
+  --accent-hover: var(--auth-accent-hover, #193c62);
+  --accent-soft: var(--auth-accent-soft, #eaf1fa);
+  --wash: var(--auth-wash, #f2f5f9);
   --error: #ba3440;
-  --auth-aside: #edf2f8;
+  --auth-aside: var(--auth-aside-surface, #edf2f8);
   --auth-success: #247351;
   --auth-success-soft: #e9f5ee;
   position: relative;
@@ -25,7 +25,7 @@
   color: var(--ink);
   font-family: var(--font-sans);
   font-size: 16px;
-  color-scheme: light;
+  color-scheme: var(--auth-color-scheme, light);
 }
 
 .header {

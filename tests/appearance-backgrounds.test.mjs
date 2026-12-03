@@ -12,6 +12,7 @@ import {
   readAppearance,
   resolvedAppearance,
   serializeAppearance,
+  styleOptions,
   surfaceLabels,
 } from '../lib/appearance.ts';
 import {
@@ -138,12 +139,13 @@ test('invalid background, surface, motion, and accent values fall back safely wi
   assert.deepEqual(normalizeAppearance([]), defaultAppearance);
 });
 
-test('resolvedAppearance always supplies complete defaults and keeps explicit overrides', () => {
+test('resolvedAppearance supplies complete defaults and keeps explicit overrides', () => {
   assert.deepEqual(resolvedAppearance(defaultAppearance), {
-    font: 'sans',
+    font: 'serif',
     accent: 'clay',
     localFont: '',
-    background: 'paper',
+    style: 'claude',
+    background: 'linen',
     surface: 'balanced',
     motion: 'on',
   });
@@ -161,11 +163,68 @@ test('resolvedAppearance always supplies complete defaults and keeps explicit ov
       font: 'google',
       accent: 'amber',
       localFont: '',
+      style: 'claude',
       background: 'custom',
       surface: 'crisp',
       motion: 'off',
     },
   );
+});
+
+test('an unstyled legacy appearance still resolves to a complete style without persisting one', () => {
+  const legacy = readAppearance(JSON.stringify({ font: 'sans', accent: 'blue', localFont: '' }));
+  assert.equal('style' in legacy, false, 'legacy cookies must not gain a style key');
+  assert.deepEqual(resolvedAppearance(legacy), {
+    font: 'sans',
+    accent: 'blue',
+    localFont: '',
+    style: 'claude',
+    background: 'linen',
+    surface: 'balanced',
+    motion: 'on',
+  });
+});
+
+test('a saved style survives the cookie round trip and rejects unknown or prototype names', () => {
+  for (const option of styleOptions) {
+    const input = { font: 'figtree', accent: 'amber', localFont: '', style: option.value };
+    const parsed = readAppearance(serializeAppearance(input));
+    assert.equal(parsed.style, option.value);
+  }
+  for (const bad of ['__proto__', 'constructor', 'toString', 'neon', '', null, 42, {}]) {
+    const parsed = readAppearance(JSON.stringify({ font: 'sans', accent: 'pine', localFont: '', style: bad }));
+    assert.equal('style' in parsed, false, `${String(bad)} must not become a style`);
+    assert.equal(parsed.accent, 'pine', 'a rejected style keeps the valid accent');
+  }
+});
+
+test('every style resolves to its own background and material unless the user overrides them', () => {
+  for (const option of styleOptions) {
+    const resolved = resolvedAppearance({ font: 'sans', accent: 'clay', localFont: '', style: option.value });
+    assert.equal(resolved.background, option.background);
+    assert.equal(resolved.surface, option.surface);
+    assert.equal(resolved.style, option.value);
+  }
+  const overridden = resolvedAppearance({
+    font: 'sans', accent: 'clay', localFont: '', style: 'nvidia', background: 'mist', surface: 'frosted',
+  });
+  assert.equal(overridden.background, 'mist');
+  assert.equal(overridden.surface, 'frosted');
+});
+
+test('the shipped style sheet defines every preset in light and dark and keeps the reader page opaque', () => {
+  const designPresetsCss = readFileSync(new URL('../app/design-presets.css', import.meta.url), 'utf8');
+  for (const option of styleOptions) {
+    assert.match(designPresetsCss, new RegExp(`^:root\\[data-style="${option.value}"\\] \\{`, 'm'), `${option.value} needs a light preset`);
+    assert.match(designPresetsCss, new RegExp(`^:root\\[data-theme="dark"\\]\\[data-style="${option.value}"\\]`, 'm'), `${option.value} needs a dark preset`);
+    assert.match(appearanceCss, new RegExp(`data-style-preview="${option.value}"`), `${option.value} needs a picker swatch`);
+  }
+  assert.match(appearanceDialogTsx, /name="design-style"/);
+  assert.match(layoutTsx, /data-style=\{resolved\.style\}/);
+  for (const prop of ['style']) {
+    assert.match(themeProviderTsx, new RegExp(`root\\.dataset\\.${prop}\\s*=`), `ThemeProvider must sync dataset.${prop}`);
+  }
+  assert.doesNotMatch(designPresetsCss, /\.reader-page\s*\{[^}]*background:\s*(?!#ffffff)/, 'presets must not restyle the document page');
 });
 
 test('wallpaper settings clamp dim, blur, and fit into safe readability bounds', () => {

@@ -13,7 +13,7 @@ import {
   MIN_LEAF_SIZE,
 } from './PaperLeaves';
 import { useTheme } from './ThemeProvider';
-import { accentLabels, fontLabels } from '../lib/appearance';
+import { fontLabels, styleLabels } from '../lib/appearance';
 import LanguageSwitcher from './LanguageSwitcher';
 import { creditNumber, hasPricing, type Pricing } from './useStudyCredits';
 import './study-account.css';
@@ -243,7 +243,7 @@ export default function StudyAccount({ onClose, onOpenAppearance, showAdmin = fa
     </header>
     <div className="study-account__scroll">
       <section className="study-account__appearance" aria-labelledby="study-account-appearance">
-        <div><h3 id="study-account-appearance">{t('外观')}</h3><p>{appearance.font === 'local' ? appearance.localFont : t(fontLabels[appearance.font])} · {t(accentLabels[appearance.accent])}</p></div>
+        <div><h3 id="study-account-appearance">{t('外观')}</h3><p>{t(styleLabels[appearance.style ?? 'claude'])} · {appearance.font === 'local' ? appearance.localFont : t(fontLabels[appearance.font])}</p></div>
         <button type="button" className="account-appearance-link" aria-haspopup="dialog" onClick={onOpenAppearance}>{t('调整外观')}</button>
       </section>
       <section className="study-account__appearance" aria-labelledby="study-account-language">

@@ -1185,3 +1185,126 @@
     transform: none !important;
   }
 }
+
+/* Ten visual systems from the reference study. The option is intentionally a
+   full-width row so the name and the design rationale stay readable. */
+.appearance-field--style {
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: color-mix(in srgb, var(--surface) 44%, transparent);
+}
+.style-field-note {
+  margin: -2px 0 11px;
+  color: var(--muted);
+  font-size: .78rem;
+  line-height: 1.65;
+}
+.style-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.style-choice {
+  display: grid !important;
+  grid-template-columns: 54px minmax(0, 1fr) 16px;
+  align-items: center !important;
+  gap: 10px !important;
+  min-height: 72px !important;
+  padding: 7px !important;
+  border: 1px solid var(--line) !important;
+  border-radius: calc(var(--radius-control) + 2px) !important;
+  background: var(--paper) !important;
+  box-shadow: var(--bevel-pill);
+}
+.style-choice:hover {
+  border-color: var(--line-strong) !important;
+  background: var(--elevated) !important;
+  transform: translateY(-1px);
+}
+.style-choice:has(:checked) {
+  border-color: var(--accent) !important;
+  background: var(--accent-soft) !important;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent), var(--shadow-1);
+}
+.style-choice__sample {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  min-height: 56px;
+  padding: 8px;
+  overflow: hidden;
+  border-radius: calc(var(--radius-control) - 2px);
+  background: #f4f4f1;
+  color: #20201e;
+}
+.style-choice__sample > span {
+  position: relative;
+  z-index: 1;
+  font: 700 1.15rem/1 var(--font-sans);
+}
+.style-choice__sample i {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 74%;
+  height: 3px;
+  border-radius: 99px;
+  background: currentColor;
+  opacity: .36;
+}
+.style-choice__sample i:last-child { width: 52%; opacity: .16; }
+.style-choice__sample[data-style-preview="apple"] { background: #f5f5f7; color: #0071e3; }
+.style-choice__sample[data-style-preview="linear"] { background: #151922; color: #8b92ff; }
+.style-choice__sample[data-style-preview="claude"] { background: #f0e7d8; color: #c7785c; }
+.style-choice__sample[data-style-preview="spotify"] { background: #181818; color: #1ed760; }
+.style-choice__sample[data-style-preview="stripe"] { background: linear-gradient(135deg, #635bff, #ff7a59); color: #fff; }
+.style-choice__sample[data-style-preview="ferrari"] { background: #1b1b1b; color: #d9291c; }
+.style-choice__sample[data-style-preview="airbnb"] { background: #fff0f3; color: #ff385c; }
+.style-choice__sample[data-style-preview="nvidia"] { background: #070707; color: #76b900; }
+.style-choice__sample[data-style-preview="cursor"] { background: #f0f0ed; color: #f54e00; }
+.style-choice__sample[data-style-preview="starbucks"] { background: #0d3c2f; color: #cba258; }
+.style-choice__copy {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+.style-choice__copy strong {
+  overflow: hidden;
+  color: var(--ink);
+  font-size: .82rem;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.style-choice__copy small {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: .69rem;
+  line-height: 1.45;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.style-choice__check {
+  color: var(--accent);
+  opacity: 0;
+  transform: scale(.7);
+  transition: opacity var(--dur-hover) var(--ease-state), transform var(--dur-hover) var(--ease-out);
+}
+.style-choice:has(:checked) .style-choice__check {
+  opacity: 1;
+  transform: scale(1);
+}
+
+@media (max-width: 540px) {
+  .appearance-field--style { padding: 13px; }
+  .style-choices { grid-template-columns: 1fr; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .style-choice__check { transition: none; }
+  .style-choice:hover { transform: none; }
+}
