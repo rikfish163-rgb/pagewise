@@ -975,11 +975,6 @@ function AccountWorkspace({showAdmin=false,accountKey=''}:WorkspaceProps){
    }).catch(()=>{ /* Gracefully ignore offline or pre-migration 503 highlight errors. */ });
    return ()=>{current=false;};
  },[libraryLoaded,doc.id]);
- useEffect(()=>{
-   if(!notebookMounted&&(notebookOpen||(reading&&tab==='note')||inserts.length>0)){
-     setNotebookMounted(true);
-   }
- },[notebookMounted,notebookOpen,reading,tab,inserts.length]);
  function noteSource(sourcePage?:number,highlightId?:string){
    const link=new URL('/',window.location.origin);
    link.searchParams.set('document',doc.id);
@@ -1601,6 +1596,11 @@ function AccountWorkspace({showAdmin=false,accountKey=''}:WorkspaceProps){
  const allDocs=docs.length?docs:[sample];
  const notebookProjects=[...new Set([...docs.map(item=>item.course),...savedProjects])];
  const reading=!home&&!notebookOpen;
+ useEffect(()=>{
+   if(!notebookMounted&&(notebookOpen||(reading&&tab==='note')||inserts.length>0)){
+     setNotebookMounted(true);
+   }
+ },[notebookMounted,notebookOpen,reading,tab,inserts.length]);
  const discussionOverlay=reading&&narrowReader&&mobilePanel;
  const showPagePrompts=!thread.messages.length&&!handPicked&&!currentPending&&!errors[active]&&!question.trim();
  const temporarySource=canReturnToReading||sourceReturn!==null;

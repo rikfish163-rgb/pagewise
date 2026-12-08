@@ -108,9 +108,6 @@ export async function answerSelectionWithMetadata(q: TutorInput, send: typeof fe
     const totalTokens = typeof data.usage?.total_tokens === 'number'
       ? data.usage.total_tokens
       : (inputTokens !== undefined && outputTokens !== undefined ? inputTokens + outputTokens : undefined);
-    const costUsd = inputTokens !== undefined && outputTokens !== undefined
-      ? (inputTokens * 0.5 + outputTokens * 2.0) / 1_000_000
-      : 0;
     const tps = outputTokens !== undefined && outputTokens > 0 && duration > 0 ? outputTokens * 1000 / duration : undefined;
     return {
       model: typeof data.model === 'string' && data.model.trim() ? data.model.trim() : model,
@@ -119,7 +116,6 @@ export async function answerSelectionWithMetadata(q: TutorInput, send: typeof fe
         ...(outputTokens !== undefined ? { outputTokens } : {}),
         ...(totalTokens !== undefined ? { totalTokens } : {}),
       },
-      costUsd,
       answer,
       processing: {
         requestedSpeed: speed ?? 'auto',

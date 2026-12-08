@@ -748,7 +748,9 @@ export default function Reader({
         if (!cachedBytes) {
           void document.getData().then((raw) => {
             if (!stopped && raw.byteLength > 0) {
-              setCachedDocumentBytes(url, raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength));
+              const copy = new Uint8Array(raw.byteLength);
+              copy.set(raw);
+              setCachedDocumentBytes(url, copy.buffer);
             }
           }).catch(() => {});
         }
