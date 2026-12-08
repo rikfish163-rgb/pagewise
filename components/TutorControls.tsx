@@ -43,7 +43,7 @@ export function useTutorSettings(){
       if(value) {
         // Hydrate only non-sensitive display preferences after the server render.
         // eslint-disable-next-line react-hooks/set-state-in-effect
-        setSettings(resolveTutorSettings(value));
+        setSettings(resolveTutorSettings(value, { allowCustomModel: true }));
       }
     } catch { /* Storage is optional, including in restricted browsers. */ }
     void reload();

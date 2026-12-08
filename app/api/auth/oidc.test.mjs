@@ -471,7 +471,7 @@ test("the email endpoint checks proof before sending or consuming a code and pre
         shortCircuit: true,
       };
       if (specifier === "@/app/site-account") return {
-        url: "data:text/javascript,export async function getLegacySiteAccount(){return null} export function registerSiteAccount(){throw new Error('Unexpected legacy registration')}",
+        url: "data:text/javascript,export async function getSiteAccount(){return null} export function registerSiteAccount(){throw new Error('Unexpected link registration')}",
         shortCircuit: true,
       };
       if (specifier.startsWith("@/")) return {

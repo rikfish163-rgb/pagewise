@@ -1,6 +1,5 @@
 import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
-import { chatGPTSignInPath } from '@/app/chatgpt-auth';
 import { loginMethodsReady, getSiteAccount } from '@/app/site-account';
 import LoginScreen from '@/components/LoginScreen';
 import { localeCookieName, resolveLocale, translate } from '@/lib/i18n';
@@ -31,7 +30,7 @@ const authMessages = new Map([
   ["cancelled", "验证已取消。你可以重新选择登录方式。"],
   ["failed", "验证未成功，请重新尝试。"],
   ["unavailable", "外部登录暂时不可用，请稍后重试。"],
-  ["link_denied", "无法关联登录方式。请先用受邀的 ChatGPT 账号登录。"],
+  ["link_denied", "无法关联登录方式。请先登录你的页边账号。"],
   ["link_conflict", "这个外部账号已关联其他页边账号。请用另一种方式验证。"],
   ["linked", "外部登录已关联。下次可以用它访问原来的资料库。"],
   ["password_reset", "密码已重设，请使用新密码登录。"],
@@ -51,7 +50,7 @@ function getReturnTo(value: string | string[] | undefined) {
   if (
     url.origin !== origin ||
     url.pathname.startsWith("//") ||
-    /^\/(?:login|signin-with-chatgpt|signout-with-chatgpt|callback|api)(?:\/|$)/.test(url.pathname)
+    /^\/(?:login|callback|api)(?:\/|$)/.test(url.pathname)
   ) return;
 
   return `${url.pathname}${url.search}${url.hash}`;
@@ -71,7 +70,7 @@ export default async function LoginPage({
   const returnQuery = returnTo ? `return_to=${encodeURIComponent(returnTo)}` : "";
   const status = typeof query.auth === "string" ? query.auth : "";
   const linked = status === "linked";
-  const message = linked && account?.source !== "chatgpt" ? undefined : authMessages.get(status);
+  const message = authMessages.get(status);
 
   return <LoginScreen
     account={account ? { displayName: account.displayName, email: account.email, source: account.source } : null}
@@ -85,6 +84,5 @@ export default async function LoginPage({
     returnQuery={returnQuery}
     message={message}
     linked={linked}
-    chatgptSignInUrl={chatGPTSignInPath(readerPath)}
   />;
 }

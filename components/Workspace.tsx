@@ -266,11 +266,11 @@ async function request<T>(url:string, init?:RequestInit):Promise<T> {
  if(!res.ok) throw new Error(typeof data.error==='string'?data.error:data.error?.message||data.message||'操作失败，请重试。'); return data as T;
 }
 const json=(body:unknown)=>({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-type WorkspaceProps = {showAdmin?:boolean;accountSource?:'chatgpt'|'oidc';accountKey?:string};
+type WorkspaceProps = {showAdmin?:boolean;accountKey?:string};
 export default function Workspace(props:WorkspaceProps){
  return <AccountWorkspace key={props.accountKey} {...props}/>;
 }
-function AccountWorkspace({showAdmin=false,accountSource='chatgpt',accountKey=''}:WorkspaceProps){
+function AccountWorkspace({showAdmin=false,accountKey=''}:WorkspaceProps){
   const { t, locale } = useLocale();
  const credits=useStudyCredits();
  const [failedAsks,setFailedAsks]=useState<Record<string,{question:string;signature:string;cap?:number;sent:boolean;hasHistory:boolean;plan:SourcePlan}>>({});
@@ -1651,7 +1651,7 @@ function AccountWorkspace({showAdmin=false,accountSource='chatgpt',accountKey=''
        aria-label={t('我的账户与学习积分')} onClick={()=>setAccount(true)}><CircleUserRound size={20} aria-hidden="true"/></button>
    </div>
  </header>
- {account&&<StudyAccount showAdmin={showAdmin} accountSource={accountSource} onOpenAppearance={()=>setAppearanceOpen(true)} onClose={()=>{setAccount(false);void credits.refresh();}}/>}
+ {account&&<StudyAccount showAdmin={showAdmin} onOpenAppearance={()=>setAppearanceOpen(true)} onClose={()=>{setAccount(false);void credits.refresh();}}/>}
  {appearanceOpen&&<AppearanceDialog onClose={()=>setAppearanceOpen(false)}/>}
  <div className="home-surface" hidden={!home} onScroll={event=>{event.currentTarget.dataset.scrolled=String(event.currentTarget.scrollTop>8);}}>{libraryLoaded?<StudyHome key={accountKey} accountKey={accountKey} active={home} backgroundPaused={account||appearanceOpen||upload||!!remove||!!previewImage} docs={docs} savedProjects={savedProjects} onCreateProject={async name=>{
    const created=await request<{name:string}>('/projects',json({name}));

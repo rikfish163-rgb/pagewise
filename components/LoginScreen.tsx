@@ -28,9 +28,9 @@ function ProviderIcon({ method, logo }: { method: 'google' | 'github' | 'x'; log
   );
 }
 
-export default function LoginScreen({ account, ready, localPreview = false, mode, emailChallenge, emailLink, returnTo, readerPath, returnQuery, message, linked, chatgptSignInUrl }: {
+export default function LoginScreen({ account, ready, localPreview = false, mode, emailChallenge, emailLink, returnTo, readerPath, returnQuery, message, linked }: {
   account: Pick<SiteAccount, 'displayName' | 'email' | 'source'> | null;
-  ready: { google: boolean; github: boolean; x: boolean; email: boolean; chatgpt?: boolean; emailTurnstileSiteKey: string | null };
+  ready: { google: boolean; github: boolean; x: boolean; email: boolean; emailTurnstileSiteKey: string | null };
   localPreview?: boolean;
   mode: PasswordFormMode;
   emailChallenge: boolean;
@@ -40,7 +40,6 @@ export default function LoginScreen({ account, ready, localPreview = false, mode
   returnQuery: string;
   message?: string;
   linked: boolean;
-  chatgptSignInUrl: string;
 }) {
   const { t } = useLocale();
   const authPath = (destination: PasswordFormMode) => {
@@ -74,10 +73,6 @@ export default function LoginScreen({ account, ready, localPreview = false, mode
           <ProviderIcon method={method} logo={logo} />{t(label)}
         </button>
       ))}
-      {!account && ready.chatgpt && <a className={styles.method} href={chatgptSignInUrl} target="_top"
-        aria-label={t('使用原 ChatGPT 账号登录')}>
-        <CircleUserRound size={18} aria-hidden="true" />ChatGPT
-      </a>}
     </div>
   );
 
@@ -200,7 +195,7 @@ export default function LoginScreen({ account, ready, localPreview = false, mode
               <div className={styles.divider}><span>{t('或使用以下方式继续')}</span></div>
               {providers}
             </>}
-            {account?.source === 'chatgpt' && (
+            {account && (
               <section className={styles.secondary} aria-labelledby="link-login-title">
                 <h2 id="link-login-title">{t('添加登录方式')}</h2>
                 <p>{t('关联新的登录方式，下次仍可进入同一资料库。')}</p>

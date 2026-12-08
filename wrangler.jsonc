@@ -1,0 +1,35 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "pagewise",
+  "main": "./worker/index.ts",
+  "compatibility_date": "2026-05-15",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true
+  },
+  "routes": [
+    {
+      "pattern": "pagewise.htsjustin.com",
+      "custom_domain": true
+    }
+  ],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "pagewise-db",
+      "database_id": "022af03d-a4a1-4af5-869a-b31a359a5364",
+      "migrations_dir": "drizzle"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "BUCKET",
+      "bucket_name": "pagewise-bucket"
+    }
+  ],
+  "vars": {
+    "SITE_AUTH_ORIGIN": "https://pagewise.htsjustin.com",
+    "OPENAI_BASE_URL": "https://api.ppio.com/openai/v1",
+    "SITE_DEFAULT_MODEL": "qwen/qwen3-vl-plus"
+  }
+}

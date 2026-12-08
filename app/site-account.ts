@@ -1,6 +1,5 @@
 import {env} from 'cloudflare:workers';
 import {cookies} from 'next/headers';
-import {getChatGPTUser} from './chatgpt-auth';
 import {oidcConfig,hashSession,sessionCookieName} from '../server/oidc';
 import {emailLoginConfig} from '../server/email-login';
 
@@ -9,17 +8,11 @@ export type SiteAccount = {
   displayName: string;
   email: string;
   admin: boolean;
-  source: 'chatgpt'|'oidc';
+  source: 'oidc';
 };
 
 function containsEmail(list:string|undefined,email:string){
   return list?.split(',').some(item=>item.trim().toLowerCase()===email.trim().toLowerCase())??false;
-}
-
-export async function getLegacySiteAccount():Promise<SiteAccount|null>{
-  const user=await getChatGPTUser();
-  if(!user||!containsEmail(env.PAGEWISE_LEGACY_EMAILS,user.email))return null;
-  return {...user,source:'chatgpt',admin:containsEmail(env.PAGEWISE_ADMIN_EMAILS,user.email)};
 }
 
 export async function registerSiteAccount(db:D1Database,account:Pick<SiteAccount,'userId'|'displayName'|'email'>,now=Date.now()){
@@ -35,21 +28,18 @@ export async function registerSiteAccount(db:D1Database,account:Pick<SiteAccount
 export async function getSiteAccount():Promise<SiteAccount|null>{
   const db=env.DB;
   const token=(await cookies()).get(sessionCookieName)?.value;
-  if(db&&token&&/^[A-Za-z0-9_-]{43}$/.test(token)){
-    const identity=await db.prepare(`SELECT a.owner,a.display_name,a.email FROM site_sessions s
-      JOIN site_accounts a ON a.owner=s.owner WHERE s.token_hash=? AND s.expires_at>?`)
-      .bind(await hashSession(token),Date.now()).first<{owner:string;display_name:string;email:string|null}>();
-    if(identity)return {
-      userId:identity.owner,
-      displayName:identity.display_name,
-      email:identity.email??'',
-      admin:Boolean(identity.email&&containsEmail(env.PAGEWISE_ADMIN_EMAILS,identity.email)),
-      source:'oidc',
-    };
-  }
-  const legacy=await getLegacySiteAccount();
-  if(db&&legacy)await registerSiteAccount(db,legacy);
-  return legacy;
+  if(!db||!token||!/^[A-Za-z0-9_-]{43}$/.test(token))return null;
+  const identity=await db.prepare(`SELECT a.owner,a.display_name,a.email FROM site_sessions s
+    JOIN site_accounts a ON a.owner=s.owner WHERE s.token_hash=? AND s.expires_at>?`)
+    .bind(await hashSession(token),Date.now()).first<{owner:string;display_name:string;email:string|null}>();
+  if(!identity)return null;
+  return {
+    userId:identity.owner,
+    displayName:identity.display_name,
+    email:identity.email??'',
+    admin:Boolean(identity.email&&containsEmail(env.PAGEWISE_ADMIN_EMAILS,identity.email)),
+    source:'oidc',
+  };
 }
 
 export function loginMethodsReady(){
@@ -59,7 +49,6 @@ export function loginMethodsReady(){
     github: Boolean(env.DB && oidcConfig(env, 'github')),
     x: Boolean(env.DB && oidcConfig(env, 'x')),
     email: Boolean(email),
-    chatgpt: Boolean(env.PAGEWISE_LEGACY_EMAILS?.trim()),
     emailTurnstileSiteKey: email?.siteKey ?? null,
   };
 }

@@ -6,7 +6,7 @@ import { claimCreditRequest, creditQuote, learningAccount, reserveSiteBudget, se
 import { applyMigrations } from './sqlite-migrations.mjs';
 
 const origin = 'https://site.example';
-const admin = {userId:'trusted-admin',admin:true,source:'chatgpt'};
+const admin = {userId:'trusted-admin',admin:true,source:'oidc'};
 
 function setup(t, {to}={}) {
   const sql = new DatabaseSync(':memory:');
@@ -57,7 +57,7 @@ test('only trusted admins may read or write; writes require a same-origin reques
   const {request,profile,count}=setup(t);
   profile('alice');
   const payload={targetUserId:'alice',requestId:crypto.randomUUID(),delta:50,reason:'Attempt',admin:true};
-  for(const actor of [null,{...admin,admin:false},{...admin,admin:false,source:'oidc'},{...admin,source:'other'}]) {
+  for(const actor of [null,{...admin,admin:false},{...admin,source:'chatgpt'},{...admin,source:'other'}]) {
     const expected=actor===null?401:403;
     assert.equal((await request('',{actor,headers:{'oai-authenticated-user-id':admin.userId}})).status,expected);
     assert.equal((await request('',{actor,body:payload})).status,expected);

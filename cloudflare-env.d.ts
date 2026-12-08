@@ -3,8 +3,9 @@ declare namespace Cloudflare {
     DB?: D1Database;
     BUCKET?: R2Bucket;
     OPENAI_API_KEY?: string;
+    OPENAI_BASE_URL?: string;
+    SITE_DEFAULT_MODEL?: string;
     hts01?: string;
-    PAGEWISE_LEGACY_EMAILS?: string;
     PAGEWISE_ADMIN_EMAILS?: string;
     GOOGLE_CLIENT_ID?: string;
     GOOGLE_CLIENT_SECRET?: string;

@@ -128,7 +128,7 @@ export async function handleAdminCredits(request:Request,db:D1Database|undefined
   try {
     const account=await getAccount();
     if(!account)return fail('请先登录。','unauthenticated',401);
-    if(account.admin!==true||(account.source!=='chatgpt'&&account.source!=='oidc'))return fail('需要站点管理员权限。','forbidden',403);
+    if(account.admin!==true||account.source!=='oidc')return fail('需要站点管理员权限。','forbidden',403);
     if(!db)return fail('积分存储暂时不可用。','unavailable',503);
 
     if(request.method==='GET') {

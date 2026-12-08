@@ -65,10 +65,30 @@ export const DEFAULT_TUTOR_MODEL: TutorModelId = 'gpt-5.4-mini';
 export const DEFAULT_REASONING_EFFORT: ReasoningEffort = 'low';
 
 /** Omission preserves the original mini/low contract; malformed values never silently downgrade. */
-export function resolveTutorSettings(input: { model?: unknown; reasoningEffort?: unknown; speed?:unknown }): TutorSettings {
-  const model = input.model === undefined ? DEFAULT_TUTOR_MODEL : input.model;
+export function resolveTutorSettings(
+  input: { model?: unknown; reasoningEffort?: unknown; speed?: unknown },
+  options?: { allowCustomModel?: boolean; defaultModel?: string },
+): TutorSettings {
+  const fallbackModel = options?.defaultModel?.trim() || DEFAULT_TUTOR_MODEL;
+  const model = input.model === undefined ? fallbackModel : input.model;
   const configuration = TUTOR_MODELS.find(item => item.id === model || item.snapshots.includes(model as string));
-  if (!configuration) throw new Error('请选择受支持的讲解模型。');
+  if (!configuration) {
+    if (options?.allowCustomModel && typeof model === 'string' && /^[-\w./:@+]{1,180}$/.test(model.trim())) {
+      const reasoningEffort = input.reasoningEffort === undefined ? DEFAULT_REASONING_EFFORT : input.reasoningEffort;
+      if (!REASONING_EFFORTS.some(effort => effort === reasoningEffort)) {
+        throw new Error('请选择该模型支持的思考强度。');
+      }
+      if (input.speed !== undefined && !TUTOR_SPEEDS.some(speed => speed === input.speed)) {
+        throw new Error('请选择该模型支持的速度档位。');
+      }
+      return {
+        model: model.trim(),
+        reasoningEffort: reasoningEffort as ReasoningEffort,
+        ...(input.speed === undefined ? {} : { speed: input.speed as TutorSpeed }),
+      };
+    }
+    throw new Error('请选择受支持的讲解模型。');
+  }
   const reasoningEffort = input.reasoningEffort === undefined ? DEFAULT_REASONING_EFFORT : input.reasoningEffort;
   if (!configuration.reasoningEfforts.some(effort => effort === reasoningEffort)) {
     throw new Error('请选择该模型支持的思考强度。');

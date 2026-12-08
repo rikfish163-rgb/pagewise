@@ -1,4 +1,4 @@
-import { getLegacySiteAccount } from "@/app/site-account";
+import { getSiteAccount } from "@/app/site-account";
 import {
   authRequestOrigin, externalSessionOwner, oidcConfig, safeAuthReturnTo,
   sameOriginAuthWrite, startExternalLogin, type LoginIntent,
@@ -41,14 +41,14 @@ async function start(request: Request, intent: LoginIntent): Promise<Response> {
 
     let legacyOwner: string | undefined;
     if (intent === "link") {
-      const [legacy, currentOwner] = await Promise.all([
-        getLegacySiteAccount(),
+      const [account, currentOwner] = await Promise.all([
+        getSiteAccount(),
         externalSessionOwner(db, request),
       ]);
-      if (!legacy || (currentOwner && currentOwner !== legacy.userId)) {
+      if (!account || !currentOwner || currentOwner !== account.userId) {
         return authRedirect(config.siteOrigin + "/login?auth=link_denied");
       }
-      legacyOwner = legacy.userId;
+      legacyOwner = account.userId;
     }
 
     const returnTo = safeAuthReturnTo(singleParam(query, "return_to") ?? singleParam(form, "return_to"));

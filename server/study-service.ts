@@ -17,7 +17,7 @@ import {sanitizeMessageSources} from '../lib/workspace-sources.ts';
 import type {MessageSource} from '../lib/workspace-model.ts';
 
 type Message = { requestId?:string; role: string; content: string; processing?:TutorProcessing; createdAt?:number; page?:number; excerpt?:string; memorySources?:MemorySourceRef[]; sources?:MessageSource[] };
-type Context = { diagnose?:typeof probePersonal; probe?:typeof probeVision; db:D1Database|undefined; bucket:R2Bucket|undefined; owner:string; displayName?:string|null; key?:string; siteModelPause?:string; siteUsagePricing?:boolean; answer:(input:TutorInput)=>Promise<string|TutorAnswer>; models?:(key:string)=>Promise<TutorModelDiscovery> };
+type Context = { diagnose?:typeof probePersonal; probe?:typeof probeVision; db:D1Database|undefined; bucket:R2Bucket|undefined; owner:string; displayName?:string|null; key?:string; baseUrl?:string; defaultModel?:string; siteModelPause?:string; siteUsagePricing?:boolean; answer:(input:TutorInput)=>Promise<string|TutorAnswer>; models?:(key:string)=>Promise<TutorModelDiscovery> };
 type Doc = {id:string; owner:string; name:string; kind:string; course:string; object_key:string};
 type Thread = {mastered?:string;id:string; created:number; owner:string; doc_id:string; page:number; selection_text:string|null; image:string|null; rect:string|null; messages:string; refs:string};
 const json=(data:unknown,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
@@ -110,9 +110,9 @@ function imageDataUri(key:string,buffer:ArrayBuffer):string {
 }
 const parseThread=(t:Thread)=>({id:t.id,createdAt:t.created,docId:t.doc_id,page:t.page,...(t.mastered&&t.mastered!=='[]'?{mastered:JSON.parse(t.mastered)}:{}),text:t.selection_text??undefined,image:t.image?`/api/study/threads/${t.id}/image`:undefined,rect:t.rect?JSON.parse(t.rect):undefined,messages:JSON.parse(t.messages),refs:JSON.parse(t.refs)});
 
-/** Request identity is provided exclusively by the Sites server auth helper. */
+/** Request identity is provided exclusively by the standalone session auth helper. */
 export async function handleStudy(request:Request,path:string[],ctx:Context):Promise<Response> {
-  if(!ctx.owner)return json({error:'请先使用 ChatGPT 登录。'},401);
+  if(!ctx.owner)return json({error:'请先登录。'},401);
   if(path.join('/')==='models'&&request.method==='GET') {
     if(ctx.siteModelPause)return json({status:'empty',models:[],message:ctx.siteModelPause});
     if(!ctx.key||!ctx.models)return json({status:'unavailable',models:[],message:'管理员尚未配置模型列表查询。'},503);
@@ -147,7 +147,7 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
     const input={question:'整理项目学习记录',history:[],memories:[],modelTask:task};
     if(personal)return askPersonal(personal,input);
     if(!ctx.key||!operation)throw Error('站点模型未配置。');
-    const result=await runSiteCall(db!,owner,operation,purpose,{...input,key:ctx.key,siteUsagePricing:ctx.siteUsagePricing,model:settings.model,reasoningEffort:'low'},ctx.answer);
+    const result=await runSiteCall(db!,owner,operation,purpose,{...input,key:ctx.key,baseUrl:ctx.baseUrl,defaultModel:ctx.defaultModel,siteUsagePricing:ctx.siteUsagePricing,model:settings.model,reasoningEffort:'low'},ctx.answer);
     return typeof result==='string'?result:result.answer;
   }
   function questionMessage(question:string,page:unknown,excerpt:unknown):Message{
@@ -183,7 +183,7 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
     if(path[0]==='highlights')return await handleHighlights(request,path,db,owner);
     if(path[0]==='notes'&&(path[1]==='graph'||path[1]==='synthesize')) {
       return await handleNoteIntelligence(request,path,{
-        db,bucket,owner,key:ctx.key,siteModelPause:ctx.siteModelPause,siteUsagePricing:ctx.siteUsagePricing,
+        db,bucket,owner,key:ctx.key,baseUrl:ctx.baseUrl,defaultModel:ctx.defaultModel,siteModelPause:ctx.siteModelPause,siteUsagePricing:ctx.siteUsagePricing,
         answer:ctx.answer,personalFor,runMemoryModel,
       });
     }
@@ -207,7 +207,7 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
         if(path[1]==='index'){
           const personal=await personalFor(payload.source,payload.revision,payload.model);
           if(!personal&&!ctx.key)return json({error:'请先选择可用的模型来整理记忆。'},503);
-          const settings=personal?{}:resolveTutorSettings(payload);
+          const settings=personal?{}:resolveTutorSettings(payload,{allowCustomModel:Boolean(ctx.baseUrl),defaultModel:ctx.defaultModel});
           const priority=typeof payload.threadId==='string'?payload.threadId:undefined;
           let operation:SiteOperation|undefined,jobToken:string|undefined;
           if(!personal){
@@ -470,7 +470,7 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
         const personal=await personalFor(v.source,v.revision,v.model);
         if(personal&&(primaryImage||v.attachment)&&!personal.vision)return json({error:'自带模型未启用图片输入。'},400);
         let settings;
-        try { settings=personal?{}:resolveTutorSettings(v); }
+        try { settings=personal?{}:resolveTutorSettings(v,{allowCustomModel:Boolean(ctx.baseUrl),defaultModel:ctx.defaultModel}); }
         catch(error) { return json({error:(error as Error).message},400); }
         let operation:SiteOperation|undefined;
         const requestId=typeof v.requestId==='string'?v.requestId:'';
@@ -525,7 +525,7 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
               image=imageDataUri(primaryImage,await object.arrayBuffer());
             }
             const input={text,image:v.attachment??image,question,history:history.slice(-20),memories,learningContext:matching?undefined:learningContext,studyTopics:matching?memoryPromptData(matching):undefined};
-            const result=personal?await askPersonal(personal,input):await runSiteCall(db,owner,operation!,'answer',{...input,key:ctx.key!,siteUsagePricing:ctx.siteUsagePricing,...settings},ctx.answer);
+            const result=personal?await askPersonal(personal,input):await runSiteCall(db,owner,operation!,'answer',{...input,key:ctx.key!,baseUrl:ctx.baseUrl,defaultModel:ctx.defaultModel,siteUsagePricing:ctx.siteUsagePricing,...settings},ctx.answer);
             const {answer,processing}=typeof result==='string'?{answer:result,processing:undefined}:result;
             if(typeof answer!=='string'||!answer.trim())throw new Error('Empty answer');
             updated.push({role:'assistant',content:answer,...(processing?{processing}:{}),...(memorySources?{memorySources}:{}),...(sources.length?{sources}:{})});

@@ -29,6 +29,8 @@ export type NoteIntelligenceContext = {
   bucket: R2Bucket;
   owner: string;
   key?: string;
+  baseUrl?: string;
+  defaultModel?: string;
   siteModelPause?: string;
   siteUsagePricing?: boolean;
   answer: (input: TutorInput) => Promise<string | TutorAnswer>;
@@ -155,9 +157,12 @@ async function verifyOwnerNoteIds(db: D1Database, owner: string, ids: readonly s
   return owned;
 }
 
-function parseTutorSettings(payload: Record<string, unknown>): Partial<TutorSettings> {
+function parseTutorSettings(
+  payload: Record<string, unknown>,
+  options?: { allowCustomModel?: boolean; defaultModel?: string },
+): Partial<TutorSettings> {
   try {
-    return resolveTutorSettings(payload);
+    return resolveTutorSettings(payload, options);
   } catch (error) {
     throw new GraphError(error instanceof Error ? error.message : '模型参数无效。', 400);
   }
@@ -467,7 +472,7 @@ async function handleSynthesize(request: Request, ctx: NoteIntelligenceContext):
   if (!personal && !ctx.key) {
     return reply({ error: '请先选择可用的模型来提炼笔记，或改用零成本结构化整理。' }, 503);
   }
-  const settings = personal ? {} : parseTutorSettings(payload);
+  const settings = personal ? {} : parseTutorSettings(payload, { allowCustomModel: Boolean(ctx.baseUrl), defaultModel: ctx.defaultModel });
   const task = makeNoteSynthesisTask(synthInput);
 
   let operation: SiteOperation | undefined;
@@ -558,7 +563,7 @@ async function handleGraphEnrich(request: Request, ctx: NoteIntelligenceContext)
   if (!personal && !ctx.key) {
     return reply({ error: '请先选择可用的模型来发现笔记关联。' }, 503);
   }
-  const settings = personal ? {} : parseTutorSettings(payload);
+  const settings = personal ? {} : parseTutorSettings(payload, { allowCustomModel: Boolean(ctx.baseUrl), defaultModel: ctx.defaultModel });
   const task = makeGraphEnrichTask(scopedNotes);
 
   let operation: SiteOperation | undefined;

@@ -127,8 +127,8 @@ function ExpenseUsage({ entry }: { entry: LedgerEntry }) {
 }
 const studyDay = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' });
 
-export default function StudyAccount({ onClose, onOpenAppearance, showAdmin = false, accountSource = 'chatgpt' }: {
-  onClose: () => void; onOpenAppearance: () => void; showAdmin?: boolean; accountSource?: 'chatgpt' | 'oidc';
+export default function StudyAccount({ onClose, onOpenAppearance, showAdmin = false }: {
+  onClose: () => void; onOpenAppearance: () => void; showAdmin?: boolean;
 }) {
   const { t, locale } = useLocale();
   const timestamp = new Intl.DateTimeFormat(locale, {
@@ -305,9 +305,7 @@ export default function StudyAccount({ onClose, onOpenAppearance, showAdmin = fa
       <nav className="study-account__auth" aria-label={t("账户操作")}>
         <a href="/login">{t("登录方式")}</a>
         {showAdmin && <a href="/admin/credits">{t("积分管理")}</a>}
-        {accountSource==='oidc'
-          ? <form method="post" action="/api/auth/logout"><button type="submit">{t("退出登录")}</button></form>
-          : <a href="/signout-with-chatgpt?return_to=%2Flogin" target="_top">{t("退出登录")}</a>}
+        <form method="post" action="/api/auth/logout"><button type="submit">{t("退出登录")}</button></form>
       </nav>
       <div className="study-account__toolbar"><span>{t("学习积分")}</span><button type="button" disabled={loading} onClick={() => void load()}>{loading ? t("正在读取…") : t("刷新至最新")}</button></div>
       <p className="study-account__sr" role="status">{loading ? t("正在读取账户和积分记录。") : account && !error ? t("已显示第 {0} 页，{1} 笔记录。", { 0: cursors.length, 1: account.ledger.length }) : ''}</p>

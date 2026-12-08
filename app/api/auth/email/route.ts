@@ -1,4 +1,4 @@
-import { getLegacySiteAccount, registerSiteAccount } from "@/app/site-account";
+import { getSiteAccount, registerSiteAccount } from "@/app/site-account";
 import {
   clearEmailCookie, emailLoginConfig, normalizeLoginEmail, sendLoginEmail, verifyHuman, verifyLoginEmail,
 } from "@/server/email-login";
@@ -29,12 +29,12 @@ export async function POST(request: Request): Promise<Response> {
       return authRedirect("/login?" + search, ...cookies);
     };
 
-    const legacy = link ? await getLegacySiteAccount() : null;
+    const linkedAccount = link ? await getSiteAccount() : null;
     if (link) {
       const owner = await externalSessionOwner(db, request);
-      if (!legacy || (owner && owner !== legacy.userId)) return status("link_denied");
+      if (!linkedAccount || !owner || owner !== linkedAccount.userId) return status("link_denied");
     }
-    const legacyOwner = legacy?.userId ?? null;
+    const legacyOwner = linkedAccount?.userId ?? null;
 
     if (singleParam(data, "action") === "send") {
       const email = normalizeLoginEmail(singleParam(data, "email"));
@@ -54,9 +54,9 @@ export async function POST(request: Request): Promise<Response> {
     const identity = {
       issuer: "urn:pagewise:email", subject: challenge.email, displayName: challenge.email, email: challenge.email,
     };
-    if (legacy) {
-      await registerSiteAccount(db, legacy);
-      const linked = await linkExternalIdentity(db, request, identity, legacy.userId);
+    if (linkedAccount) {
+      await registerSiteAccount(db, linkedAccount);
+      const linked = await linkExternalIdentity(db, request, identity, linkedAccount.userId);
       return status(linked ? "linked" : "link_conflict", clearEmailCookie());
     }
     const session = await createExternalSession(db, request, identity);

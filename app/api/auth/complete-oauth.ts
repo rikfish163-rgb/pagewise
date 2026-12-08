@@ -1,4 +1,4 @@
-import { getLegacySiteAccount, registerSiteAccount } from "@/app/site-account";
+import { getSiteAccount, registerSiteAccount } from "@/app/site-account";
 import {
   authRequestOrigin, clearTransactionCookie, consumeLoginTransaction, createExternalSession,
   exchangeExternalCode, externalSessionOwner, linkExternalIdentity, oidcConfig, safeAuthReturnTo, type OAuthProvider,
@@ -36,15 +36,15 @@ export async function completeOAuth(request: Request, provider: OAuthProvider): 
     if (!code || !/^[\x21-\x7e]{1,4096}$/.test(code)) return status("failed", clear);
 
     if (transaction.intent === "link") {
-      const [legacy, currentOwner] = await Promise.all([
-        getLegacySiteAccount(),
+      const [account, currentOwner] = await Promise.all([
+        getSiteAccount(),
         externalSessionOwner(db, request),
       ]);
-      if (!legacy || legacy.userId !== transaction.legacy_owner ||
-          (currentOwner && currentOwner !== legacy.userId)) return status("link_denied", clear);
+      if (!account || !currentOwner || account.userId !== transaction.legacy_owner ||
+          currentOwner !== account.userId) return status("link_denied", clear);
       const identity = await exchangeExternalCode(config, code, transaction);
-      await registerSiteAccount(db, legacy);
-      const linked = await linkExternalIdentity(db, request, identity, legacy.userId);
+      await registerSiteAccount(db, account);
+      const linked = await linkExternalIdentity(db, request, identity, account.userId);
       return status(linked ? "linked" : "link_conflict", clear);
     }
 

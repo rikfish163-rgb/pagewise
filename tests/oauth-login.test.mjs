@@ -48,7 +48,7 @@ test("OAuth login starts on the configured domain and keeps account linking orig
         shortCircuit: true,
       };
       if (specifier === "@/app/site-account") return {
-        url: "data:text/javascript,export async function getLegacySiteAccount(){return null}",
+        url: "data:text/javascript,export async function getSiteAccount(){return null}",
         shortCircuit: true,
       };
       if (specifier.startsWith("@/")) return {
