@@ -417,8 +417,10 @@
 .divider { display: flex; align-items: center; gap: 12px; margin: 20px 0 14px; color: var(--muted); font-size: 11.5px; }
 .divider::before,
 .divider::after { content: ''; flex: 1; border-top: 1px solid var(--line); }
-.methods { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.methods[data-linking="true"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.methods { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 8px; }
+.methods[data-count="2"],
+.methods[data-count="4"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.methods[data-linking="true"] { grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); }
 .method {
   display: inline-flex;
   align-items: center;

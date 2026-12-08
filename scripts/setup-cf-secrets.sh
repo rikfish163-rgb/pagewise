@@ -27,6 +27,10 @@ SECRETS=(
   "GOOGLE_CLIENT_SECRET|Google OAuth Client Secret"
   "GITHUB_CLIENT_ID|GitHub OAuth Client ID"
   "GITHUB_CLIENT_SECRET|GitHub OAuth Client Secret"
+  "MICROSOFT_CLIENT_ID|Microsoft Entra ID Application (client) ID（可选）"
+  "MICROSOFT_CLIENT_SECRET|Microsoft Entra ID Client Secret 值（可选）"
+  "LINUXDO_CLIENT_ID|Linux.do Connect Client ID（可选）"
+  "LINUXDO_CLIENT_SECRET|Linux.do Connect Client Secret（可选）"
   "X_CLIENT_ID|X (Twitter) OAuth Client ID（可选）"
   "X_CLIENT_SECRET|X (Twitter) OAuth Client Secret（可选）"
 )

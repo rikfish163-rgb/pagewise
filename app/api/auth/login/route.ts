@@ -11,7 +11,9 @@ async function start(request: Request, intent: LoginIntent): Promise<Response> {
   const requestUrl = new URL(request.url);
   const query = requestUrl.searchParams;
   const method = query.has("method") ? singleParam(query, "method") : "google";
-  if (method !== "google" && method !== "github" && method !== "x") return authError(400, "请选择有效的登录方式。");
+  if (method !== "google" && method !== "github" && method !== "microsoft" && method !== "linuxdo" && method !== "x") {
+    return authError(400, "请选择有效的登录方式。");
+  }
   const config = oidcConfig(bindings, method);
   const db = bindings.DB;
   if (!config || !db) return authError(503, "外部登录暂未开通。");

@@ -13,6 +13,10 @@ declare namespace Cloudflare {
     GITHUB_CLIENT_SECRET?: string;
     X_CLIENT_ID?: string;
     X_CLIENT_SECRET?: string;
+    MICROSOFT_CLIENT_ID?: string;
+    MICROSOFT_CLIENT_SECRET?: string;
+    LINUXDO_CLIENT_ID?: string;
+    LINUXDO_CLIENT_SECRET?: string;
     RESEND_API_KEY?: string;
     AUTH_EMAIL_FROM?: string;
     SITE_AUTH_ORIGIN?: string;

@@ -5,6 +5,10 @@ export type OidcBindings = {
   GOOGLE_CLIENT_SECRET?: string;
   GITHUB_CLIENT_ID?: string;
   GITHUB_CLIENT_SECRET?: string;
+  MICROSOFT_CLIENT_ID?: string;
+  MICROSOFT_CLIENT_SECRET?: string;
+  LINUXDO_CLIENT_ID?: string;
+  LINUXDO_CLIENT_SECRET?: string;
   X_CLIENT_ID?: string;
   X_CLIENT_SECRET?: string;
   RESEND_API_KEY?: string;
@@ -17,7 +21,7 @@ export type OidcBindings = {
 export type AuthBindings = OidcBindings & { DB?: D1Database };
 export type LoginIntent = "login" | "link";
 
-export type OAuthProvider = "google" | "github" | "x";
+export type OAuthProvider = "google" | "github" | "microsoft" | "linuxdo" | "x";
 
 type OidcConfig = {
   provider: OAuthProvider;
@@ -42,6 +46,16 @@ const xIssuer = "https://x.com/i/oauth2";
 const xAuthorization = xIssuer + "/authorize";
 const xToken = "https://api.x.com/2/oauth2/token";
 const xUser = "https://api.x.com/2/users/me";
+
+const microsoftIssuer = "https://login.microsoftonline.com/common/v2.0";
+const microsoftAuthorization = "https://login.microsoftonline.com/common/oauth2/v2.0/authorize";
+const microsoftToken = "https://login.microsoftonline.com/common/oauth2/v2.0/token";
+const microsoftJwks = new URL("https://login.microsoftonline.com/common/discovery/v2.0/keys");
+
+const linuxdoIssuer = "https://connect.linux.do";
+const linuxdoAuthorization = linuxdoIssuer + "/oauth2/authorize";
+const linuxdoToken = linuxdoIssuer + "/oauth2/token";
+const linuxdoUser = linuxdoIssuer + "/api/user";
 
 type LoginTransaction = {
   code_verifier: string;
@@ -89,12 +103,20 @@ export function oidcConfig(bindings: OidcBindings = {}, provider: OAuthProvider 
     ? bindings.GOOGLE_CLIENT_ID
     : provider === "github"
       ? bindings.GITHUB_CLIENT_ID
-      : bindings.X_CLIENT_ID;
+      : provider === "microsoft"
+        ? bindings.MICROSOFT_CLIENT_ID
+        : provider === "linuxdo"
+          ? bindings.LINUXDO_CLIENT_ID
+          : bindings.X_CLIENT_ID;
   const clientSecret = provider === "google"
     ? bindings.GOOGLE_CLIENT_SECRET
     : provider === "github"
       ? bindings.GITHUB_CLIENT_SECRET
-      : bindings.X_CLIENT_SECRET;
+      : provider === "microsoft"
+        ? bindings.MICROSOFT_CLIENT_SECRET
+        : provider === "linuxdo"
+          ? bindings.LINUXDO_CLIENT_SECRET
+          : bindings.X_CLIENT_SECRET;
   const clientPattern = provider === "google"
     ? /^[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$/
     : provider === "github"
@@ -103,25 +125,36 @@ export function oidcConfig(bindings: OidcBindings = {}, provider: OAuthProvider 
   if (!origin || !clientId || !clientSecret || !clientPattern.test(clientId) ||
       !/^[\x21-\x7e]{1,512}$/u.test(clientSecret)) return;
 
+  const issuer = provider === "google"
+    ? googleIssuer
+    : provider === "github"
+      ? githubIssuer
+      : provider === "microsoft"
+        ? microsoftIssuer
+        : provider === "linuxdo"
+          ? linuxdoIssuer
+          : xIssuer;
+  const callbackPath = provider === "google"
+    ? "/api/auth/callback"
+    : `/api/auth/callback/${provider}`;
+
   return {
     provider,
-    issuer: provider === "google" ? googleIssuer : provider === "github" ? githubIssuer : xIssuer,
+    issuer,
     clientId,
     clientSecret,
     siteOrigin: origin,
-    redirectUri: origin + (
-      provider === "google"
-        ? "/api/auth/callback"
-        : provider === "github"
-          ? "/api/auth/callback/github"
-          : "/api/auth/callback/x"
-    ),
+    redirectUri: origin + callbackPath,
   };
 }
 
 export function transactionMatchesProvider(config: OidcConfig, transaction: LoginTransaction): boolean {
   if (config.provider === "github") return transaction.nonce === "github";
   if (config.provider === "x") return transaction.nonce === "x";
+  if (config.provider === "linuxdo") return transaction.nonce === "linuxdo";
+  if (config.provider === "microsoft") {
+    return transaction.nonce.startsWith("ms:") && opaqueToken.test(transaction.nonce.slice(3));
+  }
   return opaqueToken.test(transaction.nonce);
 }
 
@@ -215,13 +248,22 @@ export async function startExternalLogin(
       ? googleAuthorization
       : config.provider === "github"
         ? githubAuthorization
-        : xAuthorization,
+        : config.provider === "microsoft"
+          ? microsoftAuthorization
+          : config.provider === "linuxdo"
+            ? linuxdoAuthorization
+            : xAuthorization,
   );
   const { intent, legacyOwner, returnTo } = options;
   const state = randomToken();
   const browser = randomToken();
-  // GitHub and X have no ID token nonce. Store the provider marker in that transaction field.
-  const nonce = config.provider === "google" ? randomToken() : config.provider;
+  // OIDC providers (Google/Microsoft) use a random nonce (Microsoft prefixed with "ms:" to avoid cross-provider replay);
+  // OAuth2-only providers store the provider marker in that transaction field.
+  const nonce = config.provider === "google"
+    ? randomToken()
+    : config.provider === "microsoft"
+      ? "ms:" + randomToken()
+      : config.provider;
   const codeVerifier = randomToken();
   const previousBrowser = readCookie(request, transactionCookieName);
   const [stateHash, browserHash, challenge, previousBrowserHash] = await Promise.all([
@@ -242,21 +284,26 @@ export async function startExternalLogin(
         safeAuthReturnTo(returnTo), now + transactionSeconds * 1000),
   ]);
 
-  authorization.search = new URLSearchParams({
+  const params: Record<string, string> = {
     client_id: config.clientId,
     redirect_uri: config.redirectUri,
     response_type: "code",
     state,
-    code_challenge: challenge,
-    code_challenge_method: "S256",
-  }).toString();
-  if (config.provider === "google") {
+  };
+  if (config.provider !== "linuxdo") {
+    params.code_challenge = challenge;
+    params.code_challenge_method = "S256";
+  }
+  authorization.search = new URLSearchParams(params).toString();
+  if (config.provider === "google" || config.provider === "microsoft") {
     authorization.searchParams.set("prompt", "select_account");
     authorization.searchParams.set("scope", "openid profile email");
     authorization.searchParams.set("nonce", nonce);
   } else if (config.provider === "github") {
     authorization.searchParams.set("prompt", "select_account");
     authorization.searchParams.set("scope", "");
+  } else if (config.provider === "linuxdo") {
+    authorization.searchParams.set("scope", "user");
   } else {
     authorization.searchParams.set("scope", "users.read tweet.read");
   }
@@ -326,6 +373,99 @@ export async function exchangeExternalCode(
       displayName,
       email: null,
     };
+  }
+
+  if (config.provider === "linuxdo") {
+    const form = new URLSearchParams({
+      grant_type: "authorization_code",
+      client_id: config.clientId,
+      client_secret: config.clientSecret,
+      code,
+      redirect_uri: config.redirectUri,
+    });
+    const tokens = await requestJson(linuxdoToken, {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "User-Agent": "Pagewise",
+      },
+      body: form.toString(),
+    });
+    if (typeof tokens.access_token !== "string" || !/^[\x21-\x7e]{1,2048}$/.test(tokens.access_token)) {
+      throw new Error("Invalid Linux.do access token");
+    }
+    const user = await requestJson(linuxdoUser, {
+      headers: {
+        Accept: "application/json",
+        Authorization: "Bearer " + tokens.access_token,
+        "User-Agent": "Pagewise",
+      },
+    });
+    const id = typeof user.id === "number" && Number.isSafeInteger(user.id) && user.id > 0
+      ? String(user.id)
+      : typeof user.id === "string" && /^\d{1,32}$/.test(user.id)
+        ? user.id
+        : null;
+    if (!id || user.active === false) {
+      throw new Error("Invalid Linux.do user response");
+    }
+    const displayName = profileName(user.name) || profileName(user.username) || "页边账号";
+    return {
+      issuer: config.issuer,
+      subject: id,
+      displayName,
+      email: null,
+    };
+  }
+
+  if (config.provider === "microsoft") {
+    const form = new URLSearchParams({
+      grant_type: "authorization_code",
+      client_id: config.clientId,
+      client_secret: config.clientSecret,
+      code,
+      redirect_uri: config.redirectUri,
+      code_verifier: transaction.code_verifier,
+      scope: "openid profile email",
+    });
+    const tokens = await requestJson(microsoftToken, {
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded" },
+      body: form.toString(),
+    });
+    if (typeof tokens.id_token !== "string" || tokens.id_token.length > 16_384) {
+      throw new Error("Microsoft did not return a valid ID token");
+    }
+    const keys = createRemoteJWKSet(microsoftJwks, {
+      timeoutDuration: requestTimeoutMs,
+      [customFetch]: (url, init) => fetch(url, { ...init, redirect: "manual", cache: "no-store" }),
+    });
+    const { payload } = await jwtVerify(tokens.id_token, keys, {
+      algorithms: ["RS256"],
+      audience: config.clientId,
+      requiredClaims: ["exp", "iat", "sub", "nonce", "tid", "iss"],
+      maxTokenAge: transactionSeconds,
+      clockTolerance: clockSkewSeconds,
+    });
+    const tid = typeof payload.tid === "string" ? payload.tid : "";
+    const expectedIssuer = `https://login.microsoftonline.com/${tid}/v2.0`;
+    if (!/^[0-9a-f-]{36}$/i.test(tid) ||
+        payload.iss !== expectedIssuer ||
+        payload.nonce !== transaction.nonce ||
+        (Array.isArray(payload.aud) && payload.aud.length !== 1) ||
+        !payload.sub || !/^[\x21-\x7e]{1,255}$/u.test(payload.sub)) {
+      throw new Error("Microsoft ID token claims do not match the login transaction");
+    }
+    const displayName = profileName(payload.name) || profileName(payload.preferred_username);
+    const rawEmail = typeof payload.email === "string"
+      ? payload.email
+      : typeof payload.preferred_username === "string"
+        ? payload.preferred_username
+        : null;
+    const email = rawEmail && rawEmail.length <= 254 && /^[^@\s]+@[^@\s]+$/u.test(rawEmail) &&
+      !/[\p{Cc}\p{Cf}]/u.test(rawEmail) ? rawEmail : null;
+    return { issuer: config.issuer, subject: payload.sub, displayName: displayName || "页边账号", email };
   }
 
   const form = new URLSearchParams({

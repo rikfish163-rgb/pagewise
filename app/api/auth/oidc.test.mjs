@@ -354,6 +354,156 @@ test("X uses OAuth 2.0 PKCE with Basic Auth token exchange and /2/users/me ident
   assert.equal(sql.prepare("SELECT COUNT(*) AS count FROM credit_income").get().count, 1);
 });
 
+test("Microsoft uses common OIDC v2.0 with RS256 JWKS, tenant-scoped issuer validation, PKCE, and provider-scoped nonce", async (t) => {
+  const { db, sql } = database(t);
+  assert.equal(Boolean(oidcConfig({ ...bindings, MICROSOFT_CLIENT_ID: "", MICROSOFT_CLIENT_SECRET: "ms-secret" }, "microsoft")), false);
+  const msConfig = oidcConfig({
+    ...bindings,
+    MICROSOFT_CLIENT_ID: "11111111-2222-3333-4444-555555555555",
+    MICROSOFT_CLIENT_SECRET: "ms-secret-value~1",
+  }, "microsoft");
+  assert(msConfig);
+  assert.equal(msConfig.issuer, "https://login.microsoftonline.com/common/v2.0");
+  assert.equal(msConfig.redirectUri, "https://pagewise.htsjustin.com/api/auth/callback/microsoft");
+
+  const { location, cookie } = await startExternalLogin(db, msConfig, request(), { intent: "login", returnTo: "/" });
+  const url = new URL(location);
+  assert.equal(url.origin + url.pathname, "https://login.microsoftonline.com/common/oauth2/v2.0/authorize");
+  assert.equal(url.searchParams.get("redirect_uri"), msConfig.redirectUri);
+  assert.equal(url.searchParams.get("scope"), "openid profile email");
+  assert.equal(url.searchParams.get("prompt"), "select_account");
+  assert.equal(url.searchParams.get("code_challenge_method"), "S256");
+  assert.match(url.searchParams.get("nonce"), /^ms:[\w-]{43}$/);
+
+  const transaction = await consumeLoginTransaction(db, request(cookiePair(cookie)), url.searchParams.get("state"));
+  assert(transaction);
+  assert.equal(transaction.nonce, url.searchParams.get("nonce"));
+
+  const { publicKey, privateKey } = await generateKeyPair("RS256");
+  const jwk = { ...await exportJWK(publicKey), kid: "ms-key", use: "sig", alg: "RS256" };
+  const now = Math.floor(Date.now() / 1000);
+  const tid = "9188040d-6c67-4c5b-b112-36a304b66dad";
+  let tokenResponse;
+  t.mock.method(globalThis, "fetch", async (endpoint, init) => {
+    assert.equal(init.redirect, "manual");
+    if (String(endpoint) === "https://login.microsoftonline.com/common/discovery/v2.0/keys") {
+      return Response.json({ keys: [jwk] });
+    }
+    assert.equal(String(endpoint), "https://login.microsoftonline.com/common/oauth2/v2.0/token");
+    const form = new URLSearchParams(init.body);
+    assert.equal(form.get("client_id"), msConfig.clientId);
+    assert.equal(form.get("client_secret"), msConfig.clientSecret);
+    assert.equal(form.get("code_verifier"), transaction.code_verifier);
+    assert.equal(form.get("redirect_uri"), msConfig.redirectUri);
+    return tokenResponse();
+  });
+
+  // Cross-provider protection: Microsoft transaction must be rejected by Google config
+  await assert.rejects(exchangeExternalCode(config, "code", transaction), /provider mismatch/);
+
+  const sign = (claims = {}) => new SignJWT({
+    iss: `https://login.microsoftonline.com/${tid}/v2.0`,
+    tid,
+    aud: msConfig.clientId,
+    sub: "ms-subject-001",
+    iat: now,
+    exp: now + 300,
+    nonce: transaction.nonce,
+    name: "Campus Student",
+    preferred_username: "student@university.edu",
+    ...claims,
+  }).setProtectedHeader({ alg: "RS256", kid: "ms-key" }).sign(privateKey);
+
+  tokenResponse = async () => Response.json({ id_token: await sign() });
+  const identity = await exchangeExternalCode(msConfig, "ms-code", transaction);
+  assert.deepEqual(identity, {
+    issuer: "https://login.microsoftonline.com/common/v2.0",
+    subject: "ms-subject-001",
+    displayName: "Campus Student",
+    email: "student@university.edu",
+  });
+
+  // Mismatched tenant issuer or wrong nonce must fail
+  tokenResponse = async () => Response.json({
+    id_token: await sign({ iss: "https://login.microsoftonline.com/00000000-0000-0000-0000-000000000000/v2.0" }),
+  });
+  await assert.rejects(exchangeExternalCode(msConfig, "ms-code", transaction));
+
+  tokenResponse = async () => Response.json({ id_token: await sign({ nonce: "ms:" + randomToken() }) });
+  await assert.rejects(exchangeExternalCode(msConfig, "ms-code", transaction));
+
+  const session = await createExternalSession(db, request(), identity);
+  const owner = await externalSessionOwner(db, request(cookiePair(session)));
+  assert.equal((await creditQuote(db, owner)).balance, 200);
+  assert.equal(sql.prepare("SELECT COUNT(*) AS count FROM credit_income").get().count, 1);
+});
+
+test("Linux.do uses Connect OAuth 2.0 authorization code flow and /api/user identity", async (t) => {
+  const { db, sql } = database(t);
+  assert.equal(Boolean(oidcConfig({ ...bindings, LINUXDO_CLIENT_ID: "", LINUXDO_CLIENT_SECRET: "ld-secret" }, "linuxdo")), false);
+  const ldConfig = oidcConfig({
+    ...bindings,
+    LINUXDO_CLIENT_ID: "ld_client_123",
+    LINUXDO_CLIENT_SECRET: "ld_secret_456",
+  }, "linuxdo");
+  assert(ldConfig);
+  assert.equal(ldConfig.issuer, "https://connect.linux.do");
+  assert.equal(ldConfig.redirectUri, "https://pagewise.htsjustin.com/api/auth/callback/linuxdo");
+
+  const { location, cookie } = await startExternalLogin(db, ldConfig, request(), { intent: "login", returnTo: "/" });
+  const url = new URL(location);
+  assert.equal(url.origin + url.pathname, "https://connect.linux.do/oauth2/authorize");
+  assert.equal(url.searchParams.get("redirect_uri"), ldConfig.redirectUri);
+  assert.equal(url.searchParams.get("scope"), "user");
+  assert.equal(url.searchParams.get("code_challenge"), null);
+  assert.equal(url.searchParams.get("nonce"), null);
+
+  const transaction = await consumeLoginTransaction(db, request(cookiePair(cookie)), url.searchParams.get("state"));
+  assert(transaction);
+  assert.equal(transaction.nonce, "linuxdo");
+
+  let fetches = 0;
+  let userResponse = () => Response.json({ id: 98765, username: "ld_dev", name: "Linux.do Reader", active: true });
+  t.mock.method(globalThis, "fetch", async (endpoint, init) => {
+    fetches++;
+    assert.equal(init.redirect, "manual");
+    if (endpoint === "https://connect.linux.do/oauth2/token") {
+      const form = new URLSearchParams(init.body);
+      assert.equal(form.get("grant_type"), "authorization_code");
+      assert.equal(form.get("client_id"), ldConfig.clientId);
+      assert.equal(form.get("client_secret"), ldConfig.clientSecret);
+      assert.equal(form.get("redirect_uri"), ldConfig.redirectUri);
+      return Response.json({ access_token: "ld_token_xyz" });
+    }
+    assert.equal(endpoint, "https://connect.linux.do/api/user");
+    assert.equal(init.headers.Authorization, "Bearer ld_token_xyz");
+    return userResponse();
+  });
+
+  await assert.rejects(exchangeExternalCode(config, "code", transaction), /provider mismatch/);
+  assert.equal(fetches, 0);
+
+  const identity = await exchangeExternalCode(ldConfig, "ld-code", transaction);
+  assert.deepEqual(identity, {
+    issuer: "https://connect.linux.do",
+    subject: "98765",
+    displayName: "Linux.do Reader",
+    email: null,
+  });
+  assert.equal(fetches, 2);
+
+  // Inactive account or invalid ID must be rejected
+  userResponse = () => Response.json({ id: 98765, username: "ld_dev", active: false });
+  await assert.rejects(exchangeExternalCode(ldConfig, "ld-code", transaction));
+  userResponse = () => Response.json({ id: "bad-id", username: "ld_dev", active: true });
+  await assert.rejects(exchangeExternalCode(ldConfig, "ld-code", transaction));
+
+  const session = await createExternalSession(db, request(), identity);
+  const owner = await externalSessionOwner(db, request(cookiePair(session)));
+  assert.equal((await creditQuote(db, owner)).balance, 200);
+  assert.equal(sql.prepare("SELECT COUNT(*) AS count FROM credit_income").get().count, 1);
+});
+
 test("email codes are kept out of D1, bound to the browser and owner, and consumed once", async (t) => {
   const { db, sql } = database(t);
   const emailConfig = emailLoginConfig(emailBindings);

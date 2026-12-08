@@ -14,12 +14,35 @@ import { useLocale } from './LocaleProvider';
 const loginMethods = [
   { method: 'google', label: 'Google', logo: '/auth/google.png' },
   { method: 'github', label: 'GitHub', logo: '/auth/github.png' },
+  { method: 'microsoft', label: 'Microsoft', logo: null },
+  { method: 'linuxdo', label: 'Linux.do', logo: null },
   { method: 'x', label: 'X', logo: null },
 ] as const;
 
-function ProviderIcon({ method, logo }: { method: 'google' | 'github' | 'x'; logo: string | null }) {
+type LoginMethodId = (typeof loginMethods)[number]['method'];
+
+function ProviderIcon({ method, logo }: { method: LoginMethodId; logo: string | null }) {
   if (logo) {
     return <Image className={styles.providerLogo} data-provider={method} src={logo} alt="" width={18} height={18} unoptimized />;
+  }
+  if (method === 'microsoft') {
+    return (
+      <svg className={styles.providerLogo} data-provider={method} viewBox="0 0 21 21" width={16} height={16} aria-hidden="true">
+        <rect x="1" y="1" width="9" height="9" fill="#f25022" />
+        <rect x="11" y="1" width="9" height="9" fill="#7fba00" />
+        <rect x="1" y="11" width="9" height="9" fill="#00a4ef" />
+        <rect x="11" y="11" width="9" height="9" fill="#ffb900" />
+      </svg>
+    );
+  }
+  if (method === 'linuxdo') {
+    return (
+      <svg className={styles.providerLogo} data-provider={method} viewBox="0 0 24 24" width={16} height={16} aria-hidden="true">
+        <circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" strokeWidth="2" />
+        <path d="M5 10.5h14M5 13.5h14" stroke="currentColor" strokeWidth="1.8" />
+        <circle cx="12" cy="12" r="2.2" fill="var(--accent, #b44936)" />
+      </svg>
+    );
   }
   return (
     <svg className={styles.providerLogo} data-provider={method} viewBox="0 0 24 24" width={16} height={16} aria-hidden="true" fill="currentColor">
@@ -30,7 +53,7 @@ function ProviderIcon({ method, logo }: { method: 'google' | 'github' | 'x'; log
 
 export default function LoginScreen({ account, ready, localPreview = false, mode, emailChallenge, emailLink, returnTo, readerPath, returnQuery, message, linked }: {
   account: Pick<SiteAccount, 'displayName' | 'email' | 'source'> | null;
-  ready: { google: boolean; github: boolean; x: boolean; email: boolean; emailTurnstileSiteKey: string | null };
+  ready: { google: boolean; github: boolean; microsoft: boolean; linuxdo: boolean; x: boolean; email: boolean; emailTurnstileSiteKey: string | null };
   localPreview?: boolean;
   mode: PasswordFormMode;
   emailChallenge: boolean;
@@ -54,27 +77,24 @@ export default function LoginScreen({ account, ready, localPreview = false, mode
   const intro = account ? '你已登录，可以继续阅读。' : emailChallenge ? '验证码已发送，继续完成登录。'
     : mode === 'register' ? '注册后，资料和笔记会保存在你的账号中。'
       : mode === 'reset' ? '验证邮箱后，为你的账号设置新密码。' : '登录后，继续你的阅读与笔记。';
-  const providers = (
-    <div className={styles.methods} data-linking={Boolean(account)}>
-      {loginMethods.map(({ method, label, logo }) => account ? (
+  const activeMethods = loginMethods.filter(({ method }) => ready[method]);
+  const providers = activeMethods.length > 0 ? (
+    <div className={styles.methods} data-linking={Boolean(account)} data-count={activeMethods.length}>
+      {activeMethods.map(({ method, label, logo }) => account ? (
         <form key={method} method="post" action={`/api/auth/login?intent=link&method=${method}`}>
           {returnTo && <input type="hidden" name="return_to" value={returnTo} />}
-          <button className={styles.method} type="submit" disabled={!ready[method]}>
+          <button className={styles.method} type="submit">
             <ProviderIcon method={method} logo={logo} />{label}
           </button>
         </form>
-      ) : ready[method] ? (
+      ) : (
         <a key={method} className={styles.method}
           href={`/api/auth/login?method=${method}${returnQuery ? `&${returnQuery}` : ''}`}>
           <ProviderIcon method={method} logo={logo} />{t(label)}
         </a>
-      ) : (
-        <button key={method} className={styles.method} type="button" disabled>
-          <ProviderIcon method={method} logo={logo} />{t(label)}
-        </button>
       ))}
     </div>
-  );
+  ) : null;
 
   return (
     <div className={styles.shell}>
@@ -191,7 +211,7 @@ export default function LoginScreen({ account, ready, localPreview = false, mode
               <EmailPasswordForm key={mode} mode={mode} ready={ready.email} siteKey={ready.emailTurnstileSiteKey}
                 returnTo={returnTo} />
             )}
-            {!account && mode !== 'reset' && <>
+            {!account && mode !== 'reset' && providers && <>
               <div className={styles.divider}><span>{t('或使用以下方式继续')}</span></div>
               {providers}
             </>}

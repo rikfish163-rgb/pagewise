@@ -47,6 +47,8 @@ export function loginMethodsReady(){
   return {
     google: Boolean(env.DB && oidcConfig(env, 'google')),
     github: Boolean(env.DB && oidcConfig(env, 'github')),
+    microsoft: Boolean(env.DB && oidcConfig(env, 'microsoft')),
+    linuxdo: Boolean(env.DB && oidcConfig(env, 'linuxdo')),
     x: Boolean(env.DB && oidcConfig(env, 'x')),
     email: Boolean(email),
     emailTurnstileSiteKey: email?.siteKey ?? null,
