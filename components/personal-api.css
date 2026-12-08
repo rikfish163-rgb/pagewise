@@ -3,19 +3,19 @@
 .personal-dialog {
   position: fixed;
   inset: 0;
-  width: min(880px, calc(100% - 32px));
+  width: min(860px, calc(100% - 32px));
   max-height: 92dvh;
   margin: auto;
   padding: 0;
   color: var(--ink);
   border: 1px solid var(--line-strong);
-  border-radius: 22px;
-  background: color-mix(in srgb, var(--paper) 94%, transparent);
-  -webkit-backdrop-filter: blur(28px) saturate(160%);
-  backdrop-filter: blur(28px) saturate(160%);
-  box-shadow: var(--bevel-card, inset 0 1px 0 rgb(255 255 255 / 0.14)), var(--shadow-3, 0 24px 90px #1d1b1633);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--paper) 96%, transparent);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  backdrop-filter: blur(20px) saturate(140%);
+  box-shadow: var(--bevel-card), var(--shadow-3);
   overflow: hidden;
-  font-size: 14px;
+  font-size: 13.5px;
   line-height: 1.6;
 }
 .personal-dialog[open] {

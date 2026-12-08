@@ -53,15 +53,17 @@ function setup(t, {to}={}) {
   return {sql,db,request,profile,post,count};
 }
 
-test('only trusted legacy admins may read or write; writes require a same-origin request', async t => {
+test('only trusted admins may read or write; writes require a same-origin request', async t => {
   const {request,profile,count}=setup(t);
   profile('alice');
   const payload={targetUserId:'alice',requestId:crypto.randomUUID(),delta:50,reason:'Attempt',admin:true};
-  for(const actor of [null,{...admin,admin:false},{...admin,source:'oidc'}]) {
+  for(const actor of [null,{...admin,admin:false},{...admin,admin:false,source:'oidc'},{...admin,source:'other'}]) {
     const expected=actor===null?401:403;
     assert.equal((await request('',{actor,headers:{'oai-authenticated-user-id':admin.userId}})).status,expected);
     assert.equal((await request('',{actor,body:payload})).status,expected);
   }
+  const oidcAdmin={userId:'oidc-admin',admin:true,source:'oidc'};
+  assert.equal((await request('',{actor:oidcAdmin})).status,200);
   for(const headers of [{origin:'https://cross.example'},{origin:''},{'Sec-Fetch-Site':'cross-site'}]) {
     assert.equal((await request('',{body:payload,headers})).status,403);
   }

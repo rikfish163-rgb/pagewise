@@ -14,11 +14,23 @@ import { useLocale } from './LocaleProvider';
 const loginMethods = [
   { method: 'google', label: 'Google', logo: '/auth/google.png' },
   { method: 'github', label: 'GitHub', logo: '/auth/github.png' },
+  { method: 'x', label: 'X', logo: null },
 ] as const;
+
+function ProviderIcon({ method, logo }: { method: 'google' | 'github' | 'x'; logo: string | null }) {
+  if (logo) {
+    return <Image className={styles.providerLogo} data-provider={method} src={logo} alt="" width={18} height={18} unoptimized />;
+  }
+  return (
+    <svg className={styles.providerLogo} data-provider={method} viewBox="0 0 24 24" width={16} height={16} aria-hidden="true" fill="currentColor">
+      <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+    </svg>
+  );
+}
 
 export default function LoginScreen({ account, ready, localPreview = false, mode, emailChallenge, emailLink, returnTo, readerPath, returnQuery, message, linked, chatgptSignInUrl }: {
   account: Pick<SiteAccount, 'displayName' | 'email' | 'source'> | null;
-  ready: { google: boolean; github: boolean; email: boolean; emailTurnstileSiteKey: string | null };
+  ready: { google: boolean; github: boolean; x: boolean; email: boolean; chatgpt?: boolean; emailTurnstileSiteKey: string | null };
   localPreview?: boolean;
   mode: PasswordFormMode;
   emailChallenge: boolean;
@@ -49,20 +61,20 @@ export default function LoginScreen({ account, ready, localPreview = false, mode
         <form key={method} method="post" action={`/api/auth/login?intent=link&method=${method}`}>
           {returnTo && <input type="hidden" name="return_to" value={returnTo} />}
           <button className={styles.method} type="submit" disabled={!ready[method]}>
-            <Image className={styles.providerLogo} data-provider={method} src={logo} alt="" width={18} height={18} unoptimized />{label}
+            <ProviderIcon method={method} logo={logo} />{label}
           </button>
         </form>
       ) : ready[method] ? (
         <a key={method} className={styles.method}
           href={`/api/auth/login?method=${method}${returnQuery ? `&${returnQuery}` : ''}`}>
-          <Image className={styles.providerLogo} data-provider={method} src={logo} alt="" width={18} height={18} unoptimized />{t(label)}
+          <ProviderIcon method={method} logo={logo} />{t(label)}
         </a>
       ) : (
         <button key={method} className={styles.method} type="button" disabled>
-          <Image className={styles.providerLogo} data-provider={method} src={logo} alt="" width={18} height={18} unoptimized />{t(label)}
+          <ProviderIcon method={method} logo={logo} />{t(label)}
         </button>
       ))}
-      {!account && <a className={styles.method} href={chatgptSignInUrl} target="_top"
+      {!account && ready.chatgpt && <a className={styles.method} href={chatgptSignInUrl} target="_top"
         aria-label={t('使用原 ChatGPT 账号登录')}>
         <CircleUserRound size={18} aria-hidden="true" />ChatGPT
       </a>}
@@ -85,13 +97,67 @@ export default function LoginScreen({ account, ready, localPreview = false, mode
       <main className={styles.main}>
         <section className={styles.authCard} aria-label={t(account ? '当前账号' : '登录与注册')}>
           <div className={styles.welcome}>
-            <h1>{t(title)}</h1>
-            <p className={styles.intro}>{t(intro)}</p>
-            {mode === 'reset' && !account && <p className={styles.recoveryHelp}>
-              {t('曾用邮箱验证码登录？也可以在这里设置密码。')}
-            </p>}
+            <div className={styles.asideHeader}>
+              <span className={styles.kicker}>
+                <span className={styles.kickerDot} aria-hidden="true" />
+                {t('深度阅读与页边笔记')}
+              </span>
+              <h1>{t(title)}</h1>
+              <p className={styles.intro}>{t(intro)}</p>
+              {mode === 'reset' && !account && <p className={styles.recoveryHelp}>
+                {t('曾用邮箱验证码登录？也可以在这里设置密码。')}
+              </p>}
+            </div>
+            {!account && mode !== 'reset' && !emailChallenge && (
+              <div className={styles.bookplate} aria-hidden="true">
+                <div className={styles.bookplateBar}>
+                  <span className={styles.bookplateDoc}>
+                    <span className={styles.bookplateBadge}>PDF</span>
+                    <span>{t('采样与混叠')}</span>
+                  </span>
+                  <span>{t('信号与系统 · 第 1 页')}</span>
+                </div>
+                <div className={styles.bookplateSpread}>
+                  <div className={styles.bookplatePage}>
+                    <div className={styles.bookplateFig}>
+                      <svg viewBox="0 0 180 76" fill="none" xmlns="http://www.w3.org/2000/svg">
+                        <line x1="12" y1="38" x2="168" y2="38" stroke="currentColor" strokeOpacity="0.16" strokeWidth="1" />
+                        <path
+                          d="M14 38 C28 10, 44 10, 58 38 C72 66, 88 66, 102 38 C116 10, 132 10, 146 38 C154 54, 162 54, 168 38"
+                          stroke="currentColor"
+                          strokeOpacity="0.72"
+                          strokeWidth="1.4"
+                          strokeLinecap="round"
+                        />
+                        <line x1="36" y1="38" x2="36" y2="17" stroke="var(--accent)" strokeWidth="1.2" />
+                        <circle cx="36" cy="17" r="2.2" fill="var(--accent)" />
+                        <line x1="80" y1="38" x2="80" y2="59" stroke="var(--accent)" strokeWidth="1.2" />
+                        <circle cx="80" cy="59" r="2.2" fill="var(--accent)" />
+                        <line x1="124" y1="38" x2="124" y2="17" stroke="var(--accent)" strokeWidth="1.2" />
+                        <circle cx="124" cy="17" r="2.2" fill="var(--accent)" />
+                      </svg>
+                    </div>
+                    <div className={styles.bookplateLines}>
+                      <span className={styles.textLine} style={{ width: '92%' }} />
+                      <span className={`${styles.textLine} ${styles.textLineAccent}`} style={{ width: '78%' }} />
+                      <span className={styles.textLine} style={{ width: '64%' }} />
+                    </div>
+                  </div>
+                  <div className={styles.bookplateMargin}>
+                    <div className={styles.marginNote}>
+                      <span className={styles.marginNoteLabel}>{t('页边批注')}</span>
+                      <span className={styles.marginNoteText}>{t('当采样频率低于两倍最高频率时，高频分量会折叠进基带。')}</span>
+                    </div>
+                    <div className={styles.marginLink}>
+                      <span className={styles.marginLinkLabel}>{t('知识蛛网')}</span>
+                      <span>{t('与傅里叶频谱关联')}</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
             <p className={styles.privacy}>
-              <LockKeyhole size={17} aria-hidden="true" />
+              <LockKeyhole size={15} aria-hidden="true" />
               <span>{t('你的资料、笔记和讨论仅限你的账号访问。')}</span>
             </p>
           </div>

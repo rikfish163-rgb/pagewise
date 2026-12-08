@@ -1,7 +1,7 @@
 .memory-list.project-memory {
-  padding: 14px clamp(12px, 1.2vw, 20px) 28px;
+  padding: 14px 16px 24px;
   min-width: 0;
-  background: var(--surface);
+  background: var(--elevated);
 }
 
 /* Header & Live Auto-Sync Status Pill */
@@ -46,8 +46,11 @@
 }
 
 .memory-control select {
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
   max-width: min(172px, 100%);
-  padding-inline: 10px 26px;
+  padding-inline: 10px 28px;
 }
 
 .memory-control select:focus-visible,
@@ -290,10 +293,10 @@
 .memory-mastery-strip {
   margin-block: 8px 12px;
   padding: 14px 16px;
-  border: 1px solid var(--line-strong, var(--line));
-  border-radius: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card, 8px);
   background: var(--paper);
-  box-shadow: var(--bevel-card, inset 0 1px 0 var(--edge-highlight, transparent)), var(--shadow-1, 0 6px 18px -10px var(--ink));
+  box-shadow: none;
 }
 
 .memory-mastery-head {
@@ -478,23 +481,16 @@
   position: relative;
   overflow: hidden;
   margin-block: 0 12px;
-  padding: 16px 18px;
-  border: 1px solid color-mix(in srgb, var(--callout-ink) 20%, var(--line-strong, var(--line)));
-  border-radius: 16px;
-  background:
-    radial-gradient(ellipse 80% 90% at 96% -10%, color-mix(in srgb, var(--callout-ink) 13%, transparent), transparent 66%),
-    radial-gradient(ellipse 48% 65% at 4% 108%, color-mix(in srgb, var(--warning, #9a600c) 8%, transparent), transparent 72%),
-    var(--paper);
-  box-shadow: var(--bevel-card, inset 0 1px 0 var(--edge-highlight, transparent)), var(--shadow-2, 0 14px 36px -18px var(--ink));
+  padding: 15px 16px;
+  border: 1px solid var(--line);
+  border-inline-start: 2.5px solid var(--callout-ink);
+  border-radius: var(--radius-card, 8px);
+  background: var(--paper);
+  box-shadow: none;
 }
 
 .memory-priority-callout::before {
-  content: "";
-  position: absolute;
-  inset: 14px auto 14px 0;
-  width: 3px;
-  border-radius: 0 3px 3px 0;
-  background: linear-gradient(180deg, var(--callout-ink), color-mix(in oklab, var(--warning, #9a600c) 65%, var(--callout-ink)));
+  display: none;
 }
 
 .memory-priority-callout[data-band="shaky"] {
@@ -764,30 +760,25 @@
   position: relative;
   overflow: hidden;
   margin-block: 10px;
-  padding: 15px 16px 14px 18px;
+  padding: 14px 16px;
   border: 1px solid var(--line);
-  border-radius: 15px;
+  border-inline-start: 2.5px solid var(--stage-ink);
+  border-radius: var(--radius-card, 8px);
   background: var(--paper);
-  box-shadow: var(--bevel-card, inset 0 1px 0 var(--edge-highlight, transparent)), var(--shadow-1, 0 6px 18px -10px var(--ink));
+  box-shadow: none;
   overflow-wrap: anywhere;
-  transition: border-color 160ms var(--ease-state, ease), box-shadow 200ms var(--ease-state, ease), transform 200ms var(--ease-out, ease);
+  transition: border-color 160ms var(--ease-state, ease);
 }
 
 .learning-card::before {
-  content: "";
-  position: absolute;
-  inset: 14px auto 14px 0;
-  width: 3px;
-  border-radius: 0 3px 3px 0;
-  background: var(--stage-ink);
-  opacity: 0.85;
+  display: none;
 }
 
 .learning-card:hover,
 .learning-card:focus-within {
-  border-color: var(--line-strong, var(--line));
-  box-shadow: var(--bevel-card, inset 0 1px 0 var(--edge-highlight, transparent)), var(--shadow-2, 0 14px 36px -18px var(--ink));
-  transform: translateY(-2px);
+  border-color: var(--control-line, var(--line-strong));
+  box-shadow: none;
+  transform: none;
 }
 
 .learning-card[data-band="weak"] {

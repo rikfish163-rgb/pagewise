@@ -1,12 +1,12 @@
 .study-home {
   display: grid;
-  grid-template-columns: 244px minmax(0, 1fr);
+  grid-template-columns: 228px minmax(0, 1fr);
   height: 100%;
   min-height: 0;
   overflow: auto;
   background: transparent;
   color: var(--ink);
-  font: 400 15px/1.6 var(--font-sans);
+  font: 400 13.5px/1.55 var(--font-sans);
 }
 .study-home *,
 .study-home *::before,
@@ -37,55 +37,54 @@
 }
 
 .study-home .sh-sidebar {
-  padding: 22px 14px;
+  padding: 18px 14px 22px;
   border-right: 1px solid var(--line);
-  background: color-mix(in srgb, var(--paper) 74%, transparent);
-  -webkit-backdrop-filter: blur(20px) saturate(145%);
-  backdrop-filter: blur(20px) saturate(145%);
+  background: var(--surface);
 }
 .study-home .sh-space {
   display: flex;
   align-items: center;
-  gap: 11px;
-  margin: 0 8px 22px;
+  gap: 9px;
+  margin: 0 6px 14px;
+  padding: 4px 4px;
 }
 .study-home .sh-space-icon {
   display: grid;
   place-items: center;
-  width: 38px;
-  height: 38px;
-  border: 1px solid color-mix(in oklab, var(--accent) 18%, transparent);
-  border-radius: 11px;
-  background: linear-gradient(155deg, color-mix(in oklab, var(--accent) 16%, var(--paper)), var(--accent-soft));
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
   color: var(--accent-ink);
-  box-shadow: var(--bevel-pill, inset 0 1px 0 var(--edge-highlight)), 0 4px 12px -6px var(--glow-accent);
+  box-shadow: none;
 }
 .study-home .sh-space strong {
-  font-family: var(--font-display);
-  font-size: 16.5px;
-  font-weight: 600;
-  letter-spacing: -0.015em;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--ink);
 }
 .study-home .sh-nav-item {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 9px;
   width: 100%;
-  min-height: 42px;
-  margin-bottom: 3px;
-  padding: 9px 12px 9px 14px;
+  min-height: 36px;
+  margin-bottom: 2px;
+  padding: 7px 11px;
   border: 1px solid transparent;
-  border-radius: 10px;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--ink-secondary);
-  font-size: 14.5px;
+  font-size: 13px;
   text-align: left;
   transition:
     color var(--dur-hover) var(--ease-state),
     background-color var(--dur-hover) var(--ease-state),
-    border-color var(--dur-hover) var(--ease-state),
-    box-shadow var(--dur-hover) var(--ease-state);
+    border-color var(--dur-hover) var(--ease-state);
 }
 .study-home .sh-nav-item > span:not(.sh-project-dot) {
   flex: 1;
@@ -97,54 +96,54 @@
 .study-home .sh-nav-item small {
   min-width: 2ch;
   color: var(--muted);
-  font: 500 12px/1 var(--font-code);
+  font: 450 11px/1 var(--font-code);
   text-align: right;
 }
 .study-home .sh-nav-item:hover {
-  border-color: color-mix(in oklab, var(--ink) 6%, transparent);
-  background: color-mix(in srgb, var(--wash) 80%, transparent);
+  border-color: transparent;
+  background: var(--wash);
   color: var(--ink);
 }
 .study-home .sh-nav-item[aria-current="page"] {
   border-color: var(--line);
   background: var(--paper);
   color: var(--ink);
-  font-weight: 600;
-  box-shadow: var(--bevel-pill, inset 0 1px 0 var(--edge-highlight)), 0 2px 8px -3px rgb(var(--shadow-rgb) / 0.12);
+  font-weight: 500;
+  box-shadow: none;
 }
 .study-home .sh-nav-item[aria-current="page"]::before {
   content: "";
   position: absolute;
   top: 50%;
-  left: 5px;
-  width: 3px;
-  height: 16px;
+  left: 4px;
+  width: 2px;
+  height: 14px;
   border-radius: 99px;
   background: var(--accent);
   transform: translateY(-50%);
 }
 .study-home .sh-nav-item[aria-current="page"] svg { color: var(--accent-ink); }
-.study-home .sh-nav-item[aria-current="page"] small { color: var(--accent-ink); }
+.study-home .sh-nav-item[aria-current="page"] small { color: var(--muted); }
 .study-home .sh-project-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 4px;
-  margin: 20px 8px 8px;
+  margin: 24px 6px 8px 11px;
   color: var(--muted);
-  font-size: 12.5px;
-  font-weight: 600;
-  letter-spacing: 0.03em;
+  font-size: 11.5px;
+  font-weight: 450;
+  letter-spacing: 0.01em;
 }
 .study-home .sh-create {
-  min-height: 32px;
-  padding: 4px 8px;
-  border-radius: 7px;
+  min-height: 28px;
+  padding: 3px 7px;
+  border-radius: 5px;
   background: transparent;
   color: var(--muted);
-  font-size: 13px;
-  font-weight: 500;
+  font-size: 11.5px;
+  font-weight: 450;
   letter-spacing: 0;
   transition: color var(--dur-hover) var(--ease-state), background-color var(--dur-hover) var(--ease-state);
 }
@@ -161,20 +160,21 @@
 .study-home .sh-project-row > .sh-nav-item {
   flex: 1;
   min-width: 0;
-  padding-right: 38px;
+  padding-right: 34px;
 }
 .study-home .sh-project-dot {
   flex: none;
-  width: 7px;
-  height: 7px;
-  margin: 0 5px;
+  width: 6px;
+  height: 6px;
+  margin: 0 3px;
   border-radius: 50%;
-  background: var(--sh-tone, #648ac4);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sh-tone, #648ac4) 10%, transparent);
+  background: var(--sh-tone, var(--accent));
+  box-shadow: none;
 }
+.study-home [data-tone="0"] { --sh-tone: var(--accent); }
 .study-home [data-tone="1"] { --sh-tone: #598d7b; --sh-tint: #eaf4ef; }
 .study-home [data-tone="2"] { --sh-tone: #967644; --sh-tint: #f7f1e5; }
-.study-home [data-tone="3"] { --sh-tone: #8874ae; --sh-tint: #f1edf7; }
+.study-home [data-tone="3"] { --sh-tone: #648ac4; --sh-tint: #eef3fa; }
 .study-home .sh-project-menu {
   position: absolute;
   top: 50%;
@@ -235,10 +235,10 @@
 
 .study-home .sh-main {
   width: 100%;
-  max-width: 960px;
+  max-width: 1040px;
   min-width: 0;
   margin-inline: auto;
-  padding: 24px clamp(20px, 3vw, 40px) 44px;
+  padding: 22px clamp(20px, 3vw, 36px) 48px;
 }
 .study-home .sh-header {
   display: flex;
@@ -246,13 +246,15 @@
   justify-content: space-between;
   gap: 16px;
   margin-bottom: 18px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
 }
 .study-home .sh-header h1 {
   overflow-wrap: anywhere;
-  font-family: var(--font-display);
-  font-size: 30px;
-  font-weight: 600;
-  line-height: 1.25;
+  font-family: var(--font-sans);
+  font-size: 23px;
+  font-weight: 500;
+  line-height: 1.3;
   letter-spacing: -0.02em;
 }
 .study-home .sh-header-actions {
@@ -265,64 +267,54 @@
   align-items: center;
   justify-content: center;
   gap: 7px;
-  min-height: 38px;
-  padding: 9px 16px;
+  min-height: 34px;
+  padding: 0 14px;
   border: 1px solid var(--primary-border);
   border-radius: var(--radius-control);
   background: var(--primary-fill);
   color: var(--accent-foreground);
-  font-size: 14px;
+  font-size: 12.5px;
   font-weight: 500;
   line-height: 1;
-  letter-spacing: -0.005em;
+  letter-spacing: 0;
   white-space: nowrap;
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.28),
-    inset 0 -1px 0 rgb(0 0 0 / 0.10),
-    0 1px 2px rgb(var(--shadow-rgb) / 0.14),
-    0 8px 20px -12px var(--glow-accent);
+  box-shadow: var(--bevel-button);
   transition:
-    transform var(--dur-press) var(--ease-state),
-    box-shadow var(--dur-hover) var(--ease-state),
-    filter var(--dur-hover) var(--ease-state);
+    background-color var(--dur-hover) var(--ease-state),
+    border-color var(--dur-hover) var(--ease-state),
+    transform var(--dur-press) var(--ease-state);
 }
 .study-home :is(.sh-primary, .sh-resume-button):hover:not(:disabled) {
   color: var(--accent-foreground);
-  filter: saturate(1.06) brightness(1.025);
-  transform: translateY(-1px);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.32),
-    0 3px 8px rgb(var(--shadow-rgb) / 0.16),
-    0 12px 26px -12px var(--glow-accent);
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
 }
 .study-home :is(.sh-primary, .sh-resume-button):active:not(:disabled) {
-  filter: none;
-  transform: translateY(0) scale(0.98);
-  box-shadow: inset 0 1px 3px rgb(var(--shadow-rgb) / 0.16);
+  transform: translateY(1px);
 }
 .study-home .sh-search-trigger {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  min-height: 40px;
-  padding: 5px 7px 5px 12px;
+  min-height: 34px;
+  padding: 4px 7px 4px 11px;
   border: 1px solid var(--line);
-  border-radius: 9px;
-  background: var(--glass);
+  border-radius: var(--radius-control);
+  background: var(--paper);
   color: var(--muted);
-  box-shadow: inset 0 1px 0 var(--edge-highlight);
+  font-size: 12.5px;
+  box-shadow: none;
   transition:
     color var(--dur-hover) var(--ease-state),
     background-color var(--dur-hover) var(--ease-state),
-    border-color var(--dur-hover) var(--ease-state),
-    transform var(--dur-press) var(--ease-state);
+    border-color var(--dur-hover) var(--ease-state);
 }
 .study-home .sh-search-trigger:hover {
-  border-color: var(--line-strong);
-  background: var(--paper);
+  border-color: var(--control-line);
+  background: var(--elevated);
   color: var(--ink);
 }
-.study-home .sh-search-trigger:active { transform: scale(0.98); }
+.study-home .sh-search-trigger:active { transform: none; }
 .study-home kbd {
   display: inline-flex;
   align-items: center;
@@ -355,29 +347,29 @@
   gap: 12px 20px;
 }
 .study-home .sh-viewbar {
-  margin-bottom: clamp(16px, 2.2vh, 22px);
+  margin-bottom: clamp(18px, 2.2vh, 24px);
   border-bottom: 1px solid var(--line);
 }
-.study-home .sh-views { display: flex; gap: 20px; }
+.study-home .sh-views { display: flex; gap: 18px; }
 .study-home .sh-viewbar-actions { display: inline-flex; align-items: center; gap: 14px; flex-wrap: wrap; }
 .study-home .sh-views button, .study-home .sh-related {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  min-height: 42px;
-  padding: 6px 3px;
+  gap: 6px;
+  min-height: 36px;
+  padding: 4px 2px 8px;
   background: transparent;
   color: var(--muted);
-  font-size: 15px;
+  font-size: 13px;
 }
-.study-home .sh-views button { border-bottom: 2px solid transparent; }
+.study-home .sh-views button { border-bottom: 1.5px solid transparent; margin-bottom: -1px; }
 .study-home .sh-views button[aria-pressed="true"] {
-  border-color: var(--accent-ink);
+  border-color: var(--accent);
   color: var(--ink);
-  font-weight: 600;
+  font-weight: 500;
 }
-.study-home .sh-related { font-size: 14px; font-weight: 500; }
-.study-home :is(.sh-related, .sh-views button):hover { color: var(--accent-ink); }
+.study-home .sh-related { font-size: 13px; font-weight: 450; }
+.study-home :is(.sh-related, .sh-views button):hover { color: var(--ink); }
 
 .study-home .sh-intake {
   display: flex;
@@ -517,51 +509,42 @@
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 16px 24px;
-  margin-bottom: clamp(18px, 2.4vh, 24px);
-  padding: 20px 24px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-hero, 22px);
-  background: var(--aura-hero), var(--paper);
-  box-shadow: var(--bevel-card, inset 0 1px 0 var(--edge-highlight)), var(--shadow-2);
-  transition:
-    transform 220ms var(--ease-out),
-    box-shadow 220ms var(--ease-state),
-    border-color 180ms var(--ease-state);
+  gap: 16px 28px;
+  margin-bottom: clamp(20px, 2.6vh, 28px);
+  padding: 24px 26px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--elevated);
+  box-shadow: var(--bevel-card), var(--shadow-1);
+  transition: border-color 180ms var(--ease-state);
 }
 .study-home .sh-resume::before {
-  content: "";
-  position: absolute;
-  inset: 16px auto 16px 0;
-  width: 3px;
-  border-radius: 0 3px 3px 0;
-  background: linear-gradient(180deg, var(--accent), color-mix(in oklab, var(--accent) 52%, transparent));
+  display: none;
 }
 .study-home .sh-resume:hover {
-  border-color: color-mix(in oklab, var(--accent) 30%, var(--line-strong));
-  box-shadow: var(--bevel-card, inset 0 1px 0 var(--edge-highlight)), var(--shadow-3);
-  transform: translateY(-1px);
+  border-color: var(--control-line);
 }
 .study-home .sh-resume-body { flex: 1 1 220px; min-width: 0; }
 .study-home .sh-resume-label {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin-bottom: 8px;
-  padding: 3px 10px 3px 8px;
-  border-radius: 99px;
-  background: var(--accent-soft);
-  color: var(--accent-ink);
-  font-size: 12px;
-  font-weight: 600;
-  box-shadow: var(--bevel-pill, inset 0 1px 0 var(--edge-highlight));
+  margin-bottom: 10px;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 13px;
+  font-weight: 450;
+  box-shadow: none;
 }
+.study-home .sh-resume-label svg { color: var(--accent-ink); }
 .study-home .sh-resume h2 {
-  font: 600 clamp(20px, 2vw, 25px)/1.32 var(--font-display);
-  letter-spacing: -0.02em;
+  font: 500 clamp(20px, 1.9vw, 23px)/1.35 var(--font-serif);
+  letter-spacing: 0.005em;
   overflow-wrap: anywhere;
 }
-.study-home .sh-resume-date { margin-top: 6px; font-size: 13.5px; color: var(--muted); }
+.study-home .sh-resume-date { margin-top: 8px; font-size: 12px; color: var(--muted); }
 
 .study-home .sh-documents { margin-top: 0; }
 .study-home .sh-document-toolbar {
@@ -573,87 +556,85 @@
 }
 .study-home .sh-document-toolbar h2 {
   margin-right: auto;
-  font-family: var(--font-display);
-  font-size: 19px;
-  font-weight: 600;
-  line-height: 26px;
-  letter-spacing: -0.012em;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  letter-spacing: 0;
+  color: var(--ink-secondary);
 }
 .study-home .sh-memory-link {
-  min-height: 36px;
-  padding: 7px 12px;
+  min-height: 32px;
+  padding: 5px 11px;
   border: 1px solid var(--line);
   border-radius: var(--radius-control);
-  background: var(--glass);
-  color: var(--muted);
-  font-size: 13.5px;
+  background: var(--paper);
+  color: var(--ink-secondary);
+  font-size: 12px;
   white-space: nowrap;
   transition: color var(--dur-hover) var(--ease-state), background-color var(--dur-hover) var(--ease-state), border-color var(--dur-hover) var(--ease-state);
 }
 .study-home .sh-memory-link:hover {
-  border-color: var(--line-strong);
-  background: var(--paper);
+  border-color: var(--control-line);
+  background: var(--wash);
   color: var(--ink);
 }
 .study-home .sh-segmented {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  padding: 3px;
+  padding: 2px;
   border: 1px solid var(--line);
-  border-radius: 9px;
+  border-radius: var(--radius-control);
   background: var(--wash);
-  box-shadow: inset 0 1px 2px color-mix(in srgb, var(--ink) 5%, transparent);
+  box-shadow: none;
 }
 .study-home .sh-segmented button {
-  min-height: 30px;
-  padding: 4px 12px;
+  min-height: 28px;
+  padding: 3px 10px;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: 4px;
   background: transparent;
   color: var(--muted);
-  font-size: 13.5px;
-  font-weight: 500;
+  font-size: 12px;
+  font-weight: 450;
   line-height: 1.25;
   white-space: nowrap;
   transition:
     color var(--dur-hover) var(--ease-state),
     background-color var(--dur-hover) var(--ease-state),
-    border-color var(--dur-hover) var(--ease-state),
-    box-shadow var(--dur-hover) var(--ease-state);
+    border-color var(--dur-hover) var(--ease-state);
 }
 .study-home .sh-segmented button:hover:not([aria-pressed="true"]) { color: var(--ink); }
 .study-home .sh-segmented button[aria-pressed="true"] {
   border-color: var(--line);
   background: var(--paper);
   color: var(--ink);
-  font-weight: 600;
-  box-shadow: 0 1px 2px rgb(var(--shadow-rgb) / 0.08);
+  font-weight: 500;
+  box-shadow: none;
 }
-/* Museum-Grade Document Shelf Cards */
+/* Editorial Document Shelf Cards */
 .study-home .sh-material-row {
   position: relative;
   display: flex;
   align-items: center;
   min-width: 0;
-  min-height: 70px;
-  margin-bottom: 8px;
+  min-height: 68px;
+  margin-bottom: 10px;
   border: 1px solid var(--line);
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--paper) 84%, transparent);
-  box-shadow: var(--bevel-pill, inset 0 1px 0 var(--edge-highlight));
+  border-radius: var(--radius-card);
+  background: var(--paper);
+  box-shadow: none;
   transition:
-    transform var(--dur-lift) var(--ease-out),
-    background-color var(--dur-hover) var(--ease-state),
     border-color var(--dur-hover) var(--ease-state),
-    box-shadow var(--dur-lift) var(--ease-state);
+    background-color var(--dur-hover) var(--ease-state);
 }
 .study-home .sh-material-row::after { display: none; }
 .study-home .sh-material-row:is(:hover, :focus-within) {
-  border-color: var(--line-strong);
+  border-color: var(--control-line);
   background: var(--paper);
-  box-shadow: var(--bevel-card, inset 0 1px 0 var(--edge-highlight)), var(--shadow-2);
-  transform: translateY(-2px);
+  box-shadow: none;
+  transform: none;
 }
 .study-home .sh-material-row:has(> .sh-project-menu[open]) {
   z-index: 7;
@@ -664,8 +645,8 @@
   gap: 14px;
   width: 100%;
   min-width: 0;
-  min-height: 68px;
-  padding: 11px 46px 11px 13px;
+  min-height: 66px;
+  padding: 12px 46px 12px 14px;
   border-radius: inherit;
   background: transparent;
   text-align: left;
@@ -679,21 +660,21 @@
   justify-items: center;
   gap: 3px;
   flex: none;
-  width: 44px;
+  width: 46px;
   height: 50px;
   border: 1px solid var(--line);
-  border-radius: 10px;
-  background: linear-gradient(155deg, var(--elevated) 0%, var(--wash) 100%);
-  color: var(--accent-ink);
-  box-shadow:
-    inset 3px 0 0 color-mix(in oklab, var(--accent) 44%, transparent),
-    inset 0 1px 0 var(--edge-highlight),
-    0 3px 8px -4px rgb(var(--shadow-rgb) / 0.24);
+  border-radius: 5px;
+  background: var(--wash);
+  color: var(--ink-secondary);
+  box-shadow: none;
 }
 .study-home .sh-file small {
-  color: var(--muted);
-  font: 600 9px/1 var(--font-code);
-  letter-spacing: 0.04em;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: var(--accent);
+  color: var(--accent-foreground);
+  font: 500 9px/1.2 var(--font-code);
+  letter-spacing: 0.03em;
 }
 .study-home .sh-document-copy {
   flex: 1;
@@ -704,11 +685,12 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-family: var(--font-display);
-  font-size: 16px;
-  font-weight: 600;
-  line-height: 24px;
-  letter-spacing: -0.012em;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  letter-spacing: -0.01em;
+  color: var(--ink);
   transition: color var(--dur-hover) var(--ease-state);
 }
 .study-home .sh-material-row:is(:hover, :focus-within) .sh-document-copy strong { color: var(--accent-ink); }
@@ -718,7 +700,7 @@
   flex-wrap: nowrap;
   gap: 6px;
   min-width: 0;
-  margin-top: 4px;
+  margin-top: 5px;
   overflow: hidden;
 }
 .study-home .sh-meta-chip {
@@ -726,30 +708,30 @@
   align-items: center;
   min-width: 0;
   max-width: 100%;
-  padding: 2px 8px;
+  padding: 2px 7px;
   overflow: hidden;
   border: 1px solid var(--line);
-  border-radius: 99px;
-  background: color-mix(in srgb, var(--wash) 72%, var(--paper));
+  border-radius: 4px;
+  background: var(--surface);
   color: var(--muted);
-  font-size: 12px;
+  font-size: 11px;
   line-height: 1.35;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .study-home .sh-meta-chip.is-page {
   flex: none;
-  border-color: color-mix(in oklab, var(--accent) 18%, transparent);
+  border-color: color-mix(in oklab, var(--accent) 20%, transparent);
   background: var(--accent-soft);
   color: var(--accent-ink);
-  font-weight: 550;
+  font-weight: 500;
 }
 .study-home .sh-document time {
   flex: none;
-  min-width: 68px;
+  min-width: 60px;
   color: var(--muted);
-  font-size: 13px;
-  line-height: 20px;
+  font-size: 11.5px;
+  line-height: 18px;
   text-align: right;
   white-space: nowrap;
 }
@@ -758,7 +740,7 @@
   transition: color var(--dur-hover) var(--ease-state), transform var(--dur-hover) var(--ease-state);
 }
 .study-home .sh-material-row:hover .sh-document > svg {
-  color: var(--accent-ink);
+  color: var(--ink-secondary);
   transform: translateX(2px);
 }
 .study-home .sh-material-row .sh-project-menu { right: 9px; }
@@ -1096,21 +1078,18 @@
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: start;
-  gap: 10px 16px;
-  padding: 18px 20px;
+  gap: 10px 14px;
+  padding: 16px 18px;
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: var(--radius-card);
   background: var(--paper);
-  box-shadow: var(--bevel-card, inset 0 1px 0 var(--edge-highlight)), var(--shadow-1);
-  transition:
-    border-color 160ms var(--ease-state),
-    box-shadow 200ms var(--ease-state),
-    transform 200ms var(--ease-out);
+  box-shadow: none;
+  transition: border-color 160ms var(--ease-state);
 }
 .study-home .sh-review-entry:hover {
-  border-color: var(--line-strong);
-  box-shadow: var(--bevel-card, inset 0 1px 0 var(--edge-highlight)), var(--shadow-2);
-  transform: translateY(-1px);
+  border-color: var(--control-line);
+  box-shadow: none;
+  transform: none;
 }
 .study-home .sh-review-entry[data-band="weak"] {
   border-inline-start: 3px solid var(--error);
@@ -1371,7 +1350,7 @@
   .study-home :is(.sh-reveal,.sh-review-page,.sh-review-actions button,.sh-review-note-links button,.sh-weakness-drill) { min-height: 44px; }
 }
 
-/* Weakness Diagnosis Spotlight — Apple Health Insight Card */
+/* Weakness Diagnosis Spotlight */
 .study-home .sh-weakness-banner {
   position: relative;
   overflow: hidden;
@@ -1382,21 +1361,14 @@
   gap: 14px 20px;
   margin-bottom: clamp(18px, 2.2vh, 24px);
   padding: 18px 22px;
-  border: 1px solid color-mix(in oklab, var(--error) 18%, var(--line-strong));
-  border-radius: var(--radius-hero, 22px);
-  background:
-    radial-gradient(ellipse 72% 96% at 96% -8%, color-mix(in oklab, var(--error) 13%, transparent), transparent 64%),
-    radial-gradient(ellipse 48% 68% at 4% 108%, color-mix(in oklab, var(--warning) 9%, transparent), transparent 70%),
-    var(--paper);
-  box-shadow: var(--bevel-card, inset 0 1px 0 var(--edge-highlight)), var(--shadow-2);
+  border: 1px solid var(--line);
+  border-inline-start: 2.5px solid var(--accent);
+  border-radius: var(--radius-card);
+  background: var(--elevated);
+  box-shadow: none;
 }
 .study-home .sh-weakness-banner::before {
-  content: "";
-  position: absolute;
-  inset: 14px auto 14px 0;
-  width: 3px;
-  border-radius: 0 3px 3px 0;
-  background: linear-gradient(180deg, var(--error), color-mix(in oklab, var(--warning) 75%, var(--error)));
+  display: none;
 }
 .study-home .sh-weakness-main {
   display: flex;

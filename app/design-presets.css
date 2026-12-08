@@ -68,33 +68,43 @@
 }
 
 :root[data-style="claude"] {
-  --surface: #f3eee5;
-  --paper: #fffdf8;
-  --elevated: #fffaf2;
-  --desk: #e5ddd1;
-  --wash: #eee5d9;
-  --ink: #25231f;
-  --ink-secondary: #514a42;
-  --muted: #777067;
-  --faint: #999087;
-  --swatch-clay: #c7785c;
-  --swatch-blue: #7d9aae;
-  --swatch-pine: #5b806f;
-  --swatch-plum: #9b6f79;
-  --swatch-amber: #bd8a47;
-  --swatch-slate: #666b75;
-  --radius-control: 10px;
-  --radius-card: 18px;
-  --radius-hero: 26px;
-  --shadow-rgb: 66 50 36;
-  --shadow-1: 0 1px 2px rgb(var(--shadow-rgb) / .04), 0 8px 22px -14px rgb(var(--shadow-rgb) / .16);
-  --shadow-2: 0 1px 2px rgb(var(--shadow-rgb) / .05), 0 18px 46px -22px rgb(var(--shadow-rgb) / .18);
-  --shadow-3: 0 30px 80px -34px rgb(var(--shadow-rgb) / .24);
-  --bevel-card: inset 0 1px 0 rgb(255 255 255 / .72);
-  --bevel-pill: inset 0 1px 0 rgb(255 255 255 / .78);
-  --bevel-button: inset 0 1px 0 rgb(255 255 255 / .24);
-  --aura-hero: radial-gradient(58% 100% at 100% 0%, rgb(199 120 92 / .14), transparent 72%);
-  --style-letter-spacing: .005em;
+  --surface: #f6f3ed;
+  --paper: #fbf9f6;
+  --elevated: #faf8f5;
+  --desk: #f6f3ed;
+  --wash: #eeeee9;
+  --ink: #171714;
+  --ink-secondary: #2b2b25;
+  --muted: #8a8982;
+  --faint: #bab9b2;
+  --line: #e8e5df;
+  --line-strong: #e0ddd6;
+  --control-line: #d8d8d0;
+  --swatch-clay: #b44936;
+  --swatch-blue: #295c8f;
+  --swatch-pine: #246854;
+  --swatch-plum: #7a4b7a;
+  --swatch-amber: #a16207;
+  --swatch-slate: #4c535f;
+  --accent-soft: #f4ebe7;
+  --accent-foreground: #faf8f5;
+  --accent-hover: #9f3e2d;
+  --primary-fill: var(--accent);
+  --primary-border: var(--accent);
+  --radius-control: 6px;
+  --radius-card: 8px;
+  --radius-hero: 10px;
+  --shadow-rgb: 23 23 20;
+  --shadow-nav: none;
+  --shadow-1: 0 1px 2px rgb(23 23 20 / .03);
+  --shadow-2: 0 6px 20px -6px rgb(23 23 20 / .08);
+  --shadow-3: 0 16px 42px -12px rgb(23 23 20 / .14);
+  --shadow-sheet: 0 0 0 1px #e6e3dc, 0 2px 12px rgb(23 23 20 / .035);
+  --bevel-card: none;
+  --bevel-pill: none;
+  --bevel-button: none;
+  --aura-hero: none;
+  --style-letter-spacing: 0;
 }
 
 :root[data-style="spotify"] {
@@ -322,7 +332,7 @@
 /* Dark material translations keep each reference system recognizable. */
 :root[data-theme="dark"][data-style="apple"] { --surface: #000000; --paper: #1d1d1f; --elevated: #2c2c2e; --desk: #0f0f10; --wash: #2c2c2e; --ink: #f5f5f7; --ink-secondary: #d2d2d7; --muted: #a1a1a6; --faint: #6e6e73; --swatch-clay: #0a84ff; --swatch-blue: #0a84ff; --swatch-pine: #30d158; --swatch-plum: #bf5af2; --swatch-amber: #ff9f0a; --swatch-slate: #5e5ce6; }
 :root[data-theme="dark"][data-style="linear"] { --surface: #0c0e13; --paper: #141820; --elevated: #1b2130; --desk: #090b10; --wash: #202737; --ink: #f6f7fb; --ink-secondary: #c8ceda; --muted: #939bad; --faint: #657087; --swatch-clay: #8790ff; --swatch-blue: #6f91ff; --swatch-pine: #56d5ab; --swatch-plum: #b4a9ff; --swatch-amber: #f9bf63; --swatch-slate: #8790ff; }
-:root[data-theme="dark"][data-style="claude"] { --surface: #171513; --paper: #24201c; --elevated: #2b2621; --desk: #12110f; --wash: #302a25; --ink: #f6f0e8; --ink-secondary: #d5c9bb; --muted: #aa9d8f; --faint: #746a61; --swatch-clay: #eb9380; --swatch-blue: #98b8c9; --swatch-pine: #83b59d; --swatch-plum: #c795a0; --swatch-amber: #e4b26a; --swatch-slate: #b0b4bc; }
+:root[data-theme="dark"][data-style="claude"] { --surface: #161513; --paper: #1e1c19; --elevated: #24211d; --desk: #11100e; --wash: #292622; --ink: #f3efe8; --ink-secondary: #cfc9bf; --muted: #989288; --faint: #68635b; --line: #2d2a25; --line-strong: #3a3630; --control-line: #48433c; --swatch-clay: #d97762; --swatch-blue: #98b8c9; --swatch-pine: #83b59d; --swatch-plum: #c795a0; --swatch-amber: #e4b26a; --swatch-slate: #b0b4bc; --accent-soft: #2e201c; --accent-foreground: #161412; --accent-hover: #e48976; --primary-fill: var(--accent); --primary-border: var(--accent); --shadow-sheet: 0 0 0 1px rgb(255 255 255 / .08), 0 8px 28px rgb(0 0 0 / .45); }
 :root[data-theme="dark"][data-style="spotify"] { --surface: #000000; --paper: #181818; --elevated: #282828; --desk: #000000; --wash: #303030; --ink: #f5f5f5; --ink-secondary: #d0d0d0; --muted: #a7a7a7; --faint: #727272; --swatch-clay: #1ed760; --swatch-blue: #68b6ff; --swatch-pine: #1ed760; --swatch-plum: #d29aff; --swatch-amber: #ffcf66; --swatch-slate: #c1ccd7; }
 :root[data-theme="dark"][data-style="stripe"] { --surface: #08111f; --paper: #101d2d; --elevated: #17263a; --desk: #060c16; --wash: #1c2c42; --ink: #f7fbff; --ink-secondary: #c6d4e3; --muted: #8da7c0; --faint: #5d7690; --swatch-clay: #8b83ff; --swatch-blue: #8b83ff; --swatch-pine: #38cbb9; --swatch-plum: #c093ff; --swatch-amber: #ff9b7f; --swatch-slate: #a8bdd2; }
 :root[data-theme="dark"][data-style="ferrari"] { --surface: #101010; --paper: #1b1b1b; --elevated: #252525; --desk: #080808; --wash: #2f2f2f; --ink: #fafafa; --ink-secondary: #dddddd; --muted: #a6a6a6; --faint: #6f6f6f; --swatch-clay: #ff4538; --swatch-blue: #ff4538; --swatch-pine: #f0c65b; --swatch-plum: #ff4538; --swatch-amber: #f0c65b; --swatch-slate: #f7f7f7; }
@@ -369,6 +379,14 @@
   --auth-wash: var(--wash);
   --auth-aside-surface: color-mix(in srgb, var(--paper) 86%, var(--accent-soft));
   --auth-color-scheme: light;
+}
+:root[data-style="claude"] {
+  --auth-paper: var(--elevated);
+  --auth-aside-surface: var(--paper);
+}
+:root[data-theme="dark"][data-style="claude"] {
+  --auth-paper: var(--paper);
+  --auth-aside-surface: #1a1815;
 }
 :root[data-theme="dark"][data-style] { --auth-color-scheme: dark; }
 
@@ -433,7 +451,7 @@
 }
 :root[data-style] .workspace .study-home .sh-document:hover,
 :root[data-style] .workspace .study-home .sh-document:focus-visible {
-  background: var(--accent-soft);
+  background: transparent;
 }
 :root[data-style] .workspace .margin-panel,
 :root[data-style] .workspace .library,
@@ -441,17 +459,19 @@
   background: var(--paper);
 }
 :root[data-style] .workspace .selected-passage,
-:root[data-style] .workspace .user-message > div,
-:root[data-style] .workspace .composer {
+:root[data-style] .workspace .user-message > div {
   background: var(--wash);
+}
+:root[data-style] .workspace .composer {
+  background: var(--paper);
 }
 :root[data-style] .workspace .selected-passage {
   border-inline-start: 3px solid var(--accent);
   border-radius: var(--radius-control);
 }
 :root[data-style] .workspace .composer:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft), var(--shadow-1);
+  border-color: var(--control-line);
+  box-shadow: 0 2px 8px rgb(var(--shadow-rgb) / .05);
 }
 
 /* Reference-specific signatures. */
@@ -462,8 +482,23 @@
 :root[data-style="linear"] .workspace .sh-document-meta,
 :root[data-style="linear"] .workspace .document-meta,
 :root[data-style="linear"] .workspace .file-type { font-family: var(--font-code); font-size: .72rem; }
-:root[data-style="claude"] .workspace :is(.bar-wordmark, .document-identity h1, .sh-header h1, .sh-documents h2, .margin-empty h2, .section-intro h2) { font-family: var(--font-serif); font-weight: 500; }
-:root[data-style="claude"] .workspace .sh-main { background-image: var(--aura-hero), repeating-linear-gradient(0deg, rgb(119 93 68 / .025) 0 1px, transparent 1px 5px); }
+:root[data-style="claude"] .workspace :is(.bar-wordmark, .document-identity h1, .sh-resume h2, .margin-empty h2, .section-intro h2, .nl-header h1, .nl-note-title) { font-family: var(--font-serif); font-weight: 500; }
+:root[data-style="claude"] .workspace .sh-header h1 { font-family: var(--font-sans); font-weight: 500; letter-spacing: -0.02em; }
+:root[data-style="claude"] .workspace .sh-main { background-image: none; }
+:root[data-style="claude"] .workspace .masthead.workspace-bar { background: var(--surface); border-bottom-color: var(--line); box-shadow: none; }
+:root[data-style="claude"] .workspace .study-home .sh-sidebar { background: var(--surface); border-right-color: var(--line); }
+:root[data-style="claude"] .workspace .study-home .sh-resume { background: var(--elevated); border-color: var(--line); box-shadow: none; }
+:root[data-style="claude"] .workspace .study-home .sh-document { background: transparent; box-shadow: none; }
+:root[data-style="claude"] .workspace .study-home .sh-material-row { background: var(--paper); border-color: var(--line); box-shadow: none; }
+:root[data-style="claude"] .workspace .study-home .sh-material-row:hover { border-color: var(--control-line); background: var(--paper); box-shadow: none; }
+:root[data-style="claude"] .workspace .document-heading,
+:root[data-style="claude"] .workspace .reader-toolbar { background: var(--surface); border-bottom-color: var(--line); }
+:root[data-style="claude"] .workspace .margin-panel { background: var(--elevated); border-left-color: var(--line); }
+:root[data-style="claude"] .workspace .margin-header { background: var(--elevated); border-bottom-color: var(--line); }
+:root[data-style="claude"]:not([data-theme="dark"]) .workspace .composer { background: #ffffff; border-color: var(--line); box-shadow: none; }
+:root[data-style="claude"][data-theme="dark"] .workspace .composer { background: var(--paper); border-color: var(--line-strong); box-shadow: none; }
+:root[data-style="claude"] .workspace :is(.sh-primary, .sh-resume-button, .import-button, .primary-button, .send-button) { background: var(--accent); border-color: var(--accent); box-shadow: none; }
+:root[data-style="claude"] .workspace :is(.sh-primary, .sh-resume-button, .import-button, .primary-button, .send-button):hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); box-shadow: none; }
 :root[data-style="spotify"] .workspace .bar-wordmark { font-weight: 700; }
 :root[data-style="spotify"] .workspace .sh-primary,
 :root[data-style="spotify"] .workspace .import-button,
@@ -491,7 +526,7 @@
 /* The mini preview follows the selected design language too. */
 .appearance-preview[data-preview-style="apple"] { --preview-accent: #0071e3; --preview-radius: 12px; }
 .appearance-preview[data-preview-style="linear"] { --preview-accent: #5e6ad2; --preview-radius: 8px; }
-.appearance-preview[data-preview-style="claude"] { --preview-accent: #c7785c; --preview-radius: 18px; }
+.appearance-preview[data-preview-style="claude"] { --preview-accent: #b44936; --preview-radius: 8px; }
 .appearance-preview[data-preview-style="spotify"] { --preview-accent: #1ed760; --preview-radius: 16px; }
 .appearance-preview[data-preview-style="stripe"] { --preview-accent: #635bff; --preview-radius: 18px; }
 .appearance-preview[data-preview-style="ferrari"] { --preview-accent: #d9291c; --preview-radius: 2px; }

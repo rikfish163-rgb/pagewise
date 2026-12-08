@@ -264,6 +264,96 @@ test("GitHub uses its own callback, PKCE, and a stable user ID without forwardin
   assert.equal(sql.prepare("SELECT COUNT(*) AS count FROM credit_income").get().count, 1);
 });
 
+test("X uses OAuth 2.0 PKCE with Basic Auth token exchange and /2/users/me identity", async (t) => {
+  const { db, sql } = database(t);
+  assert.equal(Boolean(oidcConfig({ ...bindings, X_CLIENT_ID: "", X_CLIENT_SECRET: "x-secret" }, "x")), false);
+  assert.equal(Boolean(oidcConfig({ ...bindings, X_CLIENT_ID: "bad id with spaces", X_CLIENT_SECRET: "x-secret" }, "x")), false);
+
+  const xConfig = oidcConfig({
+    ...bindings,
+    X_CLIENT_ID: "dG9rZW4tY2xpZW50:1_a-b=c.d",
+    X_CLIENT_SECRET: "x-secret-value",
+  }, "x");
+  assert(xConfig);
+  assert.equal(xConfig.issuer, "https://x.com/i/oauth2");
+  assert.equal(xConfig.redirectUri, "https://pagewise.htsjustin.com/api/auth/callback/x");
+
+  const github = oidcConfig({
+    ...bindings, GITHUB_CLIENT_ID: "github_client", GITHUB_CLIENT_SECRET: "github-secret",
+  }, "github");
+  assert(github);
+
+  const { location, cookie } = await startExternalLogin(db, xConfig, request(), { intent: "login", returnTo: "/" });
+  const url = new URL(location);
+  assert.equal(url.origin + url.pathname, "https://x.com/i/oauth2/authorize");
+  assert.equal(url.searchParams.get("redirect_uri"), "https://pagewise.htsjustin.com/api/auth/callback/x");
+  assert.equal(url.searchParams.get("scope"), "users.read tweet.read");
+  assert.equal(url.searchParams.get("code_challenge_method"), "S256");
+  assert.equal(url.searchParams.get("nonce"), null);
+  assert.equal(url.searchParams.get("prompt"), null);
+
+  const transaction = await consumeLoginTransaction(db, request(cookiePair(cookie)), url.searchParams.get("state"));
+  assert(transaction);
+  assert.equal(transaction.nonce, "x");
+
+  let fetches = 0;
+  let userResponse = () => Response.json({ data: { id: "1234567890", name: "Pagewise Reader", username: "pagewise_user" } });
+  let tokenResponse = () => Response.json({ token_type: "bearer", access_token: "x_access_token_123" });
+  const expectedBasic = "Basic " + btoa(`${encodeURIComponent(xConfig.clientId)}:${encodeURIComponent(xConfig.clientSecret)}`);
+
+  t.mock.method(globalThis, "fetch", async (endpoint, init) => {
+    fetches++;
+    assert.equal(init.redirect, "manual");
+    if (endpoint === "https://api.x.com/2/oauth2/token") {
+      const headers = new Headers(init.headers);
+      assert.equal(headers.get("Authorization"), expectedBasic);
+      const form = new URLSearchParams(init.body);
+      assert.equal(form.get("grant_type"), "authorization_code");
+      assert.equal(form.get("client_id"), xConfig.clientId);
+      assert.equal(form.get("client_secret"), null);
+      assert.equal(form.get("redirect_uri"), xConfig.redirectUri);
+      assert.equal(form.get("code_verifier"), transaction.code_verifier);
+      return tokenResponse();
+    }
+    assert.equal(endpoint, "https://api.x.com/2/users/me");
+    const headers = new Headers(init.headers);
+    assert.equal(headers.get("Authorization"), "Bearer x_access_token_123");
+    return userResponse();
+  });
+
+  await assert.rejects(exchangeExternalCode(config, "code", transaction), /provider mismatch/);
+  await assert.rejects(exchangeExternalCode(github, "code", transaction), /provider mismatch/);
+  assert.equal(fetches, 0);
+
+  const identity = await exchangeExternalCode(xConfig, "code", transaction);
+  assert.deepEqual(identity, {
+    issuer: "https://x.com/i/oauth2", subject: "1234567890", displayName: "Pagewise Reader", email: null,
+  });
+  assert.equal(fetches, 2);
+
+  userResponse = () => Response.json({ data: { id: "1234567890", name: "", username: "handle_only" } });
+  const fallbackIdentity = await exchangeExternalCode(xConfig, "code", transaction);
+  assert.equal(fallbackIdentity.displayName, "@handle_only");
+
+  for (const bad of [
+    () => Response.json({ data: { id: "not-numeric", username: "bad" } }),
+    () => Response.json({ data: null }),
+    () => Response.redirect("https://elsewhere.example/x-user", 302),
+  ]) {
+    userResponse = bad;
+    await assert.rejects(exchangeExternalCode(xConfig, "code", transaction));
+  }
+  tokenResponse = () => Response.redirect("https://elsewhere.example/x-token", 307);
+  await assert.rejects(exchangeExternalCode(xConfig, "code", transaction));
+
+  const session = await createExternalSession(db, request(), identity);
+  const owner = await externalSessionOwner(db, request(cookiePair(session)));
+  assert.equal((await creditQuote(db, owner)).balance, 200);
+  const retry = await createExternalSession(db, request(cookiePair(session)), identity);
+  assert.equal(await externalSessionOwner(db, request(cookiePair(retry))), owner);
+  assert.equal(sql.prepare("SELECT COUNT(*) AS count FROM credit_income").get().count, 1);
+});
+
 test("email codes are kept out of D1, bound to the browser and owner, and consumed once", async (t) => {
   const { db, sql } = database(t);
   const emailConfig = emailLoginConfig(emailBindings);

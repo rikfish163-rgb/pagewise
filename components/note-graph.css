@@ -44,12 +44,12 @@
   align-items: center;
   gap: 8px;
   padding: 7px 10px;
-  border: 1px solid var(--line-strong, var(--line));
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--paper) 82%, transparent);
-  -webkit-backdrop-filter: blur(22px) saturate(160%);
-  backdrop-filter: blur(22px) saturate(160%);
-  box-shadow: var(--bevel-pill, inset 0 1px 0 var(--edge-highlight, transparent)), var(--shadow-2, 0 12px 32px -14px rgb(0 0 0 / 0.16));
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card, 8px);
+  background: color-mix(in srgb, var(--paper) 94%, transparent);
+  -webkit-backdrop-filter: blur(16px) saturate(135%);
+  backdrop-filter: blur(16px) saturate(135%);
+  box-shadow: var(--shadow-1);
 }
 
 .ng-search {
@@ -82,14 +82,17 @@
 }
 
 .ng-select {
-  min-height: 34px;
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  min-height: 32px;
   max-width: 168px;
-  padding: 4px 26px 4px 10px;
+  padding: 4px 28px 4px 10px;
   border: 1px solid var(--line-strong, var(--line));
-  border-radius: var(--radius-control, 9px);
-  background-color: color-mix(in srgb, var(--paper) 92%, transparent);
+  border-radius: var(--radius-control, 6px);
+  background-color: var(--paper);
   color: var(--ink);
-  font: 13px/1.3 var(--font-sans);
+  font: 12.5px/1.3 var(--font-sans);
   text-overflow: ellipsis;
   cursor: pointer;
 }
@@ -744,10 +747,16 @@
   min-height: 34px;
   padding: 4px 9px;
   border: 1px solid var(--line-strong, var(--line));
-  border-radius: var(--radius-control, 8px);
-  background: var(--paper);
+  border-radius: var(--radius-control, 6px);
+  background-color: var(--paper);
   color: var(--ink);
   font: 13px/1.3 var(--font-sans);
+}
+.ng-connect-panel select {
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  padding-inline: 9px 28px;
 }
 
 /* Docked Compact Mode (Split Pane & Narrow Viewports — zero overlap guaranteed) */

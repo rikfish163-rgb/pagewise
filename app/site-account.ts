@@ -39,7 +39,13 @@ export async function getSiteAccount():Promise<SiteAccount|null>{
     const identity=await db.prepare(`SELECT a.owner,a.display_name,a.email FROM site_sessions s
       JOIN site_accounts a ON a.owner=s.owner WHERE s.token_hash=? AND s.expires_at>?`)
       .bind(await hashSession(token),Date.now()).first<{owner:string;display_name:string;email:string|null}>();
-    if(identity)return {userId:identity.owner,displayName:identity.display_name,email:identity.email??'',admin:false,source:'oidc'};
+    if(identity)return {
+      userId:identity.owner,
+      displayName:identity.display_name,
+      email:identity.email??'',
+      admin:Boolean(identity.email&&containsEmail(env.PAGEWISE_ADMIN_EMAILS,identity.email)),
+      source:'oidc',
+    };
   }
   const legacy=await getLegacySiteAccount();
   if(db&&legacy)await registerSiteAccount(db,legacy);
@@ -51,7 +57,9 @@ export function loginMethodsReady(){
   return {
     google: Boolean(env.DB && oidcConfig(env, 'google')),
     github: Boolean(env.DB && oidcConfig(env, 'github')),
+    x: Boolean(env.DB && oidcConfig(env, 'x')),
     email: Boolean(email),
+    chatgpt: Boolean(env.PAGEWISE_LEGACY_EMAILS?.trim()),
     emailTurnstileSiteKey: email?.siteKey ?? null,
   };
 }

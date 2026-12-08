@@ -5,6 +5,8 @@ export type OidcBindings = {
   GOOGLE_CLIENT_SECRET?: string;
   GITHUB_CLIENT_ID?: string;
   GITHUB_CLIENT_SECRET?: string;
+  X_CLIENT_ID?: string;
+  X_CLIENT_SECRET?: string;
   RESEND_API_KEY?: string;
   AUTH_EMAIL_FROM?: string;
   SITE_AUTH_ORIGIN?: string;
@@ -15,7 +17,7 @@ export type OidcBindings = {
 export type AuthBindings = OidcBindings & { DB?: D1Database };
 export type LoginIntent = "login" | "link";
 
-export type OAuthProvider = "google" | "github";
+export type OAuthProvider = "google" | "github" | "x";
 
 type OidcConfig = {
   provider: OAuthProvider;
@@ -35,6 +37,11 @@ const googleIssuer = "https://accounts.google.com";
 const googleAuthorization = googleIssuer + "/o/oauth2/v2/auth";
 const googleToken = "https://oauth2.googleapis.com/token";
 const googleJwks = new URL("https://www.googleapis.com/oauth2/v3/certs");
+
+const xIssuer = "https://x.com/i/oauth2";
+const xAuthorization = xIssuer + "/authorize";
+const xToken = "https://api.x.com/2/oauth2/token";
+const xUser = "https://api.x.com/2/users/me";
 
 type LoginTransaction = {
   code_verifier: string;
@@ -78,25 +85,44 @@ export function siteOrigin(value: string | undefined): string | undefined {
 
 export function oidcConfig(bindings: OidcBindings = {}, provider: OAuthProvider = "google"): OidcConfig | undefined {
   const origin = siteOrigin(bindings.SITE_AUTH_ORIGIN);
-  const google = provider === "google";
-  const clientId = google ? bindings.GOOGLE_CLIENT_ID : bindings.GITHUB_CLIENT_ID;
-  const clientSecret = google ? bindings.GOOGLE_CLIENT_SECRET : bindings.GITHUB_CLIENT_SECRET;
-  const clientPattern = google ? /^[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$/ : /^[A-Za-z0-9_]{1,128}$/;
+  const clientId = provider === "google"
+    ? bindings.GOOGLE_CLIENT_ID
+    : provider === "github"
+      ? bindings.GITHUB_CLIENT_ID
+      : bindings.X_CLIENT_ID;
+  const clientSecret = provider === "google"
+    ? bindings.GOOGLE_CLIENT_SECRET
+    : provider === "github"
+      ? bindings.GITHUB_CLIENT_SECRET
+      : bindings.X_CLIENT_SECRET;
+  const clientPattern = provider === "google"
+    ? /^[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$/
+    : provider === "github"
+      ? /^[A-Za-z0-9_]{1,128}$/
+      : /^[A-Za-z0-9_.:=-]{1,128}$/;
   if (!origin || !clientId || !clientSecret || !clientPattern.test(clientId) ||
       !/^[\x21-\x7e]{1,512}$/u.test(clientSecret)) return;
 
   return {
     provider,
-    issuer: google ? googleIssuer : githubIssuer,
+    issuer: provider === "google" ? googleIssuer : provider === "github" ? githubIssuer : xIssuer,
     clientId,
     clientSecret,
     siteOrigin: origin,
-    redirectUri: origin + (google ? "/api/auth/callback" : "/api/auth/callback/github"),
+    redirectUri: origin + (
+      provider === "google"
+        ? "/api/auth/callback"
+        : provider === "github"
+          ? "/api/auth/callback/github"
+          : "/api/auth/callback/x"
+    ),
   };
 }
 
 export function transactionMatchesProvider(config: OidcConfig, transaction: LoginTransaction): boolean {
-  return config.provider === "github" ? transaction.nonce === "github" : opaqueToken.test(transaction.nonce);
+  if (config.provider === "github") return transaction.nonce === "github";
+  if (config.provider === "x") return transaction.nonce === "x";
+  return opaqueToken.test(transaction.nonce);
 }
 
 export function authRequestOrigin(bindings: OidcBindings, request: Request): string | undefined {
@@ -184,13 +210,18 @@ export async function startExternalLogin(
   request: Request,
   options: { intent: LoginIntent; legacyOwner?: string; returnTo: string },
 ): Promise<{ location: string; cookie: string }> {
-  const google = config.provider === "google";
-  const authorization = new URL(google ? googleAuthorization : githubAuthorization);
+  const authorization = new URL(
+    config.provider === "google"
+      ? googleAuthorization
+      : config.provider === "github"
+        ? githubAuthorization
+        : xAuthorization,
+  );
   const { intent, legacyOwner, returnTo } = options;
   const state = randomToken();
   const browser = randomToken();
-  // GitHub has no ID token nonce. Store the provider marker in that transaction field.
-  const nonce = google ? randomToken() : "github";
+  // GitHub and X have no ID token nonce. Store the provider marker in that transaction field.
+  const nonce = config.provider === "google" ? randomToken() : config.provider;
   const codeVerifier = randomToken();
   const previousBrowser = readCookie(request, transactionCookieName);
   const [stateHash, browserHash, challenge, previousBrowserHash] = await Promise.all([
@@ -218,13 +249,16 @@ export async function startExternalLogin(
     state,
     code_challenge: challenge,
     code_challenge_method: "S256",
-    prompt: "select_account",
   }).toString();
-  if (google) {
+  if (config.provider === "google") {
+    authorization.searchParams.set("prompt", "select_account");
     authorization.searchParams.set("scope", "openid profile email");
     authorization.searchParams.set("nonce", nonce);
-  } else {
+  } else if (config.provider === "github") {
+    authorization.searchParams.set("prompt", "select_account");
     authorization.searchParams.set("scope", "");
+  } else {
+    authorization.searchParams.set("scope", "users.read tweet.read");
   }
   return { location: authorization.href, cookie: authCookie(transactionCookieName, browser, transactionSeconds) };
 }
@@ -248,6 +282,52 @@ export async function exchangeExternalCode(
   code: string,
   transaction: LoginTransaction,
 ): Promise<ExternalIdentity> {
+  if (!transactionMatchesProvider(config, transaction)) throw new Error("OAuth provider mismatch");
+
+  if (config.provider === "x") {
+    const form = new URLSearchParams({
+      grant_type: "authorization_code",
+      code,
+      redirect_uri: config.redirectUri,
+      code_verifier: transaction.code_verifier,
+      client_id: config.clientId,
+    });
+    const headers = new Headers({
+      Accept: "application/json",
+      "Content-Type": "application/x-www-form-urlencoded",
+      Authorization: "Basic " + btoa(`${encodeURIComponent(config.clientId)}:${encodeURIComponent(config.clientSecret)}`),
+    });
+    const tokens = await requestJson(xToken, {
+      method: "POST", headers, body: form.toString(),
+    });
+    if (typeof tokens.access_token !== "string" || !/^[\x21-\x7e]{1,2048}$/.test(tokens.access_token)) {
+      throw new Error("Invalid X access token");
+    }
+    const user = await requestJson(xUser, {
+      headers: {
+        Accept: "application/json",
+        Authorization: "Bearer " + tokens.access_token,
+        "User-Agent": "Pagewise",
+      },
+    });
+    const rawData = user.data;
+    if (!rawData || typeof rawData !== "object" || Array.isArray(rawData)) {
+      throw new Error("Invalid X user response");
+    }
+    const data = rawData as Record<string, unknown>;
+    if (typeof data.id !== "string" || !/^\d{1,32}$/.test(data.id)) {
+      throw new Error("Invalid X user ID");
+    }
+    const username = profileName(data.username);
+    const displayName = profileName(data.name) || (username ? "@" + username : "") || "页边账号";
+    return {
+      issuer: config.issuer,
+      subject: data.id,
+      displayName,
+      email: null,
+    };
+  }
+
   const form = new URLSearchParams({
     grant_type: "authorization_code",
     client_id: config.clientId,
@@ -257,7 +337,6 @@ export async function exchangeExternalCode(
     code_verifier: transaction.code_verifier,
   });
   const headers = new Headers({ Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded" });
-  if (!transactionMatchesProvider(config, transaction)) throw new Error("OAuth provider mismatch");
 
   const github = config.provider === "github";
   const tokens = await requestJson(github ? githubToken : googleToken, {
