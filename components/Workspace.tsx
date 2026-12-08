@@ -2,33 +2,26 @@
 
 import { useLocale } from './LocaleProvider';
 import { translate, type Locale } from '../lib/i18n';
-import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import Reader from './ReaderBoundary';
-import Notebook from './NotebookBoundary';
+import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type {NoteAiRequestParams, NotebookSurfaceMode, NotebookView} from './Notebook';
 import {currentNoteSource, noteNumber, noteSaveSources, type NotebookInsert, type NotebookInsertResult, type NoteSaveChoice, type NoteSaveIntent, type NoteSource, type NoteSourceInput, type StudyNote} from '@/lib/notebook-model';
 import {makeNoteSynthesisTask, parseNoteSynthesisOutput, type NoteSynthesisInput, type SynthesizedNoteDraft} from '@/lib/note-synthesis';
 import {highlightBounds, type HighlightCreateInput, type HighlightUpdateInput, type StudyHighlight} from '@/lib/highlights-model';
-import NoteSaveDialog, {type NoteSaveReceipt} from './NoteSaveDialog';
+import type {NoteSaveReceipt} from './NoteSaveDialog';
 import Shelf from './Shelf';
 import {MagpieModelPicker,localAnswer,localMemoryTask,localModelTask,type Gateway} from './Magpie';
 import {combineImages,documentOverview,planQuestionSources,type PageReader} from './study-context';
 import './study-desk.css';
 import PersonalModelPicker from './PersonalModelPicker';
-import PersonalApi,{type PublicProfile} from './PersonalApi';
+import PersonalApiTrigger from './PersonalApiTrigger';
+import type {PublicProfile} from './PersonalApi';
 import DeskDivider from './DeskDivider';
 import { TUTOR_MODELS, REASONING_LABELS, type TutorProcessing } from '@/lib/tutor-models';
-import MarkdownAnswer from './MarkdownAnswer';
-import ProjectMemory from './ProjectMemory';
 import {useProjectMemory} from './useProjectMemory';
 import {makeSearchTask,memoryMatches,memoryPromptData,weaknessDrillPrompt,type Evidence,type MemorySourceRef,type ModelTask,type PendingSignal,type TopicCard} from '@/lib/learning-memory';
-import 'katex/dist/katex.min.css';
-import './markdown-answer.css';
 import { TutorControls, useTutorSettings } from './TutorControls';
 import StudyHome from './StudyHome';
 import {readProgress,recentReader} from './reading-progress';
-import StudyAccount from './StudyAccount';
-import AppearanceDialog from './AppearanceDialog';
 import { chargeLimit, creditNumber, useStudyCredits } from './useStudyCredits';
 import {BookOpen, CircleUserRound, MessageSquareText, Network, NotebookPen, Paperclip, PencilLine, Search} from 'lucide-react';
 import './workspace-nav.css';
@@ -39,6 +32,23 @@ import { discussionNoteBlocks, roundSourceLines } from '@/lib/workspace-notes';
 import { ANSWER_QUOTE_PREFIX, MAX_ANSWER_QUOTE_LENGTH, answerQuotePage, citationText, draftForThread, draftStorageKey, draftsForDoc, emptyDraftBook, moveDraft, parseDraftBook, removeDraft, restoreAnswerCitation, saveDraft, type DraftBook, type DraftCitation, type WorkspaceDraft } from '@/lib/workspace-drafts';
 import { parseWorkspaceRoute, workspaceReaderStart, workspaceRouteUrl } from '@/lib/workspace-route';
 import { practicePrompt } from '@/lib/practice-draft';
+import { evictCachedDocument } from '@/lib/document-cache';
+
+const loadReader = () => import('./ReaderBoundary');
+const loadNotebook = () => import('./NotebookBoundary');
+const loadProjectMemory = () => import('./ProjectMemory');
+const loadStudyAccount = () => import('./StudyAccount');
+const loadAppearanceDialog = () => import('./AppearanceDialog');
+const loadNoteSaveDialog = () => import('./NoteSaveDialog');
+const loadMarkdownAnswer = () => import('./MarkdownAnswerView');
+
+const Reader = lazy(loadReader);
+const Notebook = lazy(loadNotebook);
+const ProjectMemory = lazy(loadProjectMemory);
+const StudyAccount = lazy(loadStudyAccount);
+const AppearanceDialog = lazy(loadAppearanceDialog);
+const NoteSaveDialog = lazy(loadNoteSaveDialog);
+const MarkdownAnswer = lazy(loadMarkdownAnswer);
 
 const sample: StudyDoc = { id:'sample',name:'采样与混叠.pdf',kind:'pdf',course:'信号与系统' };
 const isSampleDoc = (item: Pick<StudyDoc,'name'|'kind'|'course'>) => item.name===sample.name&&item.kind===sample.kind&&item.course===sample.course;
@@ -514,6 +524,8 @@ function AccountWorkspace({showAdmin=false,accountKey=''}:WorkspaceProps){
  });
  const automaticMemory=memory.automatic;
  const [highlightsByDoc,setHighlightsByDoc]=useState<Record<string,StudyHighlight[]>>({});
+ const loadedHighlightsRef=useRef(new Set<string>());
+ const [notebookMounted,setNotebookMounted]=useState(false);
  const pendingHighlightThreads=useRef<Record<string,string>>({});
  const pendingHighlightNotes=useRef<Record<number,string>>({});
  const saveHighlightId=useRef<string|null>(null);
@@ -900,9 +912,14 @@ function AccountWorkspace({showAdmin=false,accountKey=''}:WorkspaceProps){
  useEffect(()=>{
    let current=true;
    setLibraryError('');
-   request<{docs:StudyDoc[];threads:Discussion[];projects?:string[]}>('/state').then(state=>{
+   loadedHighlightsRef.current.clear();
+   Promise.all([
+     request<{docs:StudyDoc[];threads:Discussion[];projects?:string[]}>('/state'),
+     request<{notes?:StudyNote[]}>('/notes').catch(()=>({notes:[]})),
+   ]).then(([state,notesPayload])=>{
      if(!current)return;
      setDocs(state.docs);setThreads(state.threads);setSavedProjects(state.projects??[]);
+     if(Array.isArray(notesPayload?.notes))onNotesChange(notesPayload.notes);
      const route=parseWorkspaceRoute(window.location.search);
      const hash=window.location.hash;
      const source=hash==='#home'||hash==='#notebook'?undefined:route.document;
@@ -945,17 +962,24 @@ function AccountWorkspace({showAdmin=false,accountKey=''}:WorkspaceProps){
    return ()=>cancelAnimationFrame(frame);
  },[active,thread?.messages.length,currentPending]);
  useEffect(()=>{
-   if(!libraryLoaded||!doc.id||doc.id==='sample')return;
+   if(!libraryLoaded||!doc.id||doc.id==='sample'||loadedHighlightsRef.current.has(doc.id))return;
    let current=true;
-   fetch(`/api/study/highlights?docId=${encodeURIComponent(doc.id)}`,{cache:'no-store'}).then(async res=>{
+   const targetDocId=doc.id;
+   fetch(`/api/study/highlights?docId=${encodeURIComponent(targetDocId)}`,{cache:'no-store'}).then(async res=>{
      if(!current||!res.ok)return;
      const data=await res.json().catch(()=>null) as {highlights?:StudyHighlight[]}|null;
      if(current&&Array.isArray(data?.highlights)){
-       setHighlightsByDoc(prev=>({...prev,[doc.id]:data.highlights!}));
+       loadedHighlightsRef.current.add(targetDocId);
+       setHighlightsByDoc(prev=>({...prev,[targetDocId]:data.highlights!}));
      }
    }).catch(()=>{ /* Gracefully ignore offline or pre-migration 503 highlight errors. */ });
    return ()=>{current=false;};
  },[libraryLoaded,doc.id]);
+ useEffect(()=>{
+   if(!notebookMounted&&(notebookOpen||(reading&&tab==='note')||inserts.length>0)){
+     setNotebookMounted(true);
+   }
+ },[notebookMounted,notebookOpen,reading,tab,inserts.length]);
  function noteSource(sourcePage?:number,highlightId?:string){
    const link=new URL('/',window.location.origin);
    link.searchParams.set('document',doc.id);
@@ -1362,7 +1386,7 @@ function AccountWorkspace({showAdmin=false,accountKey=''}:WorkspaceProps){
      setUploading(false);
    }
  }
- async function confirmDelete(){if(!remove)return;setDeleting(true);try{if(!remove.id.startsWith('draft-'))await request(`/${remove.kind==='doc'?'docs':'threads'}/${remove.id}`,{method:'DELETE'});if(remove.kind==='doc'){if(remove.id===savedDoc.current){savedDoc.current='';samplePromise.current=null;}setDocs(v=>v.filter(d=>d.id!==remove.id));setThreads(v=>v.filter(t=>t.docId!==remove.id));setHighlightsByDoc(prev=>{if(!Object.hasOwn(prev,remove.id))return prev;const next={...prev};delete next[remove.id];return next;});if(docId===remove.id){navigate(false);setDocId('sample');setFocusHighlightId(null);newQuestion();setPage(1);}}else{setThreads(v=>v.filter(t=>t.id!==remove.id));setHighlightsByDoc(prev=>{let changed=false;const next:Record<string,StudyHighlight[]>={};for(const [dId,list] of Object.entries(prev)){const updated=list.map(h=>h.threadId===remove.id?(changed=true,{...h,threadId:undefined}):h);next[dId]=updated;}return changed?next:prev;});if(active===remove.id)newQuestion();}setRemove(null);memory.invalidate();}catch(e){setError(e instanceof Error?e.message:'删除失败');}finally{setDeleting(false);}}
+ async function confirmDelete(){if(!remove)return;setDeleting(true);try{if(!remove.id.startsWith('draft-'))await request(`/${remove.kind==='doc'?'docs':'threads'}/${remove.id}`,{method:'DELETE'});if(remove.kind==='doc'){evictCachedDocument(`/api/study/docs/${remove.id}/file`);loadedHighlightsRef.current.delete(remove.id);if(remove.id===savedDoc.current){savedDoc.current='';samplePromise.current=null;}setDocs(v=>v.filter(d=>d.id!==remove.id));setThreads(v=>v.filter(t=>t.docId!==remove.id));setHighlightsByDoc(prev=>{if(!Object.hasOwn(prev,remove.id))return prev;const next={...prev};delete next[remove.id];return next;});if(docId===remove.id){navigate(false);setDocId('sample');setFocusHighlightId(null);newQuestion();setPage(1);}}else{setThreads(v=>v.filter(t=>t.id!==remove.id));setHighlightsByDoc(prev=>{let changed=false;const next:Record<string,StudyHighlight[]>={};for(const [dId,list] of Object.entries(prev)){const updated=list.map(h=>h.threadId===remove.id?(changed=true,{...h,threadId:undefined}):h);next[dId]=updated;}return changed?next:prev;});if(active===remove.id)newQuestion();}setRemove(null);memory.invalidate();}catch(e){setError(e instanceof Error?e.message:'删除失败');}finally{setDeleting(false);}}
  const projects=[...new Set([doc.course,...docs.map(item=>item.course),...savedProjects])];
  const openProject=memoryProject&&projects.includes(memoryProject)?memoryProject:doc.course;
  const projectRun=memory.runFor(openProject);
@@ -1632,27 +1656,27 @@ function AccountWorkspace({showAdmin=false,accountKey=''}:WorkspaceProps){
      </a>
      {!home&&<>
        <button type="button" className="bar-control bar-notebook" title={t('笔记本')} aria-label={t('打开笔记本')}
-         aria-current={notebookOpen&&noteView.mode!=='graph'?'page':undefined} onClick={()=>openNotebook(undefined,undefined,undefined,'document')}><NotebookPen size={17}/><span>{t('笔记本')}</span></button>
+         aria-current={notebookOpen&&noteView.mode!=='graph'?'page':undefined} onMouseEnter={()=>{void loadNotebook();}} onClick={()=>openNotebook(undefined,undefined,undefined,'document')}><NotebookPen size={17}/><span>{t('笔记本')}</span></button>
        <button type="button" className="bar-control bar-spiderweb" title={t('知识蛛网')} aria-label={t('打开知识蛛网')}
-         aria-current={notebookOpen&&noteView.mode==='graph'?'page':undefined} onClick={()=>openNotebook(reading?doc.course:undefined,undefined,undefined,'graph')}><Network size={17} aria-hidden="true"/><span>{t('知识蛛网')}</span></button>
+         aria-current={notebookOpen&&noteView.mode==='graph'?'page':undefined} onMouseEnter={()=>{void loadNotebook();}} onClick={()=>openNotebook(reading?doc.course:undefined,undefined,undefined,'graph')}><Network size={17} aria-hidden="true"/><span>{t('知识蛛网')}</span></button>
      </>}
    </nav>
    <div className="bar-tools">
-     <PersonalApi active={personal} connection={connection} gatewayActive={gatewayActive}
+     <PersonalApiTrigger active={personal} connection={connection} gatewayActive={gatewayActive}
        onGateway={applyGateway} onApplyGateway={applyGateway}
        onChange={profile=>{setGatewayActive(false);setPersonal(profile)}}/>
      {reading&&<button type="button" className="bar-control bar-import" aria-label={t('导入讲义')} title={t('导入讲义')}
        onClick={()=>openImport(doc.course)}><Icon name="upload" size={17}/><span>{t('导入讲义')}</span></button>}
-     <button type="button" className="bar-control bar-appearance" aria-haspopup="dialog" title={t('外观')} onClick={()=>setAppearanceOpen(true)}>
+     <button type="button" className="bar-control bar-appearance" aria-haspopup="dialog" title={t('外观')} onMouseEnter={()=>{void loadAppearanceDialog();}} onClick={()=>setAppearanceOpen(true)}>
        <span className="bar-appearance-label">{t('外观')}</span>
        {locale==='en'&&<span className="bar-appearance-compact">{t('样式')}</span>}
      </button>
      <button type="button" className="bar-control bar-icon" aria-haspopup="dialog" title={t('我的账户与学习积分')}
-       aria-label={t('我的账户与学习积分')} onClick={()=>setAccount(true)}><CircleUserRound size={20} aria-hidden="true"/></button>
+       aria-label={t('我的账户与学习积分')} onMouseEnter={()=>{void loadStudyAccount();}} onClick={()=>setAccount(true)}><CircleUserRound size={20} aria-hidden="true"/></button>
    </div>
  </header>
- {account&&<StudyAccount showAdmin={showAdmin} onOpenAppearance={()=>setAppearanceOpen(true)} onClose={()=>{setAccount(false);void credits.refresh();}}/>}
- {appearanceOpen&&<AppearanceDialog onClose={()=>setAppearanceOpen(false)}/>}
+ {account&&<Suspense fallback={null}><StudyAccount showAdmin={showAdmin} onOpenAppearance={()=>setAppearanceOpen(true)} onClose={()=>{setAccount(false);void credits.refresh();}}/></Suspense>}
+ {appearanceOpen&&<Suspense fallback={null}><AppearanceDialog onClose={()=>setAppearanceOpen(false)}/></Suspense>}
  <div className="home-surface" hidden={!home} onScroll={event=>{event.currentTarget.dataset.scrolled=String(event.currentTarget.scrollTop>8);}}>{libraryLoaded?<StudyHome key={accountKey} accountKey={accountKey} active={home} backgroundPaused={account||appearanceOpen||upload||!!remove||!!previewImage} docs={docs} savedProjects={savedProjects} onCreateProject={async name=>{
    const created=await request<{name:string}>('/projects',json({name}));
    setSavedProjects(values=>[...new Set([...values,created.name])]);
@@ -1665,12 +1689,12 @@ function AccountWorkspace({showAdmin=false,accountKey=''}:WorkspaceProps){
    memory.invalidate(project);
    if(target)memory.invalidate(target);
  }} onOpenMemory={openProjectMemory} onOpenNotebook={project=>openNotebook(project,undefined,undefined,'document')} onOpenSpiderweb={project=>openNotebook(project,undefined,undefined,'graph')} onDrillWeakness={drillWeakness} onMarkTopicMastered={memory.mark} memoryViews={memory.views} onMoveDoc={chooseMove} onPinDoc={item=>void organize(item,{pinned:!item.pinned})} onRemoveDoc={item=>setRemove({kind:'doc',id:item.id,name:item.name})} threads={threads} notes={notes} onOpenNote={id=>openNotebook(undefined,undefined,id,'document')} onPractice={openPracticeDraft} loadMemory={memory.load} onOpenDoc={openDocument} onViewSource={viewSource} onImport={openImport} onSample={()=>{const existing=docs.find(isSampleDoc);openDocument(existing??sample,existing?undefined:1);}}/>:<section className="hub-loading" role="status">{libraryError||t("正在读取资料库…")}{libraryError&&<button onClick={()=>reloadLibrary(n=>n+1)}>{t("重试")}</button>}{libraryError.includes('登录')&&<a href="/login">{t("登录")}</a>}</section>}</div>
- <Notebook visible={notebookOpen||reading&&tab==='note'} full={notebookOpen} panelHost={notePanelHost}
+ {notebookMounted&&<Suspense fallback={notebookOpen?<section className="hub-loading" role="status">{t("正在载入笔记本…")}</section>:null}><Notebook visible={notebookOpen||reading&&tab==='note'} full={notebookOpen} panelHost={notePanelHost}
    docs={docs} threads={threads} projects={notebookProjects} currentSource={doc.id==='sample'?undefined:currentNoteSource(doc,thread)}
    view={noteView} inserts={inserts} retryInsertId={retryInsertId} onInsertResult={onNoteInsertResult} onNotesChange={onNotesChange}
    topicCards={allTopicCards} modelLabel={activeModelLabel}
    onRunNoteAiTask={runLocalNoteAiTask} getNoteAiRequestParams={gateway?undefined:getNoteAiRequestParams}
-   onExpand={noteId=>openNotebook(undefined,undefined,noteId)} onClose={()=>{window.location.hash=notebookReturn.current==='reader'?'#reader':'#home';}} onOpenSource={openNoteSource}/>
+   onExpand={noteId=>openNotebook(undefined,undefined,noteId)} onClose={()=>{window.location.hash=notebookReturn.current==='reader'?'#reader':'#home';}} onOpenSource={openNoteSource}/></Suspense>}
  <div className="desk" hidden={home||notebookOpen} data-folded={collapsed}>
  {library&&shelfOverlay&&<button type="button" className="reader-shelf-backdrop" tabIndex={-1} aria-label={t("关闭资料库")} onClick={closeShelf}/>}
  <aside id="study-library" className={`library ${library?'is-open':''}`} aria-label={t("资料库")} onKeyDown={event=>{if(event.key==='Escape'&&library){event.stopPropagation();closeShelf();}}}><div className="library-heading"><span>{t("我的资料库")}</span><button className="icon-button mobile-only" aria-label={t("关闭资料库")} onClick={closeShelf}><Icon name="close"/></button></div><Shelf docs={allDocs} current={doc.id} organize={organize} move={chooseMove} drop={dropped} remove={d=>setRemove({kind:'doc',id:d.id,name:d.name})} open={openDocument}/><button className="add-document" onClick={()=>openImport(doc.course)}><Icon name="plus" size={16}/>{t("添加课程资料")}</button></aside>
@@ -1686,7 +1710,7 @@ function AccountWorkspace({showAdmin=false,accountKey=''}:WorkspaceProps){
      </button>
    </div>
    <div className="reader-hint">{temporarySource&&<button type="button" className="reader-return-inline" onClick={returnToReading}>{returnLabel}</button>}{(croppedImageCount>0||cropPending)&&<button className="reader-draft-entry" type="button" aria-label={t("问题草稿，{0} 张截图", { 0: croppedImageCount })} onClick={()=>{setTab('discussions');openDiscussion();}}>{t("问题草稿 · {0} 张截图{1}", { 0: croppedImageCount, 1: cropPending?t(' · 正在处理'):'' })}</button>}</div>
-   <div className="reader-stage">{reading&&libraryLoaded&&<Reader lookup={lookup} key={doc.id} documentId={doc.id} localFile={freshUpload?.id===doc.id?freshUpload.file:undefined} navigation={{...readerRequest,temporary:temporarySource}} url={doc.id==='sample'?'/lesson.pdf':`/api/study/docs/${doc.id}/file`} kind={doc.kind} page={page} onPage={next=>{setPage(next);if(temporarySource)return;try{localStorage.setItem('pagewise:page:'+doc.id,String(next))}catch{}}} onSelect={select} onCrop={captureCrop} onCropStart={beginCrop} onCropState={updateCropPending} onDismiss={()=>{setThreads(v=>dismissSelection(v,active,currentPending,question));newQuestion();setMobilePanel(false);}} onReady={onReaderReady} focusPage={sourceFocus?.page??thread?.page} focusRect={sourceFocus?sourceFocus.rect:thread?.docId===doc.id&&!omitImage[active]?thread.rect:undefined} annotations={items.filter(item=>item.messages.length>0).map(item=>({id:item.id,page:item.page,label:discussionTitle(item),rect:item.rect}))} onOpenAnnotation={(id,sourcePage)=>{const annotation=items.find(item=>item.id===id);if(annotation)openThread(annotation,sourcePage)}} highlights={docHighlights} focusHighlightId={focusHighlightId} onCreateHighlight={handleCreateHighlight} onUpdateHighlight={handleUpdateHighlight} onDeleteHighlight={handleDeleteHighlight} onAskHighlight={handleAskHighlight} onSaveHighlightToNote={handleSaveHighlightToNote} onOpenHighlightThread={handleOpenHighlightThread} onOpenHighlightNote={handleOpenHighlightNote}/>}</div>
+   <div className="reader-stage">{reading&&libraryLoaded&&<Suspense fallback={<div className="reader-loading" role="status">{t("正在打开讲义…")}</div>}><Reader lookup={lookup} key={doc.id} documentId={doc.id} localFile={freshUpload?.id===doc.id?freshUpload.file:undefined} navigation={{...readerRequest,temporary:temporarySource}} url={doc.id==='sample'?'/lesson.pdf':`/api/study/docs/${doc.id}/file`} kind={doc.kind} page={page} onPage={next=>{setPage(next);if(temporarySource)return;try{localStorage.setItem('pagewise:page:'+doc.id,String(next))}catch{}}} onSelect={select} onCrop={captureCrop} onCropStart={beginCrop} onCropState={updateCropPending} onDismiss={()=>{setThreads(v=>dismissSelection(v,active,currentPending,question));newQuestion();setMobilePanel(false);}} onReady={onReaderReady} focusPage={sourceFocus?.page??thread?.page} focusRect={sourceFocus?sourceFocus.rect:thread?.docId===doc.id&&!omitImage[active]?thread.rect:undefined} annotations={items.filter(item=>item.messages.length>0).map(item=>({id:item.id,page:item.page,label:discussionTitle(item),rect:item.rect}))} onOpenAnnotation={(id,sourcePage)=>{const annotation=items.find(item=>item.id===id);if(annotation)openThread(annotation,sourcePage)}} highlights={docHighlights} focusHighlightId={focusHighlightId} onCreateHighlight={handleCreateHighlight} onUpdateHighlight={handleUpdateHighlight} onDeleteHighlight={handleDeleteHighlight} onAskHighlight={handleAskHighlight} onSaveHighlightToNote={handleSaveHighlightToNote} onOpenHighlightThread={handleOpenHighlightThread} onOpenHighlightNote={handleOpenHighlightNote}/></Suspense>}</div>
  </section>
  <DeskDivider/>
  {discussionOverlay&&<button className="discussion-backdrop" type="button" tabIndex={-1} aria-label={t("返回讲义")} onClick={closeDiscussion}/>}
@@ -1696,12 +1720,12 @@ function AccountWorkspace({showAdmin=false,accountKey=''}:WorkspaceProps){
    <div className="margin-header">
      <div className="panel-tabs" role="group" aria-label={t("阅读侧栏")}>
        <button className={tab==='discussions'?'active':''} aria-pressed={tab==='discussions'} onClick={()=>setTab('discussions')}>{t("页边讨论")}{items.length>0&&<span>{items.length}</span>}</button>
-       <button className={tab==='memory'?'active':''} aria-pressed={tab==='memory'} onClick={()=>{setMemoryProject(doc.course);setTab('memory')}}>{t("项目记忆")}</button>
-       <button className={tab==='note'?'active':''} aria-pressed={tab==='note'} onClick={()=>openMarginNotes(undefined,false)}>{t("笔记本")}</button>
+       <button className={tab==='memory'?'active':''} aria-pressed={tab==='memory'} onMouseEnter={()=>{void loadProjectMemory();}} onClick={()=>{setMemoryProject(doc.course);setTab('memory')}}>{t("项目记忆")}</button>
+       <button className={tab==='note'?'active':''} aria-pressed={tab==='note'} onMouseEnter={()=>{void loadNotebook();}} onClick={()=>openMarginNotes(undefined,false)}>{t("笔记本")}</button>
      </div>
      <button ref={panelClose} className="reader-return-button" type="button" aria-label={t("返回第 {0} 页",{0:page})} onClick={closeDiscussion}><BookOpen size={15} aria-hidden="true"/><span className="reader-return-full">{t("返回讲义")}</span><span className="reader-return-short" aria-hidden="true">{t("阅读")}</span></button>
    </div>
-   <div className="note-panel-slot" ref={setNotePanelHost} hidden={tab!=='note'}/>{tab==='note'?null:tab==='memory'?<ProjectMemory key={openProject} course={openProject} courses={projects} changeCourse={setMemoryProject}
+   <div className="note-panel-slot" ref={setNotePanelHost} hidden={tab!=='note'}/>{tab==='note'?null:tab==='memory'?<Suspense fallback={<p className="nl-loading" role="status">{t("正在载入项目记忆…")}</p>}><ProjectMemory key={openProject} course={openProject} courses={projects} changeCourse={setMemoryProject}
    automatic={memory.automatic} toggleAutomatic={memory.toggleAutomatic} canAnalyze={memoryReady}
    site={!freeQuestion} priceLabel={memoryPriceLabel} automaticPriceLabel={t(automaticPriceLabel)}
    canEnableAutomatic={memoryReady} retryQuote={!freeQuestion&&credits.error?refreshQuote:undefined}
@@ -1709,7 +1733,7 @@ function AccountWorkspace({showAdmin=false,accountKey=''}:WorkspaceProps){
    initialView={memory.views[openProject]??null} managedAutoDrain={true}
    analyze={memory.analyze} mark={memory.mark}
    openSource={openMemorySource} startReview={drillWeakness}
-   onDrillWeakness={drillWeakness} onOpenPendingSignal={openPendingSignal}/>:<>{items.length>0&&<div className="thread-strip"><button type="button" className="thread-add" aria-label={t("新提问")} title={t("新提问")} onClick={newQuestion}><Icon name="plus" size={18}/></button><details className="thread-picker" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))e.currentTarget.open=false}} onKeyDown={e=>{if(e.key==='Escape'&&e.currentTarget.open){e.stopPropagation();e.currentTarget.open=false;e.currentTarget.querySelector('summary')?.focus()}}}>
+   onDrillWeakness={drillWeakness} onOpenPendingSignal={openPendingSignal}/></Suspense>:<>{items.length>0&&<div className="thread-strip"><button type="button" className="thread-add" aria-label={t("新提问")} title={t("新提问")} onClick={newQuestion}><Icon name="plus" size={18}/></button><details className="thread-picker" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))e.currentTarget.open=false}} onKeyDown={e=>{if(e.key==='Escape'&&e.currentTarget.open){e.stopPropagation();e.currentTarget.open=false;e.currentTarget.querySelector('summary')?.focus()}}}>
  <summary title={existing?discussionTitle(existing, locale):undefined}><span>{existing?discussionTitle(existing, locale):t("历史对话")}</span><Icon name="chevron" size={13}/></summary>
  <div className="thread-options" aria-label={t("历史对话")}>
   <label className="thread-search-label"><Search size={14}/><input aria-label={t("搜索历史讨论")} placeholder={t("搜索问题或页码")} value={threadSearch} onChange={event=>setThreadSearch(event.target.value)}/></label>
@@ -1764,7 +1788,7 @@ function AccountWorkspace({showAdmin=false,accountKey=''}:WorkspaceProps){
  </div>}
  <div className="conversation" role="region" aria-label={t("讨论正文")} tabIndex={0} onScroll={event=>{const view=event.currentTarget;followDiscussion.current=view.scrollHeight-view.clientHeight-view.scrollTop<=28;if(followDiscussion.current)setUnseenReply(false);}}>{primaryImage&&<div className="selected-passage"><div><span>{t("第 {0} 页 · 图像选区", { 0: thread.page })}</span><button className="text-button" onClick={()=>locateSource(doc,thread.page)}>{t("定位原文")}<Icon name="chevron" size={12}/></button><button type="button" className="image-remove" disabled={currentPending} onClick={removePrimaryImage} aria-label={t("移除首次框选的图片")} title={t("移除图片")}>×</button></div><img src={primaryImage} alt={t("第 {0} 页框选内容", { 0: thread.page })}/></div>}{!errors[active]&&thread.messages.length===0&&(primaryImage||citations.length>0||(primaryTextVisible))&&<div className="start-discussion"><p>{t("这段内容，你想弄懂什么？")}</p><div className="quick-actions"><button aria-describedby="question-price" disabled={currentPending||needsDraftImages||!ready||creditBlocked} onClick={()=>ask('请结合讲义上下文，解释这个选区的内容，并给出直观例子。')}>{t("解释一下")}</button><button aria-describedby="question-price" disabled={currentPending||needsDraftImages||!ready||creditBlocked} onClick={()=>ask('请把选区内容翻译成中文；如果原文已经是中文，请翻译成英文。保留公式与术语。')}>{t("翻译选区")}</button></div></div>}{thread.messages.map((m,i)=><div className={`message ${m.role==='user'?'user-message':'assistant-message'}`} key={i}
    data-answer-index={m.role==='assistant'?i:undefined} tabIndex={m.role==='assistant'?-1:undefined}>
-   <span className="message-label">{m.role==='user'?[t('我的问题'),questionTime(m.createdAt, locale)].filter(Boolean).join(' · '):t("页边")}</span>{m.role==='assistant'?<><div onMouseUp={e=>selectAnswerQuote(e.currentTarget,i)}><MarkdownAnswer content={m.content}/></div>
+   <span className="message-label">{m.role==='user'?[t('我的问题'),questionTime(m.createdAt, locale)].filter(Boolean).join(' · '):t("页边")}</span>{m.role==='assistant'?<><div onMouseUp={e=>selectAnswerQuote(e.currentTarget,i)}><Suspense fallback={<div className="markdown-answer">{m.content}</div>}><MarkdownAnswer content={m.content}/></Suspense></div>
    <AnswerSources sources={messageSources(m,doc.id,thread.messages[i-1]?.page).map(source=>source.kind==='answer'?restoreAnswerCitation(source,thread,i):source)}
      legacy={!m.sources?.length} onLocate={locateCitation}/><button type="button" className="save-answer" onClick={()=>{
  const prompt=thread.messages.slice(0,i).findLast(item=>item.role==='user');
@@ -1832,7 +1856,7 @@ function AccountWorkspace({showAdmin=false,accountKey=''}:WorkspaceProps){
  </dialog>
  {error&&!upload&&<div className="global-error" role="alert">{t(error)}{error.includes('登录')&&<a href="/login">{t("登录")}</a>}<button className="icon-button" aria-label={t("关闭提示")} onClick={()=>setError('')}><Icon name="close" size={15}/></button></div>}
  {upload&&<div className="modal-backdrop"><section className="dialog" role="dialog" aria-modal="true" aria-labelledby="upload-title"><button className="dialog-close icon-button" aria-label={t("关闭导入")} disabled={uploading} onClick={()=>setUpload(false)}><Icon name="close"/></button><span className="dialog-kicker">{t("我的资料库")}</span><h2 id="upload-title">{t("把讲义放到页边")}</h2><p>{t("PDF 或 PowerPoint，按课程收好。")}</p><form onSubmit={uploadFile}><label htmlFor="course">{t("归入项目")}</label><input list="import-projects" id="course" autoFocus maxLength={100} required value={course} onChange={e=>setCourse(e.target.value)} placeholder={t("选择已有项目或输入新项目名")}/><datalist id="import-projects">{[...new Set([...docs.map(d=>d.course),...savedProjects])].map(name=><option key={name} value={name}/>)}</datalist><label className="file-drop" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();if(e.dataTransfer.files[0])dropped(e.dataTransfer.files[0])}} htmlFor="file-upload"><Icon name="upload" size={26}/><strong>{file?file.name:t("选择一份讲义")}</strong><span>{t("支持 .pdf、.pptx · 最多 20 MiB")}</span><input id="file-upload" type="file" accept=".pdf,.pptx,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation" onChange={e=>{const f=e.target.files?.[0]||null;if(f&&f.size>20*1024*1024){setError('文件超过 20 MiB，请选择较小的文件。');setFile(null);}else{setError('');setFile(f);}}}/></label>{error&&<p className="form-error" role="alert">{t(error)}{error.includes('登录')&&<a href="/login">{t(" 登录")}</a>}</p>}<button className="primary-button" disabled={!file||!course.trim()||uploading}>{uploading?t("正在导入…"):t("导入并开始阅读")}</button><small className="upload-privacy"><Icon name="lock" size={12}/>{t("资料与讨论保存在你的账户下")}</small></form></section></div>}
- <NoteSaveDialog intent={saveIntent} notes={notes} busy={saveBusy} receipt={saveReceipt} onConfirm={choice=>void confirmNoteSave(choice)} onClose={closeNoteSave} onRunNoteAiTask={runLocalNoteAiTask} onAiSynthesize={runNoteSaveSynthesis} modelLabel={activeModelLabel}/>
+ {saveIntent&&<Suspense fallback={null}><NoteSaveDialog intent={saveIntent} notes={notes} busy={saveBusy} receipt={saveReceipt} onConfirm={choice=>void confirmNoteSave(choice)} onClose={closeNoteSave} onRunNoteAiTask={runLocalNoteAiTask} onAiSynthesize={runNoteSaveSynthesis} modelLabel={activeModelLabel}/></Suspense>}
  <dialog ref={draftDeleteDialog} className="dialog draft-delete-dialog" role="alertdialog"
    aria-labelledby="draft-delete-title" aria-describedby="draft-delete-name draft-delete-detail" onClose={()=>setDraftToDelete(null)}>
    {draftToDelete&&<>

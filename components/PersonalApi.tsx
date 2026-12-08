@@ -1300,6 +1300,7 @@ export default function PersonalApi({
   gatewayActive,
   onGateway,
   onApplyGateway,
+  autoOpen = false,
 }: {
   connection: Gateway | null;
   gatewayActive: boolean;
@@ -1307,6 +1308,7 @@ export default function PersonalApi({
   onApplyGateway?: (connection: Gateway | null) => void;
   active: PublicProfile | null;
   onChange: (profile: PublicProfile | null) => void;
+  autoOpen?: boolean;
 }) {
   const { t } = useLocale();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -1322,7 +1324,14 @@ export default function PersonalApi({
   const [opened, setOpened] = useState(false);
   const loadingRequest = useRef<AbortController | null>(null);
 
+  const autoOpenedRef = useRef(false);
   useEffect(() => () => loadingRequest.current?.abort(), []);
+  useEffect(() => {
+    if (autoOpen && !autoOpenedRef.current) {
+      autoOpenedRef.current = true;
+      void open();
+    }
+  });
 
   function syncVault(data: VaultResponse, syncActiveToParent = false) {
     setSaved(data.profile ?? null);

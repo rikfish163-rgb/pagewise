@@ -22,6 +22,13 @@ import { selectedTextPassage, snapTextSelection, textMarginCaret, type TextCaret
 import { isSparseText, layoutPdfText, type PdfTextItem } from './reader-text';
 import 'pdfjs-dist/web/pdf_viewer.css';
 import './reader.css';
+import {
+  fetchDocumentBytesCached,
+  getCachedDocumentBytes,
+  getCachedPptxDeck,
+  setCachedDocumentBytes,
+  setCachedPptxDeck,
+} from '../lib/document-cache';
 import {readProgress,recentReader,saveProgress,type ReadingProgress} from './reading-progress';
 
 export type ReaderSelection = { page: number; text?: string; image?: string; rect?: number[]; rects?: Rect[]; prefix?: string; suffix?: string; captureId?:string };
@@ -698,19 +705,21 @@ export default function Reader({
         ? localFile.arrayBuffer().catch(() => null)
         : null;
       if (kind === 'pdf') {
-        const [lib, bytes] = await Promise.all([import('pdfjs-dist'), localRead]);
+        const [lib, localBytes] = await Promise.all([import('pdfjs-dist'), localRead]);
         if (stopped) return;
+        if (localBytes) setCachedDocumentBytes(url, localBytes);
+        const cachedBytes = localBytes ?? (revision === 0 ? getCachedDocumentBytes(url) : null);
         lib.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
         const start=performance.now();
         pdfTask=lib.getDocument({
-          ...(bytes ? {data:new Uint8Array(bytes)} : {url, disableStream:true, disableAutoFetch:true}),
+          ...(cachedBytes ? {data:new Uint8Array(cachedBytes.slice(0))} : {url, disableStream:true, disableAutoFetch:true}),
           isEvalSupported:false,
           cMapUrl:'/pdfjs/cmaps/', cMapPacked:true, standardFontDataUrl:'/pdfjs/standard_fonts/', wasmUrl:'/pdfjs/wasm/',
         });
         let receivedData=false;
         let downloadReported=false;
         pdfTask.onProgress=({loaded,total}:{loaded:number;total:number})=>{
-          if(bytes||stopped||downloadReported||loaded<=0)return;
+          if(cachedBytes||stopped||downloadReported||loaded<=0)return;
           if(!receivedData){
             receivedData=true;
             performance.measure('pagewise:pdf-first-data',{start,detail:{loaded,total}});
@@ -725,7 +734,7 @@ export default function Reader({
           throw error;
         });
         if (stopped) return;
-        performance.measure('pagewise:pdf-initialize',{start,detail:{source:bytes?'local':'network'}});
+        performance.measure('pagewise:pdf-initialize',{start,detail:{source:cachedBytes?'cache':'network'}});
         // The first page sets the shell ratio before canvases arrive. A4
         // portrait is 0.707, not 1.414; guessing landscape made every shell
         // half height and pulled early restores to the wrong anchor.
@@ -736,15 +745,26 @@ export default function Reader({
         } catch { /* Per-page render still sets the real ratio. */ }
         if (stopped) return;
         setPdf(document);setCount(document.numPages);setBusy(false);
+        if (!cachedBytes) {
+          void document.getData().then((raw) => {
+            if (!stopped && raw.byteLength > 0) {
+              setCachedDocumentBytes(url, raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength));
+            }
+          }).catch(() => {});
+        }
       } else {
+        const cachedDeck = revision === 0 && !localFile ? getCachedPptxDeck<Deck>(url) : null;
+        if (cachedDeck) {
+          setDeck(cachedDeck);setCount(cachedDeck.slides.length);setBusy(false);
+          return;
+        }
         const localBytes=await localRead;
         if (stopped) return;
+        if (localBytes) setCachedDocumentBytes(url, localBytes);
         let bytes=localBytes;
         if(!bytes){
           const start=performance.now();
-          const response=await fetch(url,{signal:abort.signal});
-          if(!response.ok)throw new Error(`读取文件失败（${response.status}）`);
-          bytes=await response.arrayBuffer();
+          bytes = await fetchDocumentBytesCached(url, abort.signal);
           if(stopped)return;
           performance.measure('pagewise:document-download',{start,detail:{kind,bytes:bytes.byteLength}});
         }
@@ -754,8 +774,10 @@ export default function Reader({
         const pres = await lib.loadPresentation(new Uint8Array(bytes)), slides = lib.getSlides(pres);
         if (!slides.length) throw new Error('这份 PPTX 没有可显示的幻灯片');
         if (!stopped) {
+          const parsedDeck: Deck = { pres, slides };
+          setCachedPptxDeck(url, parsedDeck);
           performance.measure('pagewise:pptx-initialize',{start:parseStartedAt,detail:{source:localBytes?'local':'network'}});
-          setDeck({pres,slides});setCount(slides.length);setBusy(false);
+          setDeck(parsedDeck);setCount(slides.length);setBusy(false);
         }
       }
     })().catch(e=>{if(!stopped) {const message=e instanceof Error?e.message:'';setError(message&&!/failed to fetch|networkerror|load failed/i.test(message)?message:'无法读取文件，请检查网络后重新加载。');setBusy(false);}});

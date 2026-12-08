@@ -1396,5 +1396,9 @@ export const englishMessages: Readonly<Record<string, string>> = {
   "项目学习记忆与多模型切换": "Project memory & flexible models",
   "按课程项目追踪薄弱知识点与复习进度，支持站点内置多模态模型，也可自由接入个人 API。": "Track weak topics and review progress per course, using built-in multimodal models or your own API providers.",
   "页边 Pagewise · 独立学习阅读器": "Pagewise · Standalone Study Reader",
-  "安全验证已过期，请重新完成验证。": "Verification expired. Please complete it again."
+  "安全验证已过期，请重新完成验证。": "Verification expired. Please complete it again.",
+  "正在载入知识蛛网…": "Loading knowledge spiderweb…",
+  "正在载入笔记本…": "Loading notebook…",
+  "正在打开讲义…": "Opening document…",
+  "正在载入项目记忆…": "Loading project memory…"
 };

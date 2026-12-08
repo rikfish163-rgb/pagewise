@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { FolderOpen, History, MoreHorizontal, Pin } from 'lucide-react';
 import { useLocale } from './LocaleProvider';
+import { prefetchDocumentBytes } from '../lib/document-cache';
 import type { StudyDoc } from '../lib/workspace-model';
 
 type Change = {course?: string; pinned?: boolean; visit?: boolean};
@@ -58,7 +59,14 @@ export default function Shelf({docs, current, open, organize, remove, move, drop
           return <div key={doc.id}>
             <div className={'shelf-row' + (selected ? ' current' : '')} draggable={doc.id !== 'sample'}
               onDragStart={event => event.dataTransfer.setData('text/x-pagewise', doc.id)}>
-              <button type="button" onClick={() => open(doc)} aria-current={selected ? 'page' : undefined} title={doc.name}>
+              <button
+                type="button"
+                onMouseEnter={() => { if (!selected && doc.id !== 'sample') prefetchDocumentBytes(`/api/study/docs/${doc.id}/file`); }}
+                onFocus={() => { if (!selected && doc.id !== 'sample') prefetchDocumentBytes(`/api/study/docs/${doc.id}/file`); }}
+                onClick={() => open(doc)}
+                aria-current={selected ? 'page' : undefined}
+                title={doc.name}
+              >
                 <span>{doc.name}</span>
               </button>
               {doc.id !== 'sample' && <button type="button" aria-label={t('整理 {0}', {0: doc.name})}

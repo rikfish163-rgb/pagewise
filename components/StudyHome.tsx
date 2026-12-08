@@ -15,6 +15,11 @@ import PaperLeaves from './PaperLeaves';
 import { useTheme } from './ThemeProvider';
 import { translate, type Locale } from '../lib/i18n';
 import { useIsMobile } from '../hooks/use-mobile';
+import { prefetchDocumentBytes } from '../lib/document-cache';
+const warmReaderDoc = (doc: StudyDoc) => {
+  void import('./ReaderBoundary');
+  if (doc.id !== 'sample') prefetchDocumentBytes(`/api/study/docs/${doc.id}/file`);
+};
 import MarkdownAnswer from './MarkdownAnswer';
 
 export type StudyHomeProps = {
@@ -486,7 +491,7 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
       <h2 id="sh-resume-title">{title(recent)}</h2>
       <p className="sh-resume-date">{[activeProject===null && recent.course, t("上次读到第 {0} 页", {0:checkpoints.get(recent.id)})].filter(Boolean).join(' · ')}</p>
     </div>
-    <button type="button" className="sh-resume-button" onClick={()=>onOpenDoc(recent)}>{t("继续阅读")}<ArrowRight size={16} aria-hidden="true"/></button>
+    <button type="button" className="sh-resume-button" onMouseEnter={()=>warmReaderDoc(recent)} onFocus={()=>warmReaderDoc(recent)} onClick={()=>onOpenDoc(recent)}>{t("继续阅读")}<ArrowRight size={16} aria-hidden="true"/></button>
   </section>;
 
   function renderReviewEntryItem(doc: StudyDoc, entry: ReviewEntry, showDocName: boolean, matched?: { card?: TopicCard; diagnostics?: TopicDiagnostics }) {
@@ -736,7 +741,7 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
             </div>
           </div>
           {(activeProject === null ? recentDocs : sortedVisible).map(doc => <div className="sh-material-row" key={doc.id}>
-            <button type="button" className="sh-document" title={doc.name} onClick={()=>onOpenDoc(doc)}>
+            <button type="button" className="sh-document" title={doc.name} onMouseEnter={()=>warmReaderDoc(doc)} onFocus={()=>warmReaderDoc(doc)} onClick={()=>onOpenDoc(doc)}>
               <span className="sh-file"><FileText size={20}/><small>{doc.kind.toUpperCase()}</small></span>
               <span className="sh-document-copy">
                 <strong>{title(doc)}</strong>

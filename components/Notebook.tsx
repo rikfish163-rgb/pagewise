@@ -2,7 +2,7 @@
 
 import { useLocale } from './LocaleProvider';
 import { translate, type Locale } from '../lib/i18n';
-import {useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState} from 'react';
+import {lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {
   BookOpen, ChevronLeft, Columns2, FileText, Link2, MessageSquare, Network,
@@ -34,7 +34,9 @@ import {
   type NotebookInsert, type NotebookInsertResult, type NoteSource, type NoteSourceInput, type StudyNote,
 } from '../lib/notebook-model';
 import {completeNoteSave, editNoteEntry, savedNoteEntry, type NoteEntry} from '../lib/notebook-drafts';
-import NoteGraphView, { NoteLocalGraphDrawer } from './NoteGraphView';
+const loadNoteGraph = () => import('./NoteGraphView');
+const NoteGraphView = lazy(loadNoteGraph);
+const NoteLocalGraphDrawer = lazy(() => loadNoteGraph().then((m) => ({ default: m.NoteLocalGraphDrawer })));
 import NotebookEditor from './NotebookEditor';
 import './notebook-library.css';
 
@@ -791,19 +793,21 @@ export default function Notebook({
         </div>
       </div>
       {surfaceMode !== 'split' && (
-        <NoteLocalGraphDrawer
-          noteId={note.id}
-          graph={fullGraph}
-          onSelectNote={id => { setActiveId(id); setMobileEditing(true); }}
-          onQuickConnect={openQuickConnect}
-          onOpenSpiderweb={() => {
-            if (full) setSurfaceMode('graph');
-            else {
-              setSurfaceMode('graph');
-              onExpand(note.id);
-            }
-          }}
-        />
+        <Suspense fallback={null}>
+          <NoteLocalGraphDrawer
+            noteId={note.id}
+            graph={fullGraph}
+            onSelectNote={id => { setActiveId(id); setMobileEditing(true); }}
+            onQuickConnect={openQuickConnect}
+            onOpenSpiderweb={() => {
+              if (full) setSurfaceMode('graph');
+              else {
+                setSurfaceMode('graph');
+                onExpand(note.id);
+              }
+            }}
+          />
+        </Suspense>
       )}
       <NotebookEditor key={note.id} body={note.body} title={note.title} number={note.number}
         status={entry.error ?? saveLabels[entry.status]} blocked={entry.status === 'conflict'}
@@ -824,10 +828,10 @@ export default function Notebook({
             <button type="button" aria-pressed={surfaceMode === 'document'} onClick={() => setSurfaceMode('document')}>
               <FileText size={14} aria-hidden="true"/>{t("文档")}
             </button>
-            <button type="button" aria-pressed={surfaceMode === 'graph'} onClick={() => setSurfaceMode('graph')}>
+            <button type="button" aria-pressed={surfaceMode === 'graph'} onMouseEnter={() => { void loadNoteGraph(); }} onClick={() => setSurfaceMode('graph')}>
               <Network size={14} aria-hidden="true"/>{t("知识蛛网")}
             </button>
-            <button type="button" className="nl-split-btn" aria-pressed={surfaceMode === 'split'} onClick={() => setSurfaceMode('split')}>
+            <button type="button" className="nl-split-btn" aria-pressed={surfaceMode === 'split'} onMouseEnter={() => { void loadNoteGraph(); }} onClick={() => setSurfaceMode('split')}>
               <Columns2 size={14} aria-hidden="true"/>{t("分屏")}
             </button>
           </div>
@@ -847,42 +851,46 @@ export default function Notebook({
     {!loaded && !loadError && <p className="nl-loading" role="status">{t("正在读取笔记本…")}</p>}
     <div className="nl-body">
       {full && surfaceMode === 'graph' ? (
-        <NoteGraphView
-          notes={notes}
-          persistedEdges={persistedEdges}
-          topicCards={topicCards}
-          projects={allProjects}
-          initialProject={project}
-          selectedNoteId={note?.id ?? activeId}
-          enriching={enriching}
-          enrichError={enrichError}
-          onSelectNote={id => setActiveId(id)}
-          onOpenNote={id => { setActiveId(id); setMobileEditing(true); setSurfaceMode('document'); }}
-          onCreateEdge={handleCreateEdge}
-          onDeleteEdge={handleDeleteEdge}
-          onDiscoverLinks={handleDiscoverLinks}
-          onDismissError={() => setEnrichError('')}
-        />
+        <Suspense fallback={<p className="nl-loading" role="status">{t("正在载入知识蛛网…")}</p>}>
+          <NoteGraphView
+            notes={notes}
+            persistedEdges={persistedEdges}
+            topicCards={topicCards}
+            projects={allProjects}
+            initialProject={project}
+            selectedNoteId={note?.id ?? activeId}
+            enriching={enriching}
+            enrichError={enrichError}
+            onSelectNote={id => setActiveId(id)}
+            onOpenNote={id => { setActiveId(id); setMobileEditing(true); setSurfaceMode('document'); }}
+            onCreateEdge={handleCreateEdge}
+            onDeleteEdge={handleDeleteEdge}
+            onDiscoverLinks={handleDiscoverLinks}
+            onDismissError={() => setEnrichError('')}
+          />
+        </Suspense>
       ) : full && surfaceMode === 'split' ? (
         <div className="nl-split-pane">
           <div className="nl-split-graph">
-            <NoteGraphView
-              notes={notes}
-              persistedEdges={persistedEdges}
-              topicCards={topicCards}
-              projects={allProjects}
-              initialProject={project}
-              selectedNoteId={note?.id ?? activeId}
-              compactPreview
-              enriching={enriching}
-              enrichError={enrichError}
-              onSelectNote={id => { setActiveId(id); setMobileEditing(true); }}
-              onOpenNote={id => { setActiveId(id); setMobileEditing(true); }}
-              onCreateEdge={handleCreateEdge}
-              onDeleteEdge={handleDeleteEdge}
-              onDiscoverLinks={handleDiscoverLinks}
-              onDismissError={() => setEnrichError('')}
-            />
+            <Suspense fallback={<p className="nl-loading" role="status">{t("正在载入知识蛛网…")}</p>}>
+              <NoteGraphView
+                notes={notes}
+                persistedEdges={persistedEdges}
+                topicCards={topicCards}
+                projects={allProjects}
+                initialProject={project}
+                selectedNoteId={note?.id ?? activeId}
+                compactPreview
+                enriching={enriching}
+                enrichError={enrichError}
+                onSelectNote={id => { setActiveId(id); setMobileEditing(true); }}
+                onOpenNote={id => { setActiveId(id); setMobileEditing(true); }}
+                onCreateEdge={handleCreateEdge}
+                onDeleteEdge={handleDeleteEdge}
+                onDiscoverLinks={handleDiscoverLinks}
+                onDismissError={() => setEnrichError('')}
+              />
+            </Suspense>
           </div>
           <div className="nl-split-editor">
             {renderNoteDocument()}
