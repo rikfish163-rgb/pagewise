@@ -15,7 +15,7 @@ const loginMethods = [
   { method: 'google', label: 'Google', logo: '/auth/google.png' },
   { method: 'github', label: 'GitHub', logo: '/auth/github.png' },
   { method: 'microsoft', label: 'Microsoft', logo: null },
-  { method: 'linuxdo', label: 'Linux.do', logo: null },
+  { method: 'linuxdo', label: 'LINUX DO', logo: null },
   { method: 'x', label: 'X', logo: null },
 ] as const;
 
@@ -37,10 +37,11 @@ function ProviderIcon({ method, logo }: { method: LoginMethodId; logo: string | 
   }
   if (method === 'linuxdo') {
     return (
-      <svg className={styles.providerLogo} data-provider={method} viewBox="0 0 24 24" width={16} height={16} aria-hidden="true">
-        <circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" strokeWidth="2" />
-        <path d="M5 10.5h14M5 13.5h14" stroke="currentColor" strokeWidth="1.8" />
-        <circle cx="12" cy="12" r="2.2" fill="var(--accent, #b44936)" />
+      <svg className={styles.providerLogo} data-provider={method} viewBox="0 0 120 120" width={18} height={18} aria-hidden="true">
+        <circle cx="60" cy="60" r="56" fill="#f0f0f0" />
+        <path d="M9.89 35A56 56 0 0 1 110.11 35Z" fill="#1c1c1e" />
+        <path d="M110.11 85A56 56 0 0 1 9.89 85Z" fill="#ffb003" />
+        <circle cx="60" cy="60" r="56" fill="none" stroke="rgba(0,0,0,0.08)" strokeWidth="3" />
       </svg>
     );
   }
