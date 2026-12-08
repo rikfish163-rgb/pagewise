@@ -1383,5 +1383,18 @@ export const englishMessages: Readonly<Record<string, string>> = {
   "结合我的批注「{note}」，请帮我进一步解释这段内容。": "Based on my margin note “{note}”, please explain this passage further.",
   "0 站内积分": "0 site credits",
   "≤ {limit} 积分": "≤ {limit} credits",
-  "阅读": "Read"
+  "阅读": "Read",
+  "把疑问留在页边，让零散阅读连成知识网络": "Keep questions in the margin, and connect scattered reading into a knowledge web",
+  "页边是一款面向 PDF 与讲义的学习阅读器。支持框选图文直接提问、按课程沉淀可溯源笔记，并把相关概念织成可复习的知识蛛网。": "Pagewise is a study reader for PDFs and slides. Select passages or figures to ask in the margin, build source-linked notes by course, and weave concepts into a reviewable knowledge web.",
+  "进入阅读工作区": "Open workspace",
+  "免费注册账号": "Create free account",
+  "核心功能": "Core features",
+  "原文框选与页边问答": "In-page selection & margin Q&A",
+  "阅读 PDF 或 PPT 讲义时随时框选公式、图表或段落发起讨论，所有问答自动锚定到原页坐标。": "Select formulas, figures, or paragraphs while reading PDFs or slides; every discussion stays anchored to its exact page location.",
+  "可溯源笔记本与知识蛛网": "Source-linked notes & spiderweb",
+  "一键把关键讲解收录为结构化笔记，保留出处回跳，并以知识图谱呈现概念之间的关联脉络。": "Capture key explanations into structured notes with one-click backlinks and visualize conceptual links as a graph.",
+  "项目学习记忆与多模型切换": "Project memory & flexible models",
+  "按课程项目追踪薄弱知识点与复习进度，支持站点内置多模态模型，也可自由接入个人 API。": "Track weak topics and review progress per course, using built-in multimodal models or your own API providers.",
+  "页边 Pagewise · 独立学习阅读器": "Pagewise · Standalone Study Reader",
+  "安全验证已过期，请重新完成验证。": "Verification expired. Please complete it again."
 };

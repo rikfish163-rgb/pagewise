@@ -1,4 +1,5 @@
 import {redirect} from 'next/navigation';
+import LandingPage from '@/components/LandingPage';
 import Workspace from '@/components/Workspace';
 import {getSiteAccount} from './site-account';
 
@@ -13,8 +14,10 @@ export default async function Home({searchParams}:{searchParams:Promise<Record<s
       const value=query[key];
       if(typeof value==='string'&&value.length<=100)params.set(key,value);
     }
-    const target=params.size?'/?'+params+'#reader':'/';
-    redirect('/login?return_to='+encodeURIComponent(target));
+    if(params.size){
+      redirect('/login?return_to='+encodeURIComponent('/?'+params+'#reader'));
+    }
+    return <LandingPage/>;
   }
   return <Workspace showAdmin={account.admin} accountKey={account.userId}/>;
 }
