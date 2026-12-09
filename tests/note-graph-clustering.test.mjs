@@ -1,0 +1,221 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
+import { register } from 'tsx/esm/api';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import {
+  buildNoteGraph,
+  classifyNoteKnowledgeKind,
+  computeGraphClusters,
+  extractFocusSubgraph,
+  layoutNoteGraph,
+} from '../lib/note-graph.ts';
+
+registerHooks({
+  resolve(specifier, context, next) {
+    if (specifier.endsWith('.css')) return { url: 'data:text/javascript,export {};', shortCircuit: true };
+    return next(specifier, context);
+  },
+});
+register();
+
+const { default: LocaleProvider } = await import('../components/LocaleProvider.tsx');
+const { default: NoteGraphView } = await import('../components/NoteGraphView.tsx');
+const { default: FlashcardSession } = await import('../components/FlashcardSession.tsx');
+const { CommandPalette, ShortcutHelpDialog } = await import('../components/CommandPalette.tsx');
+const { default: ExportGuideDialog } = await import('../components/ExportGuideDialog.tsx');
+
+test('classifyNoteKnowledgeKind categorizes formula, pitfall, application, source, and concept notes', () => {
+  assert.equal(
+    classifyNoteKnowledgeKind({ title: '傅里叶变换定理推导', body: '$$X(\\omega) = \\int x(t) e^{-j\\omega t} dt$$', tags: [] }),
+    'formula',
+  );
+  assert.equal(
+    classifyNoteKnowledgeKind({ title: '采样混叠易错点复盘', body: '经常把带宽和最高频率混淆。', tags: ['错题'] }),
+    'pitfall',
+  );
+  assert.equal(
+    classifyNoteKnowledgeKind({ title: '巴特沃斯滤波器设计例题', body: '解题步骤如下。', tags: ['例题'] }),
+    'application',
+  );
+  assert.equal(
+    classifyNoteKnowledgeKind({
+      title: '第 5 页原文摘录',
+      body: '> 第一段原文引用\n> 第二段原文引用\n> 第三段原文引用',
+      tags: [],
+    }),
+    'source',
+  );
+  assert.equal(
+    classifyNoteKnowledgeKind({ title: '线性时不变系统总览', body: '满足叠加性与时不变性的核心概念。', tags: [] }),
+    'concept',
+  );
+});
+
+test('buildNoteGraph prevents same-PDF O(N^2) hairballs, assigns 4 mastery states, and supports cluster layout & 1-hop focus', () => {
+  // Create 12 notes all from the SAME PDF on distant pages to verify hairball denoising
+  const notes = Array.from({ length: 12 }, (_, idx) => ({
+    id: `n-${idx + 1}`,
+    number: idx + 1,
+    title: idx % 3 === 0 ? `定理推导 ${idx + 1}` : idx % 3 === 1 ? `易错点 ${idx + 1}` : `核心概念 ${idx + 1}`,
+    body: idx % 3 === 0
+      ? `$$f_${idx}(x) = \\frac{1}{${idx + 1}}$$`
+      : idx % 3 === 1
+        ? `常见误区复盘，详见 [[#${String(idx).padStart(3, '0')}]]`
+        : `关于第 ${idx * 5 + 1} 页独立模块 ${idx} 的概念说明。`,
+    revision: 1,
+    createdAt: idx + 1,
+    updatedAt: idx + 100,
+    sources: [{
+      key: `doc-page:${idx * 5 + 1}:big-pdf`,
+      project: '信号与系统',
+      docId: 'big-pdf',
+      documentName: '信号与系统全套教材.pdf',
+      page: idx * 5 + 1,
+      available: true,
+    }],
+  }));
+
+  const topicCards = [
+    {
+      key: 't-weak',
+      topic: '易错点 2',
+      stage: 'review',
+      count: 2,
+      evidence: [
+        { documentId: 'big-pdf', threadId: 'th-1', file: '信号与系统全套教材.pdf', page: 6, question: 'q', askedAt: 10, detail: 'gap', kind: 'gap' },
+        { documentId: 'big-pdf', threadId: 'th-1', file: '信号与系统全套教材.pdf', page: 6, question: 'q2', askedAt: 20, detail: 'gap2', kind: 'gap' },
+      ],
+    },
+    {
+      key: 't-mastered',
+      topic: '定理推导 1',
+      stage: 'mastered',
+      count: 1,
+      evidence: [
+        { documentId: 'big-pdf', threadId: 'th-2', file: '信号与系统全套教材.pdf', page: 1, question: 'q', askedAt: 10, detail: 'ok', kind: 'progress' },
+      ],
+    },
+  ];
+
+  const graph = buildNoteGraph(notes, { topicCards });
+  // Without denoising, 12 notes in the same PDF would generate C(12,2) = 66 shared_source edges!
+  const sourceEdges = graph.edges.filter(e => e.relation === 'shared_source');
+  assert.ok(sourceEdges.length <= 14, `expected denoised shared_source edges <= 14, got ${sourceEdges.length}`);
+
+  const node1 = graph.nodes.find(n => n.id === 'n-1');
+  const node2 = graph.nodes.find(n => n.id === 'n-2');
+  const node3 = graph.nodes.find(n => n.id === 'n-3');
+  assert.equal(node1.masteryState, 'mastered');
+  assert.equal(node2.masteryState, 'weak');
+  assert.equal(node3.masteryState, 'untracked');
+
+  // Cluster layout & bounds computation
+  const clusterPos = layoutNoteGraph(graph, { width: 1000, height: 680, mode: 'cluster', clusterBy: 'kind' });
+  assert.equal(Object.keys(clusterPos).length, 12);
+  const clusters = computeGraphClusters(graph, clusterPos, 'kind');
+  assert.ok(clusters.length >= 3, 'expected at least 3 distinct knowledge kind clusters');
+
+  // Cluster bounding boxes must NOT overlap each other
+  for (let i = 0; i < clusters.length; i += 1) {
+    for (let j = i + 1; j < clusters.length; j += 1) {
+      const a = clusters[i].bounds;
+      const b = clusters[j].bounds;
+      const separated = a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
+      assert.ok(separated, `cluster zones ${clusters[i].id} and ${clusters[j].id} should not overlap`);
+    }
+  }
+
+  // 1-hop focus subgraph isolation
+  const sub = extractFocusSubgraph(graph, 'n-2', 1);
+  assert.ok(sub.nodes.some(n => n.id === 'n-2'));
+  assert.ok(sub.nodes.length < graph.nodes.length);
+});
+
+test('upgraded feature components render cleanly via SSR in both zh-CN and en without browser globals', () => {
+  const sampleNotes = [{
+    id: 'n1', number: 1, title: '奈奎斯特采样定理推导', body: '$$f_s \\ge 2f_m$$',
+    revision: 1, createdAt: 1, updatedAt: 10, tags: ['公式'],
+    sources: [{ key: 'p:sig', project: '信号与系统', docId: 'd1', documentName: '采样.pdf', page: 2, available: true }],
+  }];
+  const sampleDocs = [{ id: 'd1', name: '采样.pdf', kind: 'pdf', course: '信号与系统' }];
+
+  const graphHtml = renderToStaticMarkup(React.createElement(
+    LocaleProvider,
+    { initialLocale: 'en' },
+    React.createElement(NoteGraphView, {
+      notes: sampleNotes,
+      persistedEdges: [],
+      projects: ['信号与系统'],
+      onSelectNote() {},
+    }),
+  ));
+  assert.match(graphHtml, /Cluster by Knowledge type/);
+  assert.match(graphHtml, /Legend/);
+
+  const fcHtml = renderToStaticMarkup(React.createElement(
+    LocaleProvider,
+    { initialLocale: 'zh-CN' },
+    React.createElement(FlashcardSession, {
+      docs: sampleDocs,
+      reviewDocs: [{
+        doc: sampleDocs[0],
+        noteIds: [],
+        entries: [{
+          key: 'r1', docId: 'd1', threadId: 't1', page: 2, threadStart: false,
+          question: '采样定理的条件是什么？', answer: '采样率大于两倍最高频率。', sourcePages: [2], noteIds: [],
+        }],
+      }],
+      notes: sampleNotes,
+    }),
+  ));
+  assert.match(fcHtml, /今日复习进度/);
+  assert.match(fcHtml, /翻面查看答案/);
+
+  const cmdHtml = renderToStaticMarkup(React.createElement(
+    LocaleProvider,
+    { initialLocale: 'en' },
+    React.createElement(CommandPalette, {
+      open: false,
+      onClose() {},
+      docs: sampleDocs,
+      threads: [],
+      notes: sampleNotes,
+      reading: true,
+      pageCount: 10,
+      resolvedTheme: 'light',
+      onToggleTheme() {},
+      onOpenDoc() {},
+      onOpenNote() {},
+      onOpenNotebook() {},
+      onOpenSpiderweb() {},
+      onOpenReview() {},
+      onOpenImport() {},
+      onOpenExport() {},
+      onOpenShortcuts() {},
+    }),
+  ));
+  assert.match(cmdHtml, /Global command palette and search/);
+
+  const kbdHtml = renderToStaticMarkup(React.createElement(
+    LocaleProvider,
+    { initialLocale: 'zh-CN' },
+    React.createElement(ShortcutHelpDialog, { open: false, onClose() {} }),
+  ));
+  assert.match(kbdHtml, /学习快捷键速查/);
+
+  const exportHtml = renderToStaticMarkup(React.createElement(
+    LocaleProvider,
+    { initialLocale: 'zh-CN' },
+    React.createElement(ExportGuideDialog, {
+      open: false,
+      onClose() {},
+      projects: ['信号与系统'],
+      docs: sampleDocs,
+      threads: [],
+      notes: sampleNotes,
+    }),
+  ));
+  assert.match(exportHtml, /一键导出复习讲义/);
+});

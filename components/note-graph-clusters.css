@@ -1,0 +1,284 @@
+/* Pagewise — Knowledge Spiderweb Multi-Dimensional Clusters, Filters, Focus Lens & Legend */
+
+.ng-filter-strip {
+  pointer-events: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card, 12px);
+  background: color-mix(in srgb, var(--paper) 90%, transparent);
+  -webkit-backdrop-filter: blur(14px) saturate(130%);
+  backdrop-filter: blur(14px) saturate(130%);
+  box-shadow: var(--shadow-1);
+}
+
+.ng-kind-pills {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.ng-kind-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-secondary);
+  font: 500 12px/1 var(--font-sans);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+.ng-kind-chip:hover {
+  border-color: var(--line-strong);
+  background: var(--wash);
+  color: var(--ink);
+}
+.ng-kind-chip[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.ng-kind-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.ng-kind-dot[data-kind="concept"],
+.ng-kind-dot[data-tone="accent"] { background: var(--accent); }
+.ng-kind-dot[data-kind="formula"],
+.ng-kind-dot[data-tone="info"] { background: var(--info, #295c8f); }
+.ng-kind-dot[data-kind="pitfall"],
+.ng-kind-dot[data-tone="warning"] { background: var(--warning, #b45309); }
+.ng-kind-dot[data-kind="application"],
+.ng-kind-dot[data-tone="success"] { background: var(--success, #246854); }
+.ng-kind-dot[data-kind="source"],
+.ng-kind-dot[data-tone="neutral"] { background: var(--muted); }
+.ng-kind-dot[data-tone="plum"] { background: var(--swatch-plum, #7a4b7a); }
+
+.ng-search-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding-left: 6px;
+  border-left: 1px solid var(--line);
+  font: 500 11.5px/1 var(--font-code, monospace);
+  color: var(--muted);
+}
+.ng-search-nav button {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 6px;
+  color: var(--ink-secondary);
+}
+.ng-search-nav button:hover:not(:disabled) {
+  background: var(--wash);
+  color: var(--ink);
+}
+
+.ng-focus-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--ink-secondary);
+  font: 500 12px/1 var(--font-sans);
+  cursor: pointer;
+}
+.ng-focus-pill[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+
+/* SVG Cluster Zones */
+.ng-cluster-zone {
+  fill: color-mix(in srgb, var(--paper) 62%, transparent);
+  stroke: var(--line-strong);
+  stroke-width: 1.25;
+  transition: fill 160ms ease, stroke 160ms ease, opacity 160ms ease;
+}
+.ng-cluster-zone[data-tone="accent"] {
+  fill: color-mix(in srgb, var(--accent) 5%, var(--paper));
+  stroke: color-mix(in srgb, var(--accent) 28%, var(--line));
+}
+.ng-cluster-zone[data-tone="info"] {
+  fill: color-mix(in srgb, var(--info, #295c8f) 5%, var(--paper));
+  stroke: color-mix(in srgb, var(--info, #295c8f) 28%, var(--line));
+}
+.ng-cluster-zone[data-tone="warning"] {
+  fill: color-mix(in srgb, var(--warning, #b45309) 6%, var(--paper));
+  stroke: color-mix(in srgb, var(--warning, #b45309) 32%, var(--line));
+}
+.ng-cluster-zone[data-tone="success"] {
+  fill: color-mix(in srgb, var(--success, #246854) 5%, var(--paper));
+  stroke: color-mix(in srgb, var(--success, #246854) 28%, var(--line));
+}
+.ng-cluster-zone[data-tone="plum"] {
+  fill: color-mix(in srgb, var(--swatch-plum, #7a4b7a) 5%, var(--paper));
+  stroke: color-mix(in srgb, var(--swatch-plum, #7a4b7a) 28%, var(--line));
+}
+.ng-cluster-zone.is-active {
+  stroke-width: 2;
+}
+:root[data-theme="dark"] .ng-cluster-zone {
+  fill: color-mix(in srgb, var(--elevated) 72%, transparent);
+}
+
+.ng-cluster-header {
+  cursor: pointer;
+}
+.ng-cluster-pill-bg {
+  fill: var(--paper);
+  stroke: var(--line-strong);
+  stroke-width: 1;
+}
+:root[data-theme="dark"] .ng-cluster-pill-bg {
+  fill: var(--elevated);
+}
+.ng-cluster-pill-text {
+  fill: var(--ink);
+  font: 600 11.5px/1 var(--font-sans);
+}
+.ng-cluster-pill-count {
+  fill: var(--muted);
+  font: 500 11px/1 var(--font-code, monospace);
+}
+
+/* Enhanced Node Kind Jewel & Mastery Indicator */
+.ng-node-jewel[data-kind="formula"] { fill: var(--info, #295c8f); }
+.ng-node-jewel[data-kind="pitfall"] { fill: var(--warning, #b45309); }
+.ng-node-jewel[data-kind="application"] { fill: var(--success, #246854); }
+.ng-node-jewel[data-kind="source"] { fill: var(--muted); }
+.ng-node-jewel[data-kind="concept"] { fill: var(--accent); }
+
+.ng-node-title-line {
+  fill: var(--ink);
+  font: 600 12px/1.25 var(--font-sans);
+  pointer-events: none;
+}
+
+.ng-node-mastery-dot {
+  pointer-events: none;
+}
+.ng-node-mastery-dot[data-mastery="weak"] { fill: var(--error, #c2410c); }
+.ng-node-mastery-dot[data-mastery="learning"] { fill: var(--info, #295c8f); }
+.ng-node-mastery-dot[data-mastery="mastered"] { fill: var(--success, #246854); }
+.ng-node-mastery-dot[data-mastery="untracked"] { fill: var(--faint, #bab9b2); }
+
+/* Interactive Legend Popover */
+.ng-legend-wrap {
+  position: relative;
+}
+.ng-legend-popover {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 10px);
+  z-index: 12;
+  width: 284px;
+  padding: 12px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-card, 14px);
+  background: var(--glass-strong, var(--paper));
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(18px) saturate(140%);
+  box-shadow: var(--shadow-2);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--ink-secondary);
+}
+.ng-legend-section h4 {
+  margin: 0 0 6px;
+  font: 600 11px/1.2 var(--font-sans);
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.ng-legend-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px 10px;
+}
+.ng-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ink-secondary);
+}
+.ng-legend-line {
+  width: 18px;
+  height: 2px;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+.ng-legend-line.is-explicit { background: var(--accent); }
+.ng-legend-line.is-topic { background: var(--info, #295c8f); }
+.ng-legend-line.is-weak { background: var(--error, #c2410c); }
+.ng-legend-line.is-ai {
+  background: repeating-linear-gradient(90deg, var(--accent) 0 4px, transparent 4px 7px);
+}
+.ng-legend-line.is-source {
+  background: repeating-linear-gradient(90deg, var(--muted) 0 2px, transparent 2px 5px);
+}
+
+.ng-kind-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font: 500 11px/1.2 var(--font-sans);
+  background: var(--wash);
+  color: var(--ink-secondary);
+}
+.ng-mastery-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font: 500 11px/1.2 var(--font-sans);
+}
+.ng-mastery-badge[data-mastery="weak"] {
+  background: color-mix(in srgb, var(--error, #c2410c) 14%, transparent);
+  color: var(--error, #c2410c);
+}
+.ng-mastery-badge[data-mastery="learning"] {
+  background: color-mix(in srgb, var(--info, #295c8f) 14%, transparent);
+  color: var(--info, #295c8f);
+}
+.ng-mastery-badge[data-mastery="mastered"] {
+  background: color-mix(in srgb, var(--success, #246854) 14%, transparent);
+  color: var(--success, #246854);
+}
+.ng-mastery-badge[data-mastery="untracked"] {
+  background: var(--wash);
+  color: var(--muted);
+}
+
+@media (max-width: 767px) {
+  .ng-filter-strip {
+    padding: 5px 8px;
+  }
+  .ng-legend-popover {
+    width: min(284px, calc(100vw - 32px));
+  }
+}

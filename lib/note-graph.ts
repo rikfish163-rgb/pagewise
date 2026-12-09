@@ -47,16 +47,67 @@ export type PersistedNoteEdge = {
   updatedAt: number;
 };
 
+export const NOTE_KNOWLEDGE_KINDS = [
+  'concept',
+  'formula',
+  'pitfall',
+  'application',
+  'source',
+] as const;
+export type NoteKnowledgeKind = typeof NOTE_KNOWLEDGE_KINDS[number];
+
+export const NOTE_KNOWLEDGE_KIND_LABELS: Record<NoteKnowledgeKind, string> = {
+  concept: '核心概念',
+  formula: '公式定理',
+  pitfall: '错题疑惑',
+  application: '例题应用',
+  source: '来源讲义',
+};
+
+export const NOTE_MASTERY_STATES = ['weak', 'learning', 'mastered', 'untracked'] as const;
+export type NoteMasteryState = typeof NOTE_MASTERY_STATES[number];
+
+export const NOTE_MASTERY_LABELS: Record<NoteMasteryState, string> = {
+  weak: '薄弱待攻克',
+  learning: '巩固中',
+  mastered: '已掌握',
+  untracked: '未评估',
+};
+
+export const NOTE_CLUSTER_DIMENSIONS = ['kind', 'mastery', 'project', 'document'] as const;
+export type NoteClusterDimension = typeof NOTE_CLUSTER_DIMENSIONS[number];
+
+export const NOTE_CLUSTER_DIMENSION_LABELS: Record<NoteClusterDimension, string> = {
+  kind: '知识类型',
+  mastery: '掌握状态',
+  project: '课程项目',
+  document: '来源讲义',
+};
+
+export type NoteGraphCluster = {
+  id: string;
+  key: string;
+  label: string;
+  dimension: NoteClusterDimension;
+  tone: string;
+  nodeIds: string[];
+  bounds: { x: number; y: number; width: number; height: number };
+};
+
 export type NoteGraphNode = {
   id: string;
   number: number;
   title: string;
   project: string;
+  sourceDocument: string;
   summary: string;
   tags: string[];
   sourceCount: number;
   degree: number;
   weaknessLevel: 'none' | 'shaky' | 'weak';
+  masteryState: NoteMasteryState;
+  knowledgeKind: NoteKnowledgeKind;
+  matchedTopics: string[];
   updatedAt: number;
 };
 
@@ -93,7 +144,8 @@ export type BuildNoteGraphObjectInput = BuildNoteGraphOptions & {
 export type LayoutNoteGraphOptions = {
   width?: number;
   height?: number;
-  mode?: 'force' | 'radial';
+  mode?: 'force' | 'radial' | 'cluster';
+  clusterBy?: NoteClusterDimension;
   focusNoteId?: string;
   centerId?: string;
 };
@@ -114,6 +166,8 @@ const CJK_STOP_WORDS = new Set([
   '提炼', '来源', '锚点', '查看', '原文', '讲义', '资料', '讨论', '对话', '项目', '未命名',
   '就是', '不是', '没有', '已经', '一个', '一种', '这里', '那里', '这样', '那样', '时候',
   '相关', '内容', '部分', '方法', '过程', '结果', '情况', '条件', '定义', '概念', '总结',
+  '分析', '结构', '原理', '性质', '计算', '求解', '特点', '作用', '常见', '主要', '基本',
+  '一般', '通常', '说明', '表示', '关系', '规律', '应用', '理解', '注意', '区别', '对比',
 ]);
 
 const LATIN_STOP_WORDS = new Set([
@@ -277,6 +331,192 @@ function detectExplicitLinks(note: StudyNote, byNumber: Map<number, StudyNote>, 
   return [...found.values()];
 }
 
+function classifyNoteMasteryState(
+  matchedTopics: readonly TopicCard[],
+  weaknessLevel: 'none' | 'shaky' | 'weak',
+): NoteMasteryState {
+  if (weaknessLevel !== 'none') return 'weak';
+  if (!matchedTopics.length) return 'untracked';
+  if (matchedTopics.every(card => card.stage === 'mastered')) {
+    return 'mastered';
+  }
+  return 'learning';
+}
+
+export function classifyNoteKnowledgeKind(
+  note: Pick<StudyNote, 'title' | 'body' | 'summary' | 'tags'>,
+  matchedTopics: readonly TopicCard[] = [],
+  weaknessLevel: 'none' | 'shaky' | 'weak' = 'none',
+): NoteKnowledgeKind {
+  const titleTags = `${note.title} ${(note.tags ?? []).join(' ')} ${note.summary ?? ''}`;
+  const body = note.body ?? '';
+
+  // 1. Pitfall / Error / Confusion / Weakness-linked review notes
+  const pitfallTitleHit = /(易错|错题|误区|疑惑|困惑|卡点|混淆|反例|陷阱|复盘|坑|pitfall|mistake|misconception|error|trap|bug)/i.test(titleTags);
+  const pitfallBodyHit = /##\s*(易错点|错题|常见误区)/i.test(body);
+  const hasGapTopic = matchedTopics.some(c => c.evidence.some(ev => ev.kind === 'gap'));
+  if (weaknessLevel === 'weak' || pitfallTitleHit || pitfallBodyHit || (weaknessLevel === 'shaky' && hasGapTopic)) {
+    return 'pitfall';
+  }
+
+  // 2. Formula / Theorem / Mathematical Derivation notes
+  const hasDisplayMath = /\$\$[\s\S]+?\$\$/.test(body);
+  const mathCommandCount = (body.match(/\\(?:frac|dfrac|int|sum|prod|lim|partial|nabla|sqrt|infty|forall|exists|implies|iff|le|ge|neq|approx|alpha|beta|gamma|delta|omega|theta|lambda|sigma|pi|matrix|begin)\b/g) ?? []).length;
+  const formulaTitleHit = /(定理|公式|推导|证明|引理|推论|不等式|方程|变换|拉普拉斯|傅里叶|微积分|积分|导数|矩阵|theorem|formula|proof|lemma|derivation|equation|inequality)/i.test(titleTags);
+  if (formulaTitleHit || hasDisplayMath || mathCommandCount >= 3) {
+    return 'formula';
+  }
+
+  // 3. Application / Example / Problem / Design notes
+  const applicationHit = /(例题|习题|练习|自测|应用|案例|设计|实验|代码|实现|步骤|算法|解题|example|exercise|problem|practice|application|design|case study|algorithm)/i.test(titleTags)
+    || /##\s*(典型例题|应用实例|练习|自测|速记问答卡)/i.test(body);
+  if (applicationHit) {
+    return 'application';
+  }
+
+  // 4. Verbatim Lecture Source / Excerpt / Figure Card notes
+  const nonEmptyLines = body.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  const quoteLines = nonEmptyLines.filter(line => line.startsWith('>')).length;
+  const quoteRatio = nonEmptyLines.length > 0 ? quoteLines / nonEmptyLines.length : 0;
+  const sourceTitleHit = /(摘录|原文|图卡|讲义|课件|节选|excerpt|quote|slide|figure)/i.test(titleTags);
+  if (sourceTitleHit || (quoteLines >= 2 && quoteRatio >= 0.4)) {
+    return 'source';
+  }
+
+  // 5. Default: Core Concept
+  return 'concept';
+}
+
+export function nodeClusterKey(node: NoteGraphNode, dimension: NoteClusterDimension): string {
+  if (dimension === 'kind') return node.knowledgeKind;
+  if (dimension === 'mastery') return node.masteryState;
+  if (dimension === 'document') return node.sourceDocument || '独立笔记';
+  return node.project || '独立笔记';
+}
+
+export function clusterDisplayMeta(key: string, dimension: NoteClusterDimension): { label: string; tone: string } {
+  if (dimension === 'kind') {
+    const kind = (NOTE_KNOWLEDGE_KINDS as readonly string[]).includes(key)
+      ? (key as NoteKnowledgeKind)
+      : 'concept';
+    const tones: Record<NoteKnowledgeKind, string> = {
+      concept: 'accent',
+      formula: 'info',
+      pitfall: 'warning',
+      application: 'success',
+      source: 'neutral',
+    };
+    return { label: NOTE_KNOWLEDGE_KIND_LABELS[kind], tone: tones[kind] };
+  }
+  if (dimension === 'mastery') {
+    const state = (NOTE_MASTERY_STATES as readonly string[]).includes(key)
+      ? (key as NoteMasteryState)
+      : 'untracked';
+    const tones: Record<NoteMasteryState, string> = {
+      weak: 'warning',
+      learning: 'info',
+      mastered: 'success',
+      untracked: 'neutral',
+    };
+    return { label: NOTE_MASTERY_LABELS[state], tone: tones[state] };
+  }
+  const palette = ['accent', 'info', 'success', 'warning', 'plum'] as const;
+  const idx = fnv1a(key) % palette.length;
+  return { label: key || '独立笔记', tone: palette[idx] };
+}
+
+export function extractFocusSubgraph(
+  graph: NoteGraph,
+  focusNoteId: string,
+  maxHops = 1,
+): NoteGraph {
+  if (!focusNoteId || !graph.nodes.some(n => n.id === focusNoteId)) return graph;
+  const hops = Math.max(1, Math.min(3, Math.floor(maxHops)));
+  const adj = new Map<string, string[]>();
+  for (const node of graph.nodes) adj.set(node.id, []);
+  for (const edge of graph.edges) {
+    adj.get(edge.sourceNoteId)?.push(edge.targetNoteId);
+    adj.get(edge.targetNoteId)?.push(edge.sourceNoteId);
+  }
+  const dist = new Map<string, number>([[focusNoteId, 0]]);
+  const queue: string[] = [focusNoteId];
+  for (let head = 0; head < queue.length; head += 1) {
+    const cur = queue[head];
+    const d = dist.get(cur)!;
+    if (d >= hops) continue;
+    for (const next of adj.get(cur) ?? []) {
+      if (!dist.has(next)) {
+        dist.set(next, d + 1);
+        queue.push(next);
+      }
+    }
+  }
+  return {
+    nodes: graph.nodes.filter(n => dist.has(n.id)),
+    edges: graph.edges.filter(e => dist.has(e.sourceNoteId) && dist.has(e.targetNoteId)),
+  };
+}
+
+export function computeGraphClusters(
+  graph: NoteGraph,
+  positions: Record<string, { x: number; y: number }>,
+  dimension: NoteClusterDimension,
+  nodeHalfW = 98,
+  nodeHalfH = 34,
+): NoteGraphCluster[] {
+  const buckets = new Map<string, NoteGraphNode[]>();
+  for (const node of graph.nodes) {
+    const key = nodeClusterKey(node, dimension);
+    const list = buckets.get(key) ?? [];
+    list.push(node);
+    buckets.set(key, list);
+  }
+  const orderIndex = (key: string): number => {
+    if (dimension === 'mastery') return NOTE_MASTERY_STATES.indexOf(key as NoteMasteryState);
+    if (dimension === 'kind') return NOTE_KNOWLEDGE_KINDS.indexOf(key as NoteKnowledgeKind);
+    return 0;
+  };
+  const keys = [...buckets.keys()].sort((a, b) => {
+    const diff = orderIndex(a) - orderIndex(b);
+    if (diff !== 0) return diff;
+    return (buckets.get(b)?.length ?? 0) - (buckets.get(a)?.length ?? 0) || a.localeCompare(b);
+  });
+
+  const padX = 28;
+  const padTop = 44;
+  const padBottom = 24;
+  const clusters: NoteGraphCluster[] = [];
+  for (const key of keys) {
+    const members = buckets.get(key)!;
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const node of members) {
+      const p = positions[node.id];
+      if (!p) continue;
+      if (p.x - nodeHalfW < minX) minX = p.x - nodeHalfW;
+      if (p.x + nodeHalfW > maxX) maxX = p.x + nodeHalfW;
+      if (p.y - nodeHalfH < minY) minY = p.y - nodeHalfH;
+      if (p.y + nodeHalfH > maxY) maxY = p.y + nodeHalfH;
+    }
+    if (!Number.isFinite(minX)) continue;
+    const meta = clusterDisplayMeta(key, dimension);
+    clusters.push({
+      id: `${dimension}:${key}`,
+      key,
+      label: meta.label,
+      dimension,
+      tone: meta.tone,
+      nodeIds: members.map(n => n.id),
+      bounds: {
+        x: Math.round((minX - padX) * 10) / 10,
+        y: Math.round((minY - padTop) * 10) / 10,
+        width: Math.round((maxX - minX + padX * 2) * 10) / 10,
+        height: Math.round((maxY - minY + padTop + padBottom) * 10) / 10,
+      },
+    });
+  }
+  return clusters;
+}
+
 function topicWeaknessSeverity(card: TopicCard): 'none' | 'shaky' | 'weak' {
   if (card.stage === 'mastered') return 'none';
   const gapCount = card.evidence.filter(e => e.kind === 'gap').length;
@@ -409,12 +649,14 @@ export function buildNoteGraph(
     }
   }
 
-  // 2. Shared sources (threadId +45, docId+page +35, docId +22)
+  // 2. Shared sources (threadId +45, same/adjacent page +35, doc-only capped to prevent O(N^2) hairballs)
+  const docOnlyEdgeCount = new Map<string, number>();
+  const allowFullDocMesh = filteredNotes.length <= 5;
   for (let i = 0; i < filteredNotes.length; i += 1) {
     const a = filteredNotes[i];
     if (!a.sources.length) continue;
     const aThreads = new Map<string, string>();
-    const aDocPages = new Map<string, string>();
+    const aDocPages = new Map<string, { page: number; label: string }[]>();
     const aDocs = new Map<string, string>();
     for (const src of a.sources) {
       const docName = src.documentName?.replace(/\.(pdf|pptx)$/i, '') || src.project;
@@ -424,7 +666,9 @@ export function buildNoteGraph(
           : `共同来源：《${docName}》${src.page ? `第 ${src.page} 页` : ''}`);
       }
       if (src.docId && src.page !== undefined) {
-        aDocPages.set(`${src.docId}:${src.page}`, `共同来源：《${docName}》第 ${src.page} 页`);
+        const list = aDocPages.get(src.docId) ?? [];
+        list.push({ page: src.page, label: `共同来源：《${docName}》第 ${src.page} 页` });
+        aDocPages.set(src.docId, list);
       }
       if (src.docId) {
         aDocs.set(src.docId, `共同讲义：《${docName}》`);
@@ -434,6 +678,7 @@ export function buildNoteGraph(
       const b = filteredNotes[j];
       if (!b.sources.length) continue;
       let score = 0;
+      let strongSourceMatch = false;
       const ev: string[] = [];
       const seenThreads = new Set<string>();
       const seenDocPages = new Set<string>();
@@ -442,26 +687,40 @@ export function buildNoteGraph(
         if (src.threadId && aThreads.has(src.threadId) && !seenThreads.has(src.threadId)) {
           seenThreads.add(src.threadId);
           score += 45;
+          strongSourceMatch = true;
           ev.push(aThreads.get(src.threadId)!);
         }
         if (src.docId && src.page !== undefined) {
-          const dp = `${src.docId}:${src.page}`;
-          if (aDocPages.has(dp) && !seenDocPages.has(dp)) {
-            seenDocPages.add(dp);
-            score += 35;
-            ev.push(aDocPages.get(dp)!);
+          const aPages = aDocPages.get(src.docId) ?? [];
+          const near = aPages.find(p => Math.abs(p.page - src.page!) <= 1);
+          if (near) {
+            const dp = `${src.docId}:${src.page}`;
+            if (!seenDocPages.has(dp)) {
+              seenDocPages.add(dp);
+              score += near.page === src.page ? 35 : 28;
+              strongSourceMatch = true;
+              ev.push(near.label);
+            }
           }
         }
         if (src.docId && aDocs.has(src.docId) && !seenDocs.has(src.docId)) {
           seenDocs.add(src.docId);
           if (![...seenDocPages].some(dp => dp.startsWith(`${src.docId}:`))) {
-            score += 22;
-            ev.push(aDocs.get(src.docId)!);
+            const aCount = docOnlyEdgeCount.get(a.id) ?? 0;
+            const bCount = docOnlyEdgeCount.get(b.id) ?? 0;
+            if (allowFullDocMesh || (aCount < 2 && bCount < 2)) {
+              score += 22;
+              ev.push(aDocs.get(src.docId)!);
+            }
           }
         }
       }
       if (score > 0 && ev.length > 0) {
-        const weight = Math.max(30, Math.min(90, score));
+        if (!strongSourceMatch) {
+          docOnlyEdgeCount.set(a.id, (docOnlyEdgeCount.get(a.id) ?? 0) + 1);
+          docOnlyEdgeCount.set(b.id, (docOnlyEdgeCount.get(b.id) ?? 0) + 1);
+        }
+        const weight = Math.max(22, Math.min(90, score));
         mergeEdge(edgesByPair, {
           id: `auto:source:${a.id < b.id ? `${a.id}:${b.id}` : `${b.id}:${a.id}`}`,
           sourceNoteId: a.id,
@@ -554,6 +813,10 @@ export function buildNoteGraph(
       return { weights, norm: Math.sqrt(sumSq) };
     });
 
+    // Tighten cosine & fan-out on larger notebooks (>= 8 notes) to prevent CJK bigram hairballs
+    const cosineThreshold = n >= 8 ? 0.30 : 0.22;
+    const maxNeighbors = n >= 8 ? 2 : 4;
+
     type CandidateSim = { targetIdx: number; cosine: number; anchors: string[] };
     const topByNode: CandidateSim[][] = Array.from({ length: n }, () => []);
 
@@ -575,7 +838,7 @@ export function buildNoteGraph(
         }
         if (!dot) continue;
         const cosine = dot / (va.norm * vb.norm);
-        if (cosine < 0.22) continue;
+        if (cosine < cosineThreshold) continue;
         const anchors = pickDistinctAnchors(shared);
         if (anchors.length < 2) continue;
         topByNode[i].push({ targetIdx: j, cosine, anchors });
@@ -587,7 +850,7 @@ export function buildNoteGraph(
     for (let i = 0; i < n; i += 1) {
       topByNode[i]
         .sort((a, b) => b.cosine - a.cosine || a.targetIdx - b.targetIdx)
-        .slice(0, 4)
+        .slice(0, maxNeighbors)
         .forEach(cand => {
           const a = Math.min(i, cand.targetIdx);
           const b = Math.max(i, cand.targetIdx);
@@ -663,18 +926,27 @@ export function buildNoteGraph(
     degree.set(edge.targetNoteId, (degree.get(edge.targetNoteId) ?? 0) + 1);
   }
 
-  const nodes: NoteGraphNode[] = filteredNotes.map(note => ({
-    id: note.id,
-    number: note.number,
-    title: note.title || '未命名笔记',
-    project: note.sources[0]?.project ?? '独立笔记',
-    summary: note.summary?.trim() || noteExcerpt(note.body),
-    tags: note.tags ?? [],
-    sourceCount: note.sources.length,
-    degree: degree.get(note.id) ?? 0,
-    weaknessLevel: weaknessByNote.get(note.id) ?? 'none',
-    updatedAt: note.updatedAt,
-  }));
+  const nodes: NoteGraphNode[] = filteredNotes.map(note => {
+    const matchedTopics = matchedTopicsByNote.get(note.id) ?? [];
+    const weaknessLevel = weaknessByNote.get(note.id) ?? 'none';
+    const primarySourceDoc = note.sources.find(s => s.documentName)?.documentName?.replace(/\.(pdf|pptx)$/i, '') ?? '';
+    return {
+      id: note.id,
+      number: note.number,
+      title: note.title || '未命名笔记',
+      project: note.sources[0]?.project ?? '独立笔记',
+      sourceDocument: primarySourceDoc || '独立笔记',
+      summary: note.summary?.trim() || noteExcerpt(note.body),
+      tags: note.tags ?? [],
+      sourceCount: note.sources.length,
+      degree: degree.get(note.id) ?? 0,
+      weaknessLevel,
+      masteryState: classifyNoteMasteryState(matchedTopics, weaknessLevel),
+      knowledgeKind: classifyNoteKnowledgeKind(note, matchedTopics, weaknessLevel),
+      matchedTopics: matchedTopics.map(c => c.topic),
+      updatedAt: note.updatedAt,
+    };
+  });
 
   return { nodes, edges };
 }
@@ -781,12 +1053,86 @@ export function layoutNoteGraph(
     return out;
   }
 
-  // Deterministic circular-cluster initialization grouped by project
-  const projects = [...new Set(nodes.map(node => node.project))].sort();
-  const projectIndex = new Map(projects.map((p, idx) => [p, idx]));
+  // Structured Multi-Dimensional Semantic Cluster Zone layout
+  if (mode === 'cluster') {
+    const dimension: NoteClusterDimension = options.clusterBy ?? 'kind';
+    const buckets = new Map<string, NoteGraphNode[]>();
+    for (const node of nodes) {
+      const key = nodeClusterKey(node, dimension);
+      const list = buckets.get(key) ?? [];
+      list.push(node);
+      buckets.set(key, list);
+    }
+    const orderIndex = (key: string): number => {
+      if (dimension === 'mastery') return NOTE_MASTERY_STATES.indexOf(key as NoteMasteryState);
+      if (dimension === 'kind') return NOTE_KNOWLEDGE_KINDS.indexOf(key as NoteKnowledgeKind);
+      return 0;
+    };
+    const keys = [...buckets.keys()].sort((a, b) => {
+      const diff = orderIndex(a) - orderIndex(b);
+      if (diff !== 0) return diff;
+      return (buckets.get(b)?.length ?? 0) - (buckets.get(a)?.length ?? 0) || a.localeCompare(b);
+    });
+
+    const cellW = 216;
+    const cellH = 88;
+    const zoneGapX = 96;
+    const zoneGapY = 104;
+    const zoneCols = keys.length <= 2 ? keys.length : keys.length <= 4 ? 2 : 3;
+
+    type ZoneSpec = { key: string; list: NoteGraphNode[]; cols: number; rows: number; w: number; h: number };
+    const zones: ZoneSpec[] = keys.map(key => {
+      const list = [...buckets.get(key)!].sort((a, b) =>
+        (b.weaknessLevel === 'weak' ? 2 : b.weaknessLevel === 'shaky' ? 1 : 0)
+        - (a.weaknessLevel === 'weak' ? 2 : a.weaknessLevel === 'shaky' ? 1 : 0)
+        || b.degree - a.degree
+        || a.number - b.number);
+      const cols = list.length <= 2 ? list.length : list.length <= 6 ? 2 : 3;
+      const rows = Math.ceil(list.length / cols);
+      return { key, list, cols, rows, w: cols * cellW, h: rows * cellH };
+    });
+
+    const rowSpecs: ZoneSpec[][] = [];
+    for (let i = 0; i < zones.length; i += zoneCols) {
+      rowSpecs.push(zones.slice(i, i + zoneCols));
+    }
+
+    const rowHeights = rowSpecs.map(row => Math.max(...row.map(z => z.h)));
+    const totalH = rowHeights.reduce((sum, h) => sum + h, 0) + Math.max(0, rowSpecs.length - 1) * zoneGapY;
+    const out: Record<string, NoteGraphLayoutPoint> = {};
+    let curY = cy - totalH / 2;
+
+    for (let r = 0; r < rowSpecs.length; r += 1) {
+      const row = rowSpecs[r];
+      const rowW = row.reduce((sum, z) => sum + z.w, 0) + Math.max(0, row.length - 1) * zoneGapX;
+      let curX = cx - rowW / 2;
+      for (const zone of row) {
+        zone.list.forEach((node, idx) => {
+          const col = idx % zone.cols;
+          const rowIdx = Math.floor(idx / zone.cols);
+          const x = curX + (col + 0.5) * cellW;
+          const y = curY + (rowIdx + 0.5) * cellH;
+          out[node.id] = {
+            id: node.id,
+            x: Math.round(x * 10) / 10,
+            y: Math.round(y * 10) / 10,
+          };
+        });
+        curX += zone.w + zoneGapX;
+      }
+      curY += rowHeights[r] + zoneGapY;
+    }
+    return out;
+  }
+
+  // Deterministic circular-cluster initialization grouped by selected dimension
+  const uniqueProjects = new Set(nodes.map(node => node.project));
+  const forceDimension: NoteClusterDimension = options.clusterBy ?? (uniqueProjects.size > 1 ? 'project' : 'kind');
+  const groups = [...new Set(nodes.map(node => nodeClusterKey(node, forceDimension)))].sort();
+  const groupIndex = new Map(groups.map((g, idx) => [g, idx]));
   const effW = Math.max(width, n <= 20 ? Math.min(920, 220 * Math.ceil(Math.sqrt(n))) : width);
   const effH = Math.max(height, n <= 20 ? Math.min(640, 110 * Math.ceil(Math.sqrt(n))) : height);
-  const clusterRadius = Math.min(effW - padX * 2, effH - padY * 2) * (projects.length > 1 ? 0.28 : 0.18);
+  const clusterRadius = Math.min(effW - padX * 2, effH - padY * 2) * (groups.length > 1 ? 0.28 : 0.18);
 
   const indexOf = new Map<string, number>();
   const px = new Float64Array(n);
@@ -799,10 +1145,10 @@ export function layoutNoteGraph(
   for (let i = 0; i < n; i += 1) {
     const node = nodes[i];
     indexOf.set(node.id, i);
-    const pIdx = projectIndex.get(node.project) ?? 0;
-    const sectorAngle = (2 * Math.PI * pIdx) / Math.max(1, projects.length);
-    const ax = projects.length > 1 ? cx + Math.cos(sectorAngle) * clusterRadius : cx;
-    const ay = projects.length > 1 ? cy + Math.sin(sectorAngle) * clusterRadius : cy;
+    const pIdx = groupIndex.get(nodeClusterKey(node, forceDimension)) ?? 0;
+    const sectorAngle = (2 * Math.PI * pIdx) / Math.max(1, groups.length);
+    const ax = groups.length > 1 ? cx + Math.cos(sectorAngle) * clusterRadius : cx;
+    const ay = groups.length > 1 ? cy + Math.sin(sectorAngle) * clusterRadius : cy;
     anchorX[i] = ax;
     anchorY[i] = ay;
 
