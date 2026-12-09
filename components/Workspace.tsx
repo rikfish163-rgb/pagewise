@@ -536,8 +536,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
  const pricing=credits.account?.pricing;
  const pricePending=credits.loading?t('正在读取积分报价…'):t(credits.error);
  const rateLabel=pricing?t('每 1 美元折合 {credits} 分',{credits:creditNumber.format(pricing.creditsPerUsd)}):'';
- const newAnswerPrice=freeQuestion?t('0 站内积分'):credits.account
-   ?t('≤ {limit} 积分',{limit:formatCompactCreditCap(answerLimit)}):pricePending;
+ const newAnswerPrice=!freeQuestion&&!credits.account?pricePending:'';
  const memoryPriceLabel=freeQuestion?t('{source}整理 · 0.000 站内积分',{source:sourceLabel}):availability.status==='empty'?t(availability.message):pricing?
    (siteProviderName
      ? t('≤ {limit} 积分',{limit:formatCompactCreditCap(memoryLimit)})
