@@ -461,8 +461,8 @@ export function computeGraphClusters(
   graph: NoteGraph,
   positions: Record<string, { x: number; y: number }>,
   dimension: NoteClusterDimension,
-  nodeHalfW = 98,
-  nodeHalfH = 34,
+  nodeHalfW = 118,
+  nodeHalfH = 42,
 ): NoteGraphCluster[] {
   const buckets = new Map<string, NoteGraphNode[]>();
   for (const node of graph.nodes) {
@@ -1074,10 +1074,11 @@ export function layoutNoteGraph(
       return (buckets.get(b)?.length ?? 0) - (buckets.get(a)?.length ?? 0) || a.localeCompare(b);
     });
 
-    const cellW = 216;
-    const cellH = 88;
-    const zoneGapX = 96;
-    const zoneGapY = 104;
+    // Card max scaled size at 1.1x degree boost is 228.8x79.2; leave generous horizontal & vertical clearance
+    const cellW = 264;
+    const cellH = 110;
+    const zoneGapX = 112;
+    const zoneGapY = 120;
     const zoneCols = keys.length <= 2 ? keys.length : keys.length <= 4 ? 2 : 3;
 
     type ZoneSpec = { key: string; list: NoteGraphNode[]; cols: number; rows: number; w: number; h: number };

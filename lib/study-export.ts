@@ -72,9 +72,20 @@ export function buildStudyGuideMarkdown({
     : [...notes]
   ).sort((a, b) => a.number - b.number);
   const scopedDocIds = new Set(docs.filter(d => !project || d.course === project).map(d => d.id));
+  const scopedDocNames = new Set(docs.filter(d => !project || d.course === project).map(d => d.name));
   const scopedHighlights = highlights
     .filter(h => scopedDocIds.has(h.docId))
     .sort((a, b) => a.docId.localeCompare(b.docId) || a.page - b.page);
+  const scopedTopicCards = project
+    ? topicCards.filter(card => {
+        const hasDocLink = card.evidence.some(ev => ev.documentId || ev.file);
+        if (!hasDocLink) return true;
+        return card.evidence.some(ev =>
+          (ev.documentId && scopedDocIds.has(ev.documentId))
+          || (!ev.documentId && ev.file && scopedDocNames.has(ev.file)),
+        );
+      })
+    : [...topicCards];
 
   const lines: string[] = [];
   lines.push(`# ${title}`);
@@ -89,8 +100,8 @@ export function buildStudyGuideMarkdown({
   let highlightCount = 0;
 
   // 1. Weakness diagnosis checklist
-  if (sections.weaknesses && topicCards.length > 0) {
-    const sortedTopics = [...topicCards].sort((a, b) => {
+  if (sections.weaknesses && scopedTopicCards.length > 0) {
+    const sortedTopics = [...scopedTopicCards].sort((a, b) => {
       const da = a.diagnostics ?? computeTopicDiagnostics(a.evidence, a.stage === 'mastered', exportedAt);
       const db = b.diagnostics ?? computeTopicDiagnostics(b.evidence, b.stage === 'mastered', exportedAt);
       return db.weaknessScore - da.weaknessScore;

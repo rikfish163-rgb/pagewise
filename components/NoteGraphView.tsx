@@ -378,7 +378,9 @@ export default function NoteGraphView({
   }, [graph.nodes, graph.edges, nodeMap]);
 
   const clusters = useMemo(
-    () => (layoutMode === 'cluster' ? computeGraphClusters(graph, positions, clusterBy, NODE_W / 2 + 6, NODE_H / 2 + 6) : []),
+    () => (layoutMode === 'cluster'
+      ? computeGraphClusters(graph, positions, clusterBy, Math.ceil((NODE_W * 1.1) / 2) + 8, Math.ceil((NODE_H * 1.1) / 2) + 8)
+      : []),
     [layoutMode, graph, positions, clusterBy],
   );
 

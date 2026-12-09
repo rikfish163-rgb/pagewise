@@ -5,15 +5,41 @@
   position: relative;
 }
 .reader-outline-menu > summary {
+  list-style: none;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 5px;
+  min-height: 32px;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control, 9px);
+  background: var(--paper);
+  color: var(--ink-secondary);
+  font: 500 12.5px/1 var(--font-sans);
+  box-shadow: inset 0 1px 0 var(--edge-highlight, transparent);
   cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+.reader-outline-menu > summary::-webkit-details-marker {
+  display: none;
+}
+.reader-outline-menu > summary:hover {
+  border-color: var(--line-hover, var(--accent));
+  background: var(--elevated, var(--wash));
+  color: var(--ink);
+}
+.reader-outline-menu[open] > summary {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
 }
 .reader-outline-popover {
   position: absolute;
   top: calc(100% + 8px);
-  left: 0;
+  right: 0;
+  left: auto;
   z-index: 32;
   width: min(320px, calc(100vw - 24px));
   max-height: min(64dvh, 460px);
@@ -26,6 +52,29 @@
   backdrop-filter: blur(18px) saturate(140%);
   box-shadow: var(--shadow-2);
   overflow: hidden;
+}
+
+@media (pointer: coarse) {
+  .reader-outline-menu > summary {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 8px 11px;
+  }
+}
+
+@media (max-width: 760px) {
+  .workspace .desk .document-reader .reader-outline-menu > summary {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 8px 10px;
+  }
+  .reader-tools-body .reader-outline-menu[open] > .reader-outline-popover {
+    position: static;
+    width: 100%;
+    max-width: 100%;
+    margin-top: 6px;
+    box-shadow: none;
+  }
 }
 
 .reader-outline-head {

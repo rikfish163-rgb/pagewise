@@ -133,6 +133,38 @@ test('buildNoteGraph prevents same-PDF O(N^2) hairballs, assigns 4 mastery state
   assert.ok(sub.nodes.length < graph.nodes.length);
 });
 
+test('cluster layout keeps 12 high-degree 1.1x-scaled cards inside the same cluster strictly non-overlapping', () => {
+  const sameKindNotes = Array.from({ length: 12 }, (_, idx) => ({
+    id: `c-${idx + 1}`,
+    number: idx + 1,
+    title: `核心概念节点 ${idx + 1}`,
+    body: `基础定义与直观解释 ${idx + 1}`,
+    revision: 1,
+    createdAt: idx + 1,
+    updatedAt: idx + 100,
+    sources: [{ key: 'project:信号与系统', project: '信号与系统', available: true }],
+  }));
+  const graph = buildNoteGraph(sameKindNotes);
+  // Simulate maximum degree (1.1x scaled card size: 208 * 1.1 = 228.8, 72 * 1.1 = 79.2)
+  const scaledW = 208 * 1.1;
+  const scaledH = 72 * 1.1;
+  const pos = layoutNoteGraph(graph, { width: 1100, height: 740, mode: 'cluster', clusterBy: 'kind' });
+  const ids = Object.keys(pos);
+  assert.equal(ids.length, 12);
+  for (let i = 0; i < ids.length; i += 1) {
+    for (let j = i + 1; j < ids.length; j += 1) {
+      const a = pos[ids[i]];
+      const b = pos[ids[j]];
+      const dx = Math.abs(a.x - b.x);
+      const dy = Math.abs(a.y - b.y);
+      assert.ok(
+        dx >= scaledW || dy >= scaledH,
+        `expected 0 overlap between ${ids[i]} and ${ids[j]} at 1.1x scale, got dx=${dx}, dy=${dy}`,
+      );
+    }
+  }
+});
+
 test('upgraded feature components render cleanly via SSR in both zh-CN and en without browser globals', () => {
   const sampleNotes = [{
     id: 'n1', number: 1, title: '奈奎斯特采样定理推导', body: '$$f_s \\ge 2f_m$$',

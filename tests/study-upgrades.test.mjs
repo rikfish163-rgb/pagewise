@@ -117,6 +117,34 @@ test('study guide export builds structured markdown and XSS-safe printable HTML'
   assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
 });
 
+test('study guide export strictly isolates cross-project weakness topics when exporting a single project', () => {
+  const exported = buildStudyGuideMarkdown({
+    title: '信号与系统 · 复习讲义',
+    project: '信号与系统',
+    docs: [
+      { id: 'd-sig', name: '采样与混叠.pdf', kind: 'pdf', course: '信号与系统' },
+      { id: 'd-lin', name: '特征值分解.pdf', kind: 'pdf', course: '线性代数' },
+    ],
+    reviewDocs: [],
+    notes: [],
+    topicCards: [
+      {
+        key: 'sig-alias', topic: '频谱混叠', stage: 'review', count: 2,
+        evidence: [{ documentId: 'd-sig', threadId: 't1', file: '采样与混叠.pdf', page: 4, question: 'q', askedAt: 1, detail: 'sig gap', kind: 'gap' }],
+      },
+      {
+        key: 'lin-eigen', topic: '正交对角化', stage: 'review', count: 2,
+        evidence: [{ documentId: 'd-lin', threadId: 't2', file: '特征值分解.pdf', page: 8, question: 'q2', askedAt: 2, detail: 'lin gap', kind: 'gap' }],
+      },
+    ],
+    highlights: [],
+    sections: { weaknesses: true, qa: true, notes: true, highlights: true },
+  });
+  assert.equal(exported.stats.weaknessCount, 1);
+  assert.match(exported.markdown, /频谱混叠/);
+  assert.doesNotMatch(exported.markdown, /正交对角化/);
+});
+
 test('parsePageJumpQuery parses Chinese and English page jump commands safely', () => {
   assert.equal(parsePageJumpQuery('p12', 30), 12);
   assert.equal(parsePageJumpQuery('Page 5', 30), 5);

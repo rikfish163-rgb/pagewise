@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Copy, Download, FileText, Printer, X } from 'lucide-react';
 import type { StudyHighlight } from '../lib/highlights-model';
-import type { TopicCard } from '../lib/learning-memory';
+import type { ProjectMemoryView, TopicCard } from '../lib/learning-memory';
 import type { StudyNote } from '../lib/notebook-model';
 import { buildReview } from '../lib/review-model';
 import {
@@ -23,6 +23,7 @@ export type ExportGuideDialogProps = {
   docs: readonly StudyDoc[];
   threads: readonly Discussion[];
   notes: readonly StudyNote[];
+  memoryViews?: Record<string, ProjectMemoryView>;
   topicCards?: readonly TopicCard[];
   highlights?: readonly StudyHighlight[];
 };
@@ -35,6 +36,7 @@ export default function ExportGuideDialog({
   docs,
   threads,
   notes,
+  memoryViews,
   topicCards = [],
   highlights = [],
 }: ExportGuideDialogProps) {
@@ -63,6 +65,24 @@ export default function ExportGuideDialog({
   }, [open, initialProject]);
 
   const projectScope = selectedProject || null;
+  const scopedTopicCards = useMemo(() => {
+    if (memoryViews) {
+      if (projectScope) return memoryViews[projectScope]?.cards ?? [];
+      const seen = new Set<string>();
+      const merged: TopicCard[] = [];
+      for (const view of Object.values(memoryViews)) {
+        for (const card of view.cards) {
+          if (!seen.has(card.key)) {
+            seen.add(card.key);
+            merged.push(card);
+          }
+        }
+      }
+      return merged;
+    }
+    return [...topicCards];
+  }, [memoryViews, projectScope, topicCards]);
+
   const reviewModel = useMemo(
     () => buildReview({ docs: [...docs], threads: [...threads], notes: [...notes], project: projectScope }),
     [docs, threads, notes, projectScope],
@@ -79,12 +99,12 @@ export default function ExportGuideDialog({
       docs,
       reviewDocs: reviewModel.documents,
       notes,
-      topicCards,
+      topicCards: scopedTopicCards,
       highlights,
       sections,
       locale,
     }),
-    [exportTitle, projectScope, docs, reviewModel.documents, notes, topicCards, highlights, sections, locale],
+    [exportTitle, projectScope, docs, reviewModel.documents, notes, scopedTopicCards, highlights, sections, locale],
   );
 
   const hasContent = exported.stats.sectionCount > 0;

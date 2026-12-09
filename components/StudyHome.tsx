@@ -579,6 +579,7 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
       </div>
       {reviewMode === 'flashcards' ? (
         <FlashcardSession
+          key={activeProject ?? '__all__'}
           accountKey={accountKey}
           docs={ordered}
           reviewDocs={reviewDocs}

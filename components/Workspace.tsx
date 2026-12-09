@@ -1046,10 +1046,12 @@ function AccountWorkspace({showAdmin=false,accountKey=''}:WorkspaceProps){
  async function appendNote(blocks:string[],sources?:NoteSourceInput[],title?:string){
    try{
      const sourceDoc=doc.id==='sample'?{...doc,id:await ensureSample()}:doc;
-     const text=blocks.join('\n\n').replace(/([?&])document=sample(?=[&)])/g,'$1document='+sourceDoc.id);
+     const text=blocks.join('\n\n').replace(/([?&])document=sample(?=[&)#])/g,'$1document='+sourceDoc.id);
+     const resolvedSources=(sources??[currentNoteSource(sourceDoc,thread)]).map(source =>
+       source.docId === 'sample' ? { ...source, docId: sourceDoc.id } : source);
      const entry:NotebookInsert={id:++noteInsertId.current,noteId:crypto.randomUUID(),
        title:title??blocks[0]?.replace(/^#{1,6}\s*/,'').trim().slice(0,120)??'未命名笔记',
-       text,sources:sources??[currentNoteSource(sourceDoc,thread)]};
+       text,sources:resolvedSources};
      setInserts(previous=>[...previous,entry]);
      return entry;
    }catch(error){setError((error as Error).message);}
@@ -2015,7 +2017,7 @@ function AccountWorkspace({showAdmin=false,accountKey=''}:WorkspaceProps){
    docs={docs}
    threads={threads}
    notes={notes}
-   topicCards={allTopicCards}
+   memoryViews={memory.views}
    highlights={allHighlights}
  />
  </main>;
