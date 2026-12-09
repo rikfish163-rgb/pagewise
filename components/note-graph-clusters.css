@@ -193,6 +193,8 @@
   bottom: calc(100% + 10px);
   z-index: 12;
   width: 284px;
+  max-height: min(360px, calc(100dvh - 230px));
+  overflow-y: auto;
   padding: 12px 14px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-card, 14px);

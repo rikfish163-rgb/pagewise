@@ -1694,7 +1694,7 @@ function AccountWorkspace({showAdmin=false,accountKey=''}:WorkspaceProps){
        kind: 'selection',
        title: card.title,
        text: card.text,
-       previewText: card.title,
+       previewText: card.text,
        sources: [{ project: doc.course, docId: doc.id, ...(!captured.threadId.startsWith('draft-') ? { threadId: captured.threadId } : {}), page: captured.page }],
      });
      return;

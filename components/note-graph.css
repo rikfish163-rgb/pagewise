@@ -441,11 +441,11 @@
 /* Floating note inspector. */
 .ng-preview-card {
   position: absolute;
-  top: 72px;
+  top: 132px;
   right: 16px;
-  z-index: 7;
+  z-index: 9;
   width: min(336px, calc(100% - 32px));
-  max-height: calc(100% - 140px);
+  max-height: calc(100% - 204px);
   overflow-y: auto;
   border: 1px solid var(--line-strong, var(--line));
   scrollbar-width: thin;

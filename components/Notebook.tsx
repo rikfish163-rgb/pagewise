@@ -155,9 +155,9 @@ export default function Notebook({
   }, []);
   const [loaded, setLoaded] = useState(false), [loading, setLoading] = useState(false), [loadError, setLoadError] = useState('');
   const loadingRef = useRef(false), mounted = useRef(true);
-  const [project, setProject] = useState(''), [threadId, setThreadId] = useState(''), [query, setQuery] = useState('');
-  const [activeId, setActiveId] = useState(''), [mobileEditing, setMobileEditing] = useState(false);
-  const [surfaceMode, setSurfaceMode] = useState<NotebookSurfaceMode>('document');
+  const [project, setProject] = useState(view.project ?? ''), [threadId, setThreadId] = useState(view.threadId ?? ''), [query, setQuery] = useState('');
+  const [activeId, setActiveId] = useState(view.noteId ?? ''), [mobileEditing, setMobileEditing] = useState(!!view.noteId);
+  const [surfaceMode, setSurfaceMode] = useState<NotebookSurfaceMode>(view.mode ?? 'document');
   const [creating, setCreating] = useState(false), [operationError, setOperationError] = useState('');
   const [canRetryOperation, setCanRetryOperation] = useState(false);
   const [reloading, setReloading] = useState(false);
