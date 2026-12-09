@@ -1,8 +1,13 @@
-.personal-picker { flex: 1; min-width: 0; }
+.personal-picker { flex: 1; min-width: 0;
+  display: grid;
+  gap: 4px;
+  font-variant-numeric: tabular-nums lining-nums;
+}
 .personal-picker > small {
   display: block;
-  margin-inline-start: 6px;
+  margin-inline-start: 8px;
   color: var(--muted);
-  font: 11px/1.5 var(--font-sans);
+  font: 450 11.5px/1.5 var(--font-sans);
   overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums lining-nums;
 }

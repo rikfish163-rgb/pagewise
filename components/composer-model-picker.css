@@ -5,13 +5,14 @@
   gap: 4px;
   min-inline-size: 0;
   max-inline-size: 100%;
-  min-block-size: 34px;
-  padding: 4px 6px;
+  min-block-size: 32px;
+  padding: 4px 8px;
   border: 0;
   border-radius: var(--radius-control);
   background: transparent;
   color: var(--ink-secondary);
-  font: 500 14px/1.4 var(--font-sans);
+  font: 500 13px/1.45 var(--font-sans);
+  transition: background-color 150ms cubic-bezier(0.25, 1, 0.5, 1), color 150ms cubic-bezier(0.25, 1, 0.5, 1);
 }
 
 .composer-model-value {
@@ -39,11 +40,13 @@
   padding: 4px;
   scroll-padding-block: 4px;
   border: 1px solid var(--line-strong);
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--elevated);
   box-shadow: var(--shadow-2);
   color: var(--ink);
-  font: 14px/1.4 var(--font-sans);
+  font: 13px/1.45 var(--font-sans);
+  scrollbar-width: thin;
+  scrollbar-color: var(--control-line) transparent;
 }
 
 .composer-model-option {
@@ -51,9 +54,9 @@
   grid-template-columns: minmax(0, 1fr) 15px;
   align-items: center;
   gap: 8px;
-  min-block-size: 32px;
-  padding: 5px 8px;
-  border-radius: 6px;
+  min-block-size: 36px;
+  padding: 8px;
+  border-radius: var(--radius-control);
   cursor: pointer;
 }
 
@@ -67,4 +70,8 @@
 
 @media (pointer: coarse) {
   .composer-model-trigger, .composer-model-option { min-block-size: 44px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .composer-model-trigger { transition: none; }
 }

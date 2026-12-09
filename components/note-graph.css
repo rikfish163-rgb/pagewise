@@ -1,6 +1,6 @@
-/* Pagewise 2.0 — Atelier Luminance Knowledge Spiderweb & Synthesis Controls */
+/* Pagewise knowledge graph and synthesis controls. */
 
-/* Studio Radial Spotlight Canvas */
+/* Subtle lighting keeps the dot grid behind the content. */
 .ng-shell {
   position: relative;
   display: flex;
@@ -9,32 +9,28 @@
   min-width: 0;
   min-height: 0;
   background-color: var(--surface);
-  background-image:
-    radial-gradient(ellipse 68% 62% at 50% 46%, color-mix(in oklab, var(--paper) 84%, transparent), transparent 72%),
-    radial-gradient(ellipse 52% 46% at 86% 12%, color-mix(in oklab, var(--accent) 7%, transparent), transparent 64%),
-    radial-gradient(color-mix(in srgb, var(--ink) 10%, transparent) 1px, transparent 1px);
-  background-size: 100% 100%, 100% 100%, 26px 26px;
   color: var(--ink);
   overflow: hidden;
+  background-image: radial-gradient(ellipse 72% 68% at 50% 40%, color-mix(in srgb, var(--paper) 72%, transparent), transparent 80%), radial-gradient(color-mix(in srgb, var(--ink) 9%, transparent) .75px, transparent .75px);
+  background-size: 100% 100%, 24px 24px;
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums lining-nums;
 }
 :root[data-theme="dark"] .ng-shell {
-  background-image:
-    radial-gradient(ellipse 64% 58% at 50% 46%, rgb(42 42 54 / 0.44), transparent 72%),
-    radial-gradient(ellipse 46% 42% at 86% 10%, color-mix(in oklab, var(--accent) 12%, transparent), transparent 64%),
-    radial-gradient(rgb(255 255 255 / 0.075) 1px, transparent 1px);
+  background-image: radial-gradient(ellipse 72% 68% at 50% 40%, color-mix(in srgb, var(--elevated) 48%, transparent), transparent 80%), radial-gradient(color-mix(in srgb, var(--ink) 10%, transparent) .75px, transparent .75px);
 }
 
-/* Floating Apple-Style Frosted Glass Top HUD (reclaims full-bleed canvas) */
+/* Floating controls leave the canvas available for navigation. */
 .ng-hud-top {
   position: absolute;
-  top: 12px;
-  left: 14px;
-  right: 14px;
   z-index: 8;
   display: flex;
   flex-direction: column;
   gap: 8px;
   pointer-events: none;
+  top: 16px;
+  left: 16px;
+  right: 16px;
 }
 
 .ng-toolbar {
@@ -43,29 +39,30 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  padding: 7px 10px;
   border: 1px solid var(--line);
-  border-radius: var(--radius-card, 8px);
-  background: color-mix(in srgb, var(--paper) 94%, transparent);
-  -webkit-backdrop-filter: blur(16px) saturate(135%);
-  backdrop-filter: blur(16px) saturate(135%);
-  box-shadow: var(--shadow-1);
+  background: color-mix(in srgb, var(--elevated) 96%, transparent);
+  border-color: var(--line-strong);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  box-shadow: inset 0 1px 0 var(--edge-highlight, transparent), var(--shadow-2);
+  padding: 8px 12px;
+  border-radius: 12px;
 }
 
 .ng-search {
   display: flex;
   align-items: center;
-  gap: 6px;
   min-height: 34px;
   min-width: 148px;
   flex: 1 1 168px;
   max-width: 240px;
-  padding: 0 10px;
   border: 1px solid var(--line-strong, var(--line));
-  border-radius: var(--radius-control, 9px);
-  background: color-mix(in srgb, var(--paper) 92%, transparent);
   color: var(--muted);
-  transition: border-color 150ms var(--ease-state, ease), box-shadow 150ms var(--ease-state, ease);
+  gap: 8px;
+  padding: 0 12px;
+  border-radius: 8px;
+  background: var(--paper);
+  transition: background-color 150ms cubic-bezier(0.25, 1, 0.5, 1), border-color 150ms cubic-bezier(0.25, 1, 0.5, 1), color 150ms cubic-bezier(0.25, 1, 0.5, 1), box-shadow 150ms cubic-bezier(0.25, 1, 0.5, 1);
 }
 .ng-search:focus-within {
   border-color: var(--accent);
@@ -85,54 +82,59 @@
   appearance: none;
   -webkit-appearance: none;
   -moz-appearance: none;
-  min-height: 32px;
   max-width: 168px;
-  padding: 4px 28px 4px 10px;
   border: 1px solid var(--line-strong, var(--line));
-  border-radius: var(--radius-control, 6px);
   background-color: var(--paper);
   color: var(--ink);
-  font: 12.5px/1.3 var(--font-sans);
   text-overflow: ellipsis;
   cursor: pointer;
+  min-height: 34px;
+  border-radius: 8px;
+  padding: 4px 32px 4px 12px;
+  font: 500 13px/1.45 var(--font-sans);
+  transition: background-color 150ms cubic-bezier(0.25, 1, 0.5, 1), border-color 150ms cubic-bezier(0.25, 1, 0.5, 1), color 150ms cubic-bezier(0.25, 1, 0.5, 1), box-shadow 150ms cubic-bezier(0.25, 1, 0.5, 1);
 }
 
 .ng-chip-btn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
   min-height: 34px;
-  padding: 0 11px;
   border: 1px solid var(--line-strong, var(--line));
-  border-radius: var(--radius-control, 9px);
-  background: color-mix(in srgb, var(--paper) 92%, transparent);
   color: var(--ink-secondary);
-  font: 500 12.5px/1 var(--font-sans);
-  box-shadow: var(--bevel-pill, inset 0 1px 0 var(--edge-highlight, transparent));
   cursor: pointer;
   white-space: nowrap;
-  transition: border-color 150ms var(--ease-state, ease), background-color 150ms var(--ease-state, ease), color 150ms var(--ease-state, ease), transform 140ms var(--ease-out, ease), box-shadow 150ms var(--ease-state, ease);
+  gap: 4px;
+  padding: 0 12px;
+  border-radius: 8px;
+  background: var(--paper);
+  font: 500 13px/1.45 var(--font-sans);
+  box-shadow: none;
+  transition: background-color 150ms cubic-bezier(0.25, 1, 0.5, 1), border-color 150ms cubic-bezier(0.25, 1, 0.5, 1), color 150ms cubic-bezier(0.25, 1, 0.5, 1), box-shadow 150ms cubic-bezier(0.25, 1, 0.5, 1), transform 80ms ease;
 }
 .ng-chip-btn:hover:not(:disabled) {
-  border-color: var(--accent);
   background: var(--elevated, var(--wash));
   color: var(--ink);
-  transform: translateY(-0.5px);
+  border-color: var(--control-line);
+  transform: none;
 }
 .ng-chip-btn[aria-pressed="true"] {
-  border-color: color-mix(in oklab, var(--accent) 46%, var(--line));
-  background: var(--accent-soft);
-  color: var(--accent-ink);
+  background: var(--elevated);
+  box-shadow: inset 0 1px 0 var(--edge-highlight, transparent), var(--shadow-1);
+  color: var(--ink);
+  border-color: var(--control-line);
 }
 .ng-chip-btn.is-primary {
   border-color: var(--primary-border, var(--accent));
   background: var(--primary-fill, var(--accent));
   color: var(--accent-foreground, var(--paper));
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.3), 0 6px 18px -10px var(--glow-accent, var(--accent));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .16), var(--shadow-1);
 }
 .ng-chip-btn.is-primary:hover:not(:disabled) {
-  filter: brightness(1.04);
-  transform: translateY(-1px);
+  transform: none;
+  background: var(--accent);
+  color: var(--accent-foreground);
+  border-color: var(--accent);
+  box-shadow: var(--shadow-2);
 }
 .ng-chip-btn:disabled {
   opacity: 0.48;
@@ -143,8 +145,8 @@
   margin-left: auto;
   display: flex;
   align-items: center;
-  gap: 6px;
   flex-wrap: wrap;
+  gap: 8px;
 }
 
 .ng-banner {
@@ -152,7 +154,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 12px;
   padding: 8px 14px;
   border: 1px solid var(--line-strong, var(--line));
   border-radius: 12px;
@@ -196,7 +198,7 @@
   cursor: grabbing;
 }
 
-/* Luminous Curved Cubic-Bezier Edges */
+/* Curved edges retain distinct manual, inferred and weakness states. */
 .ng-edge-hit {
   fill: none;
   stroke: transparent;
@@ -205,41 +207,42 @@
 }
 .ng-edge-path {
   fill: none;
-  stroke: color-mix(in srgb, var(--ink) 22%, transparent);
-  stroke-width: 1.55px;
   stroke-linecap: round;
-  transition: opacity 180ms var(--ease-state, ease), stroke 180ms var(--ease-state, ease), stroke-width 180ms var(--ease-state, ease);
   pointer-events: none;
+  stroke: color-mix(in srgb, var(--muted) 46%, transparent);
+  stroke-width: 1.25px;
+  transition: stroke 150ms cubic-bezier(0.25, 1, 0.5, 1), opacity 150ms cubic-bezier(0.25, 1, 0.5, 1);
 }
 .ng-edge-path.is-explicit,
 .ng-edge-path.is-manual {
-  stroke: url(#ng-edge-accent);
-  stroke-width: 1.85px;
+  stroke: color-mix(in srgb, var(--muted) 70%, transparent);
+  stroke-width: 1.5px;
 }
 .ng-edge-path.is-topic {
-  stroke: url(#ng-edge-topic);
-  stroke-width: 1.75px;
+  stroke: color-mix(in srgb, var(--muted) 58%, transparent);
+  stroke-width: 1.5px;
 }
 .ng-edge-path.is-weakness {
-  stroke: url(#ng-edge-weak);
-  stroke-width: 2.05px;
+  stroke: color-mix(in srgb, var(--warning) 72%, transparent);
+  stroke-width: 1.75px;
 }
 .ng-edge-path.is-ai {
-  stroke: url(#ng-edge-accent);
   stroke-dasharray: 5 4;
-  stroke-width: 1.65px;
+  stroke: color-mix(in srgb, var(--muted) 65%, transparent);
+  stroke-width: 1.5px;
 }
 .ng-edge-path.is-concept {
   stroke: color-mix(in srgb, var(--muted) 44%, transparent);
   stroke-dasharray: 2.5 4;
 }
 .ng-edge-group.is-dimmed .ng-edge-path {
-  opacity: 0.12;
+  opacity: .28;
 }
 .ng-edge-group.is-highlighted .ng-edge-path {
-  stroke-width: 2.6px;
-  opacity: 0.96;
-  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--accent) 34%, transparent));
+  stroke: var(--accent);
+  stroke-width: 2px;
+  opacity: 1;
+  filter: none;
 }
 .ng-edge-mid-dot {
   fill: var(--accent);
@@ -247,17 +250,17 @@
   pointer-events: none;
 }
 .ng-edge-label-bg {
-  fill: color-mix(in srgb, var(--paper) 95%, transparent);
   stroke: var(--line-strong, var(--line));
-  stroke-width: 0.8px;
   pointer-events: none;
+  fill: var(--elevated);
+  stroke-width: 1px;
 }
 .ng-edge-label {
   fill: var(--ink-secondary);
-  font: 550 10px/1 var(--font-sans);
-  letter-spacing: 0.01em;
   text-anchor: middle;
   pointer-events: none;
+  font: 550 11.5px/1 var(--font-sans);
+  letter-spacing: 0;
 }
 
 /* Mini-graph curved edges (uses direct colors instead of main SVG <defs>) */
@@ -283,22 +286,23 @@
   stroke-dasharray: 2.5 3;
 }
 
-/* Sculpted Paper & Glass Nodes (ZERO dashed boxes) */
+/* Paper nodes with raised selection and keyboard focus. */
 .ng-node {
   cursor: pointer;
-  transition: opacity 200ms var(--ease-state, ease);
+  transition: none;
 }
 .ng-node:focus-visible {
   outline: none;
 }
 .ng-node.is-dimmed {
-  opacity: 0.16;
+  opacity: 1;
 }
 .ng-node-card {
   fill: var(--paper);
   stroke: var(--line-strong, var(--line));
   stroke-width: 1px;
-  transition: fill 160ms var(--ease-state, ease), stroke 160ms var(--ease-state, ease), stroke-width 160ms var(--ease-state, ease);
+  transition: fill 150ms cubic-bezier(0.25, 1, 0.5, 1), stroke 150ms cubic-bezier(0.25, 1, 0.5, 1);
+  filter: drop-shadow(0 2px 3px rgb(var(--shadow-rgb, 24 20 16) / .08));
 }
 .ng-node-specular {
   stroke: var(--edge-highlight, rgb(255 255 255 / 0.8));
@@ -325,12 +329,12 @@
   pointer-events: none;
 }
 .ng-node-halo.is-weak {
-  stroke: color-mix(in srgb, var(--error) 44%, transparent);
-  animation: ng-halo-breathe 3.2s ease-in-out infinite;
+  animation: none;
+  stroke: color-mix(in srgb, var(--error) 32%, transparent);
 }
 .ng-node-halo.is-shaky {
-  stroke: color-mix(in srgb, var(--warning) 42%, transparent);
-  animation: ng-halo-breathe 3.2s ease-in-out infinite;
+  animation: none;
+  stroke: color-mix(in srgb, var(--warning) 32%, transparent);
 }
 @keyframes ng-halo-breathe {
   0%, 100% { opacity: 0.45; }
@@ -343,14 +347,14 @@
   stroke-width: 1.5px;
 }
 .ng-node.is-selected .ng-node-card {
-  fill: color-mix(in oklab, var(--accent-soft) 55%, var(--paper));
   stroke: var(--accent);
-  stroke-width: 1.85px;
+  fill: var(--elevated);
+  stroke-width: 2px;
 }
 .ng-node-num {
   fill: var(--accent-ink);
-  font: 600 10.5px/1 var(--font-code);
-  letter-spacing: 0.02em;
+  font: 600 11.5px/1 var(--font-code);
+  letter-spacing: 0;
 }
 .ng-node-title {
   fill: var(--ink);
@@ -359,7 +363,7 @@
 }
 .ng-node-meta {
   fill: var(--muted);
-  font: 500 10px/1 var(--font-sans);
+  font: 500 11.5px/1 var(--font-sans);
 }
 .ng-node-weak-dot {
   fill: var(--error);
@@ -379,11 +383,12 @@
   padding: 10px 14px;
   border: 1px solid var(--line-strong, var(--line));
   border-radius: 14px;
-  background: color-mix(in srgb, var(--paper) 92%, transparent);
-  -webkit-backdrop-filter: blur(22px) saturate(160%);
-  backdrop-filter: blur(22px) saturate(160%);
-  box-shadow: var(--bevel-card, inset 0 1px 0 var(--edge-highlight, transparent)), var(--shadow-2, 0 16px 36px -18px rgb(0 0 0 / 0.2));
   font-size: 12.5px;
+  background: color-mix(in srgb, var(--elevated) 96%, transparent);
+  border-color: var(--line-strong);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  box-shadow: inset 0 1px 0 var(--edge-highlight, transparent), var(--shadow-2);
 }
 .ng-edge-pill-head {
   display: flex;
@@ -415,7 +420,7 @@
   margin-left: auto;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 .ng-edge-pill-del {
   display: inline-flex;
@@ -433,7 +438,7 @@
   background: color-mix(in srgb, var(--error) 8%, var(--paper));
 }
 
-/* Keynote Floating Slide-Over Preview Sheet */
+/* Floating note inspector. */
 .ng-preview-card {
   position: absolute;
   top: 72px;
@@ -442,14 +447,15 @@
   width: min(336px, calc(100% - 32px));
   max-height: calc(100% - 140px);
   overflow-y: auto;
-  padding: 16px 16px 14px;
   border: 1px solid var(--line-strong, var(--line));
-  border-radius: 18px;
-  background: color-mix(in srgb, var(--paper) 88%, transparent);
-  -webkit-backdrop-filter: blur(26px) saturate(165%);
-  backdrop-filter: blur(26px) saturate(165%);
-  box-shadow: var(--bevel-card, inset 0 1px 0 var(--edge-highlight, transparent)), var(--shadow-3, 0 24px 60px -20px rgb(0 0 0 / 0.24));
   scrollbar-width: thin;
+  background: color-mix(in srgb, var(--elevated) 96%, transparent);
+  border-color: var(--line-strong);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  box-shadow: inset 0 1px 0 var(--edge-highlight, transparent), var(--shadow-2);
+  padding: 16px;
+  border-radius: 16px;
 }
 .ng-preview-head {
   display: flex;
@@ -469,14 +475,14 @@
   letter-spacing: 0.02em;
 }
 .ng-preview-close {
-  width: 28px;
-  height: 28px;
   border-radius: 8px;
   color: var(--muted);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  width: 32px;
+  height: 32px;
 }
 .ng-preview-close:hover {
   background: var(--wash);
@@ -486,7 +492,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   margin-top: 7px;
   font-size: 12px;
   color: var(--muted);
@@ -500,33 +506,33 @@
   padding: 2px 8px;
   border-radius: 99px;
   background: color-mix(in srgb, var(--error) 12%, var(--paper));
-  color: var(--error);
+  color: var(--ink-secondary);
   font-size: 11px;
   font-weight: 550;
 }
 .ng-weak-badge.is-shaky {
   background: color-mix(in srgb, var(--warning) 14%, var(--paper));
-  color: var(--warning);
+  color: var(--ink-secondary);
 }
 .ng-preview-summary {
-  margin: 10px 0;
   font-size: 13px;
-  line-height: 1.6;
   color: var(--ink-secondary);
+  margin: 12px 0;
+  line-height: 1.72;
 }
 .ng-preview-tags {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
   margin: 8px 0 12px;
+  gap: 8px;
 }
 .ng-tag {
   padding: 2px 8px;
   border: 1px solid var(--line);
   border-radius: 99px;
-  background: color-mix(in srgb, var(--wash) 80%, transparent);
   color: var(--ink-secondary);
-  font-size: 11px;
+  background: var(--surface);
+  font-size: 12px;
 }
 .ng-preview-neighbors {
   margin: 10px 0 12px;
@@ -545,12 +551,12 @@
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
 }
 .ng-preview-neighbors li {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 .ng-preview-neighbors button.ng-neighbor-jump {
   flex: 1;
@@ -558,18 +564,18 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  padding: 7px 10px;
   border: 1px solid var(--line);
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--paper) 90%, transparent);
   text-align: left;
   cursor: pointer;
-  transition: border-color 140ms var(--ease-state, ease), background-color 140ms var(--ease-state, ease), transform 140ms var(--ease-out, ease);
+  border-radius: 12px;
+  padding: 8px 12px;
+  background: var(--paper);
+  transition: background-color 150ms cubic-bezier(0.25, 1, 0.5, 1), border-color 150ms cubic-bezier(0.25, 1, 0.5, 1), color 150ms cubic-bezier(0.25, 1, 0.5, 1), box-shadow 150ms cubic-bezier(0.25, 1, 0.5, 1);
 }
 .ng-preview-neighbors button.ng-neighbor-jump:hover {
-  border-color: var(--accent);
   background: var(--elevated, var(--wash));
-  transform: translateY(-1px);
+  transform: none;
+  border-color: var(--control-line);
 }
 .ng-preview-neighbors button.ng-neighbor-jump strong {
   font-size: 12.5px;
@@ -590,24 +596,24 @@
 }
 .ng-preview-actions button {
   flex: 1;
-  min-height: 35px;
   padding: 5px 12px;
   border: 1px solid var(--line-strong, var(--line));
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--paper) 92%, transparent);
   color: var(--ink);
   font: 550 12.5px/1 var(--font-sans);
   box-shadow: var(--bevel-pill, inset 0 1px 0 var(--edge-highlight, transparent));
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 4px;
   cursor: pointer;
-  transition: transform 140ms var(--ease-out, ease), border-color 140ms var(--ease-state, ease), filter 140ms ease;
+  min-height: 34px;
+  border-radius: 8px;
+  background: var(--paper);
+  transition: background-color 150ms cubic-bezier(0.25, 1, 0.5, 1), border-color 150ms cubic-bezier(0.25, 1, 0.5, 1), color 150ms cubic-bezier(0.25, 1, 0.5, 1), box-shadow 150ms cubic-bezier(0.25, 1, 0.5, 1), transform 80ms ease;
 }
 .ng-preview-actions button:hover {
-  border-color: var(--accent);
-  transform: translateY(-1px);
+  transform: none;
+  border-color: var(--control-line);
 }
 .ng-preview-actions button.is-primary {
   background: var(--primary-fill, var(--accent));
@@ -616,15 +622,12 @@
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.3), 0 6px 18px -10px var(--glow-accent, var(--accent));
 }
 .ng-preview-actions button.is-primary:hover {
-  filter: brightness(1.05);
+  box-shadow: var(--shadow-2);
 }
 
 /* Floating Frosted Glass Bottom HUD */
 .ng-bottom-bar {
   position: absolute;
-  bottom: 12px;
-  left: 14px;
-  right: 14px;
   z-index: 8;
   display: flex;
   align-items: center;
@@ -632,31 +635,35 @@
   flex-wrap: wrap;
   gap: 8px;
   pointer-events: none;
+  bottom: 16px;
+  left: 16px;
+  right: 16px;
 }
 .ng-segmented {
   pointer-events: auto;
   display: inline-flex;
-  padding: 3px;
   border: 1px solid var(--line-strong, var(--line));
   border-radius: 12px;
-  background: color-mix(in srgb, var(--paper) 82%, transparent);
-  -webkit-backdrop-filter: blur(22px) saturate(160%);
-  backdrop-filter: blur(22px) saturate(160%);
-  box-shadow: var(--bevel-pill, inset 0 1px 0 var(--edge-highlight, transparent)), var(--shadow-2, 0 12px 28px -14px rgb(0 0 0 / 0.16));
+  background: color-mix(in srgb, var(--elevated) 96%, transparent);
+  border-color: var(--line-strong);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  box-shadow: inset 0 1px 0 var(--edge-highlight, transparent), var(--shadow-2);
+  padding: 4px;
 }
 .ng-segmented button {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  min-height: 30px;
-  padding: 0 11px;
+  gap: 4px;
   border: 0;
-  border-radius: 9px;
   background: transparent;
   color: var(--muted);
   font: 550 12px/1 var(--font-sans);
   cursor: pointer;
-  transition: background-color 140ms var(--ease-state, ease), color 140ms var(--ease-state, ease), box-shadow 140ms var(--ease-state, ease);
+  transition: background-color 150ms var(--ease-state, ease), color 150ms var(--ease-state, ease), box-shadow 150ms var(--ease-state, ease);
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 8px;
 }
 .ng-segmented button:hover {
   color: var(--ink);
@@ -664,7 +671,7 @@
 .ng-segmented button[aria-pressed="true"] {
   background: var(--elevated, var(--paper));
   color: var(--ink);
-  box-shadow: var(--bevel-pill, inset 0 1px 0 var(--edge-highlight, transparent)), 0 2px 6px -2px rgb(var(--shadow-rgb, 24 20 16) / 0.16);
+  box-shadow: inset 0 1px 0 var(--edge-highlight, transparent), var(--shadow-1);
 }
 .ng-segmented button[aria-pressed="true"] svg {
   color: var(--accent-ink);
@@ -675,10 +682,11 @@
   padding: 6px 12px;
   border: 1px solid var(--line);
   border-radius: 99px;
-  background: color-mix(in srgb, var(--paper) 78%, transparent);
-  -webkit-backdrop-filter: blur(18px) saturate(150%);
-  backdrop-filter: blur(18px) saturate(150%);
-  box-shadow: var(--bevel-pill, inset 0 1px 0 var(--edge-highlight, transparent)), var(--shadow-1);
+  background: color-mix(in srgb, var(--elevated) 96%, transparent);
+  border-color: var(--line-strong);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  box-shadow: inset 0 1px 0 var(--edge-highlight, transparent), var(--shadow-2);
 }
 
 .ng-zoom-bar {
@@ -686,17 +694,16 @@
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  padding: 3px;
   border: 1px solid var(--line-strong, var(--line));
   border-radius: 12px;
-  background: color-mix(in srgb, var(--paper) 82%, transparent);
-  -webkit-backdrop-filter: blur(22px) saturate(160%);
-  backdrop-filter: blur(22px) saturate(160%);
-  box-shadow: var(--bevel-pill, inset 0 1px 0 var(--edge-highlight, transparent)), var(--shadow-2, 0 12px 28px -14px rgb(0 0 0 / 0.16));
+  background: color-mix(in srgb, var(--elevated) 96%, transparent);
+  border-color: var(--line-strong);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  box-shadow: inset 0 1px 0 var(--edge-highlight, transparent), var(--shadow-2);
+  padding: 4px;
 }
 .ng-zoom-bar button {
-  min-width: 30px;
-  height: 30px;
   padding: 0 8px;
   border: 0;
   border-radius: 8px;
@@ -707,6 +714,8 @@
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  min-width: 32px;
+  height: 32px;
 }
 .ng-zoom-bar button:hover {
   background: var(--wash);
@@ -725,13 +734,14 @@
   flex-wrap: wrap;
   align-items: flex-end;
   gap: 8px;
-  padding: 12px 14px;
   border: 1px solid var(--line-strong, var(--line));
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--paper) 92%, transparent);
-  -webkit-backdrop-filter: blur(22px) saturate(160%);
-  backdrop-filter: blur(22px) saturate(160%);
-  box-shadow: var(--bevel-card, inset 0 1px 0 var(--edge-highlight, transparent)), var(--shadow-2);
+  background: color-mix(in srgb, var(--elevated) 96%, transparent);
+  border-color: var(--line-strong);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  box-shadow: inset 0 1px 0 var(--edge-highlight, transparent), var(--shadow-2);
+  padding: 12px 16px;
+  border-radius: 12px;
 }
 .ng-connect-panel label {
   display: flex;
@@ -759,7 +769,7 @@
   padding-inline: 9px 28px;
 }
 
-/* Docked Compact Mode (Split Pane & Narrow Viewports — zero overlap guaranteed) */
+/* Dock controls in split panes and narrow viewports. */
 .ng-shell.is-compact .ng-hud-top {
   position: relative;
   top: auto;
@@ -811,9 +821,9 @@
   overflow-y: auto;
   padding: 76px 20px 76px;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
-  gap: 14px;
   align-content: start;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr));
+  gap: 16px;
 }
 .ng-shell.is-compact .ng-list-view {
   padding: 14px 16px;
@@ -822,17 +832,18 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 14px 16px;
   border: 1px solid var(--line);
-  border-radius: 15px;
   background: var(--paper);
-  box-shadow: var(--bevel-card, inset 0 1px 0 var(--edge-highlight, transparent)), var(--shadow-1);
-  transition: transform 160ms var(--ease-out, ease), border-color 160ms var(--ease-state, ease), box-shadow 160ms var(--ease-state, ease);
+  padding: 16px;
+  border-radius: 12px;
+  box-shadow: inset 0 1px 0 var(--edge-highlight, transparent), var(--shadow-1);
+  transition: background-color 150ms cubic-bezier(0.25, 1, 0.5, 1), border-color 150ms cubic-bezier(0.25, 1, 0.5, 1), color 150ms cubic-bezier(0.25, 1, 0.5, 1), box-shadow 150ms cubic-bezier(0.25, 1, 0.5, 1);
 }
 .ng-list-card:hover {
   border-color: var(--line-strong, var(--line));
-  box-shadow: var(--bevel-card, inset 0 1px 0 var(--edge-highlight, transparent)), var(--shadow-2);
-  transform: translateY(-1px);
+  transform: none;
+  background: var(--elevated);
+  box-shadow: var(--shadow-2);
 }
 .ng-list-card.is-selected {
   border-color: var(--accent);
@@ -858,12 +869,12 @@
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 .ng-list-edges li {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   padding: 6px 9px;
   border-radius: 9px;
   background: var(--wash);
@@ -910,9 +921,9 @@
   flex: none;
   margin-bottom: 12px;
   border: 1px solid var(--line);
-  border-radius: 13px;
-  background: color-mix(in srgb, var(--surface) 74%, var(--paper));
   box-shadow: var(--bevel-pill, inset 0 1px 0 var(--edge-highlight, transparent));
+  border-radius: 12px;
+  background: var(--surface);
 }
 .ng-local-summary {
   display: flex;
@@ -936,7 +947,7 @@
   margin-left: auto;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 .ng-local-link-btn {
   display: inline-flex;
@@ -951,7 +962,7 @@
   font-weight: 500;
   box-shadow: var(--bevel-pill, inset 0 1px 0 var(--edge-highlight, transparent));
   cursor: pointer;
-  transition: border-color 140ms ease, background-color 140ms ease;
+  transition: border-color 150ms ease, background-color 150ms ease;
 }
 .ng-local-link-btn:hover {
   border-color: var(--accent);
@@ -960,9 +971,9 @@
 .ng-local-body {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
-  padding: 10px 12px 12px;
   border-top: 1px solid var(--line);
+  gap: 12px;
+  padding: 12px;
 }
 .ng-mini-svg {
   flex: none;
@@ -981,7 +992,7 @@
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   max-height: 224px;
   overflow-y: auto;
   scrollbar-width: thin;
@@ -989,14 +1000,14 @@
 .ng-local-list li {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 .ng-local-neighbor {
   flex: 1;
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   padding: 6px 10px;
   border: 1px solid var(--line);
   border-radius: 9px;
@@ -1005,7 +1016,7 @@
   font-size: 12.5px;
   text-align: left;
   cursor: pointer;
-  transition: border-color 140ms ease, background-color 140ms ease;
+  transition: border-color 150ms ease, background-color 150ms ease;
 }
 .ng-local-neighbor:hover {
   border-color: var(--accent);
@@ -1046,7 +1057,7 @@
 .nsd-refine-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   font: 550 13px/1.3 var(--font-sans);
   color: var(--ink);
   cursor: pointer;
@@ -1054,13 +1065,13 @@
 .nsd-refine-actions {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 .nsd-refine-ai-btn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   min-height: 30px;
   padding: 0 11px;
   border: 1px solid color-mix(in oklab, var(--accent) 52%, var(--line));
@@ -1077,7 +1088,7 @@
 .nsd-refine-styles {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
   margin-top: 9px;
 }
 .nsd-refine-styles button {
@@ -1099,7 +1110,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   margin-top: 8px;
   font-size: 12px;
   color: var(--muted);
@@ -1131,7 +1142,7 @@
 .nsd-refine-tags {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
+  gap: 4px;
   margin-top: 8px;
 }
 .nsd-tag-chip {
@@ -1168,20 +1179,20 @@
   padding: 1px 6px;
   border-radius: 99px;
   background: color-mix(in srgb, var(--warning) 16%, var(--paper));
-  color: var(--warning);
+  color: var(--ink-secondary);
   font-size: 11px;
   font-weight: 500;
 }
 .nsd-dup-warn {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   margin: 8px 0 0;
   padding: 8px 11px;
   border: 1px solid color-mix(in srgb, var(--warning) 40%, transparent);
   border-radius: 10px;
   background: color-mix(in srgb, var(--warning) 10%, var(--paper));
-  color: var(--warning);
+  color: var(--ink-secondary);
   font-size: 12.5px;
 }
 .nsd-dup-warn svg {
@@ -1192,6 +1203,28 @@
   font-size: 12px;
   color: var(--error);
 }
+
+/* De-emphasize structure without reducing text contrast. */
+
+.ng-node.is-dimmed:not(:hover):not(:focus-visible):not(.is-selected) .ng-node-card { fill: var(--surface); stroke: var(--line); filter: none; }
+
+.ng-node.is-dimmed:not(:hover):not(:focus-visible):not(.is-selected) :is(.ng-node-title, .ng-node-num) { fill: var(--ink-secondary); }
+
+.ng-node.is-dimmed .ng-node-halo, .ng-node.is-dimmed .ng-node-jewel { opacity: .3; }
+
+.ng-node:focus-visible .ng-node-card { stroke: var(--ring, var(--accent)); stroke-width: 3px; }
+
+.ng-edge-group:focus-visible .ng-edge-path, .ng-edge-group:hover .ng-edge-path { stroke: var(--accent); stroke-width: 2px; }
+
+.ng-shell :is(button, select, input, summary):focus-visible, .ng-local-drawer :is(button, summary):focus-visible { outline: 2px solid var(--ring, var(--accent)); outline-offset: 2px; }
+
+.ng-search input::placeholder { color: var(--muted); opacity: 1; }
+
+.ng-search input { min-height: 32px; }
+
+.ng-chip-btn:active:not(:disabled), .ng-preview-actions button:active:not(:disabled) { transform: translateY(.5px); }
+
+:where(:root[data-theme="dark"]) :is(.ng-toolbar, .ng-preview-card, .ng-edge-pill, .ng-connect-panel) { box-shadow: inset 0 1px 0 rgb(255 251 244 / .07), var(--shadow-2); }
 
 @media (max-width: 767px) {
   /* Dock HUD cleanly on mobile viewports so controls never occlude small screens */
@@ -1208,7 +1241,7 @@
     border-radius: 0;
     box-shadow: none;
     padding: 8px 10px;
-    gap: 6px;
+    gap: 8px;
   }
   .ng-connect-panel,
   .ng-banner {
@@ -1310,3 +1343,7 @@
     animation: none !important;
   }
 }
+
+@media (pointer: coarse) { .ng-search, .ng-search input, .ng-select, .ng-chip-btn, .ng-segmented button, .ng-connect-panel :is(input, select), .ng-preview-actions button, .ng-local-link-btn, .ng-local-neighbor { min-height: 44px; } .ng-zoom-bar button, .ng-preview-close { min-width: 44px; min-height: 44px; } }
+
+@media (prefers-reduced-motion: reduce) { .ng-chip-btn:active:not(:disabled), .ng-preview-actions button:active:not(:disabled), .ng-preview-neighbors button.ng-neighbor-jump:hover, .ng-list-card:hover { transform: none; } }
