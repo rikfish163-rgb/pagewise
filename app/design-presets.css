@@ -9,20 +9,20 @@
 
 :root[data-style="apple"] {
   --surface: #f5f5f7;
-  --paper: #ffffff;
-  --elevated: #fbfbfd;
+  --paper: #FBFBFD;
+  --elevated: #FFFFFF;
   --desk: #e8e8ed;
   --wash: #f2f2f7;
   --ink: #1d1d1f;
   --ink-secondary: #424245;
-  --muted: #6e6e73;
+  --muted: #65656B;
   --faint: #86868b;
-  --swatch-clay: #0071e3;
-  --swatch-blue: #0071e3;
-  --swatch-pine: #34c759;
-  --swatch-plum: #af52de;
-  --swatch-amber: #ff9500;
-  --swatch-slate: #5e5ce6;
+  --swatch-clay: #0069D3;
+  --swatch-blue: #0069D3;
+  --swatch-pine: #207936;
+  --swatch-plum: #9647BF;
+  --swatch-amber: #9C5B00;
+  --swatch-slate: #5A58DD;
   --radius-control: 12px;
   --radius-card: 20px;
   --radius-hero: 28px;
@@ -68,41 +68,31 @@
 }
 
 :root[data-style="claude"] {
-  --surface: #f6f3ed;
-  --paper: #fbf9f6;
-  --elevated: #faf8f5;
-  --desk: #f6f3ed;
-  --wash: #eeeee9;
-  --ink: #171714;
-  --ink-secondary: #2b2b25;
-  --muted: #8a8982;
-  --faint: #bab9b2;
-  --line: #e8e5df;
-  --line-strong: #e0ddd6;
-  --control-line: #d8d8d0;
+  --surface: #F4F1EA;
+  --paper: #FCFBF8;
+  --elevated: #FFFFFF;
+  --desk: #EAE6DE;
+  --wash: #ECE8E0;
+  --ink: #181714;
+  --ink-secondary: #3D3B35;
+  --muted: #625F57;
+  --faint: #807C73;
+  --line: rgb(24 23 20 / 0.085);
+  --line-strong: rgb(24 23 20 / 0.145);
+  --control-line: rgb(24 23 20 / 0.22);
   --swatch-clay: #b44936;
   --swatch-blue: #295c8f;
   --swatch-pine: #246854;
   --swatch-plum: #7a4b7a;
-  --swatch-amber: #a16207;
+  --swatch-amber: #975C07;
   --swatch-slate: #4c535f;
-  --accent-soft: #f4ebe7;
-  --accent-foreground: #faf8f5;
+  --accent-soft: color-mix(in oklab, var(--accent) 10%, var(--paper));
+  --accent-foreground: #FDFBF7;
   --accent-hover: #9f3e2d;
-  --primary-fill: var(--accent);
-  --primary-border: var(--accent);
-  --radius-control: 6px;
-  --radius-card: 8px;
-  --radius-hero: 10px;
+  --radius-control: 8px;
+  --radius-card: 12px;
+  --radius-hero: 18px;
   --shadow-rgb: 23 23 20;
-  --shadow-nav: none;
-  --shadow-1: 0 1px 2px rgb(23 23 20 / .03);
-  --shadow-2: 0 6px 20px -6px rgb(23 23 20 / .08);
-  --shadow-3: 0 16px 42px -12px rgb(23 23 20 / .14);
-  --shadow-sheet: 0 0 0 1px #e6e3dc, 0 2px 12px rgb(23 23 20 / .035);
-  --bevel-card: none;
-  --bevel-pill: none;
-  --bevel-button: none;
   --aura-hero: none;
   --style-letter-spacing: 0;
 }
@@ -139,19 +129,19 @@
 
 :root[data-style="stripe"] {
   --surface: #f6f9fc;
-  --paper: #ffffff;
-  --elevated: #fbfdff;
+  --paper: #FBFDFF;
+  --elevated: #FFFFFF;
   --desk: #edf2f8;
   --wash: #eef3fa;
   --ink: #0d253d;
   --ink-secondary: #40536c;
-  --muted: #68809b;
+  --muted: #536B84;
   --faint: #93a4b8;
-  --swatch-clay: #635bff;
-  --swatch-blue: #635bff;
-  --swatch-pine: #00a991;
-  --swatch-plum: #a64aff;
-  --swatch-amber: #ff7a59;
+  --swatch-clay: #5B54EB;
+  --swatch-blue: #5B54EB;
+  --swatch-pine: #007867;
+  --swatch-plum: #9040DE;
+  --swatch-amber: #A8513B;
   --swatch-slate: #425466;
   --radius-control: 12px;
   --radius-card: 18px;
@@ -177,10 +167,10 @@
   --ink-secondary: #d7d7d7;
   --muted: #a5a5a5;
   --faint: #737373;
-  --swatch-clay: #d9291c;
-  --swatch-blue: #d9291c;
+  --swatch-clay: #DF4D43;
+  --swatch-blue: #DF4D43;
   --swatch-pine: #e8b84a;
-  --swatch-plum: #d9291c;
+  --swatch-plum: #DF4D43;
   --swatch-amber: #e8b84a;
   --swatch-slate: #f7f7f7;
   --radius-control: 2px;
@@ -199,19 +189,19 @@
 
 :root[data-style="airbnb"] {
   --surface: #f7f7f7;
-  --paper: #ffffff;
+  --paper: #FCFBFB;
   --elevated: #ffffff;
   --desk: #f1efee;
   --wash: #f7ecef;
   --ink: #222222;
   --ink-secondary: #484848;
-  --muted: #717171;
+  --muted: #676767;
   --faint: #9a9a9a;
-  --swatch-clay: #ff385c;
-  --swatch-blue: #5d5fef;
-  --swatch-pine: #008489;
-  --swatch-plum: #ff385c;
-  --swatch-amber: #e07919;
+  --swatch-clay: #CC2D4A;
+  --swatch-blue: #5759E1;
+  --swatch-pine: #00777B;
+  --swatch-plum: #CC2D4A;
+  --swatch-amber: #A15712;
   --swatch-slate: #484848;
   --radius-control: 14px;
   --radius-card: 22px;
@@ -231,7 +221,7 @@
   --surface: #060606;
   --paper: #111111;
   --elevated: #151515;
-  --desk: #080808;
+  --desk: #000000;
   --wash: #191919;
   --ink: #f7f7f7;
   --ink-secondary: #d0d0d0;
@@ -259,19 +249,19 @@
 
 :root[data-style="cursor"] {
   --surface: #f7f7f4;
-  --paper: #ffffff;
+  --paper: #FCFCFA;
   --elevated: #ffffff;
   --desk: #ededeb;
   --wash: #f0f0ed;
   --ink: #26251e;
   --ink-secondary: #4e4d47;
-  --muted: #7c7b73;
+  --muted: #65645D;
   --faint: #a0a098;
-  --swatch-clay: #f54e00;
-  --swatch-blue: #3478f6;
-  --swatch-pine: #1a9c72;
-  --swatch-plum: #a05cff;
-  --swatch-amber: #f54e00;
+  --swatch-clay: #C23E00;
+  --swatch-blue: #2C66D1;
+  --swatch-pine: #147858;
+  --swatch-plum: #834BD1;
+  --swatch-amber: #C23E00;
   --swatch-slate: #57575d;
   --radius-control: 8px;
   --radius-card: 12px;
@@ -289,19 +279,19 @@
 
 :root[data-style="starbucks"] {
   --surface: #eaf1ec;
-  --paper: #f2f0e8;
+  --paper: #F5F3EC;
   --elevated: #f8f5eb;
   --desk: #d7e3dd;
   --wash: #dbe9df;
   --ink: #133c31;
   --ink-secondary: #2c594c;
-  --muted: #60766e;
+  --muted: #4F655C;
   --faint: #8aa096;
   --swatch-clay: #006241;
   --swatch-blue: #19785c;
   --swatch-pine: #006241;
-  --swatch-plum: #9a6b35;
-  --swatch-amber: #cba258;
+  --swatch-plum: #8C6130;
+  --swatch-amber: #806637;
   --swatch-slate: #49645d;
   --radius-control: 12px;
   --radius-card: 18px;
@@ -317,6 +307,24 @@
   --style-letter-spacing: .006em;
 }
 
+/* These palettes stay dark in either theme; their control semantics follow the material. */
+:root:is([data-style="linear"], [data-style="spotify"], [data-style="ferrari"], [data-style="nvidia"]) {
+  color-scheme: dark;
+  --accent-foreground: #161311;
+  --accent-ink: color-mix(in srgb, var(--accent) 75%, white);
+  --accent-soft: color-mix(in oklab, var(--accent) 16%, var(--paper));
+  --accent-hover: color-mix(in srgb, var(--accent) 86%, white);
+  --line: rgb(255 251 244 / 0.085);
+  --line-strong: rgb(255 251 244 / 0.15);
+  --control-line: rgb(255 251 244 / 0.24);
+  --edge-highlight: rgb(255 255 255 / 0.07);
+  --primary-fill: linear-gradient(180deg, color-mix(in srgb, var(--accent) 97%, white) 0%, var(--accent) 100%);
+  --success: #7AD4AA;
+  --warning: #F2C36B;
+  --error: #F28DA6;
+  --info: #87BCF0;
+}
+
 /* Dark-first references own the page canvas so a light background preset does not wash out their interface. */
 :root:is([data-style="linear"], [data-style="spotify"], [data-style="ferrari"], [data-style="nvidia"]) body {
   background-color: var(--surface);
@@ -326,20 +334,20 @@
 :root[data-style="spotify"] body { --style-body-background: radial-gradient(ellipse 62% 70% at 92% 0%, rgb(30 215 96 / .14), transparent 68%); }
 :root[data-style="ferrari"] body { --style-body-background: radial-gradient(ellipse 60% 72% at 92% 0%, rgb(217 41 28 / .14), transparent 68%); }
 :root[data-style="nvidia"] body { --style-body-background: linear-gradient(rgb(255 255 255 / .035) 1px, transparent 1px), linear-gradient(90deg, rgb(255 255 255 / .035) 1px, transparent 1px); background-size: 32px 32px; }
-:root:is([data-style="linear"], [data-style="spotify"], [data-style="ferrari"], [data-style="nvidia"]) body::before,
-:root:is([data-style="linear"], [data-style="spotify"], [data-style="ferrari"], [data-style="nvidia"]) body::after { display: none; }
+:root:is([data-style="linear"], [data-style="spotify"], [data-style="ferrari"], [data-style="nvidia"]):not([data-background="custom"][data-wallpaper-ready="true"]) body::before,
+:root:is([data-style="linear"], [data-style="spotify"], [data-style="ferrari"], [data-style="nvidia"]):not([data-background="custom"][data-wallpaper-ready="true"]) body::after { display: none; }
 
 /* Dark material translations keep each reference system recognizable. */
-:root[data-theme="dark"][data-style="apple"] { --surface: #000000; --paper: #1d1d1f; --elevated: #2c2c2e; --desk: #0f0f10; --wash: #2c2c2e; --ink: #f5f5f7; --ink-secondary: #d2d2d7; --muted: #a1a1a6; --faint: #6e6e73; --swatch-clay: #0a84ff; --swatch-blue: #0a84ff; --swatch-pine: #30d158; --swatch-plum: #bf5af2; --swatch-amber: #ff9f0a; --swatch-slate: #5e5ce6; }
+:root[data-theme="dark"][data-style="apple"] { --surface: #0F0F10; --paper: #1d1d1f; --elevated: #2c2c2e; --desk: #000000; --wash: #2c2c2e; --ink: #f5f5f7; --ink-secondary: #d2d2d7; --muted: #a1a1a6; --faint: #6e6e73; --swatch-clay: #0a84ff; --swatch-blue: #0a84ff; --swatch-pine: #30d158; --swatch-plum: #bf5af2; --swatch-amber: #ff9f0a; --swatch-slate: #7371E9; }
 :root[data-theme="dark"][data-style="linear"] { --surface: #0c0e13; --paper: #141820; --elevated: #1b2130; --desk: #090b10; --wash: #202737; --ink: #f6f7fb; --ink-secondary: #c8ceda; --muted: #939bad; --faint: #657087; --swatch-clay: #8790ff; --swatch-blue: #6f91ff; --swatch-pine: #56d5ab; --swatch-plum: #b4a9ff; --swatch-amber: #f9bf63; --swatch-slate: #8790ff; }
-:root[data-theme="dark"][data-style="claude"] { --surface: #161513; --paper: #1e1c19; --elevated: #24211d; --desk: #11100e; --wash: #292622; --ink: #f3efe8; --ink-secondary: #cfc9bf; --muted: #989288; --faint: #68635b; --line: #2d2a25; --line-strong: #3a3630; --control-line: #48433c; --swatch-clay: #d97762; --swatch-blue: #98b8c9; --swatch-pine: #83b59d; --swatch-plum: #c795a0; --swatch-amber: #e4b26a; --swatch-slate: #b0b4bc; --accent-soft: #2e201c; --accent-foreground: #161412; --accent-hover: #e48976; --primary-fill: var(--accent); --primary-border: var(--accent); --shadow-sheet: 0 0 0 1px rgb(255 255 255 / .08), 0 8px 28px rgb(0 0 0 / .45); }
-:root[data-theme="dark"][data-style="spotify"] { --surface: #000000; --paper: #181818; --elevated: #282828; --desk: #000000; --wash: #303030; --ink: #f5f5f5; --ink-secondary: #d0d0d0; --muted: #a7a7a7; --faint: #727272; --swatch-clay: #1ed760; --swatch-blue: #68b6ff; --swatch-pine: #1ed760; --swatch-plum: #d29aff; --swatch-amber: #ffcf66; --swatch-slate: #c1ccd7; }
+:root[data-theme="dark"][data-style="claude"] { --surface: #141312; --paper: #1C1A18; --elevated: #24211E; --desk: #0E0D0C; --wash: #2A2723; --ink: #F4F1EB; --ink-secondary: #D1CCC2; --muted: #9E988E; --faint: #746F67; --line: rgb(255 251 244 / 0.085); --line-strong: rgb(255 251 244 / 0.15); --control-line: rgb(255 251 244 / 0.24); --swatch-clay: #E0846E; --swatch-blue: #98b8c9; --swatch-pine: #83b59d; --swatch-plum: #c795a0; --swatch-amber: #e4b26a; --swatch-slate: #b0b4bc; --accent-soft: color-mix(in oklab, var(--accent) 16%, var(--paper)); --accent-foreground: #161311; --accent-hover: color-mix(in srgb, var(--accent) 86%, white); }
+:root[data-theme="dark"][data-style="spotify"] { --surface: #090909; --paper: #181818; --elevated: #282828; --desk: #000000; --wash: #303030; --ink: #f5f5f5; --ink-secondary: #d0d0d0; --muted: #a7a7a7; --faint: #727272; --swatch-clay: #1ed760; --swatch-blue: #68b6ff; --swatch-pine: #1ed760; --swatch-plum: #d29aff; --swatch-amber: #ffcf66; --swatch-slate: #c1ccd7; }
 :root[data-theme="dark"][data-style="stripe"] { --surface: #08111f; --paper: #101d2d; --elevated: #17263a; --desk: #060c16; --wash: #1c2c42; --ink: #f7fbff; --ink-secondary: #c6d4e3; --muted: #8da7c0; --faint: #5d7690; --swatch-clay: #8b83ff; --swatch-blue: #8b83ff; --swatch-pine: #38cbb9; --swatch-plum: #c093ff; --swatch-amber: #ff9b7f; --swatch-slate: #a8bdd2; }
 :root[data-theme="dark"][data-style="ferrari"] { --surface: #101010; --paper: #1b1b1b; --elevated: #252525; --desk: #080808; --wash: #2f2f2f; --ink: #fafafa; --ink-secondary: #dddddd; --muted: #a6a6a6; --faint: #6f6f6f; --swatch-clay: #ff4538; --swatch-blue: #ff4538; --swatch-pine: #f0c65b; --swatch-plum: #ff4538; --swatch-amber: #f0c65b; --swatch-slate: #f7f7f7; }
 :root[data-theme="dark"][data-style="airbnb"] { --surface: #151518; --paper: #202024; --elevated: #292930; --desk: #0e0e10; --wash: #303039; --ink: #f7f7f7; --ink-secondary: #d2d2d5; --muted: #a1a1a8; --faint: #6e6e73; --swatch-clay: #ff5a75; --swatch-blue: #8a8cff; --swatch-pine: #2bd0d0; --swatch-plum: #ff5a75; --swatch-amber: #ff9d55; --swatch-slate: #d2d2d5; }
-:root[data-theme="dark"][data-style="nvidia"] { --surface: #000000; --paper: #111111; --elevated: #1b1b1b; --desk: #000000; --wash: #232323; --ink: #f7f7f7; --ink-secondary: #d0d0d0; --muted: #9daa96; --faint: #5c6658; --swatch-clay: #8ddb16; --swatch-blue: #8ddb16; --swatch-pine: #8ddb16; --swatch-plum: #c7ff38; --swatch-amber: #c5e46f; --swatch-slate: #d6e7c1; }
+:root[data-theme="dark"][data-style="nvidia"] { --surface: #090909; --paper: #111111; --elevated: #1b1b1b; --desk: #000000; --wash: #232323; --ink: #f7f7f7; --ink-secondary: #d0d0d0; --muted: #9daa96; --faint: #5c6658; --swatch-clay: #8ddb16; --swatch-blue: #8ddb16; --swatch-pine: #8ddb16; --swatch-plum: #c7ff38; --swatch-amber: #c5e46f; --swatch-slate: #d6e7c1; }
 :root[data-theme="dark"][data-style="cursor"] { --surface: #121211; --paper: #1c1c1a; --elevated: #272724; --desk: #0b0b0b; --wash: #2c2c29; --ink: #f7f7f3; --ink-secondary: #d3d2cc; --muted: #a4a39a; --faint: #707068; --swatch-clay: #ff6b22; --swatch-blue: #68a0ff; --swatch-pine: #46c99c; --swatch-plum: #bd8cff; --swatch-amber: #ff6b22; --swatch-slate: #c1c1ba; }
-:root[data-theme="dark"][data-style="starbucks"] { --surface: #09251d; --paper: #12382d; --elevated: #1b4739; --desk: #061a14; --wash: #24523f; --ink: #f2f0e8; --ink-secondary: #d2dccf; --muted: #9bb2a5; --faint: #668171; --swatch-clay: #2cb67d; --swatch-blue: #48c596; --swatch-pine: #2cb67d; --swatch-plum: #d2a85f; --swatch-amber: #d2a85f; --swatch-slate: #b7c8be; }
+:root[data-theme="dark"][data-style="starbucks"] { --surface: #09251d; --paper: #12382d; --elevated: #1b4739; --desk: #061a14; --wash: #24523f; --ink: #f2f0e8; --ink-secondary: #d2dccf; --muted: #AEC5B8; --faint: #668171; --swatch-clay: #3DBC87; --swatch-blue: #48c596; --swatch-pine: #3DBC87; --swatch-plum: #d2a85f; --swatch-amber: #d2a85f; --swatch-slate: #b7c8be; }
 
 /* Re-apply the user's accent and typeface choices after preset tokens. */
 :root[data-accent="blue"] { --accent: var(--swatch-blue); --accent-soft: color-mix(in oklab, var(--swatch-blue) 10%, var(--paper)); --accent-hover: color-mix(in oklab, var(--swatch-blue) 86%, black); }
@@ -347,6 +355,7 @@
 :root[data-accent="plum"] { --accent: var(--swatch-plum); --accent-soft: color-mix(in oklab, var(--swatch-plum) 10%, var(--paper)); --accent-hover: color-mix(in oklab, var(--swatch-plum) 86%, black); }
 :root[data-accent="amber"] { --accent: var(--swatch-amber); --accent-soft: color-mix(in oklab, var(--swatch-amber) 11%, var(--paper)); --accent-hover: color-mix(in oklab, var(--swatch-amber) 86%, black); }
 :root[data-accent="slate"] { --accent: var(--swatch-slate); --accent-soft: color-mix(in oklab, var(--swatch-slate) 10%, var(--paper)); --accent-hover: color-mix(in oklab, var(--swatch-slate) 86%, black); }
+:root:is([data-style="linear"], [data-style="spotify"], [data-style="ferrari"], [data-style="nvidia"])[data-accent],
 :root[data-theme="dark"][data-accent="blue"],
 :root[data-theme="dark"][data-accent="pine"],
 :root[data-theme="dark"][data-accent="plum"],
@@ -369,7 +378,7 @@
   --auth-ink: var(--ink);
   --auth-ink-secondary: var(--ink-secondary);
   --auth-muted: var(--muted);
-  --auth-faint: var(--faint);
+  --auth-faint: var(--muted);
   --auth-line: var(--line);
   --auth-line-strong: var(--line-strong);
   --auth-accent: var(--accent);
@@ -386,15 +395,32 @@
 }
 :root[data-theme="dark"][data-style="claude"] {
   --auth-paper: var(--paper);
-  --auth-aside-surface: #1a1815;
+  --auth-aside-surface: var(--surface);
 }
-:root[data-theme="dark"][data-style] { --auth-color-scheme: dark; }
+:root[data-theme="dark"][data-style] {
+  --auth-color-scheme: dark;
+  --shadow-rgb: 0 0 0;
+  --bevel-card: inset 0 1px 0 var(--edge-highlight), 0 0 0 1px var(--line);
+  --bevel-pill: inset 0 1px 0 var(--edge-highlight);
+  --bevel-button: inset 0 1px 0 rgb(255 255 255 / 0.16);
+  --shadow-1: 0 1px 2px rgb(0 0 0 / 0.20), 0 4px 12px -6px rgb(0 0 0 / 0.28);
+  --shadow-2: 0 2px 4px rgb(0 0 0 / 0.24), 0 12px 28px -12px rgb(0 0 0 / 0.42);
+  --shadow-3: 0 2px 8px rgb(0 0 0 / 0.28), 0 24px 60px -20px rgb(0 0 0 / 0.60);
+}
+:root:is([data-style="linear"], [data-style="spotify"], [data-style="ferrari"], [data-style="nvidia"]) {
+  --auth-color-scheme: dark;
+}
+:root:is([data-style="linear"], [data-style="spotify"], [data-style="ferrari"], [data-style="nvidia"]) .workspace :is(.library, .margin-panel, .personal-dialog, .study-account, .dialog, .move-document-dialog, .screenshot-preview-dialog) {
+  color-scheme: dark;
+}
 
 /* Shared geometry makes the selected style visible across home, reader and notes. */
 :root[data-style] body {
   letter-spacing: var(--style-letter-spacing, 0);
 }
 :root[data-style] .workspace .masthead.workspace-bar {
+  height: var(--masthead-h, 52px);
+  min-height: var(--masthead-h, 52px);
   background: var(--paper);
   border-bottom-color: var(--line-strong);
   box-shadow: var(--shadow-nav);
@@ -469,10 +495,6 @@
   border-inline-start: 3px solid var(--accent);
   border-radius: var(--radius-control);
 }
-:root[data-style] .workspace .composer:focus-within {
-  border-color: var(--control-line);
-  box-shadow: 0 2px 8px rgb(var(--shadow-rgb) / .05);
-}
 
 /* Reference-specific signatures. */
 :root[data-style="apple"] .workspace .bar-wordmark { font-weight: 600; letter-spacing: -.04em; }
@@ -487,18 +509,19 @@
 :root[data-style="claude"] .workspace .sh-main { background-image: none; }
 :root[data-style="claude"] .workspace .masthead.workspace-bar { background: var(--surface); border-bottom-color: var(--line); box-shadow: none; }
 :root[data-style="claude"] .workspace .study-home .sh-sidebar { background: var(--surface); border-right-color: var(--line); }
-:root[data-style="claude"] .workspace .study-home .sh-resume { background: var(--elevated); border-color: var(--line); box-shadow: none; }
+:root[data-style="claude"] .workspace .study-home .sh-resume { background: var(--paper); border-color: var(--line); box-shadow: var(--bevel-card), var(--shadow-1); }
+/* The material row owns elevation; its nested document button stays flush. */
 :root[data-style="claude"] .workspace .study-home .sh-document { background: transparent; box-shadow: none; }
-:root[data-style="claude"] .workspace .study-home .sh-material-row { background: var(--paper); border-color: var(--line); box-shadow: none; }
-:root[data-style="claude"] .workspace .study-home .sh-material-row:hover { border-color: var(--control-line); background: var(--paper); box-shadow: none; }
+:root[data-style="claude"] .workspace .study-home .sh-material-row { background: var(--paper); border-color: var(--line); box-shadow: var(--bevel-card), var(--shadow-1); transition: background-color var(--dur-hover) var(--ease-state), border-color var(--dur-hover) var(--ease-state), box-shadow var(--dur-hover) var(--ease-state); }
+:root[data-style="claude"] .workspace .study-home .sh-material-row:hover { border-color: var(--control-line); background: var(--elevated); box-shadow: var(--bevel-card), var(--shadow-2); }
 :root[data-style="claude"] .workspace .document-heading,
 :root[data-style="claude"] .workspace .reader-toolbar { background: var(--surface); border-bottom-color: var(--line); }
 :root[data-style="claude"] .workspace .margin-panel { background: var(--elevated); border-left-color: var(--line); }
 :root[data-style="claude"] .workspace .margin-header { background: var(--elevated); border-bottom-color: var(--line); }
-:root[data-style="claude"]:not([data-theme="dark"]) .workspace .composer { background: #ffffff; border-color: var(--line); box-shadow: none; }
-:root[data-style="claude"][data-theme="dark"] .workspace .composer { background: var(--paper); border-color: var(--line-strong); box-shadow: none; }
-:root[data-style="claude"] .workspace :is(.sh-primary, .sh-resume-button, .import-button, .primary-button, .send-button) { background: var(--accent); border-color: var(--accent); box-shadow: none; }
-:root[data-style="claude"] .workspace :is(.sh-primary, .sh-resume-button, .import-button, .primary-button, .send-button):hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); box-shadow: none; }
+:root[data-style="claude"]:not([data-theme="dark"]) .workspace .composer { background: var(--elevated); border-color: var(--line-strong); box-shadow: var(--shadow-1); }
+:root[data-style="claude"][data-theme="dark"] .workspace .composer { background: var(--paper); border-color: var(--line-strong); box-shadow: var(--bevel-card), var(--shadow-1); }
+:root[data-style="claude"] .workspace :is(.sh-primary, .sh-resume-button, .import-button, .primary-button, .send-button) { background: var(--primary-fill); border-color: var(--primary-border); box-shadow: var(--bevel-button), var(--shadow-1); }
+:root[data-style="claude"] .workspace :is(.sh-primary, .sh-resume-button, .import-button, .primary-button, .send-button):hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); box-shadow: var(--bevel-button), var(--shadow-1); }
 :root[data-style="spotify"] .workspace .bar-wordmark { font-weight: 700; }
 :root[data-style="spotify"] .workspace .sh-primary,
 :root[data-style="spotify"] .workspace .import-button,
@@ -506,7 +529,7 @@
 :root[data-style="spotify"] .workspace .send-button { font-weight: 700; }
 :root[data-style="spotify"] .workspace .reader-scroll { background-image: radial-gradient(circle at 80% 20%, rgb(30 215 96 / .07), transparent 34%); }
 :root[data-style="stripe"] .workspace .sh-main { background-image: var(--aura-hero); }
-:root[data-style="stripe"] .workspace :is(.sh-primary, .import-button, .primary-button) { background: linear-gradient(100deg, #635bff, #a64aff 52%, #ff7a59); border-color: transparent; }
+:root[data-style="stripe"] .workspace :is(.sh-primary, .import-button, .primary-button) { background: var(--primary-fill); border-color: var(--primary-border); }
 :root[data-style="ferrari"] .workspace :is(.bar-wordmark, .document-identity h1, .sh-header h1) { font-weight: 700; letter-spacing: .01em; }
 :root[data-style="ferrari"] .workspace :is(.sh-primary, .import-button, .primary-button, .send-button) { text-transform: uppercase; letter-spacing: .08em; }
 :root[data-style="ferrari"] .workspace .reader-scroll,
@@ -521,7 +544,7 @@
 :root[data-style="starbucks"] .workspace .sh-primary,
 :root[data-style="starbucks"] .workspace .import-button,
 :root[data-style="starbucks"] .workspace .primary-button,
-:root[data-style="starbucks"] .workspace .send-button { background: linear-gradient(180deg, #167b58, #006241); border-color: #004b32; }
+:root[data-style="starbucks"] .workspace .send-button { background: var(--primary-fill); border-color: var(--primary-border); }
 
 /* The mini preview follows the selected design language too. */
 .appearance-preview[data-preview-style="apple"] { --preview-accent: #0071e3; --preview-radius: 12px; }
@@ -540,4 +563,15 @@
 @media (max-width: 767px) {
   :root[data-style="linear"] .workspace .bar-wordmark,
   :root[data-style="nvidia"] .workspace .bar-wordmark { font-size: 1rem; }
+}
+
+:root[data-style] .workspace .composer:focus-within {
+  border-color: var(--accent);
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  box-shadow: var(--shadow-1);
+}
+:root[data-style="claude"] .workspace .study-home :is(.sh-resume, .sh-material-row):focus-within {
+  border-color: var(--control-line);
+  box-shadow: var(--bevel-card), var(--shadow-2);
 }
