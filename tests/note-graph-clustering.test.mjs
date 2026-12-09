@@ -27,6 +27,7 @@ const { CommandPalette, ShortcutHelpDialog } = await import('../components/Comma
 const { default: ExportGuideDialog } = await import('../components/ExportGuideDialog.tsx');
 
 test('classifyNoteKnowledgeKind categorizes formula, pitfall, application, source, and concept notes', () => {
+  assert.equal(classifyNoteKnowledgeKind({ title: 'A worked note', body: 'Consider $x^2$.', tags: [] }), 'formula');
   assert.equal(
     classifyNoteKnowledgeKind({ title: '傅里叶变换定理推导', body: '$$X(\\omega) = \\int x(t) e^{-j\\omega t} dt$$', tags: [] }),
     'formula',
@@ -51,6 +52,62 @@ test('classifyNoteKnowledgeKind categorizes formula, pitfall, application, sourc
     classifyNoteKnowledgeKind({ title: '线性时不变系统总览', body: '满足叠加性与时不变性的核心概念。', tags: [] }),
     'concept',
   );
+});
+
+test('distant document links are weak and hidden by default, while nearby pages and threads stay visible', () => {
+  const notes = [1, 2, 19, 35].map((page, index) => ({
+    id: `note-${page}`, number: index + 1, title: String(page), body: '',
+    revision: 1, createdAt: 1, updatedAt: 1,
+    sources: [{
+      key: `doc-page:${page}:doc`, docId: 'doc', documentName: 'Handout.pdf', page,
+      threadId: page === 2 || page === 19 ? 'discussion' : undefined, project: 'Class', available: true,
+    }],
+  }));
+  const graph = buildNoteGraph(notes);
+  const strongPairs = graph.edges.filter(edge => edge.relation === 'shared_source' && !edge.weakSource)
+    .map(edge => [edge.sourceNoteId, edge.targetNoteId].sort().join(':')).sort();
+  assert.deepEqual(strongPairs, ['note-19:note-2', 'note-1:note-2'].sort());
+  assert.ok(graph.edges.some(edge => edge.relation === 'shared_source' && edge.weakSource));
+
+  const markup = renderToStaticMarkup(React.createElement(LocaleProvider, { initialLocale: 'en' },
+    React.createElement(NoteGraphView, { notes, persistedEdges: [], projects: ['Class'], onSelectNote() {} }),
+  ));
+  assert.match(markup, /4 notes · 2 links/);
+});
+
+test('similarity edges cap the final undirected degree at two in small and large graphs', () => {
+  for (const count of [4, 12]) {
+    const notes = Array.from({ length: count }, (_, index) => ({
+      id: `sim-${index}`, number: index + 1, title: String(index),
+      body: index < 4 ? 'Fourier spectrum sampling aliasing' : 'Unrelated',
+      revision: 1, createdAt: 1, updatedAt: 1, sources: [],
+    }));
+    const degree = new Map();
+    const similarity = buildNoteGraph(notes).edges.filter(edge => edge.relation === 'concept_similarity');
+    assert.ok(similarity.length >= 3);
+    for (const edge of similarity) {
+      for (const id of [edge.sourceNoteId, edge.targetNoteId]) degree.set(id, (degree.get(id) ?? 0) + 1);
+    }
+    assert.ok(Math.max(...degree.values()) <= 2);
+  }
+});
+
+test('document clusters keep same-name handouts separate and prefer exact over adjacent page evidence', () => {
+  const source = (docId, page) => ({
+    key: `${docId}:${page}`, docId, documentName: 'Handout.pdf', page, project: 'Class', available: true,
+  });
+  const graph = buildNoteGraph([[source('a', 1), source('a', 2)], [source('a', 2)], [source('b', 2)]]
+    .map((sources, index) => ({
+      id: `note-${index}`, number: index + 1, title: String(index), body: '',
+      revision: 1, createdAt: 1, updatedAt: 1, sources,
+    })));
+  assert.equal(graph.edges.length, 1);
+  assert.equal(graph.edges[0].weight, 35);
+  assert.match(graph.edges[0].evidence[0], /第 2 页/);
+  const positions = layoutNoteGraph(graph, { width: 920, height: 580, mode: 'cluster', clusterBy: 'document' });
+  const clusters = computeGraphClusters(graph, positions, 'document');
+  assert.deepEqual(clusters.map(cluster => cluster.label), ['Handout', 'Handout']);
+  assert.deepEqual(clusters.map(cluster => cluster.nodeIds.length), [2, 1]);
 });
 
 test('buildNoteGraph prevents same-PDF O(N^2) hairballs, assigns 4 mastery states, and supports cluster layout & 1-hop focus', () => {
@@ -205,30 +262,36 @@ test('upgraded feature components render cleanly via SSR in both zh-CN and en wi
   assert.match(fcHtml, /今日复习进度/);
   assert.match(fcHtml, /翻面查看答案/);
 
-  const cmdHtml = renderToStaticMarkup(React.createElement(
+  const paletteProps = {
+    open: false,
+    onClose() {},
+    docs: sampleDocs,
+    threads: [],
+    notes: sampleNotes,
+    reading: true,
+    pageCount: 10,
+    resolvedTheme: 'light',
+    onToggleTheme() {},
+    onOpenDoc() {},
+    onOpenNote() {},
+    onOpenNotebook() {},
+    onOpenSpiderweb() {},
+    onOpenReview() {},
+    onOpenImport() {},
+    onOpenExport() {},
+    onOpenShortcuts() {},
+  };
+  const renderPalette = (initialLocale, overrides) => renderToStaticMarkup(React.createElement(
     LocaleProvider,
-    { initialLocale: 'en' },
-    React.createElement(CommandPalette, {
-      open: false,
-      onClose() {},
-      docs: sampleDocs,
-      threads: [],
-      notes: sampleNotes,
-      reading: true,
-      pageCount: 10,
-      resolvedTheme: 'light',
-      onToggleTheme() {},
-      onOpenDoc() {},
-      onOpenNote() {},
-      onOpenNotebook() {},
-      onOpenSpiderweb() {},
-      onOpenReview() {},
-      onOpenImport() {},
-      onOpenExport() {},
-      onOpenShortcuts() {},
-    }),
+    { initialLocale },
+    React.createElement(CommandPalette, { ...paletteProps, ...overrides }),
   ));
+  const cmdHtml = renderPalette('en', {});
   assert.match(cmdHtml, /Global command palette and search/);
+  assert.doesNotMatch(cmdHtml, /Crop figure or formula/);
+  assert.match(renderPalette('en', { onToggleCrop() {} }), /Crop figure or formula.*<kbd[^>]*>C<\/kbd>/);
+  assert.match(renderPalette('zh-CN', { onToggleCrop() {} }), /框选图表\/公式/);
+  assert.doesNotMatch(renderPalette('en', { reading: false, onToggleCrop() {} }), /Crop figure or formula/);
 
   const kbdHtml = renderToStaticMarkup(React.createElement(
     LocaleProvider,

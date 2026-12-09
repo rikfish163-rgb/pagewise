@@ -1,3 +1,4 @@
+import type { CourseTopicCard } from './flashcards-model.ts';
 import { HIGHLIGHT_COLOR_LABELS, type StudyHighlight } from './highlights-model.ts';
 import { translate, type Locale } from './i18n.ts';
 import { bandLabels, computeTopicDiagnostics, type TopicCard } from './learning-memory.ts';
@@ -19,7 +20,7 @@ export type StudyGuideInput = {
   docs: readonly StudyDoc[];
   reviewDocs: readonly ReviewDocument[];
   notes: readonly StudyNote[];
-  topicCards?: readonly TopicCard[];
+  topicCards?: readonly (TopicCard | CourseTopicCard)[];
   highlights?: readonly StudyHighlight[];
   sections: StudyGuideSections;
   locale?: Locale;
@@ -76,16 +77,21 @@ export function buildStudyGuideMarkdown({
   const scopedHighlights = highlights
     .filter(h => scopedDocIds.has(h.docId))
     .sort((a, b) => a.docId.localeCompare(b.docId) || a.page - b.page);
-  const scopedTopicCards = project
-    ? topicCards.filter(card => {
-        const hasDocLink = card.evidence.some(ev => ev.documentId || ev.file);
-        if (!hasDocLink) return true;
-        return card.evidence.some(ev =>
-          (ev.documentId && scopedDocIds.has(ev.documentId))
-          || (!ev.documentId && ev.file && scopedDocNames.has(ev.file)),
-        );
-      })
-    : [...topicCards];
+  const seenTopics = new Set<string>();
+  const scopedTopicCards: Array<{ card: TopicCard; course?: string }> = [];
+  for (const topic of topicCards) {
+    if ('course' in topic) {
+      if (project && topic.course !== project) continue;
+      const key = `${topic.course}::${topic.card.key}`;
+      if (seenTopics.has(key)) continue;
+      seenTopics.add(key);
+      scopedTopicCards.push(topic);
+    } else if (!project || !topic.evidence.some(ev => ev.documentId || ev.file) || topic.evidence.some(ev =>
+      ev.documentId ? scopedDocIds.has(ev.documentId) : scopedDocNames.has(ev.file),
+    )) {
+      scopedTopicCards.push({ card: topic });
+    }
+  }
 
   const lines: string[] = [];
   lines.push(`# ${title}`);
@@ -101,7 +107,7 @@ export function buildStudyGuideMarkdown({
 
   // 1. Weakness diagnosis checklist
   if (sections.weaknesses && scopedTopicCards.length > 0) {
-    const sortedTopics = [...scopedTopicCards].sort((a, b) => {
+    const sortedTopics = [...scopedTopicCards].sort(({ card: a }, { card: b }) => {
       const da = a.diagnostics ?? computeTopicDiagnostics(a.evidence, a.stage === 'mastered', exportedAt);
       const db = b.diagnostics ?? computeTopicDiagnostics(b.evidence, b.stage === 'mastered', exportedAt);
       return db.weaknessScore - da.weaknessScore;
@@ -109,11 +115,12 @@ export function buildStudyGuideMarkdown({
     sectionCount += 1;
     lines.push(`## ${t('一、薄弱点与掌握状态清单')}`);
     lines.push('');
-    for (const card of sortedTopics) {
+    for (const { course, card } of sortedTopics) {
       const diag = card.diagnostics ?? computeTopicDiagnostics(card.evidence, card.stage === 'mastered', exportedAt);
       const checked = diag.band === 'mastered' ? 'x' : ' ';
       const detail = diag.latestMisconception || card.evidence[0]?.detail || '';
-      lines.push(`- [${checked}] **${card.topic}**（${t(bandLabels[diag.band])}）${detail ? ` — ${detail}` : ''}`);
+      const courseLabel = !project && course ? ` · ${course}` : '';
+      lines.push(`- [${checked}] **${card.topic}**（${t(bandLabels[diag.band])}${courseLabel}）${detail ? ` — ${detail}` : ''}`);
       weaknessCount += 1;
     }
     lines.push('');
@@ -216,7 +223,7 @@ function renderInlineMarkdownSafe(line: string): string {
 /**
  * Builds a clean, XSS-safe, print-ready HTML document for exam review sheets (`window.print()`).
  */
-export function buildPrintableStudyGuideHtml(title: string, markdown: string): string {
+export function buildPrintableStudyGuideHtml(title: string, markdown: string, locale: Locale = 'zh-CN'): string {
   const htmlParts: string[] = [];
   const lines = markdown.split(/\r?\n/);
   let inList = false;
@@ -263,7 +270,7 @@ export function buildPrintableStudyGuideHtml(title: string, markdown: string): s
   closeList();
 
   return `<!doctype html>
-<html lang="zh-CN">
+<html lang="${locale === 'en' ? 'en' : 'zh-CN'}">
 <head>
   <meta charset="utf-8" />
   <title>${escapeHtml(title)}</title>

@@ -22,6 +22,7 @@ const warmReaderDoc = (doc: StudyDoc) => {
 };
 import MarkdownAnswer from './MarkdownAnswer';
 import FlashcardSession from './FlashcardSession';
+import type { CourseTopicCard } from '../lib/flashcards-model';
 
 export type StudyHomeProps = {
   accountKey?: string;
@@ -36,7 +37,7 @@ export type StudyHomeProps = {
   onOpenNote?: (noteId:string) => void;
   onPractice?: (doc:StudyDoc, threadId:string, round?:{page:number;question:string}) => void;
   onDrillWeakness?: (card: TopicCard) => void;
-  onMarkTopicMastered?: (course: string, card: TopicCard, mastered: boolean) => Promise<void>;
+  onMarkTopicMastered?: (course: string, topicKey: string, mastered: boolean) => Promise<void>;
   loadMemory?: (project:string) => Promise<ProjectMemoryView>;
   memoryViews?: Record<string, ProjectMemoryView>;
   onMoveDoc: (doc: StudyDoc) => void;
@@ -98,12 +99,13 @@ export function matchTopicCardForEntry(
 export function prioritizeReviewEntries(
   reviewDocs: readonly ReviewDocument[],
   cards: readonly TopicCard[],
+  cardsByCourse?: ReadonlyMap<string, readonly TopicCard[]>,
 ): { active: PrioritizedReviewItem[]; mastered: PrioritizedReviewItem[] } {
   const items: Array<PrioritizedReviewItem & { index: number }> = [];
   let index = 0;
   for (const { doc, entries } of reviewDocs) {
     for (const entry of entries) {
-      const matched = matchTopicCardForEntry(entry, cards);
+      const matched = matchTopicCardForEntry(entry, cardsByCourse ? cardsByCourse.get(doc.course) ?? [] : cards);
       items.push({
         doc,
         entry,
@@ -304,58 +306,81 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
   const [memoryTick,setMemoryTick]=useState(0);
   const [memoryResult,setMemoryResult]=useState<{course:string; request:number; view?:ProjectMemoryView; error?:string}|null>(null);
   const cachedProjectMemory = activeProject ? memoryViews?.[activeProject] : undefined;
-  const memoryProject = loadMemory && activeProject && (surface==='review' || !cachedProjectMemory) ? activeProject : null;
-  const memory = memoryResult?.course===memoryProject && memoryResult?.request===memoryTick ? memoryResult : null;
-  const effectiveProjectMemory = memory?.view ?? cachedProjectMemory;
-  const memoryLoading = surface==='review' && !!memoryProject && !memory && !cachedProjectMemory;
-  useEffect(()=>{
-    if(!memoryProject || !loadMemory) return;
-    let current=true;
-    loadMemory(memoryProject)
-      .then(view=>{if(current)setMemoryResult({course:memoryProject,request:memoryTick,view});})
-      .catch(reason=>{if(current)setMemoryResult({course:memoryProject,request:memoryTick,error:reason instanceof Error?reason.message:'主题暂时无法读取。'});});
-    return()=>{current=false;};
-  },[memoryProject,loadMemory,memoryTick]);
-
-  // Fix P0-B2: Preload project memory views when viewing "All Projects" so weakness diagnostics & sorting stay alive.
-  const preloadAttempted = useRef(new Set<string>());
+  const hasSharedMemory = !!memoryViews;
+  const memoryProject = active && loadMemory && activeProject && !cachedProjectMemory ? activeProject : null;
+  const memory = memoryResult?.course === activeProject && memoryResult?.request === memoryTick ? memoryResult : null;
+  const effectiveProjectMemory = memoryViews ? cachedProjectMemory : memory?.view;
+  const memoryError = effectiveProjectMemory ? undefined : memory?.error;
+  const memoryLoading = surface === 'review' && !!memoryProject && !effectiveProjectMemory && !memoryError;
   useEffect(() => {
-    if (!active || activeProject !== null || !loadMemory) return;
-    const missing = projects
-      .filter(p => p && !memoryViews?.[p] && !preloadAttempted.current.has(p))
-      .slice(0, 8);
-    if (!missing.length) return;
-    for (const proj of missing) {
-      preloadAttempted.current.add(proj);
-      void loadMemory(proj).catch(() => {
-        preloadAttempted.current.delete(proj);
+    if (!memoryProject || !loadMemory) return;
+    let current = true;
+    loadMemory(memoryProject)
+      .then(view => {
+        if (current && !hasSharedMemory) setMemoryResult({ course: memoryProject, request: memoryTick, view });
+      })
+      .catch(reason => {
+        if (current) setMemoryResult({
+          course: memoryProject,
+          request: memoryTick,
+          error: reason instanceof Error ? reason.message : '主题暂时无法读取。',
+        });
       });
+    return () => { current = false; };
+  }, [memoryProject, loadMemory, memoryTick, hasSharedMemory]);
+
+  const inFlightCourses = useRef(new Set<string>());
+  const [failedPreloads, setFailedPreloads] = useState<ReadonlySet<string>>(() => new Set());
+  const flashcardsVisible = active && surface === 'review' && reviewMode === 'flashcards';
+  const preloadEnabled = active && (activeProject === null || flashcardsVisible);
+  useEffect(() => {
+    if (!preloadEnabled || !loadMemory || !memoryViews) return;
+    const inFlight = inFlightCourses.current;
+    const missing = projects
+      .filter(course => course && course !== activeProject && !Object.hasOwn(memoryViews, course)
+        && !inFlight.has(course) && !failedPreloads.has(course))
+      .slice(0, Math.max(0, 8 - inFlight.size));
+    for (const course of missing) {
+      inFlight.add(course);
+      const settle = (failed: boolean) => {
+        inFlight.delete(course);
+        setFailedPreloads(previous => {
+          const next = new Set(previous);
+          if (failed) next.add(course);
+          else next.delete(course);
+          return next;
+        });
+      };
+      void loadMemory(course).then(() => settle(false), () => settle(true));
     }
-  }, [active, activeProject, loadMemory, projects, memoryViews]);
+  }, [preloadEnabled, activeProject, loadMemory, projects, memoryViews, failedPreloads]);
+
+  useEffect(() => {
+    if (!memoryViews || ![...failedPreloads].some(course => Object.hasOwn(memoryViews, course))) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- A course may also be loaded by the export dialog.
+    setFailedPreloads(previous => new Set([...previous].filter(course => !Object.hasOwn(memoryViews, course))));
+  }, [memoryViews, failedPreloads]);
+
+  const preloadError = preloadEnabled && projects.some(course => course !== activeProject
+    && failedPreloads.has(course) && !memoryViews?.[course]);
+  const topicCatalogLoaded = !!memoryViews && projects.every(course => Object.hasOwn(memoryViews, course));
+  const topicCatalog = useMemo<CourseTopicCard[]>(() => {
+    if (!memoryViews) {
+      return activeProject ? (effectiveProjectMemory?.cards ?? []).map(card => ({ course: activeProject, card })) : [];
+    }
+    return projects.flatMap(course => (memoryViews[course]?.cards ?? []).map(card => ({ course, card })));
+  }, [activeProject, effectiveProjectMemory, memoryViews, projects]);
 
   const homeWeaknessSummary = useMemo(() => {
-    const cards: TopicCard[] = [];
-    const seen = new Set<string>();
-    const addView = (view?: ProjectMemoryView) => {
-      if (!view) return;
-      for (const card of view.cards) {
-        if (!seen.has(card.key)) {
-          seen.add(card.key);
-          cards.push(card);
-        }
-      }
-    };
-    if (activeProject !== null) {
-      addView(effectiveProjectMemory);
-    } else if (memoryViews) {
-      for (const view of Object.values(memoryViews)) addView(view);
-    }
+    const scopedTopics = activeProject === null ? topicCatalog : topicCatalog.filter(({ course }) => course === activeProject);
+    const byKey = new Map(scopedTopics.map(({ course, card }) => [`${course}::${card.key}`, card]));
+    const cards = [...byKey.values()];
     if (!cards.length) return null;
-    const diagnostics = computeProjectDiagnostics(cards);
+    const diagnostics = computeProjectDiagnostics([...byKey].map(([key, card]) => ({ ...card, key })));
     const attentionCount = diagnostics.weakCount + diagnostics.shakyCount;
     if (attentionCount === 0 && diagnostics.dueCount === 0) return null;
     const topWeak = diagnostics.topWeaknesses[0];
-    const topCard = (topWeak ? cards.find(card => card.key === topWeak.topicKey) : undefined)
+    const topCard = (topWeak ? byKey.get(topWeak.topicKey) : undefined)
       ?? cards.find(card => {
         const diag = card.diagnostics ?? computeTopicDiagnostics(card.evidence, card.stage === 'mastered');
         return diag.dueForReview && card.stage !== 'mastered';
@@ -365,7 +390,7 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
     const totalCards = cards.length;
     const masteryPct = totalCards > 0 ? Math.round((diagnostics.masteredCount / totalCards) * 100) : 0;
     return { diagnostics, attentionCount, totalCards, masteryPct, topWeak, topCard };
-  }, [activeProject, effectiveProjectMemory, memoryViews]);
+  }, [activeProject, topicCatalog]);
 
   function openSearchResult(doc:StudyDoc,page?:number,threadId?:string){
     searchDialog.current?.close();
@@ -425,32 +450,34 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
   },[searching]);
 
   const {documents:reviewDocs, notes:reviewNotes} = review;
-  const reviewCards = useMemo(() => {
-    if (activeProject !== null) return effectiveProjectMemory?.cards ?? [];
-    if (!memoryViews) return [];
-    const seen = new Set<string>();
-    const list: TopicCard[] = [];
-    for (const view of Object.values(memoryViews)) {
-      for (const card of view.cards) {
-        if (!seen.has(card.key)) { seen.add(card.key); list.push(card); }
-      }
+  const cardsByCourse = useMemo(() => {
+    const groups = new Map<string, TopicCard[]>();
+    for (const { course, card } of topicCatalog) {
+      const cards = groups.get(course) ?? [];
+      cards.push(card);
+      groups.set(course, cards);
     }
-    return list;
-  }, [activeProject, effectiveProjectMemory, memoryViews]);
-  const hasWeaknessData = reviewCards.length > 0;
+    return groups;
+  }, [topicCatalog]);
+  const reviewCards = activeProject === null ? [] : cardsByCourse.get(activeProject) ?? [];
+  const hasWeaknessData = activeProject === null ? topicCatalog.length > 0 : reviewCards.length > 0;
   const effectiveReviewSort = hasWeaknessData ? reviewSort : 'document';
   const prioritizedReview = useMemo(
-    () => prioritizeReviewEntries(reviewDocs, reviewCards),
-    [reviewDocs, reviewCards],
+    () => prioritizeReviewEntries(reviewDocs, [], cardsByCourse),
+    [reviewDocs, cardsByCourse],
   );
-  const reviewEmpty = !reviewDocs.length && !reviewNotes.length && !reviewCards.length;
+  const reviewEmpty = !reviewDocs.length && !reviewNotes.length && !hasWeaknessData;
 
+  const [masteryError, setMasteryError] = useState(false);
   async function toggleTopicMastery(course: string, card: TopicCard, mastered: boolean) {
     if (!onMarkTopicMastered || markingTopic) return;
-    setMarkingTopic(card.key);
+    setMarkingTopic(`${course}::${card.key}`);
+    setMasteryError(false);
     try {
-      await onMarkTopicMastered(course, card, mastered);
-      setMemoryTick(value => value + 1);
+      await onMarkTopicMastered(course, card.key, mastered);
+      if (!memoryViews) setMemoryTick(value => value + 1);
+    } catch {
+      setMasteryError(true);
     } finally {
       setMarkingTopic(null);
     }
@@ -517,7 +544,7 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
   </section>;
 
   function renderReviewEntryItem(doc: StudyDoc, entry: ReviewEntry, showDocName: boolean, matched?: { card?: TopicCard; diagnostics?: TopicDiagnostics }) {
-    const resolvedMatch = matched ?? matchTopicCardForEntry(entry, reviewCards) ?? undefined;
+    const resolvedMatch = matched ?? matchTopicCardForEntry(entry, cardsByCourse.get(doc.course) ?? []) ?? undefined;
     const card = resolvedMatch?.card;
     const diag = resolvedMatch?.diagnostics;
     const isMastered = card?.stage === 'mastered' || diag?.band === 'mastered';
@@ -541,7 +568,7 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
           <button type="button" onClick={()=>onViewSource(doc,entry.page,entry.threadId)}><BookOpen size={14} aria-hidden="true"/>{t("回到原文")}</button>
           <button type="button" onClick={()=>onOpenDoc(doc,entry.page,entry.threadId)}><MessageSquareText size={14} aria-hidden="true"/>{t("查看讨论")}</button>
           {entry.answer && onPractice && <button type="button" onClick={()=>onPractice(doc,entry.threadId,{page:entry.page,question:entry.question})}><PencilLine size={14} aria-hidden="true"/>{t("自测")}</button>}
-          {card && onMarkTopicMastered && <button type="button" className="sh-mastery-toggle" disabled={markingTopic===card.key}
+          {card && onMarkTopicMastered && <button type="button" className="sh-mastery-toggle" disabled={markingTopic===`${doc.course}::${card.key}`}
             onClick={()=>void toggleTopicMastery(doc.course,card,!isMastered)}>
             <CircleCheck size={14} aria-hidden="true"/>{isMastered ? t("移回待巩固") : t("标记已掌握")}
           </button>}
@@ -555,7 +582,7 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
   }
 
   function reviewSurface(){
-    if(reviewEmpty && !memoryLoading && !memory?.error) return <div className="sh-review-empty">
+    if(reviewEmpty && !memoryLoading && !memoryError && !preloadError) return <div className="sh-review-empty">
       <h2>{t("还没有可复习的内容")}</h2>
       <p>{t("在讲义里提问，或把选区存入笔记。")}</p>
       <button type="button" onClick={()=>setSurface('library')}>{t("项目资料")}</button>
@@ -577,6 +604,11 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
           </button>
         )}
       </div>
+      {masteryError && <p className="sh-review-error" role="alert">{t('掌握状态同步失败，请重试')}</p>}
+      {memoryError && <div className="sh-review-error" role="alert">
+        <span>{t(memoryError)}</span>
+        <button type="button" onClick={() => setMemoryTick(value => value + 1)}>{t('重新读取')}</button>
+      </div>}
       {reviewMode === 'flashcards' ? (
         <FlashcardSession
           key={activeProject ?? '__all__'}
@@ -584,7 +616,9 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
           docs={ordered}
           reviewDocs={reviewDocs}
           notes={notes}
-          topicCards={reviewCards}
+          topicCards={topicCatalog}
+          topicCatalogLoaded={topicCatalogLoaded}
+          active={flashcardsVisible}
           project={activeProject}
           onViewSource={onViewSource}
           onOpenNote={onOpenNote}
@@ -619,7 +653,7 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
         <div className="sh-document-toolbar"><h2 id="sh-review-topics-title">{t("知识主题")}</h2>
           {onOpenMemory&&<button type="button" className="sh-memory-link" onClick={()=>onOpenMemory(activeProject)}>{t("在项目记忆中查看")}</button>}</div>
         {memoryLoading?<p className="sh-review-hint" role="status">{t("正在读取项目主题…")}</p>
-          :memory?.error?<div className="sh-review-error" role="alert"><span>{t(memory.error)}</span><button type="button" onClick={()=>setMemoryTick(value=>value+1)}>{t("重新读取")}</button></div>
+          :memoryError?null
           :reviewCards.length>0?<ul className="sh-topic-list">{reviewCards.map(card=>{
             const diag=card.diagnostics??computeTopicDiagnostics(card.evidence,card.stage==='mastered');
             const evidence=card.evidence.find(source=>source.kind==='gap')??card.evidence[0];
@@ -633,7 +667,7 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
               <div className="sh-review-actions">
                 {!isMastered&&(onDrillWeakness||(doc&&evidence&&onPractice))&&<button type="button" onClick={()=>triggerWeaknessDrill(card)}><Target size={14} aria-hidden="true"/>{t("针对性巩固")}</button>}
                 {doc&&evidence&&<button type="button" onClick={()=>onViewSource(doc,evidence.page,evidence.threadId)}>{t("回到来源")}</button>}
-                {onMarkTopicMastered&&<button type="button" className="sh-mastery-toggle" disabled={markingTopic===card.key}
+                {onMarkTopicMastered&&<button type="button" className="sh-mastery-toggle" disabled={markingTopic===`${activeProject}::${card.key}`}
                   onClick={()=>void toggleTopicMastery(activeProject,card,!isMastered)}>
                   <CircleCheck size={14} aria-hidden="true"/>{isMastered?t("移回待巩固"):t("标记已掌握")}
                 </button>}
@@ -775,8 +809,13 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
         </div>
       </div>
       {error && <div className="sh-error" role="alert"><strong>{t("资料暂时未能完整载入")}</strong><span>{t(error)}</span><span>{t("请刷新页面后重试。")}</span></div>}
+      {preloadError && <div className="sh-review-error" role="alert">
+        <span>{t('同步失败，请重试')}</span>
+        <button type="button" onClick={() => setFailedPreloads(new Set())}>{t('重试')}</button>
+      </div>}
       {loading ? <div className="sh-loading" role="status"><BookOpen size={26} /><p>{t("正在载入你的学习项目…")}</p></div>
-        : surface==='review' ? (!error || !reviewEmpty) && <>{weaknessBanner}{reviewSurface()}</>
+        : surface==='review' ? (!error || !reviewEmpty) && <>
+        {weaknessBanner}{reviewSurface()}</>
         : !visible.length ? !error && <>{weaknessBanner}{intake}</> : <>
         {(resumeCard || weaknessBanner) && <div className="sh-bento-hero">
           {resumeCard}

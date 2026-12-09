@@ -47,6 +47,7 @@ export type CommandPaletteProps = {
   pageCount?: number;
   resolvedTheme: 'light' | 'dark';
   onToggleTheme: () => void;
+  onToggleCrop?: () => void;
   onJumpPage?: (page: number) => void;
   onOpenDoc: (doc: StudyDoc, page?: number, threadId?: string) => void;
   onOpenNote: (noteId: string) => void;
@@ -89,6 +90,7 @@ export function CommandPalette({
   pageCount = 0,
   resolvedTheme,
   onToggleTheme,
+  onToggleCrop,
   onJumpPage,
   onOpenDoc,
   onOpenNote,
@@ -200,6 +202,17 @@ export function CommandPalette({
       },
     ];
 
+    if (reading && onToggleCrop) {
+      baseActions.push({
+        id: 'act-crop',
+        group: t('讲义阅读器'),
+        title: locale === 'en' ? 'Crop figure or formula' : '框选图表/公式',
+        shortcut: ['C'],
+        icon: 'action',
+        run: () => { onClose(); onToggleCrop(); },
+      });
+    }
+
     const matchedActions = trimmed
       ? baseActions.filter(item =>
           `${item.title} ${item.subtitle ?? ''}`.toLocaleLowerCase().includes(lower))
@@ -260,7 +273,7 @@ export function CommandPalette({
   }, [
     query, reading, pageCount, onJumpPage, currentPage, resolvedTheme, t, locale,
     docs, threads, notes, onClose, onOpenReview, onOpenSpiderweb, onOpenNotebook,
-    onOpenExport, onOpenImport, onToggleTheme, onOpenShortcuts, onOpenProject, onOpenNote, onOpenDoc,
+    onOpenExport, onOpenImport, onToggleTheme, onToggleCrop, onOpenShortcuts, onOpenProject, onOpenNote, onOpenDoc,
   ]);
 
   const clampedIndex = entries.length > 0 ? Math.min(activeIndex, entries.length - 1) : 0;

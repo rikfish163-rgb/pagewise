@@ -3,6 +3,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -174,7 +175,7 @@ function cleanPreviewExcerpt(raw: string): string {
 export default function NoteGraphView({
   notes,
   persistedEdges,
-  topicCards = [],
+  topicCards,
   projects,
   initialProject = '',
   selectedNoteId = '',
@@ -189,13 +190,14 @@ export default function NoteGraphView({
   onDiscoverLinks,
   onDismissError,
 }: NoteGraphViewProps) {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const stageRef = useRef<HTMLDivElement>(null);
   const [stageSize, setStageSize] = useState({ width: 920, height: 580 });
   const [projectOverride, setProjectOverride] = useState<{ base: string; value: string } | null>(null);
   const projectFilter = projectOverride?.base === initialProject ? projectOverride.value : initialProject;
   const setProjectFilter = (value: string) => setProjectOverride({ base: initialProject, value });
   const [edgeFilter, setEdgeFilter] = useState<EdgeFilterGroup>('all');
+  const [showWeakSources, setShowWeakSources] = useState(false);
   const [weaknessOnly, setWeaknessOnly] = useState(false);
   const [kindFilter, setKindFilter] = useState<NoteKnowledgeKind | 'all'>('all');
   const [masteryFilter, setMasteryFilter] = useState<NoteMasteryState | 'all'>('all');
@@ -205,10 +207,19 @@ export default function NoteGraphView({
   const [legendOpen, setLegendOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [searchCursor, setSearchCursor] = useState(0);
+  const [pendingSearchPan, setPendingSearchPan] = useState<{ nodeId: string } | null>(null);
   const [layoutMode, setLayoutMode] = useState<'cluster' | 'force' | 'radial'>('cluster');
-  const [viewMode, setViewMode] = useState<'canvas' | 'list'>(() =>
-    typeof window !== 'undefined' && window.matchMedia('(max-width: 480px)').matches ? 'list' : 'canvas',
-  );
+  const [viewOverride, setViewMode] = useState<'canvas' | 'list' | null>(null);
+  const [narrowStage, setNarrowStage] = useState(false);
+  const viewMode = viewOverride ?? (narrowStage ? 'list' : 'canvas');
+
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 480px)');
+    const sync = () => setNarrowStage(media.matches);
+    sync();
+    media.addEventListener('change', sync);
+    return () => media.removeEventListener('change', sync);
+  }, []);
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
   const [hoveredEdgeId, setHoveredEdgeId] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
@@ -222,7 +233,7 @@ export default function NoteGraphView({
   const panOrigin = useRef<{ x: number; y: number; startX: number; startY: number } | null>(null);
 
   // Manual dragged node offsets keyed by current layout parameters
-  const layoutKey = `${layoutMode}|${clusterBy}|${projectFilter}|${weaknessOnly}|${kindFilter}|${masteryFilter}|${activeClusterKey ?? ''}|${focusHops}`;
+  const layoutKey = `${layoutMode}|${clusterBy}|${projectFilter}|${weaknessOnly}|${kindFilter}|${masteryFilter}|${activeClusterKey ?? ''}|${focusHops}|${edgeFilter}|${showWeakSources}`;
   const [draggedState, setDraggedState] = useState<{ key: string; map: Record<string, { x: number; y: number }> }>({ key: '', map: {} });
   const draggedPos = useMemo(
     () => (draggedState.key === layoutKey ? draggedState.map : {}),
@@ -257,7 +268,7 @@ export default function NoteGraphView({
     });
     observer.observe(node);
     return () => observer.disconnect();
-  }, []);
+  }, [viewMode]);
 
   // Build Layer A + Layer B graph
   const rawGraph: NoteGraph = useMemo(
@@ -265,9 +276,9 @@ export default function NoteGraphView({
     [notes, topicCards, persistedEdges, projectFilter],
   );
 
-  // Filter edges, multi-dimensional node attributes, cluster isolation & focus subgraph
-  const graph: NoteGraph = useMemo(() => {
-    const filteredEdges = rawGraph.edges.filter(edge => matchesEdgeFilter(edge, edgeFilter));
+  const filteredGraph: NoteGraph = useMemo(() => {
+    const filteredEdges = rawGraph.edges.filter(edge =>
+      (showWeakSources || !edge.weakSource) && matchesEdgeFilter(edge, edgeFilter));
     let nodes = rawGraph.nodes;
     if (kindFilter !== 'all') {
       nodes = nodes.filter(n => n.knowledgeKind === kindFilter);
@@ -292,15 +303,18 @@ export default function NoteGraphView({
       keptIds = expanded;
       nodes = rawGraph.nodes.filter(n => keptIds.has(n.id));
     }
-    let scoped: NoteGraph = {
+    return {
       nodes,
       edges: filteredEdges.filter(e => keptIds.has(e.sourceNoteId) && keptIds.has(e.targetNoteId)),
     };
-    if (focusHops > 0 && selectedNoteId && keptIds.has(selectedNoteId)) {
-      scoped = extractFocusSubgraph(scoped, selectedNoteId, focusHops);
-    }
-    return scoped;
-  }, [rawGraph, edgeFilter, weaknessOnly, kindFilter, masteryFilter, activeClusterKey, clusterBy, focusHops, selectedNoteId]);
+  }, [rawGraph, edgeFilter, showWeakSources, weaknessOnly, kindFilter, masteryFilter, activeClusterKey, clusterBy]);
+
+  const graph = useMemo(() => focusHops > 0 && selectedNoteId
+    ? extractFocusSubgraph(filteredGraph, selectedNoteId, focusHops)
+    : filteredGraph, [filteredGraph, selectedNoteId, focusHops]);
+  if (focusHops > 0 && !filteredGraph.nodes.some(node => node.id === selectedNoteId)) {
+    setFocusHops(0);
+  }
 
   const basePositions = useMemo(() => {
     const raw = layoutNoteGraph(graph, {
@@ -336,28 +350,30 @@ export default function NoteGraphView({
     return merged;
   }, [graph.nodes, draggedPos, basePositions, stageSize.width, stageSize.height]);
 
-  // Auto-fit scale so sculpted 188x62 cards sit comfortably between floating top/bottom HUD pills
-  const autoFitScale = useMemo(() => {
-    if (!graph.nodes.length) return 1;
+  const fit = useMemo(() => {
+    const center = { x: stageSize.width / 2, y: stageSize.height / 2 };
+    if (!graph.nodes.length) return { ...center, scale: 1 };
+    const bounds = layoutMode === 'cluster'
+      ? computeGraphClusters(graph, basePositions, clusterBy, NODE_W * 0.55 + 8, NODE_H * 0.55 + 8)
+          .map(cluster => cluster.bounds)
+      : Object.values(basePositions).map(({ x, y }) => ({
+          x: x - NODE_W * 0.55, y: y - NODE_H * 0.55, width: NODE_W * 1.1, height: NODE_H * 1.1,
+        }));
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-    for (const node of graph.nodes) {
-      const p = basePositions[node.id];
-      if (!p) continue;
-      if (p.x < minX) minX = p.x;
-      if (p.x > maxX) maxX = p.x;
-      if (p.y < minY) minY = p.y;
-      if (p.y > maxY) maxY = p.y;
+    for (const box of bounds) {
+      minX = Math.min(minX, box.x);
+      maxX = Math.max(maxX, box.x + box.width);
+      minY = Math.min(minY, box.y);
+      maxY = Math.max(maxY, box.y + box.height);
     }
-    if (!Number.isFinite(minX)) return 1;
+    if (!Number.isFinite(minX)) return { ...center, scale: 1 };
     const hudVerticalReserve = compactPreview ? 28 : 136;
-    const contentW = (maxX - minX) + NODE_W + 72;
-    const contentH = (maxY - minY) + NODE_H + 56;
-    const fitW = stageSize.width / Math.max(1, contentW);
-    const fitH = Math.max(140, stageSize.height - hudVerticalReserve) / Math.max(1, contentH);
-    return Math.max(0.42, Math.min(1, Math.round(Math.min(fitW, fitH) * 100) / 100));
-  }, [graph.nodes, basePositions, stageSize.width, stageSize.height, compactPreview]);
+    const fitW = Math.max(1, stageSize.width - 32) / (maxX - minX);
+    const fitH = Math.max(1, stageSize.height - hudVerticalReserve) / (maxY - minY);
+    return { x: (minX + maxX) / 2, y: (minY + maxY) / 2, scale: Math.min(1, fitW, fitH) };
+  }, [graph, basePositions, clusterBy, layoutMode, stageSize, compactPreview]);
 
-  const effectiveZoom = Math.round(zoom * autoFitScale * 100) / 100;
+  const effectiveZoom = zoom * fit.scale;
   const manualEdgeCount = useMemo(() => graph.edges.filter(e => e.origin === 'manual').length, [graph.edges]);
   const aiEdgeCount = useMemo(() => graph.edges.filter(e => e.origin === 'ai').length, [graph.edges]);
 
@@ -384,39 +400,62 @@ export default function NoteGraphView({
     [layoutMode, graph, positions, clusterBy],
   );
 
-  const searchTerm = query.trim().toLocaleLowerCase();
-  const matchedSearchList = useMemo(() => {
-    if (!searchTerm) return [];
-    return graph.nodes.filter(n =>
-      `${noteNumber(n.number)} ${n.number} ${n.title} ${n.project} ${n.sourceDocument} ${n.summary} ${n.tags.join(' ')} ${NOTE_KNOWLEDGE_KIND_LABELS[n.knowledgeKind]} ${NOTE_MASTERY_LABELS[n.masteryState]}`
-        .toLocaleLowerCase()
-        .includes(searchTerm),
-    );
-  }, [graph.nodes, searchTerm]);
-
+  const searchTerm = query.trim().toLocaleLowerCase(locale);
+  const searchIndex = useMemo(() => filteredGraph.nodes.map(node => ({
+    node,
+    text: `${noteNumber(node.number)} ${node.number} ${node.title} ${node.project} ${node.sourceDocument} ${node.summary} ${node.tags.join(' ')} ${t(NOTE_KNOWLEDGE_KIND_LABELS[node.knowledgeKind])} ${t(NOTE_MASTERY_LABELS[node.masteryState])}`
+      .toLocaleLowerCase(locale),
+  })), [filteredGraph.nodes, locale, t]);
+  const matchedSearchList = useMemo(() => searchTerm
+    ? searchIndex.filter(entry => entry.text.includes(searchTerm)).map(entry => entry.node)
+    : [], [searchIndex, searchTerm]);
   const matchedSearchIds = useMemo(
-    () => (searchTerm ? new Set(matchedSearchList.map(n => n.id)) : null),
+    () => (searchTerm ? new Set(matchedSearchList.map(node => node.id)) : null),
     [searchTerm, matchedSearchList],
   );
 
-  const centerOnNode = useCallback((nodeId: string) => {
-    const pos = positions[nodeId];
-    if (!pos) return;
-    const cx = stageSize.width / 2;
-    const cy = stageSize.height / 2;
-    setPan({
-      x: Math.round((cx - pos.x) * effectiveZoom),
-      y: Math.round((cy - pos.y) * effectiveZoom),
-    });
+  function centerOnNode(nodeId: string) {
+    setPendingSearchPan({ nodeId });
     onSelectNote(nodeId);
-  }, [positions, stageSize.width, stageSize.height, effectiveZoom, onSelectNote]);
+  }
 
-  const stepSearchMatch = useCallback((delta: 1 | -1) => {
+  useLayoutEffect(() => {
+    if (!pendingSearchPan || pendingSearchPan.nodeId !== selectedNoteId || viewMode !== 'canvas') return;
+    const stage = stageRef.current;
+    if (stage && typeof ResizeObserver !== 'undefined' && stage.clientWidth > 120 && stage.clientHeight > 120 &&
+        (stage.clientWidth !== stageSize.width || stage.clientHeight !== stageSize.height)) return;
+    const pos = positions[selectedNoteId];
+    if (pos) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- Center from the committed layout before paint.
+      setPan({ x: (fit.x - pos.x) * effectiveZoom, y: (fit.y - pos.y) * effectiveZoom });
+    }
+    setPendingSearchPan(null);
+  }, [pendingSearchPan, selectedNoteId, positions, fit, effectiveZoom, viewMode, stageSize]);
+
+  function changeSearch(value: string) {
+    setQuery(value);
+    setSearchCursor(0);
+    const term = value.trim().toLocaleLowerCase(locale);
+    const match = term && searchIndex.find(entry => entry.text.includes(term));
+    if (match) centerOnNode(match.node.id);
+    else setPendingSearchPan(null);
+  }
+
+  function stepSearchMatch(delta: 1 | -1) {
     if (!matchedSearchList.length) return;
-    const nextIdx = (searchCursor + delta + matchedSearchList.length) % matchedSearchList.length;
+    const index = Math.min(searchCursor, matchedSearchList.length - 1);
+    const nextIdx = (index + delta + matchedSearchList.length) % matchedSearchList.length;
     setSearchCursor(nextIdx);
     centerOnNode(matchedSearchList[nextIdx].id);
-  }, [matchedSearchList, searchCursor, centerOnNode]);
+  }
+
+  function chooseCanvasLayout(layout: typeof layoutMode) {
+    setViewMode('canvas');
+    setLayoutMode(layout);
+    if (selectedNoteId && matchedSearchIds?.has(selectedNoteId)) {
+      setPendingSearchPan({ nodeId: selectedNoteId });
+    }
+  }
 
   const activeLensId = hoveredNodeId || (selectedNoteId && nodeMap.has(selectedNoteId) ? selectedNoteId : null);
   const lensNeighbors = useMemo(() => {
@@ -446,7 +485,7 @@ export default function NoteGraphView({
   }
 
   function onSvgPointerDown(event: ReactPointerEvent<SVGSVGElement>) {
-    if ((event.target as Element).closest('.ng-node, .ng-edge-hit')) return;
+    if ((event.target as Element).closest('.ng-node, .ng-edge-hit, .ng-cluster-header, .ng-cluster-pill, .ng-legend-wrap')) return;
     setSelectedEdgeId(null);
     setPanning(true);
     panOrigin.current = { x: pan.x, y: pan.y, startX: event.clientX, startY: event.clientY };
@@ -555,7 +594,7 @@ export default function NoteGraphView({
               aria-label={t('定位蛛网节点')}
               placeholder={t('定位节点、标签或类型…')}
               value={query}
-              onChange={e => { setQuery(e.target.value); setSearchCursor(0); }}
+              onChange={e => changeSearch(e.target.value)}
               onKeyDown={e => {
                 if (e.key === 'Enter' && matchedSearchList.length > 0) {
                   e.preventDefault();
@@ -626,6 +665,15 @@ export default function NoteGraphView({
             <option value="topic">{t('共同学习主题')}</option>
             <option value="semantic">{t('概念相似与 AI')}</option>
           </select>
+
+          <button
+            type="button"
+            className="ng-chip-btn"
+            aria-pressed={showWeakSources}
+            onClick={() => setShowWeakSources(value => !value)}
+          >
+            {locale === 'en' ? 'Distant same-document links' : '同讲义远页关联'}
+          </button>
 
           <button
             type="button"
@@ -883,7 +931,7 @@ export default function NoteGraphView({
               </linearGradient>
             </defs>
 
-            <g transform={`translate(${pan.x}, ${pan.y}) translate(${stageSize.width / 2}, ${stageSize.height / 2}) scale(${effectiveZoom}) translate(${-stageSize.width / 2}, ${-stageSize.height / 2})`}>
+            <g transform={`translate(${pan.x}, ${pan.y}) translate(${stageSize.width / 2}, ${stageSize.height / 2}) scale(${effectiveZoom}) translate(${-fit.x}, ${-fit.y})`}>
               {/* Semantic Cluster Hulls (rendered in cluster layout mode) */}
               {layoutMode === 'cluster' && clusters.map(cluster => {
                 const isIsolated = activeClusterKey === cluster.key;
@@ -979,7 +1027,7 @@ export default function NoteGraphView({
                 const pos = positions[node.id];
                 if (!pos) return null;
                 const isSelected = node.id === selectedNoteId;
-                const inLens = !lensNeighbors || lensNeighbors.has(node.id);
+                const inLens = focusHops === 2 || !lensNeighbors || lensNeighbors.has(node.id);
                 const inSearch = !matchedSearchIds || matchedSearchIds.has(node.id);
                 const dimmed = !inLens || !inSearch;
                 const scale = 1 + Math.min(0.1, node.degree * 0.018);
@@ -1205,7 +1253,7 @@ export default function NoteGraphView({
           <button
             type="button"
             aria-pressed={layoutMode === 'cluster' && viewMode === 'canvas'}
-            onClick={() => { setViewMode('canvas'); setLayoutMode('cluster'); }}
+            onClick={() => chooseCanvasLayout('cluster')}
           >
             <Layers size={13} aria-hidden="true" />
             {t('聚类分区')}
@@ -1213,7 +1261,7 @@ export default function NoteGraphView({
           <button
             type="button"
             aria-pressed={layoutMode === 'force' && viewMode === 'canvas'}
-            onClick={() => { setViewMode('canvas'); setLayoutMode('force'); }}
+            onClick={() => chooseCanvasLayout('force')}
           >
             <Network size={13} aria-hidden="true" />
             {t('力导向')}
@@ -1221,7 +1269,7 @@ export default function NoteGraphView({
           <button
             type="button"
             aria-pressed={layoutMode === 'radial' && viewMode === 'canvas'}
-            onClick={() => { setViewMode('canvas'); setLayoutMode('radial'); }}
+            onClick={() => chooseCanvasLayout('radial')}
           >
             <Compass size={13} aria-hidden="true" />
             {t('径向聚焦')}
@@ -1278,6 +1326,7 @@ export default function NoteGraphView({
                 <h4>{t('连线含义')}</h4>
                 <div className="ng-legend-grid">
                   <span className="ng-legend-item"><span className="ng-legend-line is-explicit" />{t('正文引用 / 手动')}</span>
+                  <span className="ng-legend-item"><span className="ng-legend-line is-source" />{t(NOTE_GRAPH_RELATION_LABELS.shared_source)}</span>
                   <span className="ng-legend-item"><span className="ng-legend-line is-topic" />{t('共同学习主题')}</span>
                   <span className="ng-legend-item"><span className="ng-legend-line is-weak" />{t('攻克薄弱点')}</span>
                   <span className="ng-legend-item"><span className="ng-legend-line is-ai" />{t('AI 语义 / 概念')}</span>

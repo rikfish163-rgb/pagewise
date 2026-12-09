@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   CheckCircle2,
@@ -13,20 +13,24 @@ import {
   Sparkles,
 } from 'lucide-react';
 import {
-  applyFlashcardRating,
   buildFlashcards,
   computeDailyReviewStats,
   emptyFlashcardStore,
   filterFlashcardQueue,
   loadFlashcardStore,
   previewNextIntervalLabel,
-  saveFlashcardStore,
+  flashcardMasteryTarget,
+  flashcardStorageKey,
+  indexFlashcardTopics,
+  migrateLegacyFlashcardSchedules,
+  persistFlashcardRating,
+  type CourseTopicCard,
   type FlashcardFilter,
   type FlashcardRating,
   type FlashcardStoreState,
   type StudyFlashcard,
 } from '../lib/flashcards-model';
-import { bandLabels, type TopicCard } from '../lib/learning-memory';
+import { bandLabels } from '../lib/learning-memory';
 import type { StudyNote } from '../lib/notebook-model';
 import type { ReviewDocument } from '../lib/review-model';
 import { isEditableEventTarget } from '../lib/shortcuts-model';
@@ -40,20 +44,28 @@ export type FlashcardSessionProps = {
   docs: readonly StudyDoc[];
   reviewDocs: readonly ReviewDocument[];
   notes: readonly StudyNote[];
-  topicCards?: readonly TopicCard[];
+  topicCards?: readonly CourseTopicCard[];
+  topicCatalogLoaded?: boolean;
+  active?: boolean;
   project?: string | null;
   onViewSource?: (doc: StudyDoc, page: number, threadId?: string) => void;
   onOpenNote?: (noteId: string) => void;
   onPractice?: (doc: StudyDoc, threadId: string, round?: { page: number; question: string }) => void;
-  onMarkTopicMastered?: (course: string, card: TopicCard, mastered: boolean) => Promise<void>;
+  onMarkTopicMastered?: (course: string, topicKey: string, mastered: boolean) => Promise<void>;
 };
+
+const EMPTY_TOPICS: readonly CourseTopicCard[] = [];
+const NO_LEGACY_IDS = new Map<string, string>();
+type MasteryTarget = NonNullable<ReturnType<typeof flashcardMasteryTarget>>;
 
 export default function FlashcardSession({
   accountKey = '',
   docs,
   reviewDocs,
   notes,
-  topicCards = [],
+  topicCards = EMPTY_TOPICS,
+  topicCatalogLoaded = false,
+  active = true,
   project = null,
   onViewSource,
   onOpenNote,
@@ -64,37 +76,45 @@ export default function FlashcardSession({
   const [store, setStore] = useState<FlashcardStoreState>(() => emptyFlashcardStore());
   const [hydrated, setHydrated] = useState(false);
   const [filter, setFilter] = useState<FlashcardFilter>('due');
-  const [revealed, setRevealed] = useState(false);
-  const [showHint, setShowHint] = useState(false);
+  const [revealedId, setRevealedId] = useState<string | null>(null);
+  const [hintId, setHintId] = useState<string | null>(null);
   const [sessionDoneIds, setSessionDoneIds] = useState<string[]>([]);
   const [requeueIds, setRequeueIds] = useState<string[]>([]);
   const [sessionStats, setSessionStats] = useState({ good: 0, hard: 0, again: 0 });
   const [clock, setClock] = useState(() => Date.now());
 
+  const [ratingPending, setRatingPending] = useState(false);
+  const ratingInFlight = useRef(false);
+  const masteryInFlight = useRef(new Set<string>());
+  const [masteryFailures, setMasteryFailures] = useState<ReadonlyMap<string, MasteryTarget>>(() => new Map());
+
   useEffect(() => {
-    const loaded = loadFlashcardStore(accountKey);
+    const key = flashcardStorageKey(accountKey);
+    function refresh(event: StorageEvent) {
+      if (event.key !== key && event.key !== null) return;
+      const now = Date.now();
+      setStore(loadFlashcardStore(accountKey, now));
+      setClock(now);
+    }
     // eslint-disable-next-line react-hooks/set-state-in-effect -- Hydrate client-only localStorage review schedules after mount.
-    setStore(loaded);
+    setStore(loadFlashcardStore(accountKey));
     setHydrated(true);
     setClock(Date.now());
+    window.addEventListener('storage', refresh);
+    return () => window.removeEventListener('storage', refresh);
   }, [accountKey]);
 
+  const topicIndex = useMemo(() => indexFlashcardTopics(topicCards), [topicCards]);
+  const legacyIds = topicCatalogLoaded ? topicIndex.legacyIds : NO_LEGACY_IDS;
+  const sessionStore = useMemo(() => migrateLegacyFlashcardSchedules(store, legacyIds), [store, legacyIds]);
   const allCards = useMemo(
-    () => buildFlashcards({
-      reviewDocs,
-      notes,
-      topicCards,
-      store,
-      project,
-      locale,
-      now: clock,
-    }),
-    [reviewDocs, notes, topicCards, store, project, locale, clock],
+    () => buildFlashcards({ reviewDocs, notes, topicIndex, store: sessionStore, project, locale, now: clock }),
+    [reviewDocs, notes, topicIndex, sessionStore, project, locale, clock],
   );
 
   const dailyStats = useMemo(
-    () => computeDailyReviewStats(allCards, store, clock),
-    [allCards, store, clock],
+    () => computeDailyReviewStats(allCards, sessionStore, clock),
+    [allCards, sessionStore, clock],
   );
 
   const effectiveFilter: FlashcardFilter = useMemo(() => {
@@ -121,77 +141,89 @@ export default function FlashcardSession({
   }, [allCards, effectiveFilter, sessionDoneIds, requeueIds]);
 
   const currentCard = queue[0] ?? null;
+  const revealed = currentCard?.id === revealedId;
 
-  const rateCard = useCallback((rating: FlashcardRating) => {
-    if (!currentCard) return;
-    const now = Date.now();
-    setClock(now);
-    const nextStore = applyFlashcardRating(store, currentCard.id, rating, now);
-    setStore(nextStore);
-    if (hydrated) saveFlashcardStore(accountKey, nextStore);
+  const disabled = !hydrated || ratingPending;
 
-    setSessionStats(prev => ({ ...prev, [rating]: prev[rating] + 1 }));
-    setRevealed(false);
-    setShowHint(false);
-
-    if (rating === 'again') {
-      // Re-insert at the end of current session queue so the student retries it shortly
-      setSessionDoneIds(prev => [...prev.filter(id => id !== currentCard.id), currentCard.id]);
-      setRequeueIds(prev => [...prev.filter(id => id !== currentCard.id), currentCard.id]);
-    } else {
-      setSessionDoneIds(prev => (prev.includes(currentCard.id) ? prev : [...prev, currentCard.id]));
-      setRequeueIds(prev => prev.filter(id => id !== currentCard.id));
-      // When a student masters a weakness card twice consecutively, sync mastery upward if callback exists
-      const updated = nextStore.schedules[currentCard.id];
-      if (
-        rating === 'good'
-        && updated?.streak >= 2
-        && currentCard.topicCard
-        && currentCard.topicCard.stage !== 'mastered'
-        && onMarkTopicMastered
-      ) {
-        const targetCourse = currentCard.project || project || '';
-        if (targetCourse) {
-          void onMarkTopicMastered(targetCourse, currentCard.topicCard, true).catch(() => {});
-        }
-      }
+  const syncMastery = useCallback(async ({ course, topicKey }: MasteryTarget) => {
+    const key = `${course}::${topicKey}`;
+    if (!onMarkTopicMastered || masteryInFlight.current.has(key)) return;
+    masteryInFlight.current.add(key);
+    setMasteryFailures(previous => {
+      if (!previous.has(key)) return previous;
+      const next = new Map(previous);
+      next.delete(key);
+      return next;
+    });
+    try {
+      await onMarkTopicMastered(course, topicKey, true);
+    } catch {
+      setMasteryFailures(previous => new Map(previous).set(key, { course, topicKey }));
+    } finally {
+      masteryInFlight.current.delete(key);
     }
-  }, [accountKey, currentCard, hydrated, onMarkTopicMastered, project, store]);
+  }, [onMarkTopicMastered]);
+
+  const rateCard = useCallback(async (rating: FlashcardRating) => {
+    if (!active || disabled || !currentCard || ratingInFlight.current) return;
+    const { id } = currentCard;
+    const now = Date.now();
+    ratingInFlight.current = true;
+    setRatingPending(true);
+    try {
+      const nextStore = await persistFlashcardRating(accountKey, store, id, rating, now, legacyIds);
+      setStore(nextStore);
+      setClock(now);
+      setSessionStats(prev => ({ ...prev, [rating]: prev[rating] + 1 }));
+      setRevealedId(null);
+      setHintId(null);
+      setSessionDoneIds(prev => prev.includes(id) ? prev : [...prev, id]);
+      setRequeueIds(prev => rating === 'again'
+        ? [...prev.filter(queued => queued !== id), id]
+        : prev.filter(queued => queued !== id));
+
+      const target = flashcardMasteryTarget(currentCard, nextStore.schedules[id]);
+      if (target) void syncMastery(target);
+    } finally {
+      ratingInFlight.current = false;
+      setRatingPending(false);
+    }
+  }, [accountKey, active, currentCard, disabled, legacyIds, store, syncMastery]);
 
   const resetSession = useCallback((nextFilter?: FlashcardFilter) => {
     if (nextFilter) setFilter(nextFilter);
     setSessionDoneIds([]);
     setRequeueIds([]);
     setSessionStats({ good: 0, hard: 0, again: 0 });
-    setRevealed(false);
-    setShowHint(false);
+    setRevealedId(null);
+    setHintId(null);
     setClock(Date.now());
   }, []);
 
   // Keyboard shortcuts: Space to flip, 1/2/3 to rate
   useEffect(() => {
-    if (!currentCard) return;
+    if (!active || disabled || !currentCard) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
       if (document.querySelector('dialog[open], [aria-modal="true"]')) return;
       if (isEditableEventTarget(event.target)) return;
       if (event.code === 'Space' && !revealed) {
         event.preventDefault();
-        setRevealed(true);
+        setRevealedId(currentCard.id);
         return;
       }
       if (!revealed) return;
-      if (event.key === '1') { event.preventDefault(); rateCard('again'); }
-      else if (event.key === '2') { event.preventDefault(); rateCard('hard'); }
-      else if (event.key === '3') { event.preventDefault(); rateCard('good'); }
+      if (event.key === '1') { event.preventDefault(); void rateCard('again'); }
+      else if (event.key === '2') { event.preventDefault(); void rateCard('hard'); }
+      else if (event.key === '3') { event.preventDefault(); void rateCard('good'); }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [currentCard, revealed, rateCard]);
+  }, [active, disabled, currentCard, revealed, rateCard]);
 
   const currentDoc = currentCard?.docId ? docs.find(d => d.id === currentCard.docId) : undefined;
 
-  if (!allCards.length) {
+  if (!allCards.length && !masteryFailures.size) {
     return (
       <div className="fc-summary" role="region" aria-label={t('主动回忆闪卡')}>
         <span className="fc-summary-icon" aria-hidden="true"><Sparkles size={22} /></span>
@@ -203,6 +235,12 @@ export default function FlashcardSession({
 
   return (
     <section className="fc-shell" aria-label={t('主动回忆闪卡自测')}>
+      {[...masteryFailures].map(([key, target]) => (
+        <div className="fc-sync-error" role="alert" key={key}>
+          <span>{t('掌握状态同步失败，请重试')} · {target.course}</span>
+          <button type="button" className="fc-link-btn" onClick={() => void syncMastery(target)}>{t('重试')}</button>
+        </div>
+      ))}
       <div className="fc-progress-card">
         <div className="fc-progress-info">
           <div className="fc-progress-head">
@@ -230,19 +268,19 @@ export default function FlashcardSession({
 
       <div className="fc-filter-bar">
         <div className="fc-filter-group" role="group" aria-label={t('闪卡队列筛选')}>
-          <button type="button" className="fc-filter-btn" aria-pressed={effectiveFilter === 'due'} onClick={() => resetSession('due')}>
+          <button type="button" className="fc-filter-btn" aria-pressed={effectiveFilter === 'due'} disabled={ratingPending} onClick={() => resetSession('due')}>
             {t('今日到期')} ({dailyStats.dueCount})
           </button>
-          <button type="button" className="fc-filter-btn" aria-pressed={effectiveFilter === 'weak'} onClick={() => resetSession('weak')}>
+          <button type="button" className="fc-filter-btn" aria-pressed={effectiveFilter === 'weak'} disabled={ratingPending} onClick={() => resetSession('weak')}>
             {t('薄弱突破')} ({dailyStats.weakCount})
           </button>
-          <button type="button" className="fc-filter-btn" aria-pressed={effectiveFilter === 'qa'} onClick={() => resetSession('qa')}>
+          <button type="button" className="fc-filter-btn" aria-pressed={effectiveFilter === 'qa'} disabled={ratingPending} onClick={() => resetSession('qa')}>
             {t('课堂问答')} ({allCards.filter(c => c.source === 'qa').length})
           </button>
-          <button type="button" className="fc-filter-btn" aria-pressed={effectiveFilter === 'note'} onClick={() => resetSession('note')}>
+          <button type="button" className="fc-filter-btn" aria-pressed={effectiveFilter === 'note'} disabled={ratingPending} onClick={() => resetSession('note')}>
             {t('笔记卡片')} ({allCards.filter(c => c.source === 'note').length})
           </button>
-          <button type="button" className="fc-filter-btn" aria-pressed={effectiveFilter === 'all'} onClick={() => resetSession('all')}>
+          <button type="button" className="fc-filter-btn" aria-pressed={effectiveFilter === 'all'} disabled={ratingPending} onClick={() => resetSession('all')}>
             {t('全部卡片')} ({allCards.length})
           </button>
         </div>
@@ -266,12 +304,12 @@ export default function FlashcardSession({
               : t('当前筛选下暂无待复习卡片，可以切换「全部卡片」自由巩固。')}
           </p>
           <div className="fc-summary-actions">
-            <button type="button" className="fc-link-btn" onClick={() => resetSession('all')}>
+            <button type="button" className="fc-link-btn" disabled={ratingPending} onClick={() => resetSession('all')}>
               <RotateCcw size={14} aria-hidden="true" />
               {t('复习全部卡片')}
             </button>
             {dailyStats.weakCount > 0 && (
-              <button type="button" className="fc-link-btn" onClick={() => resetSession('weak')}>
+              <button type="button" className="fc-link-btn" disabled={ratingPending} onClick={() => resetSession('weak')}>
                 <Flame size={14} aria-hidden="true" />
                 {t('专攻薄弱卡片')}
               </button>
@@ -304,10 +342,10 @@ export default function FlashcardSession({
             <span className="fc-prompt-label">{t('先在脑中回想答案')}</span>
             <h3 className="fc-question">{currentCard.front}</h3>
             {currentCard.hint && !revealed && (
-              showHint
+              currentCard.id === hintId
                 ? <div className="fc-hint-box">{currentCard.hint}</div>
                 : (
-                  <button type="button" className="fc-hint-toggle" onClick={() => setShowHint(true)}>
+                  <button type="button" className="fc-hint-toggle" onClick={() => setHintId(currentCard.id)}>
                     <Lightbulb size={13} aria-hidden="true" />
                     {t('显示提示')}
                   </button>
@@ -318,7 +356,7 @@ export default function FlashcardSession({
           {!revealed ? (
             <div className="fc-reveal-bar">
               <span className="fc-queue-counter">{t('按 Space 翻面查看讲解')}</span>
-              <button type="button" className="fc-reveal-btn" onClick={() => setRevealed(true)}>
+              <button type="button" className="fc-reveal-btn" disabled={disabled} onClick={() => setRevealedId(currentCard.id)}>
                 <Eye size={16} aria-hidden="true" />
                 {t('翻面查看答案')}
                 <kbd className="fc-kbd">Space</kbd>
@@ -364,15 +402,15 @@ export default function FlashcardSession({
               </div>
 
               <div className="fc-rate-bar" role="group" aria-label={t('自评掌握程度')}>
-                <button type="button" className="fc-rate-btn" data-rating="again" onClick={() => rateCard('again')}>
+                <button type="button" className="fc-rate-btn" data-rating="again" disabled={disabled} onClick={() => void rateCard('again')}>
                   <strong>{t('遗忘')} <kbd className="fc-kbd">1</kbd></strong>
                   <small>{t('本轮重练 · {0}', { 0: previewNextIntervalLabel(currentCard.schedule, currentCard.id, 'again', locale, clock) })}</small>
                 </button>
-                <button type="button" className="fc-rate-btn" data-rating="hard" onClick={() => rateCard('hard')}>
+                <button type="button" className="fc-rate-btn" data-rating="hard" disabled={disabled} onClick={() => void rateCard('hard')}>
                   <strong>{t('模糊')} <kbd className="fc-kbd">2</kbd></strong>
                   <small>{previewNextIntervalLabel(currentCard.schedule, currentCard.id, 'hard', locale, clock)}</small>
                 </button>
-                <button type="button" className="fc-rate-btn" data-rating="good" onClick={() => rateCard('good')}>
+                <button type="button" className="fc-rate-btn" data-rating="good" disabled={disabled} onClick={() => void rateCard('good')}>
                   <strong>{t('掌握')} <kbd className="fc-kbd">3</kbd></strong>
                   <small>{previewNextIntervalLabel(currentCard.schedule, currentCard.id, 'good', locale, clock)}</small>
                 </button>

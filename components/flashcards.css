@@ -253,7 +253,7 @@
   font: 600 14px/1 var(--font-sans);
   box-shadow: var(--shadow-1);
 }
-.fc-reveal-btn:hover {
+button.fc-reveal-btn:hover:not(:disabled) {
   background: var(--accent-hover, var(--accent));
   color: var(--accent-foreground);
 }
@@ -418,4 +418,11 @@
   .fc-rate-bar {
     grid-template-columns: 1fr;
   }
+}
+
+.fc-sync-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
 }

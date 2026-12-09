@@ -7,10 +7,58 @@ import {
   emptyFlashcardStore,
   extractNoteFlashcardPairs,
   filterFlashcardQueue,
+  flashcardMasteryTarget,
+  indexFlashcardTopics,
+  loadFlashcardStore,
+  migrateLegacyFlashcardSchedules,
+  persistFlashcardRating,
   parseFlashcardStore,
   previewNextIntervalLabel,
   scheduleFlashcardReview,
 } from '../lib/flashcards-model.ts';
+
+function mockStorage(t, descriptor) {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, ...descriptor });
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, 'localStorage', original);
+    else delete globalThis.localStorage;
+  });
+}
+
+test('a denied localStorage getter falls back to an in-memory schedule and retains new ratings', async t => {
+  mockStorage(t, {
+    get() { throw new DOMException('Storage is denied', 'SecurityError'); },
+  });
+  const now = Date.UTC(2026, 3, 1);
+  const store = loadFlashcardStore('student', now);
+  assert.deepEqual(store, emptyFlashcardStore(now));
+  const first = await persistFlashcardRating('student', store, 'card', 'good', now, new Map());
+  const second = await persistFlashcardRating('student', first, 'card', 'good', now, new Map());
+  assert.equal(second.schedules.card.goodStreak, 2);
+  assert.equal(second.daily.goodCount, 2);
+});
+
+test('rating writes merge against the current account store even from a stale tab', async t => {
+  const data = new Map();
+  mockStorage(t, { value: {
+    getItem: key => data.get(key) ?? null,
+    setItem: (key, raw) => { data.set(key, raw); },
+  } });
+  const now = Date.UTC(2026, 3, 1);
+  const stale = emptyFlashcardStore(now);
+  const commit = (id, rating) => persistFlashcardRating('student', stale, id, rating, now, new Map());
+  await commit('first', 'good');
+  await commit('second', 'hard');
+  const merged = await commit('first', 'good');
+  assert.deepEqual(merged.daily.reviewedIds, ['first', 'second']);
+  assert.equal(merged.daily.goodCount, 2);
+  assert.equal(merged.daily.hardCount, 1);
+  assert.equal(merged.schedules.first.goodStreak, 2);
+  assert.equal(merged.schedules.second.reps, 1);
+  assert.deepEqual(loadFlashcardStore('student', now), merged);
+  assert.deepEqual(loadFlashcardStore('another-student', now), stale);
+});
 
 test('scheduleFlashcardReview follows 3-tier spaced repetition progression', () => {
   const t0 = Date.UTC(2026, 3, 1, 9, 0, 0);
@@ -111,17 +159,93 @@ test('buildFlashcards prioritizes weakness & due cards, tracks daily stats, and 
     sources: [{ key: 'doc:d1', project: '信号与系统', docId: 'd1', documentName: '信号讲义.pdf', page: 4, available: true }],
   }];
 
-  const cards = buildFlashcards({ reviewDocs, notes, topicCards, store: store0, project: '信号与系统', now });
+  const topicIndex = indexFlashcardTopics(topicCards.map(card => ({ course: '信号与系统', card })), now);
+  const cards = buildFlashcards({ reviewDocs, notes, topicIndex, store: store0, project: '信号与系统', now });
   assert.equal(cards.length, 3);
   assert.equal(cards[0].source, 'weakness');
   assert.equal(filterFlashcardQueue(cards, 'weak').length, 2); // weakness card + linked Q&A card
 
   const store1 = applyFlashcardRating(store0, cards[0].id, 'good', now);
   const reparsed = parseFlashcardStore(JSON.stringify(store1), now);
-  const cardsAfter = buildFlashcards({ reviewDocs, notes, topicCards, store: reparsed, project: '信号与系统', now });
+  const cardsAfter = buildFlashcards({ reviewDocs, notes, topicIndex, store: reparsed, project: '信号与系统', now });
   const stats = computeDailyReviewStats(cardsAfter, reparsed, now);
   assert.equal(stats.reviewedToday, 1);
   assert.equal(stats.goodCount, 1);
   assert.equal(stats.progressPct, 10);
   assert.equal(stats.dueCount, 2);
+});
+
+function courseTopic(course, key = 'shared') {
+  return {
+    course,
+    card: {
+      key, topic: `${course} concept`, stage: 'review', count: 1,
+      evidence: [{
+        documentId: course, threadId: 'thread', file: `${course}.pdf`, page: 2,
+        question: 'Explain the concept', detail: 'A common mistake', askedAt: 1, kind: 'gap',
+      }],
+    },
+  };
+}
+
+test('all-project flashcards isolate same-key topics, their schedules, and Q&A matches by course', () => {
+  const now = Date.UTC(2026, 3, 1);
+  const topicIndex = indexFlashcardTopics(['Signals', 'Algebra'].map(course => courseTopic(course)), now);
+  const reviewDocs = ['Signals', 'Algebra'].map(course => ({
+    doc: { id: course, name: `${course}.pdf`, kind: 'pdf', course },
+    noteIds: [],
+    entries: [{
+      key: course, threadId: 'thread', page: 2, question: 'Explain the concept', answer: 'The answer',
+    }],
+  }));
+  const signalsId = 'fc:weak:Signals::shared';
+  const algebraId = 'fc:weak:Algebra::shared';
+  const legacyId = 'fc:weak:shared';
+  const legacyStore = applyFlashcardRating(emptyFlashcardStore(now), legacyId, 'good', now);
+  const store = applyFlashcardRating(migrateLegacyFlashcardSchedules(legacyStore, topicIndex.legacyIds), signalsId, 'good', now);
+  const cards = buildFlashcards({ reviewDocs, notes: [], topicIndex, store, now });
+  const weaknesses = new Map(cards.filter(card => card.source === 'weakness').map(card => [card.id, card]));
+  assert.equal(weaknesses.size, 2);
+  assert.equal(weaknesses.get(signalsId).schedule.reps, 1);
+  assert.equal(weaknesses.get(algebraId).schedule.reps, 0);
+  assert.equal(weaknesses.get(algebraId).project, 'Algebra');
+  assert.ok(store.schedules[legacyId]);
+  for (const card of cards.filter(card => card.source === 'qa')) {
+    assert.equal(card.hint, `${card.project} concept`);
+  }
+});
+
+test('legacy schedules and daily review IDs migrate only to a unique course topic', () => {
+  const now = Date.UTC(2026, 3, 1);
+  const legacyId = 'fc:weak:shared';
+  const cardId = 'fc:weak:Signals::shared';
+  const legacy = applyFlashcardRating(emptyFlashcardStore(now), legacyId, 'good', now);
+  const { legacyIds } = indexFlashcardTopics([courseTopic('Signals'), courseTopic('Signals')], now);
+  const migrated = migrateLegacyFlashcardSchedules(legacy, legacyIds);
+  assert.equal(migrated.schedules[legacyId], undefined);
+  assert.equal(migrated.schedules[cardId].cardId, cardId);
+  assert.equal(migrated.schedules[cardId].goodStreak, 1);
+  assert.deepEqual(migrated.daily.reviewedIds, [cardId]);
+});
+
+test('mastery sync targets the owning course after consecutive Good ratings only', () => {
+  const now = Date.UTC(2026, 3, 1);
+  const store = emptyFlashcardStore(now);
+  const [card] = buildFlashcards({
+    reviewDocs: [], notes: [], topicIndex: indexFlashcardTopics([courseTopic('Signals')], now), store, now,
+  });
+  const rate = (...ratings) => ratings.reduce((schedule, rating) =>
+    scheduleFlashcardReview(schedule, card.id, rating, now), undefined);
+
+  assert.equal(rate('hard', 'good').streak, 2);
+  assert.equal(flashcardMasteryTarget(card, rate('hard', 'good')), null);
+  assert.equal(flashcardMasteryTarget(card, rate('good', 'again', 'good')), null);
+  assert.equal(flashcardMasteryTarget(card, rate('good', 'hard', 'good')), null);
+  assert.deepEqual(flashcardMasteryTarget(card, rate('good', 'good')), { course: 'Signals', topicKey: 'shared' });
+
+  const { goodStreak, ...legacySchedule } = rate('hard', 'good');
+  assert.equal(goodStreak, 1);
+  const restored = parseFlashcardStore(JSON.stringify({ schedules: { [card.id]: legacySchedule } }), now);
+  assert.equal(restored.schedules[card.id].goodStreak, 1);
+  assert.equal(flashcardMasteryTarget(card, restored.schedules[card.id]), null);
 });

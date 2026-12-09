@@ -100,6 +100,7 @@ export type NoteGraphNode = {
   title: string;
   project: string;
   sourceDocument: string;
+  sourceDocumentId?: string;
   summary: string;
   tags: string[];
   sourceCount: number;
@@ -121,6 +122,7 @@ export type NoteGraphEdge = {
   weight: number;
   origin: 'auto' | 'ai' | 'manual';
   evidence: string[];
+  weakSource?: true;
 };
 
 export type NoteGraph = {
@@ -361,9 +363,10 @@ export function classifyNoteKnowledgeKind(
 
   // 2. Formula / Theorem / Mathematical Derivation notes
   const hasDisplayMath = /\$\$[\s\S]+?\$\$/.test(body);
+  const hasInlineMath = /(?<![\\$])\$(?![\s$])[^$\r\n]*?[^$\s\\]\$(?!\d)/.test(stripBoilerplate(body));
   const mathCommandCount = (body.match(/\\(?:frac|dfrac|int|sum|prod|lim|partial|nabla|sqrt|infty|forall|exists|implies|iff|le|ge|neq|approx|alpha|beta|gamma|delta|omega|theta|lambda|sigma|pi|matrix|begin)\b/g) ?? []).length;
   const formulaTitleHit = /(定理|公式|推导|证明|引理|推论|不等式|方程|变换|拉普拉斯|傅里叶|微积分|积分|导数|矩阵|theorem|formula|proof|lemma|derivation|equation|inequality)/i.test(titleTags);
-  if (formulaTitleHit || hasDisplayMath || mathCommandCount >= 3) {
+  if (formulaTitleHit || hasDisplayMath || hasInlineMath || mathCommandCount >= 3) {
     return 'formula';
   }
 
@@ -390,7 +393,7 @@ export function classifyNoteKnowledgeKind(
 export function nodeClusterKey(node: NoteGraphNode, dimension: NoteClusterDimension): string {
   if (dimension === 'kind') return node.knowledgeKind;
   if (dimension === 'mastery') return node.masteryState;
-  if (dimension === 'document') return node.sourceDocument || '独立笔记';
+  if (dimension === 'document') return node.sourceDocumentId ? `doc:${node.sourceDocumentId}` : `name:${node.sourceDocument || '独立笔记'}`;
   return node.project || '独立笔记';
 }
 
@@ -422,7 +425,7 @@ export function clusterDisplayMeta(key: string, dimension: NoteClusterDimension)
   }
   const palette = ['accent', 'info', 'success', 'warning', 'plum'] as const;
   const idx = fnv1a(key) % palette.length;
-  return { label: key || '独立笔记', tone: palette[idx] };
+  return { label: (dimension === 'document' ? key.replace(/^name:/, '') : key) || '独立笔记', tone: palette[idx] };
 }
 
 export function extractFocusSubgraph(
@@ -502,7 +505,9 @@ export function computeGraphClusters(
     clusters.push({
       id: `${dimension}:${key}`,
       key,
-      label: meta.label,
+      label: dimension === 'document'
+        ? members.find(node => node.sourceDocument !== '独立笔记')?.sourceDocument ?? '独立笔记'
+        : meta.label,
       dimension,
       tone: meta.tone,
       nodeIds: members.map(n => n.id),
@@ -547,17 +552,8 @@ function matchTopicsForNote(note: StudyNote, topics: readonly TopicCard[]): Topi
   return matched;
 }
 
-type EdgeAccumulator = {
-  id: string;
-  sourceNoteId: string;
-  targetNoteId: string;
-  relation: NoteGraphRelation;
-  label: string;
+type EdgeAccumulator = NoteGraphEdge & {
   secondaryLabels: string[];
-  rationale?: string;
-  weight: number;
-  origin: 'auto' | 'ai' | 'manual';
-  evidence: string[];
   priority: number;
 };
 
@@ -649,92 +645,91 @@ export function buildNoteGraph(
     }
   }
 
-  // 2. Shared sources (threadId +45, same/adjacent page +35, doc-only capped to prevent O(N^2) hairballs)
-  const docOnlyEdgeCount = new Map<string, number>();
-  const allowFullDocMesh = filteredNotes.length <= 5;
-  for (let i = 0; i < filteredNotes.length; i += 1) {
-    const a = filteredNotes[i];
-    if (!a.sources.length) continue;
-    const aThreads = new Map<string, string>();
-    const aDocPages = new Map<string, { page: number; label: string }[]>();
-    const aDocs = new Map<string, string>();
-    for (const src of a.sources) {
-      const docName = src.documentName?.replace(/\.(pdf|pptx)$/i, '') || src.project;
-      if (src.threadId) {
-        aThreads.set(src.threadId, src.discussionTitle
-          ? `共同讨论：「${src.discussionTitle.slice(0, 28)}」`
-          : `共同来源：《${docName}》${src.page ? `第 ${src.page} 页` : ''}`);
+  // Index strong source matches by thread and document page.
+  const threads = new Map<string, { ids: Set<string>; label: string }>();
+  const documents = new Map<string, {
+    name: string;
+    pages: Map<number, Set<string>>;
+    pageByNote: Map<string, number>;
+  }>();
+  for (const note of filteredNotes) {
+    for (const source of note.sources) {
+      const name = source.documentName?.replace(/\.(pdf|pptx)$/i, '') || source.project;
+      if (source.threadId) {
+        const thread = threads.get(source.threadId) ?? {
+          ids: new Set(),
+          label: source.discussionTitle
+            ? `共同讨论：「${source.discussionTitle.slice(0, 28)}」`
+            : `共同来源：《${name}》${source.page ? `第 ${source.page} 页` : ''}`,
+        };
+        thread.ids.add(note.id);
+        threads.set(source.threadId, thread);
       }
-      if (src.docId && src.page !== undefined) {
-        const list = aDocPages.get(src.docId) ?? [];
-        list.push({ page: src.page, label: `共同来源：《${docName}》第 ${src.page} 页` });
-        aDocPages.set(src.docId, list);
+      if (!source.docId) continue;
+      const doc = documents.get(source.docId) ?? { name, pages: new Map(), pageByNote: new Map() };
+      const page = source.page ?? Infinity;
+      doc.pageByNote.set(note.id, Math.min(page, doc.pageByNote.get(note.id) ?? Infinity));
+      if (source.page !== undefined) {
+        const ids = doc.pages.get(source.page) ?? new Set<string>();
+        ids.add(note.id);
+        doc.pages.set(source.page, ids);
       }
-      if (src.docId) {
-        aDocs.set(src.docId, `共同讲义：《${docName}》`);
-      }
+      documents.set(source.docId, doc);
     }
-    for (let j = i + 1; j < filteredNotes.length; j += 1) {
-      const b = filteredNotes[j];
-      if (!b.sources.length) continue;
-      let score = 0;
-      let strongSourceMatch = false;
-      const ev: string[] = [];
-      const seenThreads = new Set<string>();
-      const seenDocPages = new Set<string>();
-      const seenDocs = new Set<string>();
-      for (const src of b.sources) {
-        if (src.threadId && aThreads.has(src.threadId) && !seenThreads.has(src.threadId)) {
-          seenThreads.add(src.threadId);
-          score += 45;
-          strongSourceMatch = true;
-          ev.push(aThreads.get(src.threadId)!);
-        }
-        if (src.docId && src.page !== undefined) {
-          const aPages = aDocPages.get(src.docId) ?? [];
-          const near = aPages.find(p => Math.abs(p.page - src.page!) <= 1);
-          if (near) {
-            const dp = `${src.docId}:${src.page}`;
-            if (!seenDocPages.has(dp)) {
-              seenDocPages.add(dp);
-              score += near.page === src.page ? 35 : 28;
-              strongSourceMatch = true;
-              ev.push(near.label);
-            }
-          }
-        }
-        if (src.docId && aDocs.has(src.docId) && !seenDocs.has(src.docId)) {
-          seenDocs.add(src.docId);
-          if (![...seenDocPages].some(dp => dp.startsWith(`${src.docId}:`))) {
-            const aCount = docOnlyEdgeCount.get(a.id) ?? 0;
-            const bCount = docOnlyEdgeCount.get(b.id) ?? 0;
-            if (allowFullDocMesh || (aCount < 2 && bCount < 2)) {
-              score += 22;
-              ev.push(aDocs.get(src.docId)!);
-            }
-          }
-        }
-      }
-      if (score > 0 && ev.length > 0) {
-        if (!strongSourceMatch) {
-          docOnlyEdgeCount.set(a.id, (docOnlyEdgeCount.get(a.id) ?? 0) + 1);
-          docOnlyEdgeCount.set(b.id, (docOnlyEdgeCount.get(b.id) ?? 0) + 1);
-        }
-        const weight = Math.max(22, Math.min(90, score));
-        mergeEdge(edgesByPair, {
-          id: `auto:source:${a.id < b.id ? `${a.id}:${b.id}` : `${b.id}:${a.id}`}`,
-          sourceNoteId: a.id,
-          targetNoteId: b.id,
-          relation: 'shared_source',
-          label: NOTE_GRAPH_RELATION_LABELS.shared_source,
-          rationale: ev[0],
-          weight,
-          origin: 'auto',
-          evidence: ev.slice(0, 4),
-        });
+  }
+
+  const sourceEdge = (a: string, b: string, evidence: string[], weight: number): NoteGraphEdge => ({
+    id: `auto:source:${a < b ? `${a}:${b}` : `${b}:${a}`}`,
+    sourceNoteId: a,
+    targetNoteId: b,
+    relation: 'shared_source',
+    label: NOTE_GRAPH_RELATION_LABELS.shared_source,
+    rationale: evidence[0],
+    weight,
+    origin: 'auto',
+    evidence,
+  });
+  const strongSources = new Map<string, NoteGraphEdge>();
+  const addStrongSource = (a: string, b: string, label: string, weight: number) => {
+    if (a === b) return;
+    const key = pairKey(a, b);
+    const match = strongSources.get(key);
+    if (match) {
+      match.weight = Math.min(90, match.weight + weight);
+      if (match.evidence.length < 4 && !match.evidence.includes(label)) match.evidence.push(label);
+    } else {
+      strongSources.set(key, sourceEdge(a, b, [label], weight));
+    }
+  };
+  for (const { ids, label } of threads.values()) {
+    const members = [...ids];
+    members.forEach((a, i) => {
+      for (let j = i + 1; j < members.length; j += 1) addStrongSource(a, members[j], label, 45);
+    });
+  }
+  for (const { name, pages } of documents.values()) {
+    const matched = new Set<string>();
+    const addPageMatch = (a: string, b: string, page: number, weight: number) => {
+      const key = pairKey(a, b);
+      if (a === b || matched.has(key)) return;
+      matched.add(key);
+      addStrongSource(a, b, `共同来源：《${name}》第 ${page} 页`, weight);
+    };
+    for (const [page, ids] of pages) {
+      const members = [...ids];
+      members.forEach((a, i) => {
+        for (let j = i + 1; j < members.length; j += 1) addPageMatch(a, members[j], page, 35);
+      });
+    }
+    for (const [page, ids] of pages) {
+      const nextPage = pages.get(page + 1);
+      if (!nextPage) continue;
+      for (const a of ids) {
+        for (const b of nextPage) addPageMatch(a, b, page, 28);
       }
     }
   }
+  for (const edge of strongSources.values()) mergeEdge(edgesByPair, edge);
 
   // 3. Shared memory topics & weakness tagging
   const matchedTopicsByNote = new Map<string, TopicCard[]>();
@@ -790,7 +785,29 @@ export function buildNoteGraph(
     }
   }
 
-  // 4. Concept similarity (TF-IDF cosine >= 0.22, min 2 distinct anchor terms, top-4 neighbors per node)
+  // Persisted Layer B edges (AI-discovered & Manual)
+  for (const edge of persistedEdges) {
+    if (!noteById.has(edge.sourceNoteId) || !noteById.has(edge.targetNoteId)) continue;
+    if (edge.sourceNoteId === edge.targetNoteId) continue;
+    const rel = isPersistedEdgeRelation(edge.relation) ? edge.relation : 'related';
+    const label = edge.label?.trim() || NOTE_GRAPH_RELATION_LABELS[rel];
+    const evidenceText = edge.rationale?.trim()
+      ? `${edge.origin === 'manual' ? '手动标注' : 'AI 语义关联'}：${edge.rationale.trim()}`
+      : `${edge.origin === 'manual' ? '手动标注' : 'AI 语义关联'}：${label}`;
+    mergeEdge(edgesByPair, {
+      id: edge.id,
+      sourceNoteId: edge.sourceNoteId,
+      targetNoteId: edge.targetNoteId,
+      relation: rel,
+      label,
+      ...(edge.rationale?.trim() ? { rationale: edge.rationale.trim() } : {}),
+      weight: Math.max(1, Math.min(100, Math.round(edge.weight || 60))),
+      origin: edge.origin === 'manual' ? 'manual' : 'ai',
+      evidence: [evidenceText],
+    });
+  }
+
+  // Concept similarity between notes with at least two distinct shared terms.
   if (filteredNotes.length >= 2) {
     const n = filteredNotes.length;
     const rawTf = filteredNotes.map(note => extractNoteTerms(note));
@@ -813,19 +830,33 @@ export function buildNoteGraph(
       return { weights, norm: Math.sqrt(sumSq) };
     });
 
-    // Tighten cosine & fan-out on larger notebooks (>= 8 notes) to prevent CJK bigram hairballs
-    const cosineThreshold = n >= 8 ? 0.30 : 0.22;
-    const maxNeighbors = n >= 8 ? 2 : 4;
+    const cosineThreshold = 0.30;
+    const postings = new Map<string, number[]>();
+    const postingIndex = vectors.map(({ weights }, i) => {
+      const indexes: Array<{ members: number[]; index: number }> = [];
+      for (const term of weights.keys()) {
+        const members = postings.get(term) ?? [];
+        indexes.push({ members, index: members.length });
+        members.push(i);
+        postings.set(term, members);
+      }
+      return indexes;
+    });
 
-    type CandidateSim = { targetIdx: number; cosine: number; anchors: string[] };
-    const topByNode: CandidateSim[][] = Array.from({ length: n }, () => []);
-
+    const candidates: Array<{ i: number; j: number; cosine: number; anchors: string[] }> = [];
     for (let i = 0; i < n; i += 1) {
       const va = vectors[i];
-      if (!va.norm) continue;
-      for (let j = i + 1; j < n; j += 1) {
+      const overlaps = new Set<number>();
+      for (const { members, index } of postingIndex[i]) {
+        // Bound candidate work for common terms. Rare terms still contribute every match.
+        const end = Math.min(members.length, index + 33);
+        for (let k = index + 1; k < end; k += 1) {
+          overlaps.add(members[k]);
+        }
+      }
+      for (const j of overlaps) {
+        if (edgesByPair.has(pairKey(filteredNotes[i].id, filteredNotes[j].id))) continue;
         const vb = vectors[j];
-        if (!vb.norm) continue;
         const [smaller, larger] = va.weights.size <= vb.weights.size ? [va.weights, vb.weights] : [vb.weights, va.weights];
         let dot = 0;
         const shared: Array<{ term: string; score: number }> = [];
@@ -836,30 +867,21 @@ export function buildNoteGraph(
           dot += prod;
           shared.push({ term, score: prod });
         }
-        if (!dot) continue;
+        if (shared.length < 2) continue;
         const cosine = dot / (va.norm * vb.norm);
         if (cosine < cosineThreshold) continue;
         const anchors = pickDistinctAnchors(shared);
         if (anchors.length < 2) continue;
-        topByNode[i].push({ targetIdx: j, cosine, anchors });
-        topByNode[j].push({ targetIdx: i, cosine, anchors });
+        candidates.push({ i, j, cosine, anchors });
       }
     }
 
-    const acceptedPairs = new Map<string, { i: number; j: number; cosine: number; anchors: string[] }>();
-    for (let i = 0; i < n; i += 1) {
-      topByNode[i]
-        .sort((a, b) => b.cosine - a.cosine || a.targetIdx - b.targetIdx)
-        .slice(0, maxNeighbors)
-        .forEach(cand => {
-          const a = Math.min(i, cand.targetIdx);
-          const b = Math.max(i, cand.targetIdx);
-          const key = `${a}:${b}`;
-          if (!acceptedPairs.has(key)) acceptedPairs.set(key, { i: a, j: b, cosine: cand.cosine, anchors: cand.anchors });
-        });
-    }
-
-    for (const { i, j, cosine, anchors } of acceptedPairs.values()) {
+    const similarityDegree = new Uint8Array(n);
+    candidates.sort((a, b) => b.cosine - a.cosine || a.i - b.i || a.j - b.j);
+    for (const { i, j, cosine, anchors } of candidates) {
+      if (similarityDegree[i] >= 2 || similarityDegree[j] >= 2) continue;
+      similarityDegree[i] += 1;
+      similarityDegree[j] += 1;
       const a = filteredNotes[i];
       const b = filteredNotes[j];
       const weight = Math.max(25, Math.min(75, Math.round(25 + Math.min(1, (cosine - 0.22) / 0.58) * 50)));
@@ -878,30 +900,26 @@ export function buildNoteGraph(
     }
   }
 
-  // 5. Persisted Layer B edges (AI-discovered & Manual)
-  for (const edge of persistedEdges) {
-    if (!noteById.has(edge.sourceNoteId) || !noteById.has(edge.targetNoteId)) continue;
-    if (edge.sourceNoteId === edge.targetNoteId) continue;
-    const rel = isPersistedEdgeRelation(edge.relation) ? edge.relation : 'related';
-    const label = edge.label?.trim() || NOTE_GRAPH_RELATION_LABELS[rel];
-    const evidenceText = edge.rationale?.trim()
-      ? `${edge.origin === 'manual' ? '手动标注' : 'AI 语义关联'}：${edge.rationale.trim()}`
-      : `${edge.origin === 'manual' ? '手动标注' : 'AI 语义关联'}：${label}`;
-    mergeEdge(edgesByPair, {
-      id: edge.id,
-      sourceNoteId: edge.sourceNoteId,
-      targetNoteId: edge.targetNoteId,
-      relation: rel,
-      label,
-      ...(edge.rationale?.trim() ? { rationale: edge.rationale.trim() } : {}),
-      weight: Math.max(1, Math.min(100, Math.round(edge.weight || 60))),
-      origin: edge.origin === 'manual' ? 'manual' : 'ai',
-      evidence: [evidenceText],
-    });
+  // Limit weak edges to neighbors in page order, after stronger relations have claimed their pairs.
+  const weakDegree = new Map<string, number>();
+  for (const { name, pageByNote } of documents.values()) {
+    const members = [...pageByNote].sort(([a, pageA], [b, pageB]) => pageA - pageB || a.localeCompare(b));
+    for (let offset = 1; offset <= 2; offset += 1) {
+      for (let i = 0; i + offset < members.length; i += 1) {
+        const [a] = members[i];
+        const [b] = members[i + offset];
+        const degreeA = weakDegree.get(a) ?? 0;
+        const degreeB = weakDegree.get(b) ?? 0;
+        if (degreeA >= 2 || degreeB >= 2 || edgesByPair.has(pairKey(a, b))) continue;
+        weakDegree.set(a, degreeA + 1);
+        weakDegree.set(b, degreeB + 1);
+        mergeEdge(edgesByPair, { ...sourceEdge(a, b, [`共同讲义：《${name}》`], 22), weakSource: true });
+      }
+    }
   }
 
   const edges: NoteGraphEdge[] = [...edgesByPair.values()]
-    .map(item => {
+    .map((item): NoteGraphEdge => {
       // Surface coexisting manual/AI + auto labels cleanly (e.g. "前置基础 · 正文引用")
       const displayLabel = item.origin !== 'auto' && item.secondaryLabels.length > 0
         ? `${item.label} · ${item.secondaryLabels[0]}`
@@ -916,12 +934,14 @@ export function buildNoteGraph(
         weight: item.weight,
         origin: item.origin,
         evidence: item.evidence,
+        ...(item.weakSource ? { weakSource: true } : {}),
       };
     })
     .sort((a, b) => b.weight - a.weight || a.id.localeCompare(b.id));
 
   const degree = new Map<string, number>();
   for (const edge of edges) {
+    if (edge.weakSource) continue;
     degree.set(edge.sourceNoteId, (degree.get(edge.sourceNoteId) ?? 0) + 1);
     degree.set(edge.targetNoteId, (degree.get(edge.targetNoteId) ?? 0) + 1);
   }
@@ -929,13 +949,15 @@ export function buildNoteGraph(
   const nodes: NoteGraphNode[] = filteredNotes.map(note => {
     const matchedTopics = matchedTopicsByNote.get(note.id) ?? [];
     const weaknessLevel = weaknessByNote.get(note.id) ?? 'none';
-    const primarySourceDoc = note.sources.find(s => s.documentName)?.documentName?.replace(/\.(pdf|pptx)$/i, '') ?? '';
+    const primarySource = note.sources.find(source => source.docId) ?? note.sources.find(source => source.documentName);
+    const primarySourceDoc = primarySource?.documentName?.replace(/\.(pdf|pptx)$/i, '') ?? '';
     return {
       id: note.id,
       number: note.number,
       title: note.title || '未命名笔记',
       project: note.sources[0]?.project ?? '独立笔记',
       sourceDocument: primarySourceDoc || '独立笔记',
+      ...(primarySource?.docId ? { sourceDocumentId: primarySource.docId } : {}),
       summary: note.summary?.trim() || noteExcerpt(note.body),
       tags: note.tags ?? [],
       sourceCount: note.sources.length,

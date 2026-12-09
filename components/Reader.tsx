@@ -43,6 +43,8 @@ import {
 import {readProgress,recentReader,saveProgress,type ReadingProgress} from './reading-progress';
 
 export type ReaderSelection = { page: number; text?: string; image?: string; rect?: number[]; rects?: Rect[]; prefix?: string; suffix?: string; captureId?:string };
+type CropPresetSelection = { page: number; rect: number[]; captureId: string };
+type CropFeedback = { message: string; page: number; rect: number[]; acceptedCaptureId: string | null };
 export type ReaderAnnotation = {id:string;page:number;label:string;rect?:number[]};
 import type {ReaderLocation} from './study-context';
 export type {ReaderLocation} from './study-context';
@@ -55,8 +57,8 @@ export type Props = {
   kind: 'pdf'|'pptx';
   page: number;
   onSelect: (s:ReaderSelection,action?:'ask'|'add'|'save')=>void;
-  onCrop: (s:ReaderSelection)=>boolean;
-  onCropPreset?: (presetId: MultimodalPresetId, selection: { page: number; rect: number[] }) => void;
+  onCrop: (s:ReaderSelection)=>boolean | void;
+  onCropPreset?: (presetId: MultimodalPresetId, selection: CropPresetSelection) => void;
   onCropStart:()=>string;
   onCropState:(pending:boolean,captureId:string)=>void;
   onPage: (page:number)=>void;
@@ -146,7 +148,6 @@ export default function Reader({
   const [zoom,setZoom] = useState(1), [mode,setMode] = useState<'text'|'crop'>('text');
   const [layout,setLayout]=useState<'continuous'|'single'>(kind==='pptx'?'single':'continuous');
   const [pageRatio,setPageRatio]=useState(kind==='pdf'?1/Math.SQRT2:16/9);
-  const [thumbnailsOpen,setThumbnailsOpen]=useState(false);
   const [showHighlights,setShowHighlights]=useState(true);
   const [activeHighlightState,setActiveHighlightState]=useState<{docId:string;id:string}|null>(null);
   const [optimisticHighlight,setOptimisticHighlight]=useState<StudyHighlight|null>(null);
@@ -157,9 +158,9 @@ export default function Reader({
   const [focusPulseState,setFocusPulseState]=useState<{docId:string;id:string}|null>(null);
   const highlightPatchQueues=useRef(new Map<string, Promise<unknown>>());
   const highlightPatchSeqs=useRef(new Map<string, number>());
-  const thumbnailsMenu=useRef<HTMLDetailsElement>(null);
   const highlightsMenu=useRef<HTMLDetailsElement>(null);
   const toolsMenu=useRef<HTMLDetailsElement>(null);
+  const [toolsOpen, setToolsOpen] = useState(false);
   useEffect(()=>{
     const media=window.matchMedia('(min-width: 768px)');
     const sync=()=>{if(toolsMenu.current)toolsMenu.current.open=media.matches;};
@@ -169,7 +170,20 @@ export default function Reader({
   },[]);
   const [selectionAction,setSelectionAction]=useState<TextPassage|null>(null);
   const selectionTools=useRef<HTMLDivElement>(null);
-  const [cropFeedback,setCropFeedback]=useState<{message:string;rect:number[];page:number}|null>(null);
+  const [cropFeedback, setCropFeedback] = useState<CropFeedback | null>(null);
+  const latestCropId = useRef<string | null>(null);
+  const dismissCropFeedback = useCallback(() => {
+    latestCropId.current = null;
+    setCropFeedback(null);
+  }, []);
+  const exitCropMode = useCallback(() => {
+    dismissCropFeedback();
+    setMode('text');
+  }, [dismissCropFeedback, setMode]);
+  const toggleCropMode = useCallback(() => {
+    if (mode === 'crop') exitCropMode();
+    else setMode('crop');
+  }, [mode, exitCropMode, setMode]);
   const feedbackTimer=useRef<number|null>(null);
   useEffect(()=>()=>{if(feedbackTimer.current!==null)window.clearTimeout(feedbackTimer.current);},[]);
   const [revision,setRevision] = useState(0);
@@ -302,10 +316,39 @@ export default function Reader({
     readScroll();
   }
 
-  function chooseThumbnail(event:React.MouseEvent<HTMLButtonElement>){
-    goToPage(Number(event.currentTarget.value));
-    const menu=outlineMenu.current ?? thumbnailsMenu.current;
-    if(menu){menu.open=false;menu.querySelector('summary')?.focus();}
+  function startCrop() {
+    const captureId = onCropStart();
+    latestCropId.current = captureId;
+    setCropFeedback(null);
+    if (feedbackTimer.current !== null) window.clearTimeout(feedbackTimer.current);
+    return captureId;
+  }
+
+  function acceptCrop(selection: ReaderSelection & { captureId: string; rect: number[] }) {
+    if (latestCropId.current !== selection.captureId) return;
+    let accepted = false;
+    let message: string;
+    try {
+      accepted = onCrop(selection) !== false;
+      message = accepted
+        ? t("已加入问题草稿 · 第 {page} 页", { page: selection.page })
+        : t("引用已满，请在提问框删除后再添加");
+    } catch {
+      message = locale === 'en' ? 'Could not add the selection image.' : '无法添加选区图片。';
+    }
+    setCropFeedback({
+      message,
+      page: selection.page,
+      rect: selection.rect,
+      acceptedCaptureId: accepted ? selection.captureId : null,
+    });
+    feedbackTimer.current = window.setTimeout(dismissCropFeedback, accepted && onCropPreset ? 9000 : onCreateHighlight ? 4800 : 2400);
+  }
+
+  function runCropPreset(presetId: MultimodalPresetId, selection: CropPresetSelection) {
+    if (selection.captureId !== latestCropId.current) return;
+    exitCropMode();
+    onCropPreset?.(presetId, selection);
   }
 
   function chooseOutlinePage(targetPage: number) {
@@ -681,7 +724,7 @@ export default function Reader({
         finishSelection();
         return;
       }
-      if(mode==='crop') { setMode('text'); return; }
+      if(mode==='crop') { exitCropMode(); return; }
       setMode('text');
       const range=window.getSelection();
       if(range?.anchorNode && scroll.current?.contains(range.anchorNode)) range.removeAllRanges();
@@ -726,18 +769,22 @@ export default function Reader({
       const lower = event.key.toLowerCase();
       if (lower === 'c' && !textMode) {
         event.preventDefault();
-        setMode(prev => (prev === 'crop' ? 'text' : 'crop'));
+        toggleCropMode();
       } else if (lower === 'o') {
         event.preventDefault();
-        if (outlineMenu.current) {
-          outlineMenu.current.open = !outlineMenu.current.open;
-          setOutlineOpen(outlineMenu.current.open);
+        const outline = outlineMenu.current;
+        const tools = toolsMenu.current;
+        if (outline) {
+          const open = !outline.open || tools?.open === false;
+          if (open && tools && !tools.open) tools.open = true;
+          outline.open = open;
+          setOutlineOpen(open);
         }
       }
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [count, error, textMode]);
+  }, [count, error, textMode, toggleCropMode]);
 
   useEffect(() => {
     let stopped = false;
@@ -918,7 +965,6 @@ export default function Reader({
 
 
   const visiblePages=layout==='single'?[current]:Array.from({length:count},(_,index)=>index+1);
-  const allThumbnailPages=useMemo(() => Array.from({length:count},(_,index)=>index+1), [count]);
   const effectiveOutline = useMemo(
     () => (outlineItems.length > 0 ? outlineItems : buildFallbackPageOutline(count, locale)),
     [outlineItems, count, locale],
@@ -996,15 +1042,11 @@ export default function Reader({
         <button type="submit" disabled={!count}>{t("跳转")}</button>
       </form>
       <button aria-label={t("下一页")} disabled={current>=count} onClick={()=>goToPage(current+1)}><ChevronRight size={17}/></button></div>
-      {kind==='pdf'&&<div className="reader-quick"><button type="button" className="reader-text-toggle" aria-pressed={textReading} aria-label={t("文字阅读")} onClick={()=>{if(textReading){alignAfterText.current=true;setTextReading(false);}else{stopRestoring();setTextReading(true);scroll.current?.scrollTo({top:0});}}}><AlignLeft size={16}/>{t("文字阅读")}</button></div>}
-      <details ref={toolsMenu} className="reader-tools">
+      {kind==='pdf'&&<div className="reader-quick"><button type="button" className="reader-text-toggle" aria-pressed={textReading} aria-label={t("文字阅读")} onClick={()=>{if(textReading){alignAfterText.current=true;setTextReading(false);}else{exitCropMode();stopRestoring();setTextReading(true);scroll.current?.scrollTo({top:0});}}}><AlignLeft size={16}/>{t("文字阅读")}</button></div>}
+      <details ref={toolsMenu} className="reader-tools" onToggle={event => setToolsOpen(event.currentTarget.open)}>
         <summary aria-label={t("更多阅读工具")}>{t("工具")}</summary>
         <div className="reader-tools-body">
-          <details ref={outlineMenu} className="reader-outline-menu" onToggle={event => {
-            const isOpen = event.currentTarget.open;
-            setOutlineOpen(isOpen);
-            setThumbnailsOpen(isOpen);
-          }}>
+          <details ref={outlineMenu} className="reader-outline-menu" onToggle={event => setOutlineOpen(event.currentTarget.open)}>
             <summary aria-label={t("打开文档大纲与缩略图")}>
               <ListTree size={15} aria-hidden="true" />
               <span>{t("大纲 / 缩略图")}</span>
@@ -1050,27 +1092,8 @@ export default function Reader({
                     ))}
                   </div>
                 </>
-              ) : (
-                <div className="reader-thumb-grid" role="listbox" aria-label={t("选择页面")}>
-                  {outlineOpen && allThumbnailPages.map(number => (
-                    <button
-                      type="button"
-                      role="option"
-                      className="reader-thumb-cell"
-                      aria-selected={current === number}
-                      key={number}
-                      value={number}
-                      onClick={chooseThumbnail}
-                    >
-                      {Math.abs(number - current) <= 4 && thumbnailsOpen ? (
-                        <div className="reader-thumb-preview">
-                          <ContinuousPage current={number} pdf={pdf} deck={deck} kind={kind} zoom={1} defaultRatio={pageRatio} mode="text" onCrop={()=>false} onCropStart={()=>''} onCropState={()=>{}} feedback={null} priority focusRect={undefined}/>
-                        </div>
-                      ) : null}
-                      <span>{t("第 {0} 页", { 0: number })}</span>
-                    </button>
-                  ))}
-                </div>
+              ) : outlineOpen && toolsOpen && (
+                <ReaderThumbnails pdf={pdf} deck={deck} count={count} current={current} onChoose={chooseOutlinePage} />
               )}
             </div>
           </details>
@@ -1111,8 +1134,8 @@ export default function Reader({
             </div>
           </details>}
           {annotations.some(item=>item.page===current)&&<details className="reader-annotation-list"><summary>{t("本页批注 · {0}", { 0: annotations.filter(item=>item.page===current).length })}</summary><div>{annotations.filter(item=>item.page===current).map(item=><button type="button" key={item.id} onClick={()=>onOpenAnnotation?.(item.id,item.page)}>{item.label}</button>)}</div></details>}
-          <div className="reader-mode"><button aria-pressed={mode==='text'} onClick={()=>setMode('text')}><TextSelect size={16}/>{t("选文字")}</button>
-          <button aria-pressed={mode==='crop'} onClick={()=>setMode('crop')}><Scan size={16}/>{t("框选图片")}</button>
+          <div className="reader-mode"><button aria-pressed={mode==='text'} onClick={exitCropMode}><TextSelect size={16}/>{t("选文字")}</button>
+          <button aria-pressed={mode==='crop'} onClick={toggleCropMode}><Scan size={16}/>{t("框选图片")}</button>
           </div>
           <details className="reader-display">
           <summary>{t("显示")}</summary><div>
@@ -1140,20 +1163,11 @@ export default function Reader({
       {textMode
         ? <TextReading key={current} pdf={pdf!} page={current} count={count} onExit={()=>{alignAfterText.current=true;setTextReading(false);}}/>
         : <div ref={stack} className="reader-page-stack">{visiblePages.map(pageNumber=><div className="reader-annotated-page" key={pageNumber}><ContinuousPage current={pageNumber} pdf={pdf} deck={deck}
-        kind={kind} zoom={zoom} defaultRatio={pageRatio} mode={mode} onCrop={selection=>{
-          const added=onCrop(selection);
-          setCropFeedback({message:added?`已加入问题草稿 · 第 ${selection.page} 页`:'引用已满，请在提问框删除后再添加',rect:selection.rect??[],page:selection.page});
-          if(feedbackTimer.current!==null)window.clearTimeout(feedbackTimer.current);
-          feedbackTimer.current=window.setTimeout(()=>setCropFeedback(null),onCropPreset?9000:onCreateHighlight?4800:2400);
-          return added;
-        }} onCropStart={onCropStart} onCropState={onCropState} feedback={cropFeedback?.page===pageNumber?cropFeedback:null}
-        onDismissFeedback={()=>setCropFeedback(null)}
-        onCropPreset={onCropPreset?(presetId,targetPage,rect)=>{
-          setCropFeedback(null);
-          setMode('text');
-          onCropPreset(presetId,{page:targetPage,rect});
-        }:undefined}
-        onExitCropMode={()=>setMode('text')}
+        kind={kind} zoom={zoom} defaultRatio={pageRatio} mode={mode} onCrop={acceptCrop}
+        onCropStart={startCrop} onCropState={onCropState} feedback={cropFeedback?.page===pageNumber?cropFeedback:null}
+        onDismissFeedback={dismissCropFeedback}
+        onCropPreset={onCropPreset ? runCropPreset : undefined}
+        onExitCropMode={exitCropMode}
         onHighlightArea={onCreateHighlight?createAreaHighlight:undefined}
         priority={Math.abs(pageNumber-current)<=1}
         onPageRendered={pageNumber===current?recordFirstPage:undefined}
@@ -1227,10 +1241,131 @@ export default function Reader({
   </section>;
 }
 
+function ReaderThumbnails({ pdf, deck, count, current, onChoose }: {
+  pdf: PdfDocument | null;
+  deck: Deck | null;
+  count: number;
+  current: number;
+  onChoose: (page: number) => void;
+}) {
+  const { t } = useLocale();
+  const gridRef = useRef<HTMLDivElement>(null);
+  const pages = useMemo(() => Array.from({ length: count }, (_, index) => index + 1), [count]);
+
+  useEffect(() => {
+    const grid = gridRef.current;
+    if (!grid || (!pdf && !deck) || typeof IntersectionObserver === 'undefined') return;
+    const tiles = grid.querySelectorAll<HTMLButtonElement>('.reader-thumb-cell');
+    const queued = new Set<HTMLButtonElement>();
+    type RenderJob = { cancelled: boolean; cancelRender?: () => void };
+    const active = new Map<HTMLButtonElement, RenderJob>();
+    let closed = false;
+
+    async function renderThumbnail(tile: HTMLButtonElement, job: RenderJob) {
+      const number = Number(tile.value);
+      let preview: HTMLCanvasElement | HTMLImageElement;
+      if (pdf) {
+        const page = await pdf.getPage(number);
+        if (job.cancelled) return;
+        const original = page.getViewport({ scale: 1 });
+        const viewport = page.getViewport({ scale: Math.min(144 / original.width, 192 / original.height) });
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.ceil(viewport.width);
+        canvas.height = Math.ceil(viewport.height);
+        const task = page.render({ canvas, viewport });
+        job.cancelRender = () => task.cancel();
+        await task.promise;
+        preview = canvas;
+      } else if (deck) {
+        const { renderSlideToSvg } = await import('@office-kit/pptx-preview');
+        if (job.cancelled) return;
+        const svg = await safeSvg(renderSlideToSvg(deck.pres, deck.slides[number - 1], {
+          textLayout: 'svg',
+          eastAsianFamily: 'sans-serif',
+        }));
+        if (job.cancelled) return;
+        const image = new Image();
+        image.alt = '';
+        image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+        preview = image;
+      } else {
+        return;
+      }
+      if (!job.cancelled) tile.firstElementChild?.replaceChildren(preview);
+    }
+
+    function drainQueue() {
+      if (closed) return;
+      for (const tile of queued) {
+        if (active.size >= 2) break;
+        if (active.has(tile)) continue;
+        queued.delete(tile);
+        const job: RenderJob = { cancelled: false };
+        active.set(tile, job);
+        void renderThumbnail(tile, job)
+          .catch(() => { /* The page jump stays available if its preview fails. */ })
+          .finally(() => {
+            active.delete(tile);
+            drainQueue();
+          });
+      }
+    }
+
+    function cancel(job: RenderJob) {
+      job.cancelled = true;
+      job.cancelRender?.();
+    }
+
+    const observer = new IntersectionObserver(entries => {
+      if (closed) return;
+      for (const { target, isIntersecting } of entries) {
+        const tile = target as HTMLButtonElement;
+        const job = active.get(tile);
+        if (isIntersecting) {
+          if ((!job || job.cancelled) && !tile.firstElementChild?.firstElementChild) queued.add(tile);
+        } else {
+          queued.delete(tile);
+          if (job) cancel(job);
+          tile.firstElementChild?.replaceChildren();
+        }
+      }
+      drainQueue();
+    }, { root: grid, rootMargin: '72px 0px' });
+    tiles.forEach(tile => observer.observe(tile));
+
+    return () => {
+      closed = true;
+      observer.disconnect();
+      queued.clear();
+      active.forEach(cancel);
+      tiles.forEach(tile => tile.firstElementChild?.replaceChildren());
+    };
+  }, [pdf, deck, count]);
+
+  return (
+    <div ref={gridRef} className="reader-thumb-grid" role="listbox" aria-label={t("选择页面")}>
+      {pages.map(number => (
+        <button
+          key={number}
+          type="button"
+          role="option"
+          className="reader-thumb-cell"
+          aria-selected={current === number}
+          value={number}
+          onClick={() => onChoose(number)}
+        >
+          <div className="reader-thumb-preview" aria-hidden="true" />
+          <span>{t("第 {0} 页", { 0: number })}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 type ContinuousPageProps=Pick<Props,'kind'|'focusRect'|'annotations'|'onOpenAnnotation'> & {
-  onCrop:(selection:ReaderSelection)=>boolean;onCropStart:()=>string;onCropState:(pending:boolean,captureId:string)=>void;feedback:{message:string;rect:number[];page:number}|null;
+  onCrop:(selection:ReaderSelection & { captureId: string; rect: number[] })=>void;onCropStart:()=>string;onCropState:(pending:boolean,captureId:string)=>void;feedback:CropFeedback|null;
   onDismissFeedback?:()=>void;
-  onCropPreset?:(presetId:MultimodalPresetId,page:number,rect:number[])=>void;
+  onCropPreset?: Props['onCropPreset'];
   onExitCropMode?:()=>void;
   onHighlightArea?:(page:number,rect:number[])=>void;
   current:number;zoom:number;mode:'text'|'crop';pdf:PdfDocument|null;deck:Deck|null;priority:boolean;defaultRatio:number;
@@ -1367,6 +1502,9 @@ function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,defaultRatio,o
     finally {onCropState(false,captureId);}
   }
 
+  const acceptedCrop = feedback?.acceptedCaptureId
+    ? { page: feedback.page, rect: feedback.rect, captureId: feedback.acceptedCaptureId }
+    : null;
   const highlight=(mode==='crop'?drag:null)??focusRect;
   return <div ref={surface} data-page={current} className={`reader-page ${kind==='pdf'?'reader-pdf':'reader-pptx'} ${mode==='crop'?'reader-cropping':''}`} style={{width:`${zoom*100}%`,aspectRatio:ratio}}
         onPointerDown={event=>{
@@ -1436,9 +1574,9 @@ function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,defaultRatio,o
         {nearby&&renderState==='empty-text'&&<div className="reader-page-status is-empty" role="status">{t("本页没有可选择的文字，可用文字阅读或框选图片。")}</div>}
         {error&&nearby&&<div className="reader-error" role="alert" title={error}>{/[一-鿿]/.test(error)?t(error):t("第 {0} 页渲染失败，请重试。", { 0: current })}<button type="button" onClick={()=>setAttempt(n=>n+1)}>{t("重试")}</button></div>}
         {(highlight&&annotationsVisible(renderState)) && <div className="reader-highlight" style={{left:`${highlight[0]*100}%`,top:`${highlight[1]*100}%`,width:`${highlight[2]*100}%`,height:`${highlight[3]*100}%`}}/>}
-        {feedback&&<div className={onCropPreset ? "reader-crop-actions" : "reader-crop-feedback"} role="status" aria-live="polite" style={{left:`${Math.min(60,Math.max(4,feedback.rect[0]*100))}%`,top:`${Math.min(76,Math.max(4,(feedback.rect[1]+feedback.rect[3])*100+2))}%`}} onPointerDown={event=>event.stopPropagation()}>
+        {feedback&&<div className="reader-crop-actions" role="status" aria-live="polite" style={{left:`${Math.min(60,Math.max(4,feedback.rect[0]*100))}%`,top:`${Math.min(76,Math.max(4,(feedback.rect[1]+feedback.rect[3])*100+2))}%`}} onPointerDown={event=>event.stopPropagation()}>
           <div className="reader-crop-actions-head">
-            <strong>{t(feedback.message)}</strong>
+            <strong>{feedback.message}</strong>
             {onDismissFeedback && (
               <button type="button" className="icon-button" aria-label={t("关闭")} onClick={onDismissFeedback}>
                 <X size={13} aria-hidden="true" />
@@ -1446,12 +1584,12 @@ function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,defaultRatio,o
             )}
           </div>
           <div className="reader-crop-cmd-row">
-            {onCropPreset && MULTIMODAL_CROP_PRESETS.map((preset, idx) => (
+            {onCropPreset && acceptedCrop && MULTIMODAL_CROP_PRESETS.map((preset, idx) => (
               <button
                 key={preset.id}
                 type="button"
                 className={`reader-crop-cmd ${idx === 0 ? 'is-primary' : ''}`}
-                onClick={() => onCropPreset(preset.id, feedback.page, feedback.rect)}
+                onClick={() => onCropPreset(preset.id, acceptedCrop)}
               >
                 {idx === 0 && <Sparkles size={12} aria-hidden="true" />}
                 {preset.id === 'save_figure_card' && <BookOpen size={12} aria-hidden="true" />}

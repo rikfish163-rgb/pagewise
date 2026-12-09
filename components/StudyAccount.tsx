@@ -2,16 +2,6 @@
 
 import { useLocale } from './LocaleProvider';
 import { useEffect, useId, useRef, useState } from 'react';
-import {
-  clampLeafCount,
-  clampLeafSize,
-  DEFAULT_LEAF_COUNT,
-  DEFAULT_LEAF_SIZE,
-  MAX_LEAF_COUNT,
-  MAX_LEAF_SIZE,
-  MIN_LEAF_COUNT,
-  MIN_LEAF_SIZE,
-} from './PaperLeaves';
 import { useTheme } from './ThemeProvider';
 import { fontLabels, styleLabels } from '../lib/appearance';
 import LanguageSwitcher from './LanguageSwitcher';
@@ -134,7 +124,7 @@ export default function StudyAccount({ onClose, onOpenAppearance, showAdmin = fa
   const timestamp = new Intl.DateTimeFormat(locale, {
     timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
   });
-  const { appearance, resolved, setAppearance } = useTheme();
+  const { appearance } = useTheme();
   const dialog = useRef<HTMLDialogElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const ledgerHeading = useRef<HTMLHeadingElement>(null);
@@ -146,36 +136,6 @@ export default function StudyAccount({ onClose, onOpenAppearance, showAdmin = fa
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [retryCursors, setRetryCursors] = useState<(string | null)[]>([null]);
-  const leavesEnabled = resolved.motion !== 'off';
-  const [leafCount, setLeafCount] = useState(()=>{
-    try{return clampLeafCount(localStorage.getItem('pagewise:leaf-count')??DEFAULT_LEAF_COUNT);}catch{return DEFAULT_LEAF_COUNT;}
-  });
-  const [leafSize, setLeafSize] = useState(()=>{
-    try{return clampLeafSize(localStorage.getItem('pagewise:leaf-size')??DEFAULT_LEAF_SIZE);}catch{return DEFAULT_LEAF_SIZE;}
-  });
-
-  function updateLeavesEnabled(enabled: boolean) {
-    setAppearance({ motion: enabled ? 'on' : 'off' });
-  }
-
-  function updateLeafCount(next: number) {
-    const clamped = clampLeafCount(next);
-    setLeafCount(clamped);
-    try {
-      localStorage.setItem('pagewise:leaf-count', String(clamped));
-    } catch {}
-    document.documentElement.dataset.leafCount = String(clamped);
-  }
-
-  function updateLeafSize(next: number) {
-    const clamped = clampLeafSize(next);
-    setLeafSize(clamped);
-    try {
-      localStorage.setItem('pagewise:leaf-size', String(clamped));
-    } catch {}
-    document.documentElement.dataset.leafSize = String(clamped);
-  }
-
   async function load(target: (string | null)[] = [null], focusLedger = false) {
     request.current?.abort();
     const controller = new AbortController();
@@ -242,58 +202,6 @@ export default function StudyAccount({ onClose, onOpenAppearance, showAdmin = fa
       <section className="study-account__appearance" aria-labelledby="study-account-language">
         <div><h3 id="study-account-language">{t('语言')}</h3><p>{t('选择界面语言。')}</p></div>
         <LanguageSwitcher/>
-      </section>
-      <section className="study-account__appearance study-account__appearance--leaves" aria-labelledby="study-account-background">
-        <div className="study-account__appearance-head">
-          <div><h3 id="study-account-background">{t("背景动效")}</h3><p>{t("在宽屏学习首页显示落叶，可调整叶片数量与平均大小。")}</p></div>
-          <label className="study-account__switch"><input type="checkbox" checked={leavesEnabled} onChange={event => updateLeavesEnabled(event.currentTarget.checked)}/><span>{t("显示叶片")}</span></label>
-        </div>
-        <div className={`study-account__leaf-controls${leavesEnabled ? '' : ' is-disabled'}`} aria-label={t("秋叶参数调节")}>
-          <label className="study-account__range-row">
-            <span className="study-account__range-label">
-              <span>{t("叶片数量")}</span>
-              <strong>{t("{0} 片", { 0: leafCount })}</strong>
-            </span>
-            <input
-              type="range"
-              min={MIN_LEAF_COUNT}
-              max={MAX_LEAF_COUNT}
-              step={2}
-              value={leafCount}
-              disabled={!leavesEnabled}
-              aria-label={t("叶片数量")}
-              onChange={event => updateLeafCount(Number(event.currentTarget.value))}
-            />
-          </label>
-          <label className="study-account__range-row">
-            <span className="study-account__range-label">
-              <span>{t("叶片平均大小")}</span>
-              <strong>{leafSize} px</strong>
-            </span>
-            <input
-              type="range"
-              min={MIN_LEAF_SIZE}
-              max={MAX_LEAF_SIZE}
-              step={0.5}
-              value={leafSize}
-              disabled={!leavesEnabled}
-              aria-label={t("叶片平均大小")}
-              onChange={event => updateLeafSize(Number(event.currentTarget.value))}
-            />
-          </label>
-          {(leafCount !== DEFAULT_LEAF_COUNT || leafSize !== DEFAULT_LEAF_SIZE) && (
-            <div className="study-account__leaf-reset">
-              <button
-                type="button"
-                disabled={!leavesEnabled}
-                onClick={() => {
-                  updateLeafCount(DEFAULT_LEAF_COUNT);
-                  updateLeafSize(DEFAULT_LEAF_SIZE);
-                }}
-              >{t("恢复默认（{0} 片 · {1}px）", { 0: DEFAULT_LEAF_COUNT, 1: DEFAULT_LEAF_SIZE })}</button>
-            </div>
-          )}
-        </div>
       </section>
       <nav className="study-account__auth" aria-label={t("账户操作")}>
         <a href="/login">{t("登录方式")}</a>

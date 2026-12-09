@@ -100,10 +100,11 @@
   font: 500 12px/1 var(--font-sans);
   cursor: pointer;
 }
-.ng-focus-pill[aria-pressed="true"] {
+.ng-focus-pill[aria-pressed="true"],
+.ng-focus-pill[aria-pressed="true"]:hover:not(:disabled) {
   border-color: var(--accent);
-  background: var(--accent);
-  color: var(--accent-foreground);
+  background: var(--accent-soft);
+  color: var(--ink);
 }
 
 /* SVG Cluster Zones */
@@ -161,11 +162,11 @@
 }
 
 /* Enhanced Node Kind Jewel & Mastery Indicator */
-.ng-node-jewel[data-kind="formula"] { fill: var(--info, #295c8f); }
-.ng-node-jewel[data-kind="pitfall"] { fill: var(--warning, #b45309); }
-.ng-node-jewel[data-kind="application"] { fill: var(--success, #246854); }
-.ng-node-jewel[data-kind="source"] { fill: var(--muted); }
-.ng-node-jewel[data-kind="concept"] { fill: var(--accent); }
+.ng-node-jewel:where([data-kind="formula"]) { fill: var(--info, #295c8f); }
+.ng-node-jewel:where([data-kind="pitfall"]) { fill: var(--warning, #b45309); }
+.ng-node-jewel:where([data-kind="application"]) { fill: var(--success, #246854); }
+.ng-node-jewel:where([data-kind="source"]) { fill: var(--muted); }
+.ng-node-jewel:where([data-kind="concept"]) { fill: var(--accent); }
 
 .ng-node-title-line {
   fill: var(--ink);
@@ -184,6 +185,7 @@
 /* Interactive Legend Popover */
 .ng-legend-wrap {
   position: relative;
+  pointer-events: auto;
 }
 .ng-legend-popover {
   position: absolute;

@@ -112,7 +112,9 @@ test('study guide export builds structured markdown and XSS-safe printable HTML'
   assert.match(exported.markdown, /# 信号与系统 期末复习讲义/);
   assert.match(exported.markdown, /\[P4 · 核心概念\]/);
 
-  const html = buildPrintableStudyGuideHtml(exported.filename, exported.markdown);
+  const html = buildPrintableStudyGuideHtml(exported.filename, exported.markdown, 'en');
+  assert.match(html, /<html lang="en">/);
+  assert.match(buildPrintableStudyGuideHtml(exported.filename, exported.markdown), /<html lang="zh-CN">/);
   assert.doesNotMatch(html, /<script>alert/);
   assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
 });
@@ -143,6 +145,28 @@ test('study guide export strictly isolates cross-project weakness topics when ex
   assert.equal(exported.stats.weaknessCount, 1);
   assert.match(exported.markdown, /频谱混叠/);
   assert.doesNotMatch(exported.markdown, /正交对角化/);
+});
+
+test('all-project export keeps same-key weaknesses from separate courses', () => {
+  const card = { key: 'shared', topic: 'Sampling', stage: 'review', count: 1, evidence: [] };
+  const signals = { course: 'Signals', card };
+  const algebra = { course: 'Algebra', card: { ...card } };
+  const input = {
+    title: 'Study guide',
+    docs: [],
+    reviewDocs: [],
+    notes: [],
+    topicCards: [signals, { ...signals }, algebra],
+    sections: { weaknesses: true, qa: false, notes: false, highlights: false },
+    locale: 'en',
+  };
+  const allProjects = buildStudyGuideMarkdown(input);
+  assert.equal(allProjects.stats.weaknessCount, 2);
+  assert.match(allProjects.markdown, /Sampling.*Signals/);
+  assert.match(allProjects.markdown, /Sampling.*Algebra/);
+  const scoped = buildStudyGuideMarkdown({ ...input, project: 'Signals' });
+  assert.equal(scoped.stats.weaknessCount, 1);
+  assert.doesNotMatch(scoped.markdown, /Algebra/);
 });
 
 test('parsePageJumpQuery parses Chinese and English page jump commands safely', () => {

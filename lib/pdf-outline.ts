@@ -63,27 +63,35 @@ export async function extractPdfOutline(pdf: PdfOutlineSource, maxItems = 250): 
   }
   if (!Array.isArray(raw) || !raw.length) return [];
 
-  let count = 0;
-  const walk = async (nodes: readonly RawPdfOutlineNode[], depth: number, prefix: string): Promise<OutlineItem[]> => {
+  const walk = async (
+    nodes: readonly RawPdfOutlineNode[], depth: number, prefix: string, budget: { remaining: number }, level: number,
+  ): Promise<OutlineItem[]> => {
     const out: OutlineItem[] = [];
-    for (let i = 0; i < nodes.length; i += 1) {
-      if (count >= maxItems) break;
+    for (let i = 0; i < nodes.length && budget.remaining > 0; i += 1) {
       const node = nodes[i];
       const title = (node.title ?? '').replace(/\s+/g, ' ').trim();
       const id = `${prefix}-${i}`;
+      const items = level < 4 && Array.isArray(node.items) ? node.items : [];
+      if (!title) {
+        out.push(...await walk(items, depth, id, budget, level + 1));
+        continue;
+      }
       const resolvedPage = await resolveDestPage(pdf, node.dest);
-      const children = Array.isArray(node.items) && node.items.length && depth < 4
-        ? await walk(node.items, depth + 1, id)
-        : [];
+      budget.remaining -= 1;
+      // A container without a destination can inherit a child's page even in the last slot.
+      const onlyResolvePage = !budget.remaining && resolvedPage === null;
+      const children = await walk(items, depth + 1, id, onlyResolvePage ? { remaining: 1 } : budget, level + 1);
       const page = resolvedPage ?? children[0]?.page ?? null;
-      if (!title || page === null) continue;
-      count += 1;
-      out.push({ id, title, page, depth, children });
+      if (page === null) {
+        budget.remaining += 1;
+        continue;
+      }
+      out.push({ id, title, page, depth, children: onlyResolvePage ? [] : children });
     }
     return out;
   };
 
-  return walk(raw, 0, 'toc');
+  return walk(raw, 0, 'toc', { remaining: Math.floor(maxItems) }, 0);
 }
 
 /**
