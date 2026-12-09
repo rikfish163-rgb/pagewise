@@ -2,7 +2,7 @@
 
 import { useLocale } from './LocaleProvider';
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { AlertTriangle, ArrowRight, BookOpen, ChevronRight, CircleCheck, FileText, FolderOpen, History, MessageSquareText, MoreHorizontal, Network, NotebookPen, PencilLine, Plus, Quote, RotateCcw, Search, Target, X } from 'lucide-react';
+import { AlertTriangle, ArrowRight, BookOpen, ChevronRight, CircleCheck, Download, FileText, FolderOpen, History, Layers, MessageSquareText, MoreHorizontal, Network, NotebookPen, PencilLine, Plus, Quote, RotateCcw, Search, Target, X } from 'lucide-react';
 import type { Discussion, StudyDoc } from '../lib/workspace-model';
 import type { StudyNote } from '../lib/notebook-model';
 import { noteExcerpt, noteNumber } from '../lib/notebook-model';
@@ -21,6 +21,7 @@ const warmReaderDoc = (doc: StudyDoc) => {
   if (doc.id !== 'sample') prefetchDocumentBytes(`/api/study/docs/${doc.id}/file`);
 };
 import MarkdownAnswer from './MarkdownAnswer';
+import FlashcardSession from './FlashcardSession';
 
 export type StudyHomeProps = {
   accountKey?: string;
@@ -48,6 +49,8 @@ export type StudyHomeProps = {
   onOpenMemory?: (project:string) => void;
   onOpenNotebook?: (project?:string) => void;
   onOpenSpiderweb?: (project?:string) => void;
+  onExportGuide?: (project?: string | null) => void;
+  surfaceRequest?: { version: number; surface: 'library' | 'review'; reviewMode?: 'flashcards' | 'list'; project?: string | null };
   loading?: boolean;
   error?: string;
 };
@@ -170,7 +173,7 @@ function RecallAnswer({answer, sourcePages, onViewPage}: {answer:string; sourceP
   </div>;
 }
 
-export default function StudyHome({ accountKey = '', docs, savedProjects = [], onCreateProject, onManageProject, onMoveDoc, onPinDoc, onRemoveDoc, active, backgroundPaused, threads = [], notes = [], onOpenDoc, onViewSource = onOpenDoc, onOpenNote, onPractice, onDrillWeakness, onMarkTopicMastered, loadMemory, memoryViews, onImport, onSample, onOpenMemory, onOpenNotebook, onOpenSpiderweb, loading = false, error }: StudyHomeProps) {
+export default function StudyHome({ accountKey = '', docs, savedProjects = [], onCreateProject, onManageProject, onMoveDoc, onPinDoc, onRemoveDoc, active, backgroundPaused, threads = [], notes = [], onOpenDoc, onViewSource = onOpenDoc, onOpenNote, onPractice, onDrillWeakness, onMarkTopicMastered, loadMemory, memoryViews, onImport, onSample, onOpenMemory, onOpenNotebook, onOpenSpiderweb, onExportGuide, surfaceRequest, loading = false, error }: StudyHomeProps) {
   const { t, locale } = useLocale();
   const { resolved } = useTheme();
   const samplePreference = 'pagewise:hide-sample:' + accountKey;
@@ -186,6 +189,15 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
   const [query, setQuery] = useState('');
   const [project, setProject] = useState<string | null>(null);
   const [surface, setSurface] = useState<'library' | 'review'>('library');
+  const [reviewMode, setReviewMode] = useState<'flashcards' | 'list'>('flashcards');
+  const [showAllRecent, setShowAllRecent] = useState(false);
+  const [lastSurfaceReq, setLastSurfaceReq] = useState(surfaceRequest?.version ?? 0);
+  if (surfaceRequest && surfaceRequest.version !== lastSurfaceReq) {
+    setLastSurfaceReq(surfaceRequest.version);
+    setSurface(surfaceRequest.surface);
+    if (surfaceRequest.reviewMode) setReviewMode(surfaceRequest.reviewMode);
+    if (surfaceRequest.project !== undefined) setProject(surfaceRequest.project);
+  }
   const [mobileProjects, setMobileProjects] = useState(false);
   const isMobile = useIsMobile();
   const projectDialog = useRef<HTMLDialogElement>(null);
@@ -207,7 +219,10 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
   const [createError,setCreateError]=useState('');
   const createDialog=useRef<HTMLDialogElement>(null);
   const nameId=useId();
-  const projects = [...new Set([...docs.map(doc => doc.course),...savedProjects])];
+  const projects = useMemo(
+    () => [...new Set([...docs.map(doc => doc.course), ...savedProjects])],
+    [docs, savedProjects],
+  );
 
   async function create(event:React.FormEvent<HTMLFormElement>){
     event.preventDefault();
@@ -280,7 +295,7 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
   const hasSavedSample = docs.some(doc => doc.name === '采样与混叠.pdf' && doc.kind === 'pdf' && doc.course === '信号与系统');
   const sampleMatches = onSample && !hasSavedSample && searchScope === null && search && [t('示例讲义'), t('采样与混叠')]
     .some(label => label.toLocaleLowerCase().includes(search));
-  const recentDocs=ordered.slice(0,5);
+  const recentDocs = showAllRecent ? ordered : ordered.slice(0, 5);
   const sortedVisible = sort === 'name'
     ? [...visible].sort((a, b) => a.name.localeCompare(b.name, locale, { numeric: true, sensitivity: 'base' }) || a.id.localeCompare(b.id))
     : [...visible].sort((a,b)=>Number(b.pinned??false)-Number(a.pinned??false));
@@ -301,6 +316,22 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
       .catch(reason=>{if(current)setMemoryResult({course:memoryProject,request:memoryTick,error:reason instanceof Error?reason.message:'主题暂时无法读取。'});});
     return()=>{current=false;};
   },[memoryProject,loadMemory,memoryTick]);
+
+  // Fix P0-B2: Preload project memory views when viewing "All Projects" so weakness diagnostics & sorting stay alive.
+  const preloadAttempted = useRef(new Set<string>());
+  useEffect(() => {
+    if (!active || activeProject !== null || !loadMemory) return;
+    const missing = projects
+      .filter(p => p && !memoryViews?.[p] && !preloadAttempted.current.has(p))
+      .slice(0, 8);
+    if (!missing.length) return;
+    for (const proj of missing) {
+      preloadAttempted.current.add(proj);
+      void loadMemory(proj).catch(() => {
+        preloadAttempted.current.delete(proj);
+      });
+    }
+  }, [active, activeProject, loadMemory, projects, memoryViews]);
 
   const homeWeaknessSummary = useMemo(() => {
     const cards: TopicCard[] = [];
@@ -337,12 +368,11 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
   }, [activeProject, effectiveProjectMemory, memoryViews]);
 
   function openSearchResult(doc:StudyDoc,page?:number,threadId?:string){
-    returningToSearch.current=true;
     searchDialog.current?.close();
     onOpenDoc(doc,page,threadId);
   }
   function openNoteResult(note:StudyNote,docId?:string,page?:number,threadId?:string){
-    if(onOpenNote){returningToSearch.current=true;searchDialog.current?.close();onOpenNote(note.id);return;}
+    if(onOpenNote){searchDialog.current?.close();onOpenNote(note.id);return;}
     const doc=ordered.find(item=>item.id===docId);
     if(doc)openSearchResult(doc,page,threadId);
   }
@@ -380,14 +410,6 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
       if(dialog&&!dialog.open){dialog.showModal();searchInput.current?.focus();setSearching(true);}
     };
     if(returningToSearch.current){returningToSearch.current=false;open();}
-    function shortcut(event:KeyboardEvent){
-      if(!event.isComposing&&(event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='k'&&!document.querySelector('dialog[open]')){
-        event.preventDefault();
-        open();
-      }
-    }
-    window.addEventListener('keydown',shortcut);
-    return ()=>window.removeEventListener('keydown',shortcut);
   },[active]);
 
   useEffect(()=>{
@@ -540,6 +562,35 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
       {activeProject && onOpenMemory && <button type="button" onClick={()=>onOpenMemory(activeProject)}>{t("复习主题")}</button>}
     </div>;
     return <div className="sh-review">
+      <div className="sh-document-toolbar">
+        <div className="sh-segmented" role="group" aria-label={t("复习模式")}>
+          <button type="button" aria-pressed={reviewMode==='flashcards'} onClick={()=>setReviewMode('flashcards')}>
+            <Layers size={14} aria-hidden="true"/>{t("闪卡自测")}
+          </button>
+          <button type="button" aria-pressed={reviewMode==='list'} onClick={()=>setReviewMode('list')}>
+            <FileText size={14} aria-hidden="true"/>{t("复习清单")}
+          </button>
+        </div>
+        {onExportGuide && (
+          <button type="button" className="sh-memory-link" onClick={()=>onExportGuide(activeProject)}>
+            <Download size={14} aria-hidden="true"/>{t("导出复习讲义")}
+          </button>
+        )}
+      </div>
+      {reviewMode === 'flashcards' ? (
+        <FlashcardSession
+          accountKey={accountKey}
+          docs={ordered}
+          reviewDocs={reviewDocs}
+          notes={notes}
+          topicCards={reviewCards}
+          project={activeProject}
+          onViewSource={onViewSource}
+          onOpenNote={onOpenNote}
+          onPractice={onPractice}
+          onMarkTopicMastered={onMarkTopicMastered}
+        />
+      ) : <>
       {reviewDocs.length>0&&<section className="sh-review-docs" aria-labelledby="sh-review-docs-title">
         <div className="sh-document-toolbar">
           <h2 id="sh-review-docs-title">{effectiveReviewSort==='weakness'?t("薄弱优先复习"):t("按资料和页码")}</h2>
@@ -606,6 +657,7 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
           </li>;
         })}</ul>
       </section>}
+      </>}
     </div>;
   }
 
@@ -733,6 +785,11 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
           <div className="sh-materials-head">
             <div className="sh-document-toolbar"><h2>{activeProject === null ? t("最近资料") : t("项目资料")}</h2></div>
             <div className="sh-materials-actions">
+              {activeProject===null && ordered.length > 5 && (
+                <button type="button" className="sh-memory-link" onClick={()=>setShowAllRecent(v=>!v)}>
+                  {showAllRecent ? t("收起最近 5 份") : t("查看全部 ({0})", { 0: ordered.length })}
+                </button>
+              )}
               {activeProject!==null && <div className="sh-segmented" role="group" aria-label={t("文件排序方式")}>
                 <button type="button" aria-pressed={sort==='recent'} onClick={()=>setSort('recent')}>{t("最近活动")}</button>
                 <button type="button" aria-pressed={sort==='name'} onClick={()=>setSort('name')}>{t("文件名称")}</button>
