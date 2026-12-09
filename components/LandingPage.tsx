@@ -67,19 +67,19 @@ export default function LandingPage() {
             </ul>
           </div>
 
-          <div className={styles.previewWrap}>
+          <figure className={styles.previewWrap}>
             <div className={styles.previewCard} aria-hidden="true">
               <div className={styles.previewBar}>
                 <span className={styles.previewDoc}>
                   <span className={styles.previewBadge}>PDF</span>
-                  <span>{copy('采样与混叠 · Lecture 04.pdf', 'Sampling & aliasing · Lecture 04.pdf')}</span>
+                  <span>{copy('采样与混叠 · 第 04 讲.pdf', 'Sampling & aliasing · Lecture 04.pdf')}</span>
                 </span>
                 <span className={styles.pageCount}>1 / 24</span>
                 <span className={styles.modePill}><Focus size={12} />{copy('精读', 'Focus')}</span>
               </div>
               <div className={styles.previewSpread}>
                 <div className={styles.previewPage}>
-                  <div className={styles.sheetMeta}><span>{copy('信号与系统', 'Signals & systems')}</span><span>Lecture 04</span></div>
+                  <div className={styles.sheetMeta}><span>{copy('信号与系统', 'Signals & systems')}</span><span>{copy('第 04 讲', 'Lecture 04')}</span></div>
                   <h2>{copy('采样与混叠', 'Sampling & aliasing')}</h2>
                   <p className={styles.sheetIntro}>{copy('从连续信号到离散序列，如何保留原始信息？', 'How do we preserve a continuous signal in discrete samples?')}</p>
                   <div className={styles.cropSelection}>
@@ -132,8 +132,8 @@ export default function LandingPage() {
                 </div>
               </div>
             </div>
-            <p className={styles.previewCaption}>{copy('阅读工作区示意 · 原文、讨论与知识关联，在同一处。', 'Workspace preview · The source, the discussion, and the connections. Together.')}</p>
-          </div>
+            <figcaption className={styles.previewCaption}>{copy('阅读工作区示意。框选第 1 页的采样图，在页边提问为什么采样频率至少要达到信号最高频率的两倍。解释说明频谱重叠会导致混叠，并存为保留原页链接的笔记。', 'Workspace preview. A reader selects the sampling chart on page 1 and asks in the margin why the sampling rate must be at least twice the highest signal frequency. The answer explains how overlapping spectra cause aliasing and is saved as a note linked to page 1.')}</figcaption>
+          </figure>
         </section>
 
         <section id="workflow" className={styles.workflow} aria-labelledby="workflow-title">

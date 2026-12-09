@@ -32,7 +32,7 @@
   --shadow-3: 0 22px 70px -28px rgb(var(--shadow-rgb) / .26);
   --bevel-card: inset 0 1px 0 rgb(255 255 255 / .9);
   --bevel-pill: inset 0 1px 0 rgb(255 255 255 / .9);
-  --bevel-button: none;
+  --bevel-button: 0 0 0 0 transparent;
   --aura-hero: radial-gradient(60% 100% at 100% 0%, rgb(0 113 227 / .10), transparent 70%);
   --style-letter-spacing: -.01em;
 }
@@ -181,7 +181,7 @@
   --shadow-2: 0 1px 0 rgb(255 255 255 / .08), 0 20px 42px -18px rgb(0 0 0 / .85);
   --shadow-3: 0 28px 90px -36px rgb(0 0 0 / .92);
   --bevel-card: inset 0 0 0 1px rgb(255 255 255 / .07);
-  --bevel-pill: none;
+  --bevel-pill: 0 0 0 0 transparent;
   --bevel-button: inset 0 1px 0 rgb(255 255 255 / .12);
   --aura-hero: linear-gradient(135deg, rgb(217 41 28 / .16), transparent 58%);
   --style-letter-spacing: .015em;
@@ -241,7 +241,7 @@
   --shadow-2: 0 1px 0 rgb(255 255 255 / .08), 0 20px 44px -20px rgb(0 0 0 / .88);
   --shadow-3: 0 30px 90px -36px rgb(0 0 0 / .95);
   --bevel-card: inset 0 0 0 1px rgb(255 255 255 / .08);
-  --bevel-pill: none;
+  --bevel-pill: 0 0 0 0 transparent;
   --bevel-button: inset 0 1px 0 rgb(255 255 255 / .12);
   --aura-hero: linear-gradient(90deg, rgb(118 185 0 / .14), transparent 58%);
   --style-letter-spacing: .018em;
