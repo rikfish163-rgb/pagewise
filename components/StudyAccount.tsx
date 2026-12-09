@@ -134,7 +134,7 @@ export default function StudyAccount({ onClose, onOpenAppearance, showAdmin = fa
   const timestamp = new Intl.DateTimeFormat(locale, {
     timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
   });
-  const { appearance } = useTheme();
+  const { appearance, resolved, setAppearance } = useTheme();
   const dialog = useRef<HTMLDialogElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const ledgerHeading = useRef<HTMLHeadingElement>(null);
@@ -146,9 +146,7 @@ export default function StudyAccount({ onClose, onOpenAppearance, showAdmin = fa
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [retryCursors, setRetryCursors] = useState<(string | null)[]>([null]);
-  const [leavesEnabled, setLeavesEnabled] = useState(()=>{
-    try{return localStorage.getItem('pagewise:background-motion')!=='off';}catch{return true;}
-  });
+  const leavesEnabled = resolved.motion !== 'off';
   const [leafCount, setLeafCount] = useState(()=>{
     try{return clampLeafCount(localStorage.getItem('pagewise:leaf-count')??DEFAULT_LEAF_COUNT);}catch{return DEFAULT_LEAF_COUNT;}
   });
@@ -157,12 +155,7 @@ export default function StudyAccount({ onClose, onOpenAppearance, showAdmin = fa
   });
 
   function updateLeavesEnabled(enabled: boolean) {
-    setLeavesEnabled(enabled);
-    const value = enabled ? 'on' : 'off';
-    try {
-      localStorage.setItem('pagewise:background-motion', value);
-    } catch {}
-    document.documentElement.dataset.backgroundMotion = value;
+    setAppearance({ motion: enabled ? 'on' : 'off' });
   }
 
   function updateLeafCount(next: number) {
