@@ -1,0 +1,251 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  applyFlashcardRating,
+  buildFlashcards,
+  computeDailyReviewStats,
+  emptyFlashcardStore,
+  extractNoteFlashcardPairs,
+  filterFlashcardQueue,
+  flashcardMasteryTarget,
+  indexFlashcardTopics,
+  loadFlashcardStore,
+  migrateLegacyFlashcardSchedules,
+  persistFlashcardRating,
+  parseFlashcardStore,
+  previewNextIntervalLabel,
+  scheduleFlashcardReview,
+} from '../lib/flashcards-model.ts';
+
+function mockStorage(t, descriptor) {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, ...descriptor });
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, 'localStorage', original);
+    else delete globalThis.localStorage;
+  });
+}
+
+test('a denied localStorage getter falls back to an in-memory schedule and retains new ratings', async t => {
+  mockStorage(t, {
+    get() { throw new DOMException('Storage is denied', 'SecurityError'); },
+  });
+  const now = Date.UTC(2026, 3, 1);
+  const store = loadFlashcardStore('student', now);
+  assert.deepEqual(store, emptyFlashcardStore(now));
+  const first = await persistFlashcardRating('student', store, 'card', 'good', now, new Map());
+  const second = await persistFlashcardRating('student', first, 'card', 'good', now, new Map());
+  assert.equal(second.schedules.card.goodStreak, 2);
+  assert.equal(second.daily.goodCount, 2);
+});
+
+test('rating writes merge against the current account store even from a stale tab', async t => {
+  const data = new Map();
+  mockStorage(t, { value: {
+    getItem: key => data.get(key) ?? null,
+    setItem: (key, raw) => { data.set(key, raw); },
+  } });
+  const now = Date.UTC(2026, 3, 1);
+  const stale = emptyFlashcardStore(now);
+  const commit = (id, rating) => persistFlashcardRating('student', stale, id, rating, now, new Map());
+  await commit('first', 'good');
+  await commit('second', 'hard');
+  const merged = await commit('first', 'good');
+  assert.deepEqual(merged.daily.reviewedIds, ['first', 'second']);
+  assert.equal(merged.daily.goodCount, 2);
+  assert.equal(merged.daily.hardCount, 1);
+  assert.equal(merged.schedules.first.goodStreak, 2);
+  assert.equal(merged.schedules.second.reps, 1);
+  assert.deepEqual(loadFlashcardStore('student', now), merged);
+  assert.deepEqual(loadFlashcardStore('another-student', now), stale);
+});
+
+test('scheduleFlashcardReview follows 3-tier spaced repetition progression', () => {
+  const t0 = Date.UTC(2026, 3, 1, 9, 0, 0);
+  const s1 = scheduleFlashcardReview(undefined, 'c1', 'good', t0);
+  assert.equal(s1.intervalDays, 1);
+  assert.equal(s1.streak, 1);
+  assert.equal(s1.reps, 1);
+
+  const s2 = scheduleFlashcardReview(s1, 'c1', 'good', t0 + 86_400_000);
+  assert.equal(s2.intervalDays, 3);
+  assert.equal(s2.streak, 2);
+
+  const s3 = scheduleFlashcardReview(s2, 'c1', 'good', t0 + 4 * 86_400_000);
+  assert.equal(s3.intervalDays, 7);
+  assert.equal(s3.streak, 3);
+
+  const sHard = scheduleFlashcardReview(s3, 'c1', 'hard', t0 + 11 * 86_400_000);
+  assert.ok(sHard.intervalDays > 7 && sHard.intervalDays < 14);
+  assert.ok(sHard.ease < s3.ease);
+
+  const sAgain = scheduleFlashcardReview(sHard, 'c1', 'again', t0 + 20 * 86_400_000);
+  assert.equal(sAgain.intervalDays, 0);
+  assert.equal(sAgain.streak, 0);
+  assert.equal(sAgain.lapses, 1);
+  assert.equal(sAgain.nextReviewAt, t0 + 20 * 86_400_000 + 600_000);
+
+  assert.equal(previewNextIntervalLabel(undefined, 'c1', 'again', 'zh-CN', t0), '10 分钟后');
+  assert.equal(previewNextIntervalLabel(undefined, 'c1', 'good', 'zh-CN', t0), '1 天后');
+});
+
+test('extractNoteFlashcardPairs parses Q&A headings, RemNote :: inline pairs, and falls back to concept card', () => {
+  const qaNote = {
+    id: 'n1', number: 1, title: '采样笔记', revision: 1, createdAt: 1, updatedAt: 10, sources: [],
+    body: '## 速记问答卡\n### Q1: 什么是奈奎斯特频率？\n最高频率的两倍 $f_s \\ge 2f_m$。\n### Q2: 混叠如何避免？\n采样前加抗混叠低通滤波器。',
+  };
+  const qaPairs = extractNoteFlashcardPairs(qaNote);
+  assert.equal(qaPairs.length, 2);
+  assert.match(qaPairs[0].front, /奈奎斯特/);
+  assert.match(qaPairs[0].back, /2f_m/);
+
+  const inlineNote = {
+    id: 'n2', number: 2, title: '线性代数速记', revision: 1, createdAt: 1, updatedAt: 10, sources: [],
+    body: '- 正交矩阵 :: 满足 $Q^T Q = I$ 的实方阵\n- 特征值 :: 满足 $Av = \\lambda v$ 的标量 $\\lambda$',
+  };
+  const inlinePairs = extractNoteFlashcardPairs(inlineNote);
+  assert.equal(inlinePairs.length, 2);
+  assert.equal(inlinePairs[0].front, '正交矩阵');
+  assert.match(inlinePairs[0].back, /Q\^T Q/);
+
+  const conceptNote = {
+    id: 'n3', number: 3, title: '拉普拉斯变换收敛域', revision: 1, createdAt: 1, updatedAt: 10, sources: [],
+    body: '收敛域 ROC 是复平面上使积分绝对收敛的 $\\sigma$ 区间，不含任何极点。',
+  };
+  const conceptPairs = extractNoteFlashcardPairs(conceptNote);
+  assert.equal(conceptPairs.length, 1);
+  assert.equal(conceptPairs[0].suffix, 'concept');
+});
+
+test('buildFlashcards prioritizes weakness & due cards, tracks daily stats, and round-trips store JSON', () => {
+  const now = Date.UTC(2026, 3, 2, 12, 0, 0);
+  const store0 = emptyFlashcardStore(now, 10);
+  const docs = [{ id: 'd1', name: '信号讲义.pdf', kind: 'pdf', course: '信号与系统' }];
+  const reviewDocs = [{
+    doc: docs[0],
+    noteIds: [],
+    entries: [{
+      key: 'review:t1:0',
+      docId: 'd1',
+      threadId: 't1',
+      page: 4,
+      threadStart: false,
+      question: '为什么会发生频谱混叠？',
+      answer: '当采样率低于两倍最高频率时，周期延拓频谱发生重叠。',
+      sourcePages: [4],
+      noteIds: [],
+    }],
+  }];
+  const topicCards = [{
+    key: 'aliasing',
+    topic: '频谱混叠条件',
+    stage: 'review',
+    count: 2,
+    evidence: [{
+      documentId: 'd1',
+      threadId: 't1',
+      file: '信号讲义.pdf',
+      page: 4,
+      question: '为什么混叠？',
+      askedAt: now - 3 * 86_400_000,
+      detail: '混淆了最高频率与带宽',
+      kind: 'gap',
+      misconception: '误以为采样率大于带宽即可',
+    }],
+  }];
+  const notes = [{
+    id: 'n1', number: 1, title: '奈奎斯特准则', revision: 1, createdAt: 1, updatedAt: now,
+    body: '采样频率必须严格大于最高信号频率的两倍，否则高频折叠进基带。',
+    sources: [{ key: 'doc:d1', project: '信号与系统', docId: 'd1', documentName: '信号讲义.pdf', page: 4, available: true }],
+  }];
+
+  const topicIndex = indexFlashcardTopics(topicCards.map(card => ({ course: '信号与系统', card })), now);
+  const cards = buildFlashcards({ reviewDocs, notes, topicIndex, store: store0, project: '信号与系统', now });
+  assert.equal(cards.length, 3);
+  assert.equal(cards[0].source, 'weakness');
+  assert.equal(filterFlashcardQueue(cards, 'weak').length, 2); // weakness card + linked Q&A card
+
+  const store1 = applyFlashcardRating(store0, cards[0].id, 'good', now);
+  const reparsed = parseFlashcardStore(JSON.stringify(store1), now);
+  const cardsAfter = buildFlashcards({ reviewDocs, notes, topicIndex, store: reparsed, project: '信号与系统', now });
+  const stats = computeDailyReviewStats(cardsAfter, reparsed, now);
+  assert.equal(stats.reviewedToday, 1);
+  assert.equal(stats.goodCount, 1);
+  assert.equal(stats.progressPct, 10);
+  assert.equal(stats.dueCount, 2);
+});
+
+function courseTopic(course, key = 'shared') {
+  return {
+    course,
+    card: {
+      key, topic: `${course} concept`, stage: 'review', count: 1,
+      evidence: [{
+        documentId: course, threadId: 'thread', file: `${course}.pdf`, page: 2,
+        question: 'Explain the concept', detail: 'A common mistake', askedAt: 1, kind: 'gap',
+      }],
+    },
+  };
+}
+
+test('all-project flashcards isolate same-key topics, their schedules, and Q&A matches by course', () => {
+  const now = Date.UTC(2026, 3, 1);
+  const topicIndex = indexFlashcardTopics(['Signals', 'Algebra'].map(course => courseTopic(course)), now);
+  const reviewDocs = ['Signals', 'Algebra'].map(course => ({
+    doc: { id: course, name: `${course}.pdf`, kind: 'pdf', course },
+    noteIds: [],
+    entries: [{
+      key: course, threadId: 'thread', page: 2, question: 'Explain the concept', answer: 'The answer',
+    }],
+  }));
+  const signalsId = 'fc:weak:Signals::shared';
+  const algebraId = 'fc:weak:Algebra::shared';
+  const legacyId = 'fc:weak:shared';
+  const legacyStore = applyFlashcardRating(emptyFlashcardStore(now), legacyId, 'good', now);
+  const store = applyFlashcardRating(migrateLegacyFlashcardSchedules(legacyStore, topicIndex.legacyIds), signalsId, 'good', now);
+  const cards = buildFlashcards({ reviewDocs, notes: [], topicIndex, store, now });
+  const weaknesses = new Map(cards.filter(card => card.source === 'weakness').map(card => [card.id, card]));
+  assert.equal(weaknesses.size, 2);
+  assert.equal(weaknesses.get(signalsId).schedule.reps, 1);
+  assert.equal(weaknesses.get(algebraId).schedule.reps, 0);
+  assert.equal(weaknesses.get(algebraId).project, 'Algebra');
+  assert.ok(store.schedules[legacyId]);
+  for (const card of cards.filter(card => card.source === 'qa')) {
+    assert.equal(card.hint, `${card.project} concept`);
+  }
+});
+
+test('legacy schedules and daily review IDs migrate only to a unique course topic', () => {
+  const now = Date.UTC(2026, 3, 1);
+  const legacyId = 'fc:weak:shared';
+  const cardId = 'fc:weak:Signals::shared';
+  const legacy = applyFlashcardRating(emptyFlashcardStore(now), legacyId, 'good', now);
+  const { legacyIds } = indexFlashcardTopics([courseTopic('Signals'), courseTopic('Signals')], now);
+  const migrated = migrateLegacyFlashcardSchedules(legacy, legacyIds);
+  assert.equal(migrated.schedules[legacyId], undefined);
+  assert.equal(migrated.schedules[cardId].cardId, cardId);
+  assert.equal(migrated.schedules[cardId].goodStreak, 1);
+  assert.deepEqual(migrated.daily.reviewedIds, [cardId]);
+});
+
+test('mastery sync targets the owning course after consecutive Good ratings only', () => {
+  const now = Date.UTC(2026, 3, 1);
+  const store = emptyFlashcardStore(now);
+  const [card] = buildFlashcards({
+    reviewDocs: [], notes: [], topicIndex: indexFlashcardTopics([courseTopic('Signals')], now), store, now,
+  });
+  const rate = (...ratings) => ratings.reduce((schedule, rating) =>
+    scheduleFlashcardReview(schedule, card.id, rating, now), undefined);
+
+  assert.equal(rate('hard', 'good').streak, 2);
+  assert.equal(flashcardMasteryTarget(card, rate('hard', 'good')), null);
+  assert.equal(flashcardMasteryTarget(card, rate('good', 'again', 'good')), null);
+  assert.equal(flashcardMasteryTarget(card, rate('good', 'hard', 'good')), null);
+  assert.deepEqual(flashcardMasteryTarget(card, rate('good', 'good')), { course: 'Signals', topicKey: 'shared' });
+
+  const { goodStreak, ...legacySchedule } = rate('hard', 'good');
+  assert.equal(goodStreak, 1);
+  const restored = parseFlashcardStore(JSON.stringify({ schedules: { [card.id]: legacySchedule } }), now);
+  assert.equal(restored.schedules[card.id].goodStreak, 1);
+  assert.equal(flashcardMasteryTarget(card, restored.schedules[card.id]), null);
+});

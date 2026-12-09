@@ -1,0 +1,346 @@
+/* Pagewise — Reader Outline/TOC, Full Thumbnails & Multimodal Crop Quick Commands */
+
+/* PDF Outline / TOC & Full Page Jump Menu */
+.reader-outline-menu {
+  position: relative;
+}
+.reader-outline-menu > summary {
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control, 9px);
+  background: var(--paper);
+  color: var(--ink-secondary);
+  font: 500 12.5px/1 var(--font-sans);
+  box-shadow: inset 0 1px 0 var(--edge-highlight, transparent);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+.reader-outline-menu > summary::-webkit-details-marker {
+  display: none;
+}
+.reader-outline-menu > summary:hover {
+  border-color: var(--line-hover, var(--accent));
+  background: var(--elevated, var(--wash));
+  color: var(--ink);
+}
+.reader-outline-menu[open] > summary {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.reader-outline-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  left: auto;
+  z-index: 32;
+  width: 320px;
+  max-width: min(320px, calc(100vw - 24px));
+  max-height: min(64dvh, 460px);
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-card, 14px);
+  background: var(--glass-strong, var(--paper));
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(18px) saturate(140%);
+  box-shadow: var(--shadow-2);
+  overflow: hidden;
+}
+
+@media (pointer: coarse) {
+  .reader-outline-menu > summary {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 8px 11px;
+  }
+}
+
+@media (min-width: 768px) {
+  .reader-toolbar .reader-outline-menu {
+    position: static;
+  }
+  .reader-toolbar .reader-outline-popover {
+    right: 8px;
+    width: calc(100% - 16px);
+  }
+}
+
+@media (max-width: 767px) {
+  .workspace .desk .document-reader .reader-outline-menu > summary {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 8px 10px;
+  }
+  .reader-tools-body .reader-outline-menu[open] > .reader-outline-popover {
+    position: static;
+    width: 100%;
+    max-width: 100%;
+    margin-top: 6px;
+    box-shadow: none;
+  }
+}
+
+.reader-outline-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 11px;
+  border-bottom: 1px solid var(--line);
+}
+.reader-outline-tabs {
+  display: inline-flex;
+  gap: 4px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--wash);
+}
+.reader-outline-tabs button {
+  min-height: 26px;
+  padding: 0 10px;
+  border-radius: 6px;
+  font: 500 12px/1 var(--font-sans);
+  color: var(--ink-secondary);
+}
+.reader-outline-tabs button[aria-pressed="true"] {
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: var(--shadow-1);
+}
+
+.reader-outline-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 11px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+}
+.reader-outline-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: 12.5px/1.4 var(--font-sans);
+  outline: none;
+}
+
+.reader-outline-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.reader-outline-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: var(--radius-control, 8px);
+  text-align: left;
+  font: 400 12.5px/1.35 var(--font-sans);
+  color: var(--ink-secondary);
+}
+.reader-outline-item:hover {
+  background: var(--wash);
+  color: var(--ink);
+}
+.reader-outline-item[aria-current="location"] {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+.reader-outline-item-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.reader-outline-item-page {
+  flex-shrink: 0;
+  font: 500 11px/1 var(--font-code, monospace);
+  color: var(--muted);
+}
+
+.reader-thumb-grid {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.reader-thumb-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 7px 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control, 9px);
+  background: var(--surface);
+  font: 500 11.5px/1.2 var(--font-code, monospace);
+  color: var(--ink-secondary);
+}
+.reader-thumb-cell:hover {
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+.reader-thumb-cell[aria-selected="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.reader-thumb-preview {
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  pointer-events: none;
+}
+.reader-thumb-preview > :is(canvas, img) {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* Multimodal Crop Quick Commands Popover */
+.reader-crop-actions {
+  position: absolute;
+  z-index: 26;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-width: min(360px, 92%);
+  padding: 9px 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-card, 13px);
+  background: var(--glass-strong, var(--paper));
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(18px) saturate(140%);
+  box-shadow: var(--shadow-2);
+  color: var(--ink);
+}
+.reader-crop-actions-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.reader-crop-actions-head strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+.reader-crop-cmd-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.reader-crop-cmd {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--ink);
+  font: 500 12px/1 var(--font-sans);
+  cursor: pointer;
+}
+.reader-crop-cmd:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.reader-crop-cmd.is-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-foreground);
+}
+.reader-crop-cmd.is-primary:hover {
+  background: var(--accent-hover, var(--accent));
+  color: var(--accent-foreground);
+}
+
+/* Quick-save & Multimodal prompt chips in Margin Discussion */
+.ws-multimodal-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+.ws-multimodal-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--ink-secondary);
+  font: 500 12px/1 var(--font-sans);
+}
+.ws-multimodal-chip:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.ws-answer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.ws-quick-save-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control, 8px);
+  background: var(--surface);
+  color: var(--ink-secondary);
+  font: 500 12px/1 var(--font-sans);
+}
+.ws-quick-save-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+@media (pointer: coarse) {
+  .ws-quick-save-btn,
+  .ws-multimodal-chip {
+    min-height: 44px;
+  }
+}
+
+/* Fix mid-screen 651px-959px draft pill visibility without touching globals.css */
+@media (min-width: 651px) and (max-width: 959px) {
+  .reader-column .reader-hint.has-active-banner {
+    display: flex;
+    min-height: 0;
+  }
+}

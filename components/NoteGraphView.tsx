@@ -3,6 +3,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -11,10 +12,14 @@ import {
 } from 'react';
 import {
   AlertTriangle,
+  ChevronDown,
+  ChevronUp,
   Compass,
   ExternalLink,
   Focus,
   GitBranch,
+  HelpCircle,
+  Layers,
   Link2,
   List,
   Minus,
@@ -29,17 +34,30 @@ import { useLocale } from './LocaleProvider';
 import type { TopicCard } from '../lib/learning-memory';
 import {
   buildNoteGraph,
+  computeGraphClusters,
+  extractFocusSubgraph,
   layoutNoteGraph,
+  NOTE_CLUSTER_DIMENSIONS,
+  NOTE_CLUSTER_DIMENSION_LABELS,
   NOTE_EDGE_RELATIONS,
   NOTE_GRAPH_RELATION_LABELS,
+  NOTE_KNOWLEDGE_KINDS,
+  NOTE_KNOWLEDGE_KIND_LABELS,
+  NOTE_MASTERY_LABELS,
+  NOTE_MASTERY_STATES,
+  nodeClusterKey,
+  type NoteClusterDimension,
   type NoteGraph,
   type NoteGraphEdge,
   type NoteGraphNode,
+  type NoteKnowledgeKind,
+  type NoteMasteryState,
   type PersistedEdgeRelation,
   type PersistedNoteEdge,
 } from '../lib/note-graph';
 import { noteNumber, type StudyNote } from '../lib/notebook-model';
 import './note-graph.css';
+import './note-graph-clusters.css';
 
 export type EdgeFilterGroup = 'all' | 'explicit_manual' | 'source' | 'topic' | 'semantic';
 
@@ -68,8 +86,17 @@ export type NoteGraphViewProps = {
   onDismissError?: () => void;
 };
 
-const NODE_W = 188;
-const NODE_H = 62;
+const NODE_W = 208;
+const NODE_H = 72;
+
+function splitNodeTitleLines(title: string, maxPerLine = 13): [string, string] {
+  const clean = title.trim();
+  if (clean.length <= maxPerLine) return [clean, ''];
+  const line1 = clean.slice(0, maxPerLine);
+  const rest = clean.slice(maxPerLine);
+  const line2 = rest.length > maxPerLine ? `${rest.slice(0, maxPerLine - 1)}…` : rest;
+  return [line1, line2];
+}
 
 function matchesEdgeFilter(edge: NoteGraphEdge, group: EdgeFilterGroup): boolean {
   if (group === 'all') return true;
@@ -148,7 +175,7 @@ function cleanPreviewExcerpt(raw: string): string {
 export default function NoteGraphView({
   notes,
   persistedEdges,
-  topicCards = [],
+  topicCards,
   projects,
   initialProject = '',
   selectedNoteId = '',
@@ -163,19 +190,36 @@ export default function NoteGraphView({
   onDiscoverLinks,
   onDismissError,
 }: NoteGraphViewProps) {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const stageRef = useRef<HTMLDivElement>(null);
   const [stageSize, setStageSize] = useState({ width: 920, height: 580 });
   const [projectOverride, setProjectOverride] = useState<{ base: string; value: string } | null>(null);
   const projectFilter = projectOverride?.base === initialProject ? projectOverride.value : initialProject;
   const setProjectFilter = (value: string) => setProjectOverride({ base: initialProject, value });
   const [edgeFilter, setEdgeFilter] = useState<EdgeFilterGroup>('all');
+  const [showWeakSources, setShowWeakSources] = useState(false);
   const [weaknessOnly, setWeaknessOnly] = useState(false);
+  const [kindFilter, setKindFilter] = useState<NoteKnowledgeKind | 'all'>('all');
+  const [masteryFilter, setMasteryFilter] = useState<NoteMasteryState | 'all'>('all');
+  const [clusterBy, setClusterBy] = useState<NoteClusterDimension>('kind');
+  const [activeClusterKey, setActiveClusterKey] = useState<string | null>(null);
+  const [focusHops, setFocusHops] = useState<0 | 1 | 2>(0);
+  const [legendOpen, setLegendOpen] = useState(false);
   const [query, setQuery] = useState('');
-  const [layoutMode, setLayoutMode] = useState<'force' | 'radial'>('force');
-  const [viewMode, setViewMode] = useState<'canvas' | 'list'>(() =>
-    typeof window !== 'undefined' && window.matchMedia('(max-width: 480px)').matches ? 'list' : 'canvas',
-  );
+  const [searchCursor, setSearchCursor] = useState(0);
+  const [pendingSearchPan, setPendingSearchPan] = useState<{ nodeId: string } | null>(null);
+  const [layoutMode, setLayoutMode] = useState<'cluster' | 'force' | 'radial'>('cluster');
+  const [viewOverride, setViewMode] = useState<'canvas' | 'list' | null>(null);
+  const [narrowStage, setNarrowStage] = useState(false);
+  const viewMode = viewOverride ?? (narrowStage ? 'list' : 'canvas');
+
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 480px)');
+    const sync = () => setNarrowStage(media.matches);
+    sync();
+    media.addEventListener('change', sync);
+    return () => media.removeEventListener('change', sync);
+  }, []);
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
   const [hoveredEdgeId, setHoveredEdgeId] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
@@ -189,7 +233,7 @@ export default function NoteGraphView({
   const panOrigin = useRef<{ x: number; y: number; startX: number; startY: number } | null>(null);
 
   // Manual dragged node offsets keyed by current layout parameters
-  const layoutKey = `${layoutMode}|${projectFilter}|${weaknessOnly}`;
+  const layoutKey = `${layoutMode}|${clusterBy}|${projectFilter}|${weaknessOnly}|${kindFilter}|${masteryFilter}|${activeClusterKey ?? ''}|${focusHops}|${edgeFilter}|${showWeakSources}`;
   const [draggedState, setDraggedState] = useState<{ key: string; map: Record<string, { x: number; y: number }> }>({ key: '', map: {} });
   const draggedPos = useMemo(
     () => (draggedState.key === layoutKey ? draggedState.map : {}),
@@ -224,7 +268,7 @@ export default function NoteGraphView({
     });
     observer.observe(node);
     return () => observer.disconnect();
-  }, []);
+  }, [viewMode]);
 
   // Build Layer A + Layer B graph
   const rawGraph: NoteGraph = useMemo(
@@ -232,35 +276,56 @@ export default function NoteGraphView({
     [notes, topicCards, persistedEdges, projectFilter],
   );
 
-  // Filter edges & weakness-linked nodes
-  const graph: NoteGraph = useMemo(() => {
-    const filteredEdges = rawGraph.edges.filter(edge => matchesEdgeFilter(edge, edgeFilter));
-    if (!weaknessOnly) {
-      return { nodes: rawGraph.nodes, edges: filteredEdges };
+  const filteredGraph: NoteGraph = useMemo(() => {
+    const filteredEdges = rawGraph.edges.filter(edge =>
+      (showWeakSources || !edge.weakSource) && matchesEdgeFilter(edge, edgeFilter));
+    let nodes = rawGraph.nodes;
+    if (kindFilter !== 'all') {
+      nodes = nodes.filter(n => n.knowledgeKind === kindFilter);
     }
-    const weakIds = new Set(rawGraph.nodes.filter(n => n.weaknessLevel !== 'none').map(n => n.id));
-    const kept = new Set(weakIds);
-    for (const edge of filteredEdges) {
-      if (weakIds.has(edge.sourceNoteId) || weakIds.has(edge.targetNoteId)) {
-        kept.add(edge.sourceNoteId);
-        kept.add(edge.targetNoteId);
+    if (masteryFilter !== 'all') {
+      nodes = nodes.filter(n => n.masteryState === masteryFilter);
+    }
+    if (activeClusterKey) {
+      nodes = nodes.filter(n => nodeClusterKey(n, clusterBy) === activeClusterKey);
+    }
+    let keptIds = new Set(nodes.map(n => n.id));
+    if (weaknessOnly) {
+      const weakIds = new Set(nodes.filter(n => n.weaknessLevel !== 'none').map(n => n.id));
+      const expanded = new Set(weakIds);
+      for (const edge of filteredEdges) {
+        if (!keptIds.has(edge.sourceNoteId) || !keptIds.has(edge.targetNoteId)) continue;
+        if (weakIds.has(edge.sourceNoteId) || weakIds.has(edge.targetNoteId)) {
+          expanded.add(edge.sourceNoteId);
+          expanded.add(edge.targetNoteId);
+        }
       }
+      keptIds = expanded;
+      nodes = rawGraph.nodes.filter(n => keptIds.has(n.id));
     }
     return {
-      nodes: rawGraph.nodes.filter(n => kept.has(n.id)),
-      edges: filteredEdges.filter(e => kept.has(e.sourceNoteId) && kept.has(e.targetNoteId)),
+      nodes,
+      edges: filteredEdges.filter(e => keptIds.has(e.sourceNoteId) && keptIds.has(e.targetNoteId)),
     };
-  }, [rawGraph, edgeFilter, weaknessOnly]);
+  }, [rawGraph, edgeFilter, showWeakSources, weaknessOnly, kindFilter, masteryFilter, activeClusterKey, clusterBy]);
+
+  const graph = useMemo(() => focusHops > 0 && selectedNoteId
+    ? extractFocusSubgraph(filteredGraph, selectedNoteId, focusHops)
+    : filteredGraph, [filteredGraph, selectedNoteId, focusHops]);
+  if (focusHops > 0 && !filteredGraph.nodes.some(node => node.id === selectedNoteId)) {
+    setFocusHops(0);
+  }
 
   const basePositions = useMemo(() => {
     const raw = layoutNoteGraph(graph, {
       width: stageSize.width,
       height: stageSize.height,
       mode: layoutMode,
+      clusterBy,
       focusNoteId: selectedNoteId || undefined,
     });
-    // Gently scale small/medium graph coordinates so sculpted 188x62 cards breathe effortlessly
-    if (graph.nodes.length <= 1 || graph.nodes.length > 40) return raw;
+    // Gently scale small/medium force & radial graph coordinates so sculpted cards breathe effortlessly
+    if (layoutMode === 'cluster' || graph.nodes.length <= 1 || graph.nodes.length > 40) return raw;
     const cx = stageSize.width / 2;
     const cy = stageSize.height / 2;
     const spread = layoutMode === 'radial' ? 1.16 : 1.14;
@@ -273,7 +338,7 @@ export default function NoteGraphView({
       };
     }
     return expanded;
-  }, [graph, stageSize.width, stageSize.height, layoutMode, selectedNoteId]);
+  }, [graph, stageSize.width, stageSize.height, layoutMode, clusterBy, selectedNoteId]);
 
   const positions = useMemo(() => {
     const merged: Record<string, { x: number; y: number }> = {};
@@ -285,28 +350,30 @@ export default function NoteGraphView({
     return merged;
   }, [graph.nodes, draggedPos, basePositions, stageSize.width, stageSize.height]);
 
-  // Auto-fit scale so sculpted 188x62 cards sit comfortably between floating top/bottom HUD pills
-  const autoFitScale = useMemo(() => {
-    if (!graph.nodes.length) return 1;
+  const fit = useMemo(() => {
+    const center = { x: stageSize.width / 2, y: stageSize.height / 2 };
+    if (!graph.nodes.length) return { ...center, scale: 1 };
+    const bounds = layoutMode === 'cluster'
+      ? computeGraphClusters(graph, basePositions, clusterBy, NODE_W * 0.55 + 8, NODE_H * 0.55 + 8)
+          .map(cluster => cluster.bounds)
+      : Object.values(basePositions).map(({ x, y }) => ({
+          x: x - NODE_W * 0.55, y: y - NODE_H * 0.55, width: NODE_W * 1.1, height: NODE_H * 1.1,
+        }));
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-    for (const node of graph.nodes) {
-      const p = basePositions[node.id];
-      if (!p) continue;
-      if (p.x < minX) minX = p.x;
-      if (p.x > maxX) maxX = p.x;
-      if (p.y < minY) minY = p.y;
-      if (p.y > maxY) maxY = p.y;
+    for (const box of bounds) {
+      minX = Math.min(minX, box.x);
+      maxX = Math.max(maxX, box.x + box.width);
+      minY = Math.min(minY, box.y);
+      maxY = Math.max(maxY, box.y + box.height);
     }
-    if (!Number.isFinite(minX)) return 1;
+    if (!Number.isFinite(minX)) return { ...center, scale: 1 };
     const hudVerticalReserve = compactPreview ? 28 : 136;
-    const contentW = (maxX - minX) + NODE_W + 72;
-    const contentH = (maxY - minY) + NODE_H + 56;
-    const fitW = stageSize.width / Math.max(1, contentW);
-    const fitH = Math.max(140, stageSize.height - hudVerticalReserve) / Math.max(1, contentH);
-    return Math.max(0.42, Math.min(1, Math.round(Math.min(fitW, fitH) * 100) / 100));
-  }, [graph.nodes, basePositions, stageSize.width, stageSize.height, compactPreview]);
+    const fitW = Math.max(1, stageSize.width - 32) / (maxX - minX);
+    const fitH = Math.max(1, stageSize.height - hudVerticalReserve) / (maxY - minY);
+    return { x: (minX + maxX) / 2, y: (minY + maxY) / 2, scale: Math.min(1, fitW, fitH) };
+  }, [graph, basePositions, clusterBy, layoutMode, stageSize, compactPreview]);
 
-  const effectiveZoom = Math.round(zoom * autoFitScale * 100) / 100;
+  const effectiveZoom = zoom * fit.scale;
   const manualEdgeCount = useMemo(() => graph.edges.filter(e => e.origin === 'manual').length, [graph.edges]);
   const aiEdgeCount = useMemo(() => graph.edges.filter(e => e.origin === 'ai').length, [graph.edges]);
 
@@ -326,17 +393,69 @@ export default function NoteGraphView({
     return map;
   }, [graph.nodes, graph.edges, nodeMap]);
 
-  const searchTerm = query.trim().toLocaleLowerCase();
-  const matchedSearchIds = useMemo(() => {
-    if (!searchTerm) return null;
-    return new Set(
-      graph.nodes
-        .filter(n => `${noteNumber(n.number)} ${n.number} ${n.title} ${n.project} ${n.summary} ${n.tags.join(' ')}`
-          .toLocaleLowerCase()
-          .includes(searchTerm))
-        .map(n => n.id),
-    );
-  }, [graph.nodes, searchTerm]);
+  const clusters = useMemo(
+    () => (layoutMode === 'cluster'
+      ? computeGraphClusters(graph, positions, clusterBy, Math.ceil((NODE_W * 1.1) / 2) + 8, Math.ceil((NODE_H * 1.1) / 2) + 8)
+      : []),
+    [layoutMode, graph, positions, clusterBy],
+  );
+
+  const searchTerm = query.trim().toLocaleLowerCase(locale);
+  const searchIndex = useMemo(() => filteredGraph.nodes.map(node => ({
+    node,
+    text: `${noteNumber(node.number)} ${node.number} ${node.title} ${node.project} ${node.sourceDocument} ${node.summary} ${node.tags.join(' ')} ${t(NOTE_KNOWLEDGE_KIND_LABELS[node.knowledgeKind])} ${t(NOTE_MASTERY_LABELS[node.masteryState])}`
+      .toLocaleLowerCase(locale),
+  })), [filteredGraph.nodes, locale, t]);
+  const matchedSearchList = useMemo(() => searchTerm
+    ? searchIndex.filter(entry => entry.text.includes(searchTerm)).map(entry => entry.node)
+    : [], [searchIndex, searchTerm]);
+  const matchedSearchIds = useMemo(
+    () => (searchTerm ? new Set(matchedSearchList.map(node => node.id)) : null),
+    [searchTerm, matchedSearchList],
+  );
+
+  function centerOnNode(nodeId: string) {
+    setPendingSearchPan({ nodeId });
+    onSelectNote(nodeId);
+  }
+
+  useLayoutEffect(() => {
+    if (!pendingSearchPan || pendingSearchPan.nodeId !== selectedNoteId || viewMode !== 'canvas') return;
+    const stage = stageRef.current;
+    if (stage && typeof ResizeObserver !== 'undefined' && stage.clientWidth > 120 && stage.clientHeight > 120 &&
+        (stage.clientWidth !== stageSize.width || stage.clientHeight !== stageSize.height)) return;
+    const pos = positions[selectedNoteId];
+    if (pos) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- Center from the committed layout before paint.
+      setPan({ x: (fit.x - pos.x) * effectiveZoom, y: (fit.y - pos.y) * effectiveZoom });
+    }
+    setPendingSearchPan(null);
+  }, [pendingSearchPan, selectedNoteId, positions, fit, effectiveZoom, viewMode, stageSize]);
+
+  function changeSearch(value: string) {
+    setQuery(value);
+    setSearchCursor(0);
+    const term = value.trim().toLocaleLowerCase(locale);
+    const match = term && searchIndex.find(entry => entry.text.includes(term));
+    if (match) centerOnNode(match.node.id);
+    else setPendingSearchPan(null);
+  }
+
+  function stepSearchMatch(delta: 1 | -1) {
+    if (!matchedSearchList.length) return;
+    const index = Math.min(searchCursor, matchedSearchList.length - 1);
+    const nextIdx = (index + delta + matchedSearchList.length) % matchedSearchList.length;
+    setSearchCursor(nextIdx);
+    centerOnNode(matchedSearchList[nextIdx].id);
+  }
+
+  function chooseCanvasLayout(layout: typeof layoutMode) {
+    setViewMode('canvas');
+    setLayoutMode(layout);
+    if (selectedNoteId && matchedSearchIds?.has(selectedNoteId)) {
+      setPendingSearchPan({ nodeId: selectedNoteId });
+    }
+  }
 
   const activeLensId = hoveredNodeId || (selectedNoteId && nodeMap.has(selectedNoteId) ? selectedNoteId : null);
   const lensNeighbors = useMemo(() => {
@@ -366,7 +485,7 @@ export default function NoteGraphView({
   }
 
   function onSvgPointerDown(event: ReactPointerEvent<SVGSVGElement>) {
-    if ((event.target as Element).closest('.ng-node, .ng-edge-hit')) return;
+    if ((event.target as Element).closest('.ng-node, .ng-edge-hit, .ng-cluster-header, .ng-cluster-pill, .ng-legend-wrap')) return;
     setSelectedEdgeId(null);
     setPanning(true);
     panOrigin.current = { x: pan.x, y: pan.y, startX: event.clientX, startY: event.clientY };
@@ -473,17 +592,62 @@ export default function NoteGraphView({
             <input
               type="search"
               aria-label={t('定位蛛网节点')}
-              placeholder={t('定位节点、标签或编号…')}
+              placeholder={t('定位节点、标签或类型…')}
               value={query}
-              onChange={e => setQuery(e.target.value)}
+              onChange={e => changeSearch(e.target.value)}
+              onKeyDown={e => {
+                if (e.key === 'Enter' && matchedSearchList.length > 0) {
+                  e.preventDefault();
+                  const idx = Math.min(searchCursor, matchedSearchList.length - 1);
+                  centerOnNode(matchedSearchList[idx].id);
+                }
+              }}
             />
+            {searchTerm && (
+              <span className="ng-search-nav">
+                <span>{matchedSearchList.length > 0 ? `${Math.min(searchCursor + 1, matchedSearchList.length)}/${matchedSearchList.length}` : '0'}</span>
+                <button type="button" aria-label={t('上一个匹配节点')} disabled={!matchedSearchList.length} onClick={() => stepSearchMatch(-1)}>
+                  <ChevronUp size={13} aria-hidden="true" />
+                </button>
+                <button type="button" aria-label={t('下一个匹配节点')} disabled={!matchedSearchList.length} onClick={() => stepSearchMatch(1)}>
+                  <ChevronDown size={13} aria-hidden="true" />
+                </button>
+              </span>
+            )}
           </label>
+
+          <select
+            className="ng-select"
+            aria-label={t('按聚类维度分组')}
+            value={clusterBy}
+            onChange={e => {
+              setClusterBy(e.target.value as NoteClusterDimension);
+              setActiveClusterKey(null);
+              if (layoutMode !== 'cluster') setLayoutMode('cluster');
+            }}
+          >
+            {NOTE_CLUSTER_DIMENSIONS.map(dim => (
+              <option key={dim} value={dim}>{t('按{0}聚类', { 0: t(NOTE_CLUSTER_DIMENSION_LABELS[dim]) })}</option>
+            ))}
+          </select>
+
+          <select
+            className="ng-select"
+            aria-label={t('按掌握状态筛选')}
+            value={masteryFilter}
+            onChange={e => setMasteryFilter(e.target.value as NoteMasteryState | 'all')}
+          >
+            <option value="all">{t('全部掌握状态')}</option>
+            {NOTE_MASTERY_STATES.map(st => (
+              <option key={st} value={st}>{t(NOTE_MASTERY_LABELS[st])}</option>
+            ))}
+          </select>
 
           <select
             className="ng-select"
             aria-label={t('按项目筛选蛛网')}
             value={projectFilter}
-            onChange={e => setProjectFilter(e.target.value)}
+            onChange={e => { setProjectFilter(e.target.value); setActiveClusterKey(null); }}
           >
             <option value="">{t('全部项目')}</option>
             {allProjects.map(name => <option key={name} value={name}>{name}</option>)}
@@ -501,6 +665,15 @@ export default function NoteGraphView({
             <option value="topic">{t('共同学习主题')}</option>
             <option value="semantic">{t('概念相似与 AI')}</option>
           </select>
+
+          <button
+            type="button"
+            className="ng-chip-btn"
+            aria-pressed={showWeakSources}
+            onClick={() => setShowWeakSources(value => !value)}
+          >
+            {locale === 'en' ? 'Distant same-document links' : '同讲义远页关联'}
+          </button>
 
           <button
             type="button"
@@ -536,6 +709,59 @@ export default function NoteGraphView({
               </button>
             )}
           </div>
+        </div>
+
+        <div className="ng-filter-strip" aria-label={t('知识类型与聚焦筛选')}>
+          <div className="ng-kind-pills" role="group" aria-label={t('按知识类型筛选')}>
+            <button
+              type="button"
+              className="ng-kind-chip"
+              aria-pressed={kindFilter === 'all'}
+              onClick={() => setKindFilter('all')}
+            >
+              {t('全部类型')}
+            </button>
+            {NOTE_KNOWLEDGE_KINDS.map(kind => {
+              const count = rawGraph.nodes.filter(n => n.knowledgeKind === kind).length;
+              return (
+                <button
+                  key={kind}
+                  type="button"
+                  className="ng-kind-chip"
+                  aria-pressed={kindFilter === kind}
+                  onClick={() => setKindFilter(prev => (prev === kind ? 'all' : kind))}
+                >
+                  <span className="ng-kind-dot" data-kind={kind} aria-hidden="true" />
+                  <span>{t(NOTE_KNOWLEDGE_KIND_LABELS[kind])}</span>
+                  {count > 0 && <small>{count}</small>}
+                </button>
+              );
+            })}
+          </div>
+          {selectedNoteId && nodeMap.has(selectedNoteId) && (
+            <button
+              type="button"
+              className="ng-focus-pill"
+              aria-pressed={focusHops > 0}
+              onClick={() => setFocusHops(prev => (prev === 0 ? 1 : prev === 1 ? 2 : 0))}
+            >
+              <Focus size={13} aria-hidden="true" />
+              {focusHops === 0
+                ? t('聚焦关联子图')
+                : t('已聚焦 {0} 跳子图（点此切换）', { 0: focusHops })}
+            </button>
+          )}
+          {activeClusterKey && (
+            <button
+              type="button"
+              className="ng-focus-pill"
+              aria-pressed="true"
+              onClick={() => setActiveClusterKey(null)}
+            >
+              <span>{t('退出分组隔离')}</span>
+              <X size={12} aria-hidden="true" />
+            </button>
+          )}
         </div>
 
         {enrichError && (
@@ -705,7 +931,52 @@ export default function NoteGraphView({
               </linearGradient>
             </defs>
 
-            <g transform={`translate(${pan.x}, ${pan.y}) translate(${stageSize.width / 2}, ${stageSize.height / 2}) scale(${effectiveZoom}) translate(${-stageSize.width / 2}, ${-stageSize.height / 2})`}>
+            <g transform={`translate(${pan.x}, ${pan.y}) translate(${stageSize.width / 2}, ${stageSize.height / 2}) scale(${effectiveZoom}) translate(${-fit.x}, ${-fit.y})`}>
+              {/* Semantic Cluster Hulls (rendered in cluster layout mode) */}
+              {layoutMode === 'cluster' && clusters.map(cluster => {
+                const isIsolated = activeClusterKey === cluster.key;
+                const labelText = clusterBy === 'kind' || clusterBy === 'mastery' ? t(cluster.label) : cluster.label;
+                const pillW = Math.max(92, Math.min(220, labelText.length * 12 + 46));
+                return (
+                  <g key={cluster.id}>
+                    <rect
+                      className={`ng-cluster-zone ${isIsolated ? 'is-active' : ''}`}
+                      data-tone={cluster.tone}
+                      x={cluster.bounds.x}
+                      y={cluster.bounds.y}
+                      width={cluster.bounds.width}
+                      height={cluster.bounds.height}
+                      rx={18}
+                    />
+                    <g
+                      className="ng-cluster-header"
+                      transform={`translate(${cluster.bounds.x + 14}, ${cluster.bounds.y + 10})`}
+                      role="button"
+                      tabIndex={0}
+                      aria-label={t('聚焦分组：{0}（{1} 条笔记）', { 0: labelText, 1: cluster.nodeIds.length })}
+                      onClick={e => {
+                        e.stopPropagation();
+                        setActiveClusterKey(prev => (prev === cluster.key ? null : cluster.key));
+                      }}
+                      onKeyDown={e => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setActiveClusterKey(prev => (prev === cluster.key ? null : cluster.key));
+                        }
+                      }}
+                    >
+                      <rect className="ng-cluster-pill-bg" x={0} y={0} width={pillW} height={24} rx={12} />
+                      <text className="ng-cluster-pill-text" x={12} y={16}>
+                        {truncateLabel(labelText, 14)}
+                      </text>
+                      <text className="ng-cluster-pill-count" x={pillW - 10} y={16} textAnchor="end">
+                        {cluster.nodeIds.length}
+                      </text>
+                    </g>
+                  </g>
+                );
+              })}
+
               {/* Smooth Luminous Curved Cubic-Bezier Edges */}
               {graph.edges.map((edge, edgeIdx) => {
                 const p1 = positions[edge.sourceNoteId];
@@ -756,7 +1027,7 @@ export default function NoteGraphView({
                 const pos = positions[node.id];
                 if (!pos) return null;
                 const isSelected = node.id === selectedNoteId;
-                const inLens = !lensNeighbors || lensNeighbors.has(node.id);
+                const inLens = focusHops === 2 || !lensNeighbors || lensNeighbors.has(node.id);
                 const inSearch = !matchedSearchIds || matchedSearchIds.has(node.id);
                 const dimmed = !inLens || !inSearch;
                 const scale = 1 + Math.min(0.1, node.degree * 0.018);
@@ -819,34 +1090,43 @@ export default function NoteGraphView({
                       x2={w / 2 - 12}
                       y2={-h / 2 + 1}
                     />
-                    {/* Semantic jewel accent bar */}
+                    {/* Semantic jewel accent bar colored by knowledge kind */}
                     <rect
                       className={`ng-node-jewel ${node.weaknessLevel !== 'none' ? `is-${node.weaknessLevel}` : ''}`}
+                      data-kind={node.knowledgeKind}
                       x={-w / 2 + 5}
                       y={-h / 2 + 11}
                       width={3.5}
                       height={h - 22}
                       rx={2}
                     />
-                    {/* Top row: tabular mono badge + project & degree */}
-                    <text className="ng-node-num" x={-w / 2 + 16} y={-h / 2 + 22}>
+                    <title>{`${noteNumber(node.number)} ${node.title} (${t(NOTE_KNOWLEDGE_KIND_LABELS[node.knowledgeKind])} · ${t(NOTE_MASTERY_LABELS[node.masteryState])})`}</title>
+                    {/* Top row: tabular mono badge + kind & degree */}
+                    <text className="ng-node-num" x={-w / 2 + 16} y={-h / 2 + 20}>
                       {noteNumber(node.number)}
                     </text>
-                    <text className="ng-node-meta" x={w / 2 - 12} y={-h / 2 + 22} textAnchor="end">
-                      {`${truncateLabel(node.project, 7)} · ${node.degree}`}
+                    <text className="ng-node-meta" x={w / 2 - 22} y={-h / 2 + 20} textAnchor="end">
+                      {`${t(NOTE_KNOWLEDGE_KIND_LABELS[node.knowledgeKind])} · ${node.degree}`}
                     </text>
-                    {/* Bottom row: generously padded title, never collides with status dot */}
-                    <text className="ng-node-title" x={-w / 2 + 16} y={h / 2 - 15}>
-                      {truncateLabel(node.title, node.weaknessLevel !== 'none' ? 11 : 13)}
-                    </text>
-                    {node.weaknessLevel !== 'none' && (
-                      <circle
-                        className={`ng-node-weak-dot ${node.weaknessLevel === 'shaky' ? 'is-shaky' : ''}`}
-                        cx={w / 2 - 13}
-                        cy={h / 2 - 19}
-                        r={4}
-                      />
-                    )}
+                    <circle
+                      className="ng-node-mastery-dot"
+                      data-mastery={node.masteryState}
+                      cx={w / 2 - 11}
+                      cy={-h / 2 + 16}
+                      r={4}
+                    />
+                    {/* Readable 2-line title (up to ~24 chars instead of 11-char cutoff) */}
+                    {(() => {
+                      const [line1, line2] = splitNodeTitleLines(node.title, 13);
+                      return line2 ? (
+                        <>
+                          <text className="ng-node-title-line" x={-w / 2 + 16} y={-h / 2 + 41}>{line1}</text>
+                          <text className="ng-node-title-line" x={-w / 2 + 16} y={-h / 2 + 57}>{line2}</text>
+                        </>
+                      ) : (
+                        <text className="ng-node-title" x={-w / 2 + 16} y={h / 2 - 17}>{line1}</text>
+                      );
+                    })()}
                   </g>
                 );
               })}
@@ -912,13 +1192,14 @@ export default function NoteGraphView({
               </div>
               <div className="ng-preview-meta">
                 <span>{selectedNode.project}</span>
-                <span>· {t('{0} 个来源', { 0: selectedNode.sourceCount })}</span>
+                <span className="ng-kind-badge">
+                  <span className="ng-kind-dot" data-kind={selectedNode.knowledgeKind} aria-hidden="true" />
+                  {t(NOTE_KNOWLEDGE_KIND_LABELS[selectedNode.knowledgeKind])}
+                </span>
+                <span className="ng-mastery-badge" data-mastery={selectedNode.masteryState}>
+                  {t(NOTE_MASTERY_LABELS[selectedNode.masteryState])}
+                </span>
                 <span>· {t('{0} 条关联', { 0: selectedNode.degree })}</span>
-                {selectedNode.weaknessLevel !== 'none' && (
-                  <span className={`ng-weak-badge ${selectedNode.weaknessLevel === 'shaky' ? 'is-shaky' : ''}`}>
-                    {selectedNode.weaknessLevel === 'weak' ? t('关联薄弱点') : t('待巩固主题')}
-                  </span>
-                )}
               </div>
               {selectedNode.summary && (
                 <p className="ng-preview-summary">{cleanPreviewExcerpt(selectedNode.summary)}</p>
@@ -971,8 +1252,16 @@ export default function NoteGraphView({
         <div className="ng-segmented" role="group" aria-label={t('布局模式')}>
           <button
             type="button"
+            aria-pressed={layoutMode === 'cluster' && viewMode === 'canvas'}
+            onClick={() => chooseCanvasLayout('cluster')}
+          >
+            <Layers size={13} aria-hidden="true" />
+            {t('聚类分区')}
+          </button>
+          <button
+            type="button"
             aria-pressed={layoutMode === 'force' && viewMode === 'canvas'}
-            onClick={() => { setViewMode('canvas'); setLayoutMode('force'); }}
+            onClick={() => chooseCanvasLayout('force')}
           >
             <Network size={13} aria-hidden="true" />
             {t('力导向')}
@@ -980,7 +1269,7 @@ export default function NoteGraphView({
           <button
             type="button"
             aria-pressed={layoutMode === 'radial' && viewMode === 'canvas'}
-            onClick={() => { setViewMode('canvas'); setLayoutMode('radial'); }}
+            onClick={() => chooseCanvasLayout('radial')}
           >
             <Compass size={13} aria-hidden="true" />
             {t('径向聚焦')}
@@ -993,6 +1282,58 @@ export default function NoteGraphView({
             <List size={13} aria-hidden="true" />
             {t('清单视图')}
           </button>
+        </div>
+
+        <div className="ng-legend-wrap">
+          <button
+            type="button"
+            className="ng-chip-btn"
+            aria-expanded={legendOpen}
+            onClick={() => setLegendOpen(v => !v)}
+          >
+            <HelpCircle size={13} aria-hidden="true" />
+            {t('图例')}
+          </button>
+          {legendOpen && (
+            <div className="ng-legend-popover" role="region" aria-label={t('知识蛛网图例')}>
+              <div className="ng-legend-section">
+                <h4>{t('知识类型（左侧色条）')}</h4>
+                <div className="ng-legend-grid">
+                  {NOTE_KNOWLEDGE_KINDS.map(kind => (
+                    <span key={kind} className="ng-legend-item">
+                      <span className="ng-kind-dot" data-kind={kind} aria-hidden="true" />
+                      {t(NOTE_KNOWLEDGE_KIND_LABELS[kind])}
+                    </span>
+                  ))}
+                </div>
+              </div>
+              <div className="ng-legend-section">
+                <h4>{t('掌握状态（右上圆点）')}</h4>
+                <div className="ng-legend-grid">
+                  {NOTE_MASTERY_STATES.map(st => (
+                    <span key={st} className="ng-legend-item">
+                      <span
+                        className="ng-kind-dot"
+                        data-tone={st === 'weak' ? 'warning' : st === 'learning' ? 'info' : st === 'mastered' ? 'success' : 'neutral'}
+                        aria-hidden="true"
+                      />
+                      {t(NOTE_MASTERY_LABELS[st])}
+                    </span>
+                  ))}
+                </div>
+              </div>
+              <div className="ng-legend-section">
+                <h4>{t('连线含义')}</h4>
+                <div className="ng-legend-grid">
+                  <span className="ng-legend-item"><span className="ng-legend-line is-explicit" />{t('正文引用 / 手动')}</span>
+                  <span className="ng-legend-item"><span className="ng-legend-line is-source" />{t(NOTE_GRAPH_RELATION_LABELS.shared_source)}</span>
+                  <span className="ng-legend-item"><span className="ng-legend-line is-topic" />{t('共同学习主题')}</span>
+                  <span className="ng-legend-item"><span className="ng-legend-line is-weak" />{t('攻克薄弱点')}</span>
+                  <span className="ng-legend-item"><span className="ng-legend-line is-ai" />{t('AI 语义 / 概念')}</span>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
 
         <span className="ng-stats-pill ng-stats">

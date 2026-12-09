@@ -5,7 +5,7 @@ import { translate, type Locale } from '../lib/i18n';
 import {lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {
-  BookOpen, ChevronLeft, Columns2, FileText, Link2, MessageSquare, Network,
+  BookOpen, ChevronLeft, Columns2, Download, FileText, Link2, MessageSquare, Network,
   NotebookPen, Pencil, Plus, Search, Sparkles, Tag, Trash2, Wand2, X,
 } from 'lucide-react';
 import type { ModelTask, TopicCard } from '../lib/learning-memory';
@@ -72,6 +72,7 @@ export type NotebookProps = {
   onExpand: (noteId?: string) => void;
   onClose: () => void;
   onOpenSource: (source: NoteSource) => void;
+  onExportGuide?: (project?: string) => void;
   topicCards?: TopicCard[];
   modelLabel?: string;
   onRunNoteAiTask?: (task: ModelTask) => Promise<string>;
@@ -141,7 +142,7 @@ function NoteNumberField({number, onSave}: {number: number; onSave: (value: numb
 
 export default function Notebook({
   visible, full, panelHost, docs, threads, projects, currentSource, view, inserts, retryInsertId,
-  onInsertResult, onNotesChange, onExpand, onClose, onOpenSource,
+  onInsertResult, onNotesChange, onExpand, onClose, onOpenSource, onExportGuide,
   topicCards = [], modelLabel, onRunNoteAiTask, getNoteAiRequestParams,
 }: NotebookProps) {
   const { t, locale } = useLocale();
@@ -838,6 +839,11 @@ export default function Notebook({
           <button type="button" className="nl-synth-trigger" disabled={!loaded} onClick={openSynthDialog}>
             <Sparkles size={15} aria-hidden="true"/>{t("提炼笔记")}
           </button>
+          {onExportGuide && (
+            <button type="button" className="nl-synth-trigger" disabled={!loaded} onClick={() => onExportGuide(project || undefined)}>
+              <Download size={14} aria-hidden="true"/>{t("导出讲义")}
+            </button>
+          )}
         </div>
       )}
       <div className="nl-header-actions">
