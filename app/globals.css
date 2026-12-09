@@ -320,6 +320,63 @@ body::before,body::after{content:"";position:fixed;z-index:0;pointer-events:none
 body::before{opacity:0;background:none}
 body::after{display:none}
 
+/* Pure Solid Backdrops — White & Black (guaranteed contrast in any theme) */
+:root[data-background="white"],
+:root[data-theme="dark"][data-background="white"] {
+  color-scheme: light;
+  --surface: #ffffff;
+  --paper: #ffffff;
+  --elevated: #ffffff;
+  --desk: #f5f5f7;
+  --wash: rgba(15, 23, 42, 0.048);
+  --wash-strong: rgba(15, 23, 42, 0.088);
+  --ink: #111113;
+  --ink-secondary: #3f3f46;
+  --muted: #63636e;
+  --faint: #71717a;
+  --line: rgba(15, 23, 42, 0.09);
+  --line-strong: rgba(15, 23, 42, 0.16);
+  --control-line: rgba(15, 23, 42, 0.22);
+}
+:root[data-background="white"] body,
+:root[data-theme="dark"][data-background="white"] body {
+  background-color: #ffffff;
+  background-image: none;
+}
+:root[data-background="white"] body::before,
+:root[data-theme="dark"][data-background="white"] body::before { opacity: 0; }
+
+:root[data-background="black"],
+:root[data-theme="dark"][data-background="black"] {
+  color-scheme: dark;
+  --surface: #000000;
+  --paper: #0a0a0c;
+  --elevated: #141417;
+  --desk: #000000;
+  --wash: rgba(255, 255, 255, 0.07);
+  --wash-strong: rgba(255, 255, 255, 0.12);
+  --ink: #f5f5f7;
+  --ink-secondary: #d4d4d8;
+  --muted: #9a9aa6;
+  --faint: #71717a;
+  --line: rgba(255, 255, 255, 0.10);
+  --line-strong: rgba(255, 255, 255, 0.18);
+  --control-line: rgba(255, 255, 255, 0.26);
+  --accent-ink: color-mix(in srgb, var(--accent) 75%, white);
+  --accent-soft: color-mix(in srgb, var(--accent) 18%, transparent);
+  --accent-foreground: #09090b;
+  --primary-fill: #fafafa;
+  --primary-border: #fafafa;
+  --accent-hover: #e4e4e7;
+}
+:root[data-background="black"] body,
+:root[data-theme="dark"][data-background="black"] body {
+  background-color: #000000;
+  background-image: none;
+}
+:root[data-background="black"] body::before,
+:root[data-theme="dark"][data-background="black"] body::before { opacity: 0; }
+
 /* Curated Keynote Ambient Backdrops — Light theme */
 :root[data-background="linen"] body {
   background-color: var(--surface);

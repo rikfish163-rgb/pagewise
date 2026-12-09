@@ -19,6 +19,8 @@ export const accentLabels = {
 
 export const backgroundLabels = {
   paper: '宣纸微纹',
+  white: '纯白',
+  black: '纯黑',
   linen: '暖亚麻',
   mist: '晨雾灰蓝',
   sage: '松影书桌',
@@ -82,7 +84,7 @@ export type BackgroundMotion = 'on' | 'off';
 const baseBackground: BackgroundPreset = 'paper';
 export const defaultBackground: BackgroundPreset = 'paper';
 export const defaultSurface: SurfaceStyle = 'balanced';
-export const defaultMotion: BackgroundMotion = 'off';
+export const defaultMotion: BackgroundMotion = 'on';
 export const defaultStyle: StylePreset = 'apple';
 // A first visit, a missing cookie and an unreadable cookie all start from one complete style.
 // Legacy cookies without a style keep their own font and accent, and resolvedAppearance adds

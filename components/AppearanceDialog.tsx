@@ -47,7 +47,7 @@ const modes = [
   { value: 'dark', label: '深色', icon: Moon },
 ] as const;
 
-const presetBackgrounds: BackgroundPreset[] = ['paper', 'linen', 'mist', 'sage', 'dusk', 'grid'];
+const presetBackgrounds: BackgroundPreset[] = ['paper', 'white', 'black', 'linen', 'mist', 'sage', 'dusk', 'grid'];
 
 const surfaceDescriptions: Record<SurfaceStyle, string> = {
   balanced: '层次柔和，清晰耐读',

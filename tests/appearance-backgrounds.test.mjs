@@ -141,8 +141,8 @@ test('invalid background, surface, motion, and accent values fall back safely wi
 });
 
 test('resolvedAppearance supplies complete defaults and keeps explicit overrides', () => {
-  assert.equal(defaultMotion, 'off');
-  assert.equal(defaultAppearance.motion, 'off', 'resetting appearance must turn motion back off');
+  assert.equal(defaultMotion, 'on');
+  assert.equal(defaultAppearance.motion, 'on', 'resetting appearance must turn motion back on');
   assert.deepEqual(resolvedAppearance(defaultAppearance), {
     font: 'sans',
     accent: 'blue',
@@ -150,7 +150,7 @@ test('resolvedAppearance supplies complete defaults and keeps explicit overrides
     style: 'apple',
     background: 'paper',
     surface: 'crisp',
-    motion: 'off',
+    motion: 'on',
   });
 
   assert.deepEqual(
@@ -184,7 +184,7 @@ test('an unstyled legacy appearance still resolves to a complete style without p
     style: 'apple',
     background: 'paper',
     surface: 'crisp',
-    motion: 'off',
+    motion: 'on',
   });
 });
 
@@ -284,7 +284,7 @@ test('wallpaper store degrades safely in SSR / environments without IndexedDB', 
 });
 
 test('CSS defines all background presets, custom wallpaper veil, surface modes, and reader readability guarantees', () => {
-  for (const preset of ['linen', 'mist', 'sage', 'dusk', 'grid']) {
+  for (const preset of ['white', 'black', 'linen', 'mist', 'sage', 'dusk', 'grid']) {
     assert.match(globalsCss, new RegExp(`data-background="${preset}"`));
     assert.match(globalsCss, new RegExp(`data-theme="dark"\\]\\[data-background="${preset}"`));
   }
@@ -312,7 +312,7 @@ test('AppearanceDialog pins live preview above scrollable controls with full pre
   assert.match(appearanceCss, /\.appearance-preview-bar\s*\{[^}]*flex:\s*none;/);
   assert.match(appearanceCss, /\.appearance-content\s*\{[^}]*flex:\s*1;[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto;/);
 
-  for (const preset of ['linen', 'mist', 'sage', 'dusk', 'grid']) {
+  for (const preset of ['white', 'black', 'linen', 'mist', 'sage', 'dusk', 'grid']) {
     assert.match(appearanceCss, new RegExp(`data-preview-bg="${preset}"`));
     assert.match(appearanceCss, new RegExp(`data-theme="dark"\\]\\s+\\.appearance-preview\\[data-preview-bg="${preset}"\\]`));
   }

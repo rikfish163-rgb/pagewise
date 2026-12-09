@@ -1577,5 +1577,7 @@ export const englishMessages: Readonly<Record<string, string>> = {
   "聚焦页边提问输入框": "Focus margin question box",
   "闪卡自测：翻转查看答案": "Flashcards: flip to reveal answer",
   "闪卡自评：1 遗忘 / 2 模糊 / 3 掌握": "Flashcards: rate 1 Again / 2 Hard / 3 Good",
-  "站点兼容模型：{model}。": "Site compatible model: {model}."
+  "站点兼容模型：{model}。": "Site compatible model: {model}.",
+  "纯白": "Pure white",
+  "纯黑": "Pure black"
 };

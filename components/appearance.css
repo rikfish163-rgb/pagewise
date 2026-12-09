@@ -124,6 +124,16 @@
     radial-gradient(ellipse 72% 64% at 14% 10%, rgb(54 54 66 / 0.56), transparent 60%),
     radial-gradient(ellipse 64% 68% at 88% 76%, color-mix(in srgb, var(--accent-soft) 78%, transparent), transparent 58%);
 }
+.appearance-preview[data-preview-bg="white"] .appearance-preview__backdrop,
+:root[data-theme="dark"] .appearance-preview[data-preview-bg="white"] .appearance-preview__backdrop {
+  background-color: #ffffff;
+  background-image: none;
+}
+.appearance-preview[data-preview-bg="black"] .appearance-preview__backdrop,
+:root[data-theme="dark"] .appearance-preview[data-preview-bg="black"] .appearance-preview__backdrop {
+  background-color: #000000;
+  background-image: none;
+}
 .appearance-preview[data-preview-bg="linen"] .appearance-preview__backdrop {
   background-color: #f4efe6;
   background-image:
@@ -595,6 +605,18 @@
   background-image:
     radial-gradient(ellipse 75% 70% at 18% 16%, #ffffff, transparent 60%),
     radial-gradient(ellipse 68% 68% at 86% 78%, color-mix(in srgb, var(--accent-soft) 90%, #f5e6e0), transparent 58%);
+}
+.bg-swatch[data-bg="white"],
+:root[data-theme="dark"] .bg-swatch[data-bg="white"] {
+  background-color: #ffffff;
+  background-image: none;
+  box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.14);
+}
+.bg-swatch[data-bg="black"],
+:root[data-theme="dark"] .bg-swatch[data-bg="black"] {
+  background-color: #000000;
+  background-image: none;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
 }
 .bg-swatch[data-bg="linen"] {
   background-color: #f4efe6;
