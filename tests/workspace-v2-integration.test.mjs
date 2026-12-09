@@ -182,7 +182,7 @@ test('buildHighlightNoteText formats quote, margin annotation, and source link c
   assert.match(output, /注意这里需要大于等于 2 倍最高频率/);
 });
 
-test('StudyHome surfaces Weakness Quick-Banner, Spiderweb shortcut, and motion-off coherence', () => {
+test('StudyHome surfaces Weakness Quick-Banner, Knowledge Network shortcut, and motion-off coherence', () => {
   const now = Date.now();
   const weakEvidence = [
     {
@@ -242,15 +242,15 @@ test('StudyHome surfaces Weakness Quick-Banner, Spiderweb shortcut, and motion-o
   assert.match(zhHtml, /奈奎斯特采样与混叠/);
   assert.match(zhHtml, /把采样频率下限误记为 1 倍最高频率/);
   assert.match(zhHtml, /针对性巩固/);
-  assert.match(zhHtml, /知识蛛网/);
+  assert.match(zhHtml, /知识网络/);
 
   const enHtml = render(React.createElement(StudyHome, baseProps), 'en', { font: 'sans', accent: 'amber', background: 'linen', surface: 'frosted', motion: 'off' });
   assert.match(enHtml, /Weakness diagnosis/);
   assert.match(enHtml, /Drill weakness/);
-  assert.match(enHtml, /Spiderweb/);
-  // StudyHome viewbar must not duplicate the Spiderweb button (sidebar already has it once)
-  assert.equal((zhHtml.match(/知识蛛网/g) ?? []).length, 1);
-  assert.equal((enHtml.match(/Spiderweb/g) ?? []).length, 1);
+  assert.match(enHtml, /Knowledge Network/);
+  // StudyHome viewbar must not duplicate the Knowledge Network button (sidebar already has it once)
+  assert.equal((zhHtml.match(/知识网络/g) ?? []).length, 1);
+  assert.equal((enHtml.match(/Knowledge Network/g) ?? []).length, 1);
 });
 
 test('Stage 2E helpers: compact credit cap, highlight ask prompt, duplicate detection, and sample doc reuse', () => {

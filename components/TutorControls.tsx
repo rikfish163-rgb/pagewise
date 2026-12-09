@@ -2,12 +2,11 @@
 
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { SlidersHorizontal } from 'lucide-react';
-import { DEFAULT_TUTOR_MODEL, DEFAULT_REASONING_EFFORT, REASONING_LABELS, TUTOR_MODELS, reconcileTutorSettings, resolveTutorSettings, type TutorSettings, type ReasoningEffort, type TutorSpeed, type TutorModel, type TutorModelDiscovery } from '@/lib/tutor-models';
+import { DEFAULT_TUTOR_MODEL, DEFAULT_REASONING_EFFORT, REASONING_LABELS, TUTOR_MODELS, compatTutorModel, isOpenAiCatalogModel, reconcileTutorSettings, resolveTutorSettings, type TutorSettings, type ReasoningEffort, type TutorSpeed, type TutorModel, type TutorModelDiscovery } from '@/lib/tutor-models';
 import ComposerModelPicker from './ComposerModelPicker';
 import { useLocale } from './LocaleProvider';
 import './tutor-controls.css';
 
-const initial:TutorSettings={model:DEFAULT_TUTOR_MODEL,reasoningEffort:DEFAULT_REASONING_EFFORT};
 const storageKey='pagewise:tutor-settings:v1';
 const speedLabels:Record<TutorSpeed,string>={auto:'项目默认',standard:'标准',fast:'Fast',ultrafast:'Ultrafast'};
 export type TutorAvailability = {
@@ -18,10 +17,19 @@ export type TutorAvailability = {
   reload:()=>void;
 };
 
-export function useTutorSettings(){
-  const [settings,setSettings]=useState<TutorSettings>(initial);
+export function useTutorSettings(options?: { defaultModel?: string; fallbackModels?: readonly TutorModel[] }){
+  const defaultModel=options?.defaultModel || DEFAULT_TUTOR_MODEL;
+  const [settings,setSettings]=useState<TutorSettings>({model:defaultModel,reasoningEffort:DEFAULT_REASONING_EFFORT});
+  const currentSettings=useRef(settings);
   const [discovery,setDiscovery]=useState<TutorModelDiscovery|{status:'loading';models:TutorModel[];message:string}>({status:'loading',models:[],message:'正在查询可用模型…'});
   const request=useRef<AbortController|null>(null);
+  const change=useCallback((value:TutorSettings,persist=true)=>{
+    currentSettings.current=value;
+    setSettings(value);
+    if(persist) {
+      try {localStorage.setItem(storageKey,JSON.stringify(value));} catch { /* Storage is optional. */ }
+    }
+  },[]);
   const reload=useCallback(async()=>{
     request.current?.abort();
     const controller=new AbortController();request.current=controller;
@@ -32,33 +40,37 @@ export function useTutorSettings(){
       if(!['ready','empty','unavailable'].includes(data.status)||!Array.isArray(data.models))throw new Error('invalid metadata');
       if(controller.signal.aborted)return;
       setDiscovery(data);
-      if(data.status==='ready')setSettings(current=>reconcileTutorSettings(current,data.models)??current);
+      if(data.status==='ready'){
+        const current=currentSettings.current;
+        const next=reconcileTutorSettings(current,data.models);
+        if(next)change(next,next.model!==current.model);
+      }
     } catch {
       if(!controller.signal.aborted)setDiscovery({status:'unavailable',models:[],message:'暂无法查询模型权限，可尝试目录中的模型。'});
     }
-  },[]);
+  },[change]);
   useEffect(()=>{
     try {
       const value=JSON.parse(localStorage.getItem(storageKey)||'null');
       if(value) {
+        const migrateModel=!isOpenAiCatalogModel(defaultModel)
+          && typeof value.model==='string' && isOpenAiCatalogModel(value.model);
+        const resolved=resolveTutorSettings(value, { allowCustomModel: true, defaultModel, preferDefaultForLegacyOpenAi: true });
+        const next=migrateModel ? reconcileTutorSettings(resolved,[compatTutorModel(defaultModel)])??resolved : resolved;
         // Hydrate only non-sensitive display preferences after the server render.
         // eslint-disable-next-line react-hooks/set-state-in-effect
-        setSettings(resolveTutorSettings(value, { allowCustomModel: true }));
+        change(next,migrateModel);
       }
     } catch { /* Storage is optional, including in restricted browsers. */ }
     void reload();
     return ()=>request.current?.abort();
-  },[reload]);
-  function change(value:TutorSettings){
-    setSettings(value);
-    try {localStorage.setItem(storageKey,JSON.stringify(value));} catch { /* Still applies to this session. */ }
-  }
+  },[change,defaultModel,reload]);
   const availability:TutorAvailability={
     ...discovery,
     // A restricted Models permission is not a denied Responses permission.
     // Keep documented choices usable and explicitly mark them as unverified.
     models:discovery.status==='unavailable'
-      ? TUTOR_MODELS.map(model=>model.snapshots.includes(settings.model)?{...model,id:settings.model}:model)
+      ? options?.fallbackModels ?? TUTOR_MODELS.map(model=>model.snapshots.includes(settings.model)?{...model,id:settings.model}:model)
       : discovery.models,
     ready:discovery.status==='ready'||discovery.status==='unavailable',
     reload:()=>{void reload();},

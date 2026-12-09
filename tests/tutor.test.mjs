@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { answerSelection, answerSelectionWithMetadata, projectKey } from '../server/tutor.ts';
+import { runSiteCall } from '../server/site-billing.ts';
 import { TUTOR_MODELS } from '../lib/tutor-models.ts';
 
 test('the hosted Secret and the standard local binding both supply the tutor',()=>{
@@ -10,6 +11,51 @@ test('the hosted Secret and the standard local binding both supply the tutor',()
 });
 
 const base={text:'sampling',question:'翻译',key:'fixture',history:[],memories:[]};
+
+test('PPIO chat completions replace stale OpenAI aliases and snapshots with the configured model', async () => {
+ const baseUrl = 'https://api.ppio.com/openai/v1';
+ const defaultModel = 'qwen/qwen3-vl-plus';
+ for (const [model, expected] of [
+  [undefined, defaultModel],
+  ['gpt-5.4-mini', defaultModel],
+  ['gpt-5.4-mini-2026-03-17', defaultModel],
+  ['deepseek/deepseek-v4.1-flash', 'deepseek/deepseek-v4.1-flash'],
+ ]) {
+  let sent;
+  const result = await answerSelectionWithMetadata({
+   ...base, baseUrl, defaultModel, model, image: 'data:image/png;base64,AAAA',
+  }, async (url, options) => {
+   sent = {url, body: JSON.parse(options.body)};
+   return Response.json({choices: [{message: {content: '采样'}}]});
+  });
+  assert.equal(sent.url, baseUrl + '/chat/completions');
+  assert.equal(sent.body.model, expected);
+  assert.equal(sent.body.messages.at(-1).content[1].type, 'image_url');
+  assert.equal(result.answer, '采样');
+  assert.equal(result.processing.model, expected);
+ }
+});
+
+test('site usage records the configured provider on completed and failed calls', async () => {
+ const records = [];
+ const db = {prepare() {
+  return {bind(_id, _owner, _operation, _createdAt, outcome, detail) {
+   return {async run() { records.push([outcome, JSON.parse(detail).provider]); }};
+  }};
+ }};
+ const operation = {id: 'fixture-operation', token: 'fixture-token', calls: [], cap: 0};
+ for (const [baseUrl, provider] of [
+  ['https://api.ppio.com/openai/v1', 'ppio'],
+  ['https://models.example/v1', 'models.example'],
+  ['invalid', 'custom'],
+  [undefined, 'openai'],
+ ]) {
+  const input = {...base, baseUrl};
+  await runSiteCall(db, 'owner', operation, 'answer', input, async () => 'ok');
+  await assert.rejects(runSiteCall(db, 'owner', operation, 'answer', input, async () => { throw new Error('fixture'); }), /fixture/);
+  assert.deepEqual(records.splice(0), [['completed', provider], ['failed', provider]]);
+ }
+});
 test('only the selected material, bounded conversation and course memories enter Responses',async()=>{
  let sent;
  const answer=await answerSelection({...base, unselectedPage:'PRIVATE REMAINDER', image:'data:image/png;base64,AAAA', memories:['sample frequency']},async(url,options)=>{

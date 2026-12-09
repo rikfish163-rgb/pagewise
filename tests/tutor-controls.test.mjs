@@ -4,7 +4,7 @@ import { registerHooks } from 'node:module';
 import { register } from 'tsx/esm/api';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { intersectTutorModels, TUTOR_MODELS } from '../lib/tutor-models.ts';
+import { buildCompatFallbackModels, intersectTutorModels, TUTOR_MODELS } from '../lib/tutor-models.ts';
 import { translate } from '../lib/i18n.ts';
 
 registerHooks({resolve(specifier,context,next){
@@ -16,6 +16,7 @@ const { TutorControls }=await import('../components/TutorControls.tsx');
 const { default: PersonalModelPicker }=await import('../components/PersonalModelPicker.tsx');
 const { MagpieModelPicker }=await import('../components/Magpie.tsx');
 const { default: LocaleProvider }=await import('../components/LocaleProvider.tsx');
+const { resolveActiveModelLabel, resolveActiveSourceLabel }=await import('../components/Workspace.tsx');
 const render=(value,availability)=>renderToStaticMarkup(React.createElement(TutorControls,{value,availability,onChange(){}}));
 const available={status:'ready',models:intersectTutorModels(['gpt-6.2-astra','gpt-6-luna','gpt-5.4-mini']),message:'',ready:true,reload(){}};
 
@@ -39,6 +40,28 @@ test('the site model trigger shows the discovered label and distinguishes loadin
    const html=render(value,{...available,status,models:[],ready:false});
    assert.match(assertClosedPicker(html,'模型',text), /disabled=""/);
  }
+});
+
+test('the PPIO fallback shows the site choice and only compatible reasoning and speed options', () => {
+ const model = 'qwen/qwen3-vl-plus';
+ const models = buildCompatFallbackModels(model);
+ const html = render({model, reasoningEffort: 'low'}, {...available, status: 'unavailable', models});
+ assert.match(assertClosedPicker(html, '模型', 'Qwen3 VL Plus'), /待核实/);
+ assert.match(html, /多模态 · 支持文字与图表讲解/);
+ for (const value of ['low', 'medium', 'high', 'auto', 'standard']) assert.ok(html.includes(`value="${value}"`));
+ assert.doesNotMatch(html, /GPT-5\.4 mini|value="(none|max|fast|ultrafast)"/);
+});
+
+test('the active site label prefers discovery names, then catalog labels, then short model IDs', () => {
+ const model = 'qwen/qwen3-vl-plus';
+ const [preset] = buildCompatFallbackModels(model);
+ assert.equal(resolveActiveSourceLabel(null, null, 'en', 'PPIO'), 'PPIO');
+ assert.equal(resolveActiveSourceLabel(null, null, 'en'), 'Site models');
+ assert.equal(resolveActiveModelLabel(null, null, undefined, model, 'en', 'PPIO', [{...preset, label: 'Provider display name'}]), 'PPIO · Provider display name');
+ assert.equal(resolveActiveModelLabel(null, null, undefined, model, 'en', 'PPIO'), 'PPIO · Qwen3 VL Plus');
+ assert.equal(resolveActiveModelLabel(null, null, undefined, 'gpt-5.4-mini', 'en'), 'Site models · GPT-5.4 mini');
+ assert.equal(resolveActiveModelLabel(null, null, undefined, 'example/my-model', 'en', 'PPIO'), 'PPIO · my-model');
+ assert.equal(resolveActiveModelLabel({model:'local-model'}, null, undefined, model, 'en', 'PPIO'), 'Magpie · local-model');
 });
 
 test('personal and Magpie triggers identify the chosen ID and keep per-model image and destination feedback',()=>{

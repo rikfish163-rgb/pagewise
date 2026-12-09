@@ -3,7 +3,7 @@ import {sitePricing} from './site-pricing.ts';
 import {claimCreditRequest,requestFingerprint,reserveSiteBudget,validRequestId} from './learning-credits.ts';
 import {meterModelCall,ModelResponseError} from './model-usage.ts';
 import type {TutorAnswer,TutorInput} from './tutor.ts';
-import {DEFAULT_TUTOR_MODEL} from '../lib/tutor-models.ts';
+import {DEFAULT_TUTOR_MODEL,siteProviderNameFromBaseUrl} from '../lib/tutor-models.ts';
 
 type SitePurpose='answer'|'retrieval'|'index';
 type Call=ReturnType<typeof meterModelCall> & {
@@ -40,6 +40,7 @@ export async function holdForOperation(db:D1Database,owner:string,op:SiteOperati
 
 export async function runSiteCall(db:D1Database,owner:string,op:SiteOperation,purpose:SitePurpose,input:TutorInput,answer:AnswerFunction){
   const model=input.model??DEFAULT_TUTOR_MODEL;
+  const provider=input.baseUrl?(siteProviderNameFromBaseUrl(input.baseUrl)?.toLowerCase()??'custom'):'openai';
   function describe(result:Parameters<typeof meterModelCall>[0],success:boolean):Call {
     const call=meterModelCall(result,model,purpose);
     const pricing=input.siteUsagePricing&&call.modelSource==='reported'
@@ -54,20 +55,20 @@ export async function runSiteCall(db:D1Database,owner:string,op:SiteOperation,pu
   } catch(error) {
     const call=describe(error instanceof ModelResponseError?error:'',false);
     op.calls.push(call);
-    await recordCall(db,owner,op.id,call,'failed');
+    await recordCall(db,owner,op.id,call,'failed',provider);
     throw error;
   }
   const call=describe(result,true);
   const unpriced=input.siteUsagePricing&&!call.usagePricing&&call.costUsd===undefined;
   if(unpriced)call.chargeable=false;
   op.calls.push(call);
-  await recordCall(db,owner,op.id,call,'completed');
+  await recordCall(db,owner,op.id,call,'completed',provider);
   if(unpriced)throw new UnpricedSiteUsage('本次调用的用量无法核价，请稍后重试。');
   return result;
 }
-async function recordCall(db:D1Database,owner:string,id:string,call:Call,outcome:'completed'|'failed'){
+async function recordCall(db:D1Database,owner:string,id:string,call:Call,outcome:'completed'|'failed',provider:string){
   await db.prepare('INSERT INTO site_model_usage(id,owner,operation_id,created_at,outcome,detail) VALUES(?,?,?,?,?,?)')
-    .bind(crypto.randomUUID(),owner,id,Date.now(),outcome,JSON.stringify({...call,chargeable:undefined,provider:'openai'})).run();
+    .bind(crypto.randomUUID(),owner,id,Date.now(),outcome,JSON.stringify({...call,chargeable:undefined,provider})).run();
 }
 export function siteReceipt(op:SiteOperation){
   const creditsPerUsd=sitePricing.creditsPerUsd;

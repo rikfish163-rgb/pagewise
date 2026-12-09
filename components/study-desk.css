@@ -826,15 +826,15 @@
 /* Grid keeps the existing form controls in one card, including in alternate model modes. */
 :root .workspace .desk .margin-panel form.composer {
   display: grid;
-  grid-template-columns: 32px minmax(0, 1fr) minmax(0, max-content) 32px;
+  grid-template-columns: 32px minmax(0, 1fr) minmax(0, max-content) 34px;
   align-items: center;
-  column-gap: 4px;
+  gap: 4px;
   reading-flow: grid-rows;
   margin-inline: 16px;
-  padding: 4px 8px 8px;
+  padding: 8px 10px 10px;
   flex-shrink: 0;
   border: 1px solid var(--line-strong);
-  border-radius: 16px;
+  border-radius: 18px;
   background: var(--paper);
   box-shadow: 0 2px 12px rgb(0 0 0 / 4%);
   transition: border-color 150ms var(--ease-state), box-shadow 150ms var(--ease-state);
@@ -842,7 +842,7 @@
 :root .workspace .desk .margin-panel form.composer:focus-within {
   border-color: var(--accent);
   outline: none;
-  box-shadow: 0 2px 12px rgb(0 0 0 / 4%), 0 0 0 3px var(--accent-soft);
+  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
 .workspace form.composer textarea {
@@ -851,7 +851,7 @@
   width: 100%;
   min-height: 56px;
   max-height: 168px;
-  padding: 9px 6px 6px;
+  padding: 6px 6px 4px;
   border: 0;
   outline: none;
   box-shadow: none;
@@ -899,8 +899,13 @@
   --accent-foreground: #fff;
   --accent-hover: color-mix(in srgb, var(--primary-fill) 92%, var(--accent-foreground));
   grid-area: 6 / 4;
+  place-self: center;
+  flex-shrink: 0;
+  min-width: 32px;
+  min-height: 32px;
   width: 32px;
   height: 32px;
+  margin: 0;
   padding: 0;
   border: 0;
   border-radius: 9999px;
@@ -980,7 +985,9 @@
   flex-wrap: wrap;
   gap: 3px 6px;
   min-width: 0;
-  padding: 4px 6px 0;
+  padding: 0 6px 4px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 2px;
   color: var(--muted);
   font-size: 11.5px;
   overflow-wrap: anywhere;
@@ -1016,9 +1023,12 @@
   display: inline-flex;
   justify-content: center;
   align-items: center;
+  place-self: center;
+  min-width: 32px;
+  min-height: 32px;
   width: 32px;
   height: 32px;
-  min-height: 0;
+  margin: 0;
   padding: 0;
   border: 0;
   border-radius: 8px;
@@ -1202,7 +1212,7 @@
 @media (pointer: coarse) {
   .workspace .thread-strip { height: auto; min-height: 48px; grid-template-columns: 44px minmax(0, 1fr) 44px; }
   .thread-add, .thread-picker summary, .thread-strip > .icon-button,
-  .thread-options button, .citation-tools button, .citation-tools label,
+  .thread-options button, .citation-tools button, .citation-tools label:not(.attach-file),
   .citation-tools .citation-locate, .citation-tools .citation-remove,
   .unsent-drafts button, .practice-draft button { min-height: 44px; }
   .thread-add, .thread-strip > .icon-button,

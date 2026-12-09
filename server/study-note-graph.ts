@@ -109,7 +109,7 @@ async function assertEdgesTable(db: D1Database): Promise<void> {
   } catch (error) {
     if (isSchemaMissing(error)) {
       throw new GraphError(
-        '笔记知识蛛网需要完成数据库升级，请稍后重试。',
+        '笔记知识网络需要完成数据库升级，请稍后重试。',
         503,
         'schema_migration_required',
       );
@@ -159,7 +159,7 @@ async function verifyOwnerNoteIds(db: D1Database, owner: string, ids: readonly s
 
 function parseTutorSettings(
   payload: Record<string, unknown>,
-  options?: { allowCustomModel?: boolean; defaultModel?: string },
+  options?: Parameters<typeof resolveTutorSettings>[1],
 ): Partial<TutorSettings> {
   try {
     return resolveTutorSettings(payload, options);
@@ -472,7 +472,9 @@ async function handleSynthesize(request: Request, ctx: NoteIntelligenceContext):
   if (!personal && !ctx.key) {
     return reply({ error: '请先选择可用的模型来提炼笔记，或改用零成本结构化整理。' }, 503);
   }
-  const settings = personal ? {} : parseTutorSettings(payload, { allowCustomModel: Boolean(ctx.baseUrl), defaultModel: ctx.defaultModel });
+  const settings = personal ? {} : parseTutorSettings(payload, {
+    allowCustomModel: Boolean(ctx.baseUrl), defaultModel: ctx.defaultModel, preferDefaultForLegacyOpenAi: Boolean(ctx.baseUrl),
+  });
   const task = makeNoteSynthesisTask(synthInput);
 
   let operation: SiteOperation | undefined;
@@ -563,7 +565,9 @@ async function handleGraphEnrich(request: Request, ctx: NoteIntelligenceContext)
   if (!personal && !ctx.key) {
     return reply({ error: '请先选择可用的模型来发现笔记关联。' }, 503);
   }
-  const settings = personal ? {} : parseTutorSettings(payload, { allowCustomModel: Boolean(ctx.baseUrl), defaultModel: ctx.defaultModel });
+  const settings = personal ? {} : parseTutorSettings(payload, {
+    allowCustomModel: Boolean(ctx.baseUrl), defaultModel: ctx.defaultModel, preferDefaultForLegacyOpenAi: Boolean(ctx.baseUrl),
+  });
   const task = makeGraphEnrichTask(scopedNotes);
 
   let operation: SiteOperation | undefined;
@@ -747,7 +751,7 @@ export async function handleNoteIntelligence(
       return reply({ ok: true });
     }
 
-    return reply({ error: '不支持此笔记知识蛛网操作。' }, 405);
+    return reply({ error: '不支持此笔记知识网络操作。' }, 405);
   } catch (error) {
     if (error instanceof GraphError) {
       return reply({ error: error.message, ...(error.code ? { code: error.code } : {}) }, error.status);
@@ -759,7 +763,7 @@ export async function handleNoteIntelligence(
       return reply({ error: '请求格式无效。' }, 400);
     }
     if (isSchemaMissing(error)) {
-      return reply({ error: '笔记知识蛛网需要完成数据库升级，请稍后重试。', code: 'schema_migration_required' }, 503);
+      return reply({ error: '笔记知识网络需要完成数据库升级，请稍后重试。', code: 'schema_migration_required' }, 503);
     }
     throw error;
   }

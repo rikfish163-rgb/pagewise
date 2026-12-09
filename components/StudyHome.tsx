@@ -699,7 +699,7 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
   const projectNavigation = <>
       <button type="button" className="sh-nav-item" aria-current={activeProject === null ? 'page' : undefined} onClick={() => {setProject(null);closeProjects();}}><FolderOpen size={18} /><span>{t("全部项目")}</span><small>{projects.length}</small></button>
       {onOpenNotebook&&<button type="button" className="sh-nav-item" onClick={()=>{closeProjects();onOpenNotebook();}}><NotebookPen size={17}/><span>{t("笔记本")}</span></button>}
-      {onOpenSpiderweb&&<button type="button" className="sh-nav-item" onClick={()=>{closeProjects();onOpenSpiderweb(activeProject??undefined);}}><Network size={17} aria-hidden="true"/><span>{t("知识蛛网")}</span></button>}
+      {onOpenSpiderweb&&<button type="button" className="sh-nav-item" onClick={()=>{closeProjects();onOpenSpiderweb(activeProject??undefined);}}><Network size={17} aria-hidden="true"/><span>{t("知识网络")}</span></button>}
       <div className="sh-project-heading">
         <span>{t("我的项目")}</span>
         <button type="button" className="sh-create" onClick={()=>{setName('');setCreateError('');createDialog.current?.showModal();}}><Plus size={15} aria-hidden="true"/>{t("新建项目")}</button>

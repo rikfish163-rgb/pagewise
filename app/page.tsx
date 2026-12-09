@@ -1,6 +1,8 @@
+import { env } from 'cloudflare:workers';
 import {redirect} from 'next/navigation';
 import LandingPage from '@/components/LandingPage';
 import Workspace from '@/components/Workspace';
+import { siteProviderNameFromBaseUrl } from '@/lib/tutor-models';
 import {getSiteAccount} from './site-account';
 
 export const dynamic='force-dynamic';
@@ -19,5 +21,9 @@ export default async function Home({searchParams}:{searchParams:Promise<Record<s
     }
     return <LandingPage/>;
   }
-  return <Workspace showAdmin={account.admin} accountKey={account.userId}/>;
+  const bindings = env as Cloudflare.Env;
+  const siteProviderName = siteProviderNameFromBaseUrl(bindings.OPENAI_BASE_URL);
+  const defaultSiteModel = bindings.SITE_DEFAULT_MODEL?.trim() || undefined;
+  return <Workspace showAdmin={account.admin} accountKey={account.userId}
+    siteProviderName={siteProviderName} defaultSiteModel={defaultSiteModel}/>;
 }

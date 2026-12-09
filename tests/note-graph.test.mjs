@@ -417,7 +417,7 @@ test('POST /notes/synthesize and /notes/graph/enrich settle Site billing under s
   const s = setup({
     async answer(input) {
       calls += 1;
-      if (input.modelTask.instructions.includes('蜘蛛网')) {
+      if (input.modelTask.instructions.includes('知识网络')) {
         return {
           answer: JSON.stringify({
             edges: [{ from: 1, to: 2, relation: 'contrast', label: '概念对比', rationale: '时域与频域的对应关系', weight: 80 }],

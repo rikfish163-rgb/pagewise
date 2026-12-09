@@ -59,6 +59,61 @@ export const TUTOR_MODELS: readonly TutorModel[] = [
   model('gpt-5.4-mini','GPT-5.4 mini','翻译与日常讲解',fifthGeneration,['gpt-5.4-mini-2026-03-17']),
   model('gpt-5.4-nano','GPT-5.4 nano','轻量任务 · 官方已弃用',fifthGeneration,['gpt-5.4-nano-2026-03-17'],true),
 ];
+
+function compatModel(id: string, label: string, description: string): TutorModel {
+  return {
+    id, label, description,
+    reasoningEfforts: ['low', 'medium', 'high'],
+    speeds: ['auto', 'standard'],
+    documentation: '',
+    snapshots: [],
+  };
+}
+
+export const PPIO_FALLBACK_MODELS: readonly TutorModel[] = [
+  compatModel('qwen/qwen3-vl-plus', 'Qwen3 VL Plus', '多模态 · 支持文字与图表讲解'),
+  compatModel('deepseek/deepseek-v4-flash-vision-exp', 'DeepSeek V4 Flash Vision', '多模态 · 轻量视觉与快速讲解'),
+  compatModel('deepseek/deepseek-v4.1-flash', 'DeepSeek V4.1 Flash', '多模态 · 高速日常讲解'),
+  compatModel('deepseek/deepseek-v4-pro', 'DeepSeek V4 Pro', '多模态 · 复杂推导与深度分析'),
+  compatModel('qwen/qwen3.8-flash', 'Qwen3.8 Flash', '多模态 · 快速均衡'),
+  compatModel('qwen/qwen4-max', 'Qwen4 Max', '多模态 · 旗舰复杂推理'),
+  compatModel('zai-org/glm-5.4', 'GLM 5.4', '多模态 · 综合能力均衡'),
+  compatModel('zai-org/glm-5.3-flash', 'GLM 5.3 Flash', '多模态 · 高效轻量'),
+  compatModel('moonshotai/kimi-k3.1-pro', 'Kimi K3.1 Pro', '多模态 · 长文与讲义理解'),
+  compatModel('minimax/minimax-m4', 'MiniMax M4', '多模态 · 通用讲解'),
+];
+
+export function siteProviderNameFromBaseUrl(baseUrl?: string): string | undefined {
+  if (!baseUrl?.trim()) return undefined;
+  try {
+    const { hostname } = new URL(baseUrl);
+    return hostname.includes('ppio') ? 'PPIO' : hostname;
+  } catch {
+    return undefined;
+  }
+}
+
+export function isOpenAiCatalogModel(id: string): boolean {
+  return TUTOR_MODELS.some(item => item.id === id || item.snapshots.includes(id));
+}
+
+export function compatTutorModel(id: string, displayName?: string, inputModalities?: readonly string[]): TutorModel {
+  const preset = PPIO_FALLBACK_MODELS.find(item => item.id === id);
+  const label = displayName?.trim() || preset?.label || id.slice(id.indexOf('/') + 1);
+  const hasImage = inputModalities?.includes('image') ?? (Boolean(preset) || /vl|vision|omni|4o|gemini/i.test(id));
+  const description = hasImage
+    ? preset?.description ?? '多模态 · 支持文字与图表讲解'
+    : '通用讲解模型';
+  return compatModel(id, label, description);
+}
+
+export function buildCompatFallbackModels(defaultModel?: string): TutorModel[] {
+  const id = defaultModel?.trim();
+  if (!id) return [...PPIO_FALLBACK_MODELS];
+  const first = PPIO_FALLBACK_MODELS.find(item => item.id === id) ?? compatTutorModel(id);
+  return [first, ...PPIO_FALLBACK_MODELS.filter(item => item.id !== id)];
+}
+
 export type TutorModelId = string;
 export type TutorSettings = { model: TutorModelId; reasoningEffort: ReasoningEffort; speed?: TutorSpeed };
 export const DEFAULT_TUTOR_MODEL: TutorModelId = 'gpt-5.4-mini';
@@ -67,10 +122,12 @@ export const DEFAULT_REASONING_EFFORT: ReasoningEffort = 'low';
 /** Omission preserves the original mini/low contract; malformed values never silently downgrade. */
 export function resolveTutorSettings(
   input: { model?: unknown; reasoningEffort?: unknown; speed?: unknown },
-  options?: { allowCustomModel?: boolean; defaultModel?: string },
+  options?: { allowCustomModel?: boolean; defaultModel?: string; preferDefaultForLegacyOpenAi?: boolean },
 ): TutorSettings {
   const fallbackModel = options?.defaultModel?.trim() || DEFAULT_TUTOR_MODEL;
-  const model = input.model === undefined ? fallbackModel : input.model;
+  const legacyOpenAiModel = options?.preferDefaultForLegacyOpenAi && typeof input.model === 'string'
+    && isOpenAiCatalogModel(input.model) && !isOpenAiCatalogModel(fallbackModel);
+  const model = input.model === undefined || legacyOpenAiModel ? fallbackModel : input.model;
   const configuration = TUTOR_MODELS.find(item => item.id === model || item.snapshots.includes(model as string));
   if (!configuration) {
     if (options?.allowCustomModel && typeof model === 'string' && /^[-\w./:@+]{1,180}$/.test(model.trim())) {

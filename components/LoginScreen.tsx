@@ -165,7 +165,7 @@ export default function LoginScreen({ account, ready, localPreview = false, mode
                       <span className={styles.marginNoteText}>{t('当采样频率低于两倍最高频率时，高频分量会折叠进基带。')}</span>
                     </div>
                     <div className={styles.marginLink}>
-                      <span className={styles.marginLinkLabel}>{t('知识蛛网')}</span>
+                      <span className={styles.marginLinkLabel}>{t('知识网络')}</span>
                       <span>{t('与傅里叶频谱关联')}</span>
                     </div>
                   </div>

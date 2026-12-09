@@ -3,6 +3,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -26,6 +27,7 @@ import {
   Network,
   Plus,
   Search,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   X,
@@ -202,6 +204,17 @@ export default function NoteGraphView({
   const [kindFilter, setKindFilter] = useState<NoteKnowledgeKind | 'all'>('all');
   const [masteryFilter, setMasteryFilter] = useState<NoteMasteryState | 'all'>('all');
   const [clusterBy, setClusterBy] = useState<NoteClusterDimension>('kind');
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  const toolbarFiltersId = useId();
+  const activeFilterCount = [
+    clusterBy !== 'kind',
+    masteryFilter !== 'all',
+    projectFilter !== '',
+    edgeFilter !== 'all',
+    showWeakSources,
+    weaknessOnly,
+  ].filter(Boolean).length;
+  const discoverLabel = enriching ? t('正在发现关联…') : t('AI 发现关联');
   const [activeClusterKey, setActiveClusterKey] = useState<string | null>(null);
   const [focusHops, setFocusHops] = useState<0 | 1 | 2>(0);
   const [legendOpen, setLegendOpen] = useState(false);
@@ -584,14 +597,14 @@ export default function NoteGraphView({
   );
 
   return (
-    <div className={`ng-shell ${compactPreview ? 'is-compact' : ''} ${viewMode === 'list' ? 'is-list' : ''}`} aria-label={t('笔记知识蛛网')}>
+    <div className={`ng-shell ${compactPreview ? 'is-compact' : ''} ${viewMode === 'list' ? 'is-list' : ''}`} aria-label={t('笔记知识网络')}>
       <div className="ng-hud-top">
         <div className="ng-toolbar">
           <label className="ng-search">
             <Search size={14} strokeWidth={1.7} aria-hidden="true" />
             <input
               type="search"
-              aria-label={t('定位蛛网节点')}
+              aria-label={t('定位知识网络节点')}
               placeholder={t('定位节点、标签或类型…')}
               value={query}
               onChange={e => changeSearch(e.target.value)}
@@ -616,96 +629,114 @@ export default function NoteGraphView({
             )}
           </label>
 
-          <select
-            className="ng-select"
-            aria-label={t('按聚类维度分组')}
-            value={clusterBy}
-            onChange={e => {
-              setClusterBy(e.target.value as NoteClusterDimension);
-              setActiveClusterKey(null);
-              if (layoutMode !== 'cluster') setLayoutMode('cluster');
-            }}
-          >
-            {NOTE_CLUSTER_DIMENSIONS.map(dim => (
-              <option key={dim} value={dim}>{t('按{0}聚类', { 0: t(NOTE_CLUSTER_DIMENSION_LABELS[dim]) })}</option>
-            ))}
-          </select>
-
-          <select
-            className="ng-select"
-            aria-label={t('按掌握状态筛选')}
-            value={masteryFilter}
-            onChange={e => setMasteryFilter(e.target.value as NoteMasteryState | 'all')}
-          >
-            <option value="all">{t('全部掌握状态')}</option>
-            {NOTE_MASTERY_STATES.map(st => (
-              <option key={st} value={st}>{t(NOTE_MASTERY_LABELS[st])}</option>
-            ))}
-          </select>
-
-          <select
-            className="ng-select"
-            aria-label={t('按项目筛选蛛网')}
-            value={projectFilter}
-            onChange={e => { setProjectFilter(e.target.value); setActiveClusterKey(null); }}
-          >
-            <option value="">{t('全部项目')}</option>
-            {allProjects.map(name => <option key={name} value={name}>{name}</option>)}
-          </select>
-
-          <select
-            className="ng-select"
-            aria-label={t('按关联类型筛选')}
-            value={edgeFilter}
-            onChange={e => setEdgeFilter(e.target.value as EdgeFilterGroup)}
-          >
-            <option value="all">{t('全部关联')}</option>
-            <option value="explicit_manual">{t('显式引用与手动')}</option>
-            <option value="source">{t('共同讲义来源')}</option>
-            <option value="topic">{t('共同学习主题')}</option>
-            <option value="semantic">{t('概念相似与 AI')}</option>
-          </select>
-
           <button
             type="button"
-            className="ng-chip-btn"
-            aria-pressed={showWeakSources}
-            onClick={() => setShowWeakSources(value => !value)}
+            className="ng-chip-btn ng-filter-toggle"
+            aria-controls={toolbarFiltersId}
+            aria-expanded={mobileFiltersOpen}
+            onClick={() => setMobileFiltersOpen(open => !open)}
           >
-            {locale === 'en' ? 'Distant same-document links' : '同讲义远页关联'}
+            <SlidersHorizontal size={14} aria-hidden="true" />
+            {t('筛选')}
+            {activeFilterCount > 0 && <span className="ng-filter-count">{activeFilterCount}</span>}
           </button>
 
-          <button
-            type="button"
-            className="ng-chip-btn"
-            aria-pressed={weaknessOnly}
-            onClick={() => setWeaknessOnly(v => !v)}
-          >
-            <AlertTriangle size={14} strokeWidth={1.7} aria-hidden="true" />
-            {t('薄弱点相关')}
-          </button>
+          <div id={toolbarFiltersId} className={`ng-toolbar-filters${mobileFiltersOpen ? ' is-open' : ''}`}>
+            <select
+              className="ng-select"
+              aria-label={t('按聚类维度分组')}
+              value={clusterBy}
+              onChange={e => {
+                setClusterBy(e.target.value as NoteClusterDimension);
+                setActiveClusterKey(null);
+                if (layoutMode !== 'cluster') setLayoutMode('cluster');
+              }}
+            >
+              {NOTE_CLUSTER_DIMENSIONS.map(dim => (
+                <option key={dim} value={dim}>{t('按{0}聚类', { 0: t(NOTE_CLUSTER_DIMENSION_LABELS[dim]) })}</option>
+              ))}
+            </select>
+
+            <select
+              className="ng-select"
+              aria-label={t('按掌握状态筛选')}
+              value={masteryFilter}
+              onChange={e => setMasteryFilter(e.target.value as NoteMasteryState | 'all')}
+            >
+              <option value="all">{t('全部掌握状态')}</option>
+              {NOTE_MASTERY_STATES.map(st => (
+                <option key={st} value={st}>{t(NOTE_MASTERY_LABELS[st])}</option>
+              ))}
+            </select>
+
+            <select
+              className="ng-select"
+              aria-label={t('按项目筛选知识网络')}
+              value={projectFilter}
+              onChange={e => { setProjectFilter(e.target.value); setActiveClusterKey(null); }}
+            >
+              <option value="">{t('全部项目')}</option>
+              {allProjects.map(name => <option key={name} value={name}>{name}</option>)}
+            </select>
+
+            <select
+              className="ng-select"
+              aria-label={t('按关联类型筛选')}
+              value={edgeFilter}
+              onChange={e => setEdgeFilter(e.target.value as EdgeFilterGroup)}
+            >
+              <option value="all">{t('全部关联')}</option>
+              <option value="explicit_manual">{t('显式引用与手动')}</option>
+              <option value="source">{t('共同讲义来源')}</option>
+              <option value="topic">{t('共同学习主题')}</option>
+              <option value="semantic">{t('概念相似与 AI')}</option>
+            </select>
+
+            <button
+              type="button"
+              className="ng-chip-btn"
+              aria-pressed={showWeakSources}
+              onClick={() => setShowWeakSources(value => !value)}
+            >
+              {locale === 'en' ? 'Distant same-document links' : '同讲义远页关联'}
+            </button>
+
+            <button
+              type="button"
+              className="ng-chip-btn"
+              aria-pressed={weaknessOnly}
+              onClick={() => setWeaknessOnly(v => !v)}
+            >
+              <AlertTriangle size={14} strokeWidth={1.7} aria-hidden="true" />
+              {t('薄弱点相关')}
+            </button>
+          </div>
 
           <div className="ng-toolbar-spacer">
             {onCreateEdge && graph.nodes.length >= 2 && (
               <button
                 type="button"
-                className="ng-chip-btn"
+                className="ng-chip-btn ng-manual-connect"
+                aria-label={t('手动关联')}
+                title={t('手动关联')}
                 aria-expanded={connectOpen}
                 onClick={() => (connectOpen ? setConnectOpen(false) : openConnectPanel())}
               >
                 <Link2 size={14} strokeWidth={1.7} aria-hidden="true" />
-                {t('手动关联')}
+                <span>{t('手动关联')}</span>
               </button>
             )}
             {onDiscoverLinks && (
               <button
                 type="button"
                 className="ng-chip-btn is-primary"
+                aria-label={discoverLabel}
+                title={discoverLabel}
                 disabled={enriching || !canDiscoverLinks || graph.nodes.length < 2}
                 onClick={() => { void onDiscoverLinks(projectFilter); }}
               >
                 <Sparkles size={14} strokeWidth={1.7} aria-hidden="true" />
-                {enriching ? t('正在发现关联…') : t('AI 发现关联')}
+                <span>{discoverLabel}</span>
               </button>
             )}
           </div>
@@ -821,7 +852,7 @@ export default function NoteGraphView({
         <div className="ng-empty">
           <Network size={32} strokeWidth={1.5} aria-hidden="true" />
           <h3>{weaknessOnly ? t('当前筛选下没有薄弱点关联笔记') : t('还没有可展示的笔记节点')}</h3>
-          <p>{t('保存几条学习笔记，或在正文中使用 [[#001]] 引用其他笔记，知识蛛网会自动生长出来。')}</p>
+          <p>{t('保存几条学习笔记，或在正文中使用 [[#001]] 引用其他笔记，知识网络会自动生长出来。')}</p>
         </div>
       ) : viewMode === 'list' ? (
         <div className="ng-list-view" role="region" aria-label={t('笔记关联清单')}>
@@ -894,7 +925,7 @@ export default function NoteGraphView({
             className={`ng-svg ${panning ? 'is-panning' : ''}`}
             viewBox={`0 0 ${stageSize.width} ${stageSize.height}`}
             role="img"
-            aria-label={t('笔记知识关联蜘蛛网，共 {0} 条笔记，{1} 条关联', { 0: graph.nodes.length, 1: graph.edges.length })}
+            aria-label={t('笔记知识关联网络，共 {0} 条笔记，{1} 条关联', { 0: graph.nodes.length, 1: graph.edges.length })}
             onWheel={onWheel}
             onPointerDown={onSvgPointerDown}
             onPointerMove={onSvgPointerMove}
@@ -1173,7 +1204,7 @@ export default function NoteGraphView({
             </div>
           )}
 
-          {/* Keynote Floating Slide-Over Preview Sheet (full spiderweb mode) */}
+          {/* Keynote Floating Slide-Over Preview Sheet (full knowledge network mode) */}
           {!compactPreview && selectedNode && !previewDismissed && (
             <aside className="ng-preview-card" aria-label={t('选中笔记预览')}>
               <div className="ng-preview-head">
@@ -1295,7 +1326,7 @@ export default function NoteGraphView({
             {t('图例')}
           </button>
           {legendOpen && (
-            <div className="ng-legend-popover" role="region" aria-label={t('知识蛛网图例')}>
+            <div className="ng-legend-popover" role="region" aria-label={t('知识网络图例')}>
               <div className="ng-legend-section">
                 <h4>{t('知识类型（左侧色条）')}</h4>
                 <div className="ng-legend-grid">
@@ -1437,7 +1468,7 @@ export function NoteLocalGraphDrawer({
               onClick={e => { e.preventDefault(); e.stopPropagation(); onOpenSpiderweb(); }}
             >
               <Network size={12} aria-hidden="true" />
-              {t('在蛛网中查看')}
+              {t('在知识网络中查看')}
             </button>
           )}
         </span>
@@ -1517,7 +1548,7 @@ export function NoteLocalGraphDrawer({
           </>
         ) : (
           <small className="ng-stats">
-            {t('暂无关联笔记。在正文中输入 [[#001]] 或点击「关联」即可织入知识蛛网。')}
+            {t('暂无关联笔记。在正文中输入 [[#001]] 或点击「关联」即可织入知识网络。')}
           </small>
         )}
       </div>

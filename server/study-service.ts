@@ -207,7 +207,9 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
         if(path[1]==='index'){
           const personal=await personalFor(payload.source,payload.revision,payload.model);
           if(!personal&&!ctx.key)return json({error:'请先选择可用的模型来整理记忆。'},503);
-          const settings=personal?{}:resolveTutorSettings(payload,{allowCustomModel:Boolean(ctx.baseUrl),defaultModel:ctx.defaultModel});
+          const settings=personal?{}:resolveTutorSettings(payload,{
+            allowCustomModel:Boolean(ctx.baseUrl),defaultModel:ctx.defaultModel,preferDefaultForLegacyOpenAi:Boolean(ctx.baseUrl),
+          });
           const priority=typeof payload.threadId==='string'?payload.threadId:undefined;
           let operation:SiteOperation|undefined,jobToken:string|undefined;
           if(!personal){
@@ -470,7 +472,9 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
         const personal=await personalFor(v.source,v.revision,v.model);
         if(personal&&(primaryImage||v.attachment)&&!personal.vision)return json({error:'自带模型未启用图片输入。'},400);
         let settings;
-        try { settings=personal?{}:resolveTutorSettings(v,{allowCustomModel:Boolean(ctx.baseUrl),defaultModel:ctx.defaultModel}); }
+        try { settings=personal?{}:resolveTutorSettings(v,{
+          allowCustomModel:Boolean(ctx.baseUrl),defaultModel:ctx.defaultModel,preferDefaultForLegacyOpenAi:Boolean(ctx.baseUrl),
+        }); }
         catch(error) { return json({error:(error as Error).message},400); }
         let operation:SiteOperation|undefined;
         const requestId=typeof v.requestId==='string'?v.requestId:'';

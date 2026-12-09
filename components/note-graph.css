@@ -146,6 +146,9 @@
   gap: 8px;
 }
 
+.ng-toolbar .ng-filter-toggle { display: none; }
+.ng-toolbar-filters { display: contents; }
+
 .ng-banner {
   pointer-events: auto;
   display: flex;
@@ -845,7 +848,7 @@
 }
 .ng-list-card-head button {
   text-align: left;
-  font: 600 14.5px/1.38 var(--font-serif);
+  font: 600 14.5px/1.38 var(--font-sans);
   color: var(--ink);
   cursor: pointer;
 }
@@ -896,7 +899,7 @@
 }
 .ng-empty h3 {
   margin: 4px 0 0;
-  font: 550 18px/1.4 var(--font-serif);
+  font: 550 18px/1.4 var(--font-sans);
   color: var(--ink);
 }
 .ng-empty p {
@@ -1230,8 +1233,58 @@
     border-radius: 0;
     box-shadow: none;
     padding: 8px 10px;
-    gap: 8px;
+    gap: 6px;
   }
+  .ng-toolbar .ng-search {
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: none;
+    min-height: 36px;
+    gap: 4px;
+    padding-inline: 6px;
+  }
+  .ng-toolbar .ng-search input { min-height: 34px; }
+  .ng-toolbar .ng-search > svg { flex: none; }
+  .ng-toolbar .ng-filter-toggle {
+    display: inline-flex;
+    border: 1px solid var(--line);
+    background: var(--surface);
+  }
+  .ng-filter-count {
+    min-width: 1.45em;
+    padding-inline: 3px;
+    border-radius: 99px;
+    background: var(--accent-soft);
+    color: var(--accent-ink);
+    text-align: center;
+  }
+  .ng-toolbar-spacer { flex-wrap: nowrap; gap: 4px; }
+  .ng-toolbar :is(.ng-filter-toggle, .ng-toolbar-spacer > button) {
+    min-height: 36px;
+    padding-inline: 6px;
+    font-size: 12px;
+  }
+  .ng-toolbar-spacer > button > svg { flex: none; }
+  .ng-toolbar-spacer .ng-manual-connect { width: 36px; justify-content: center; }
+  .ng-toolbar-spacer .ng-manual-connect > span { display: none; }
+  .ng-toolbar-spacer .is-primary > span { max-width: 30vw; overflow: hidden; text-overflow: ellipsis; }
+  .ng-toolbar-filters { display: none; }
+  .ng-toolbar-filters.is-open {
+    order: 1;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    flex: 1 0 100%;
+    width: 100%;
+    padding-top: 6px;
+    border-top: 1px solid var(--line);
+  }
+  .ng-toolbar-filters > .ng-chip-btn {
+    justify-content: center;
+    border: 1px solid var(--line);
+    white-space: normal;
+  }
+  .ng-empty { padding: 36px 20px; }
   .ng-connect-panel,
   .ng-banner {
     border-radius: 0;
@@ -1346,4 +1399,16 @@
 
 @media (pointer: coarse) {
   .workspace .ng-shell .ng-select { min-height: 44px; }
+}
+@media (max-width: 767px) {
+  .workspace .ng-shell .ng-toolbar-filters > .ng-select {
+    max-width: none;
+    min-width: 0;
+    width: 100%;
+    border: 1px solid var(--line);
+    background-color: var(--surface);
+  }
+}
+@media (max-width: 420px) {
+  .ng-toolbar:has(.ng-search-nav) .ng-toolbar-spacer .is-primary > span { display: none; }
 }

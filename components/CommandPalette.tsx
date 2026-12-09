@@ -154,7 +154,7 @@ export function CommandPalette({
       {
         id: 'act-spiderweb',
         group: t('常用命令'),
-        title: t('打开知识蛛网'),
+        title: t('打开知识网络'),
         subtitle: t('按知识类型与掌握度聚类查看关联'),
         icon: 'graph',
         run: () => { onClose(); onOpenSpiderweb(); },

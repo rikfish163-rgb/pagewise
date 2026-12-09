@@ -53,10 +53,8 @@
   outline-offset: 2px;
 }
 .workspace select:disabled { opacity: 0.52; cursor: not-allowed; }
-.workspace .composer textarea { border: 0; }
-.workspace .composer textarea:focus-visible { outline: none; }
 .workspace .composer { transition: border-color var(--dur-hover) var(--ease-state), box-shadow var(--dur-hover) var(--ease-state); }
-.workspace .composer:focus-within { border-color: var(--accent); outline: 2px solid var(--ring); outline-offset: 2px; box-shadow: var(--shadow-1); }
+.workspace .composer:focus-within { border-color: var(--accent); outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
 .workspace .panel-tabs>button { border-radius: 0; padding-inline: 2px; }
 .workspace .panel-tabs>button.active { background: transparent; color: var(--ink); }
 .workspace .panel-tabs>button.active::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 1.5px; background: var(--accent); }
@@ -386,6 +384,11 @@
 .workspace :is(button, a, summary, input:not([type="range"]), select, textarea):focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
+}
+:root .workspace .desk .margin-panel form.composer textarea:is(:focus, :focus-visible) {
+  outline: none;
+  box-shadow: none;
+  border: 0;
 }
 
 /* Ambient & custom background surface integration (balanced / frosted) */

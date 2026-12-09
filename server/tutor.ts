@@ -47,6 +47,7 @@ export async function answerSelectionWithMetadata(q: TutorInput, send: typeof fe
   const { model, reasoningEffort, speed } = resolveTutorSettings(q, {
     allowCustomModel: Boolean(customBase),
     defaultModel: q.defaultModel,
+    preferDefaultForLegacyOpenAi: Boolean(customBase),
   });
   const task=q.modelTask;
   const budget = task?{tokens:task.tokenBudget,timeout:task.timeoutMs}:budgets[reasoningEffort];

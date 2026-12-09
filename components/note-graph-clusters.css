@@ -1,4 +1,4 @@
-/* Pagewise — Knowledge Spiderweb Multi-Dimensional Clusters, Filters, Focus Lens & Legend */
+/* Pagewise — Knowledge Network Multi-Dimensional Clusters, Filters, Focus Lens & Legend */
 
 .ng-filter-strip {
   pointer-events: auto;
@@ -275,8 +275,18 @@
 
 @media (max-width: 767px) {
   .ng-filter-strip {
-    padding: 5px 8px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    border-radius: 0;
+    border-inline: 0;
+    border-top: 0;
+    padding: 6px 10px;
   }
+  .ng-kind-pills { flex: none; flex-wrap: nowrap; }
+  .ng-filter-strip :is(.ng-kind-chip, .ng-focus-pill) { flex: none; min-height: 34px; white-space: nowrap; }
+  .ng-filter-strip button:focus-visible { outline-offset: -2px; }
   .ng-legend-popover {
     width: min(284px, calc(100vw - 32px));
   }

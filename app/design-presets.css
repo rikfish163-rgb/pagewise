@@ -435,9 +435,9 @@
 :root[data-style] .workspace :is(.sh-primary, .import-button, .primary-button, .send-button) {
   background: var(--primary-fill);
   border-color: var(--primary-border);
-  border-radius: var(--radius-control);
   box-shadow: var(--bevel-button), var(--shadow-1);
 }
+:root[data-style] .workspace :is(.sh-primary, .import-button, .primary-button) { border-radius: var(--radius-control); }
 :root[data-style] .workspace :is(.sh-document, .sh-resume, .sh-card, .sh-weakness-banner, .sh-example-card, .dialog, .study-account, .appearance-sheet) {
   border-radius: var(--radius-card);
   box-shadow: var(--bevel-card), var(--shadow-1);
@@ -563,9 +563,8 @@
 
 :root[data-style] .workspace .composer:focus-within {
   border-color: var(--accent);
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
-  box-shadow: var(--shadow-1);
+  outline: none;
+  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 :root[data-style="claude"] .workspace .study-home :is(.sh-resume, .sh-material-row):focus-within {
   border-color: var(--control-line);

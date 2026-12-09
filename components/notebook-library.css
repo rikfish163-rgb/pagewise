@@ -267,6 +267,7 @@
 }
 .nl-body { display: flex; flex: 1; min-height: 0; min-width: 0; }
 .nl-index { flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--surface); padding: 18px 12px; }
+.nl-index-fill { flex: 1; overflow: auto; }
 .nl-full .nl-index { width: 232px; border-right: 1px solid var(--line); }
 .nl-search { display: flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 9px; background: var(--paper); min-height: 36px; padding: 0 9px; box-shadow: none; transition: background-color 150ms cubic-bezier(0.25, 1, 0.5, 1), border-color 150ms cubic-bezier(0.25, 1, 0.5, 1), color 150ms cubic-bezier(0.25, 1, 0.5, 1), box-shadow 150ms cubic-bezier(0.25, 1, 0.5, 1); }
 .nl-search:focus-within { border-color: var(--accent-ink); box-shadow: 0 0 0 3px var(--accent-soft); }
@@ -305,9 +306,22 @@
 .nl-note-excerpt { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; margin: 3px 0; color: var(--ink-secondary); font-size: 12px; line-height: 1.6; }
 .nl-note small { display: block; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums lining-nums; }
 .nl-unsaved { width: 6px; height: 6px; flex: none; margin-left: auto; border-radius: 50%; background: var(--accent); }
-.nl-list-empty { padding: 30px 12px; text-align: center; color: var(--muted); }
-.nl-list-empty > svg { margin: 0 auto 10px; }
-.nl-list-empty > span { display: block; margin-top: 8px; font-size: 14px; }
+.nl-list-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 32px 16px;
+  text-align: center;
+  color: var(--muted);
+}
+.nl-list-empty > p { margin: 0; }
+.nl-list-empty button { min-height: 36px; padding: 5px 10px; border-radius: 8px; font-size: 13px; }
+.nl-empty-create { border: 1px solid var(--line); background: var(--paper); color: var(--ink); }
+.nl-clear-filters { border: 0; background: transparent; color: var(--accent-ink); }
+.nl-list-empty button:hover:not(:disabled) { background: var(--wash); }
 .nl-full.nl-mode-document .nl-body { background: var(--paper); }
 .nl-document { min-width: 0; min-height: 0; flex: 1; display: flex; flex-direction: column; overflow-x: hidden; overflow-y: auto; padding: 18px clamp(20px, 4vw, 56px) 12px; background: var(--paper); }
 .nl-full.nl-mode-document .nl-document {
@@ -367,7 +381,7 @@
 .notebook-library .nb textarea::placeholder, .notebook-library .nb-empty { color: var(--muted); }
 .notebook-library .nb .paper-stage, .notebook-library .nb-dialog .paper-stage { background: var(--wash); }
 .notebook-library .nb-slide, .notebook-library .nb-dialog { border-color: var(--line); }
-.nl-document-empty { flex: 1; align-self: center; padding: 24px; text-align: center; color: var(--muted); }
+.nl-document-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: safe center; overflow: auto; padding: 24px; text-align: center; color: var(--muted); }
 .nl-document-empty > svg { margin: 0 auto 18px; color: var(--accent-ink); }
 .nl-document-empty h2 { font: 600 22px/1.4 var(--font-sans); color: var(--ink); }
 .nl-document-empty p { margin: 14px 0 22px; font-size: 16px; }
@@ -400,7 +414,7 @@
 .nl-dialog { margin: auto; width: min(460px, calc(100vw - 32px)); max-height: calc(100dvh - 40px); overflow: auto; border: 1px solid var(--line-strong, var(--line)); color: var(--ink); padding: 24px; border-radius: 16px; background: var(--paper); box-shadow: var(--shadow-3);   }
 .nl-dialog::backdrop { background: rgba(9, 9, 11, 0.32); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
 .nl-dialog h2 {
-  font: 600 19px/1.38 var(--font-serif); }
+  font: 600 19px/1.38 var(--font-sans); }
 .nl-dialog p { margin: 12px 0; color: var(--muted); font-size: 15px; }
 .nl-dialog .nl-error { color: var(--error); }
 .nl-dialog label { display: block; font-size: 14px; margin: 16px 0; }
@@ -447,27 +461,40 @@
   .nl-full .nl-header-nav {
     order: 3;
     flex: 1 0 100%;
-    justify-content: space-between;
+    flex-wrap: wrap;
     gap: 8px;
   }
   .nl-full .nl-header-nav .nl-view-switch {
-    flex: 1 1 auto;
-    min-width: 0;
+    flex: 1 0 100%;
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    overflow: hidden;
   }
   .nl-full .nl-header-nav .nl-view-switch button {
-    flex: 1 1 0;
+    min-width: 0;
     justify-content: center;
     padding: 4px 6px;
     font-size: 12.5px;
     min-height: 36px;
+    overflow: hidden;
   }
+  .nl-view-switch button > svg { flex: none; }
+  .nl-view-switch button > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .notebook-library .nl-view-switch button:focus-visible { outline-offset: -2px; }
   .nl-full .nl-header-nav .nl-synth-trigger {
+    flex: 1 1 calc(50% - 4px);
+    min-width: 0;
+    justify-content: center;
     padding: 4px 9px;
     font-size: 12.5px;
     min-height: 36px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    border-radius: 9px;
   }
   .nl-full .nl-header h1 { font-size: 19px; }
-  .nl-full .nl-index { width: 100%; border: 0; }
+  .nl-full .nl-index { flex: 1 1 auto; min-height: 0; width: 100%; border: 0; overflow: auto; }
   .nl-full.nl-mode-document .nl-document, .nl-full.nl-mode-document .nl-document-empty { display: none; }
   .nl-full.nl-mode-document.nl-editing .nl-index { display: none; }
   .nl-full.nl-mode-document.nl-editing .nl-document { display: flex; width: 100%; margin: 0; border: 0; border-radius: 0; box-shadow: none; padding: 8px 14px 0; }
@@ -497,6 +524,11 @@
   .notebook-nav { padding-inline: 5px; }
   .workspace .masthead .notebook-nav > span { display: none; }
   .nl-dialog { padding: 20px; }
+}
+@media (max-width: 520px) {
+  .nl-synth-actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
+  .nl-dialog-actions.nl-synth-actions > button { min-height: 44px; padding-inline: 8px; }
+  .nl-synth-actions > button[type="submit"] { grid-column: 1 / -1; }
 }
 @media (pointer: coarse) {
   .notebook-library button, .nl-filters select, .nl-number-field, .nl-dialog select { min-height: 44px; }

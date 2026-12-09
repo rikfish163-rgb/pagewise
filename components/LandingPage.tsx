@@ -36,7 +36,7 @@ export default function LandingPage() {
   ];
   const features = [
     { icon: ScanLine, title: copy('图表与公式框选', 'Visual selections'), text: copy('框选一张图或一道公式，直接围绕选区展开讨论。', 'Select a chart or formula and start a discussion with the exact region in view.') },
-    { icon: Network, title: copy('知识蛛网', 'Knowledge Spiderweb'), text: copy('把跨页、跨资料的概念连起来，看清一门课的脉络。', 'Link concepts across pages and documents to see how a course fits together.') },
+    { icon: Network, title: copy('知识网络', 'Knowledge Network'), text: copy('把跨页、跨资料的概念连起来，看清一门课的脉络。', 'Link concepts across pages and documents to see how a course fits together.') },
     { icon: NotebookPen, title: copy('可溯源笔记', 'Notes grounded in sources'), text: copy('每条笔记都能保留原文出处，随时跳回对应页面。', 'Keep page references with your notes so you can jump back to the source.') },
     { icon: GitBranch, title: copy('项目记忆与复习', 'Course memory and review'), text: copy('按课程保留讨论与学习记录，复习时回看薄弱点。', 'Keep discussions and learning history by course and revisit weak spots when you review.') },
     { icon: KeyRound, title: copy('模型切换与个人 API', 'Model choice and your own API'), text: copy('按问题切换模型，也可以接入自己的 API。', 'Choose a model for each question or connect your own API.') },
@@ -130,7 +130,7 @@ export default function LandingPage() {
                       <p>{copy('间隔太小，副本就会重叠，高频会被误读为低频。这就是混叠。', 'When the copies overlap, high frequencies appear as lower ones. That’s aliasing.')}</p>
                     </div>
                     <div className={styles.marginLink}>
-                      <span className={styles.marginLinkLabel}><Network size={14} />{t('知识蛛网')}</span>
+                      <span className={styles.marginLinkLabel}><Network size={14} />{t('知识网络')}</span>
                       <div className={styles.linkedConcepts}><span>{copy('傅里叶频谱', 'Fourier spectrum')}</span><span>{copy('奈奎斯特准则', 'Nyquist criterion')}</span></div>
                     </div>
                     <div className={styles.composer}>

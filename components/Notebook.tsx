@@ -186,7 +186,7 @@ export default function Notebook({
   const sourcesId = useId();
   const [sourcesOpen, setSourcesOpen] = useState(true);
 
-  // Spiderweb persisted edges + AI enrich state
+  // Knowledge network persisted edges + AI enrich state
   const [persistedEdges, setPersistedEdges] = useState<PersistedNoteEdge[]>([]);
   const [enriching, setEnriching] = useState(false);
   const [enrichError, setEnrichError] = useState('');
@@ -375,7 +375,7 @@ export default function Notebook({
       available: source.available && (!source.docId || !!doc) && (!source.threadId || !!thread)};
   });
 
-  // Live deterministic + persisted spiderweb graph for local backlinks & full/split canvas
+  // Live deterministic + persisted knowledge network for local backlinks & full/split canvas
   const fullGraph = useMemo(
     () => buildNoteGraph(notes, { topics: topicCards, persistedEdges }),
     [notes, topicCards, persistedEdges],
@@ -712,8 +712,20 @@ export default function Notebook({
             {discussions > 0 && t(" · {0} 个对话", {0: discussions})}</small>
         </button>;
       })}</nav>
-      {loaded && !filtered.length && <div className="nl-list-empty"><NotebookPen size={26}/><p>{notes.length ? t("没有匹配的笔记") : t("还没有笔记")}</p>
-        <span>{query || project || threadId ? t("调整筛选条件，或在这里新建。") : t("在对话中记录想法，或新建一条独立笔记。")}</span></div>}
+      {loaded && !filtered.length && (
+        <div className="nl-list-empty">
+          <NotebookPen size={26} aria-hidden="true"/>
+          <p>{notes.length ? t("没有匹配的笔记") : t("还没有笔记")}</p>
+          <button type="button" className="nl-empty-create" disabled={creating} onClick={() => {void create();}}>
+            <Plus size={16} aria-hidden="true"/>{creating ? t("创建中…") : t("新建笔记")}
+          </button>
+          {(query || project || threadId) && (
+            <button type="button" className="nl-clear-filters" onClick={() => {
+              setQuery(''); setProject(''); setThreadId('');
+            }}>{t("查看全部笔记")}</button>
+          )}
+        </div>
+      )}
     </>;
   }
 
@@ -827,13 +839,13 @@ export default function Notebook({
         <div className="nl-header-nav">
           <div className="nl-view-switch" role="group" aria-label={t("笔记本视图模式")}>
             <button type="button" aria-pressed={surfaceMode === 'document'} onClick={() => setSurfaceMode('document')}>
-              <FileText size={14} aria-hidden="true"/>{t("文档")}
+              <FileText size={14} aria-hidden="true"/><span>{t("文档")}</span>
             </button>
             <button type="button" aria-pressed={surfaceMode === 'graph'} onMouseEnter={() => { void loadNoteGraph(); }} onClick={() => setSurfaceMode('graph')}>
-              <Network size={14} aria-hidden="true"/>{t("知识蛛网")}
+              <Network size={14} aria-hidden="true"/><span>{t("知识网络")}</span>
             </button>
             <button type="button" className="nl-split-btn" aria-pressed={surfaceMode === 'split'} onMouseEnter={() => { void loadNoteGraph(); }} onClick={() => setSurfaceMode('split')}>
-              <Columns2 size={14} aria-hidden="true"/>{t("分屏")}
+              <Columns2 size={14} aria-hidden="true"/><span>{t("分屏")}</span>
             </button>
           </div>
           <button type="button" className="nl-synth-trigger" disabled={!loaded} onClick={openSynthDialog}>
@@ -857,7 +869,7 @@ export default function Notebook({
     {!loaded && !loadError && <p className="nl-loading" role="status">{t("正在读取笔记本…")}</p>}
     <div className="nl-body">
       {full && surfaceMode === 'graph' ? (
-        <Suspense fallback={<p className="nl-loading" role="status">{t("正在载入知识蛛网…")}</p>}>
+        <Suspense fallback={<p className="nl-loading" role="status">{t("正在载入知识网络…")}</p>}>
           <NoteGraphView
             notes={notes}
             persistedEdges={persistedEdges}
@@ -878,7 +890,7 @@ export default function Notebook({
       ) : full && surfaceMode === 'split' ? (
         <div className="nl-split-pane">
           <div className="nl-split-graph">
-            <Suspense fallback={<p className="nl-loading" role="status">{t("正在载入知识蛛网…")}</p>}>
+            <Suspense fallback={<p className="nl-loading" role="status">{t("正在载入知识网络…")}</p>}>
               <NoteGraphView
                 notes={notes}
                 persistedEdges={persistedEdges}
@@ -904,10 +916,16 @@ export default function Notebook({
         </div>
       ) : (
         <>
-          {full ? <aside className="nl-index" ref={indexHost}>{noteList()}</aside> : <details className="nl-switcher" open={!note}>
-            <summary><FileText size={15}/><span>{note ? note.title || t("未命名笔记") : t("选择笔记")}</span><small>{t("{0} 条", { 0: notes.length })}</small></summary>
-            <div className="nl-index">{noteList()}</div>
-          </details>}
+          {full ? (
+            <aside className="nl-index" ref={indexHost}>{noteList()}</aside>
+          ) : note ? (
+            <details className="nl-switcher">
+              <summary><FileText size={15}/><span>{note.title || t("未命名笔记")}</span><small>{t("{0} 条", { 0: notes.length })}</small></summary>
+              <div className="nl-index">{noteList()}</div>
+            </details>
+          ) : (
+            <div className="nl-index nl-index-fill">{noteList()}</div>
+          )}
           {renderNoteDocument()}
         </>
       )}
@@ -926,7 +944,7 @@ export default function Notebook({
     <dialog className="nl-dialog" ref={connectDialog} aria-labelledby="note-connect-title">
       <form onSubmit={submitQuickConnect}>
         <h2 id="note-connect-title">{t("关联其他笔记")}</h2>
-        <p>{t("为当前笔记建立明确的语义连接，它会立即呈现在知识蛛网中。")}</p>
+        <p>{t("为当前笔记建立明确的语义连接，它会立即呈现在知识网络中。")}</p>
         <label>{t("目标笔记")}
           <select required value={connectTargetId} onChange={e => setConnectTargetId(e.target.value)}>
             <option value="" disabled>{t("选择要关联的笔记")}</option>
@@ -975,7 +993,7 @@ export default function Notebook({
         </label>
         {modelLabel && <p className="nl-synth-model">{t("当前模型：{0}", { 0: modelLabel })}</p>}
         {synthError && <p className="nl-error" role="alert">{t(synthError)}</p>}
-        <div className="nl-dialog-actions">
+        <div className="nl-dialog-actions nl-synth-actions">
           <button type="button" disabled={synthBusy} onClick={() => synthDialog.current?.close()}>{t("取消")}</button>
           <button type="button" disabled={synthBusy} onClick={() => { void runSynthesis('deterministic'); }}>
             <Wand2 size={15} aria-hidden="true"/>{t("零成本结构化整理")}

@@ -237,9 +237,15 @@ test('upgraded feature components render cleanly via SSR in both zh-CN and en wi
       notes: sampleNotes,
       persistedEdges: [],
       projects: ['信号与系统'],
+      initialProject: '信号与系统',
       onSelectNote() {},
     }),
   ));
+  assert.match(graphHtml, /aria-label="Knowledge network for notes"/);
+  const filterToggle = graphHtml.match(/<button[^>]*class="ng-chip-btn ng-filter-toggle"[^>]*aria-controls="([^"]+)"[^>]*aria-expanded="false"[^>]*>(.*?)<\/button>/);
+  assert.ok(filterToggle, 'Mobile filters start collapsed');
+  assert.match(filterToggle[2], /Filters<span class="ng-filter-count">1<\/span>/);
+  assert.ok(graphHtml.includes(`id="${filterToggle[1]}" class="ng-toolbar-filters"`));
   assert.match(graphHtml, /Cluster by Knowledge type/);
   assert.match(graphHtml, /Legend/);
 
