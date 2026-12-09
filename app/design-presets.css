@@ -7,18 +7,8 @@
  * typeface, background and surface after a preset is selected.
  */
 
+/* Apple uses the root palette and elevation in both themes. */
 :root[data-style="apple"] {
-  --surface: #f5f5f7;
-  --paper: #FBFBFD;
-  --elevated: #FFFFFF;
-  --desk: #e8e8ed;
-  --wash: #f2f2f7;
-  --ink: #1d1d1f;
-  --ink-secondary: #424245;
-  --muted: #65656B;
-  --faint: #86868b;
-  --swatch-clay: #0069D3;
-  --swatch-blue: #0069D3;
   --swatch-pine: #207936;
   --swatch-plum: #9647BF;
   --swatch-amber: #9C5B00;
@@ -26,15 +16,24 @@
   --radius-control: 12px;
   --radius-card: 20px;
   --radius-hero: 28px;
-  --shadow-rgb: 24 24 28;
-  --shadow-1: 0 1px 2px rgb(var(--shadow-rgb) / .04), 0 8px 24px -14px rgb(var(--shadow-rgb) / .18);
-  --shadow-2: 0 1px 2px rgb(var(--shadow-rgb) / .04), 0 18px 46px -22px rgb(var(--shadow-rgb) / .20);
-  --shadow-3: 0 22px 70px -28px rgb(var(--shadow-rgb) / .26);
-  --bevel-card: inset 0 1px 0 rgb(255 255 255 / .9);
-  --bevel-pill: inset 0 1px 0 rgb(255 255 255 / .9);
-  --bevel-button: 0 0 0 0 transparent;
-  --aura-hero: radial-gradient(60% 100% at 100% 0%, rgb(0 113 227 / .10), transparent 70%);
+  --bevel-card: inset 0 1px 0 var(--edge-highlight);
   --style-letter-spacing: -.01em;
+}
+
+/* The other presets keep their accent-filled actions. */
+:root[data-style]:where(:not([data-style="apple"])) {
+  --accent-soft: color-mix(in oklab, var(--accent) 10%, var(--paper));
+  --accent-foreground: #FDFBF7;
+  --accent-hover: color-mix(in oklab, var(--accent) 86%, black);
+  --primary-fill: linear-gradient(180deg, color-mix(in srgb, var(--accent) 94%, white), var(--accent));
+  --primary-border: color-mix(in oklab, var(--accent) 76%, black);
+}
+:root[data-theme="dark"][data-style]:where(:not([data-style="apple"])) {
+  --accent-soft: color-mix(in oklab, var(--accent) 16%, var(--paper));
+  --accent-foreground: #161311;
+  --accent-hover: color-mix(in oklab, var(--accent) 86%, white);
+  --primary-fill: linear-gradient(180deg, color-mix(in srgb, var(--accent) 97%, white), var(--accent));
+  --primary-border: color-mix(in oklab, var(--accent) 65%, white);
 }
 
 :root[data-style="linear"] {
@@ -88,13 +87,15 @@
   --swatch-slate: #4c535f;
   --accent-soft: color-mix(in oklab, var(--accent) 10%, var(--paper));
   --accent-foreground: #FDFBF7;
-  --accent-hover: #9f3e2d;
   --radius-control: 8px;
   --radius-card: 12px;
   --radius-hero: 18px;
   --shadow-rgb: 23 23 20;
   --aura-hero: none;
   --style-letter-spacing: 0;
+}
+:root[data-style="claude"]:where(:not([data-accent]), [data-accent="clay"]) {
+  --accent-hover: #9f3e2d;
 }
 
 :root[data-style="spotify"] {
@@ -310,6 +311,7 @@
 /* These palettes stay dark in either theme; their control semantics follow the material. */
 :root:is([data-style="linear"], [data-style="spotify"], [data-style="ferrari"], [data-style="nvidia"]) {
   color-scheme: dark;
+  --wash-strong: rgba(255, 255, 255, 0.11);
   --accent-foreground: #161311;
   --accent-ink: color-mix(in srgb, var(--accent) 75%, white);
   --accent-soft: color-mix(in oklab, var(--accent) 16%, var(--paper));
@@ -338,7 +340,12 @@
 :root:is([data-style="linear"], [data-style="spotify"], [data-style="ferrari"], [data-style="nvidia"]):not([data-background="custom"][data-wallpaper-ready="true"]) body::after { display: none; }
 
 /* Dark material translations keep each reference system recognizable. */
-:root[data-theme="dark"][data-style="apple"] { --surface: #0F0F10; --paper: #1d1d1f; --elevated: #2c2c2e; --desk: #000000; --wash: #2c2c2e; --ink: #f5f5f7; --ink-secondary: #d2d2d7; --muted: #a1a1a6; --faint: #6e6e73; --swatch-clay: #0a84ff; --swatch-blue: #0a84ff; --swatch-pine: #30d158; --swatch-plum: #bf5af2; --swatch-amber: #ff9f0a; --swatch-slate: #7371E9; }
+:root[data-theme="dark"][data-style="apple"] {
+  --swatch-pine: #30d158;
+  --swatch-plum: #bf5af2;
+  --swatch-amber: #ff9f0a;
+  --swatch-slate: #7371E9;
+}
 :root[data-theme="dark"][data-style="linear"] { --surface: #0c0e13; --paper: #141820; --elevated: #1b2130; --desk: #090b10; --wash: #202737; --ink: #f6f7fb; --ink-secondary: #c8ceda; --muted: #939bad; --faint: #657087; --swatch-clay: #8790ff; --swatch-blue: #6f91ff; --swatch-pine: #56d5ab; --swatch-plum: #b4a9ff; --swatch-amber: #f9bf63; --swatch-slate: #8790ff; }
 :root[data-theme="dark"][data-style="claude"] { --surface: #141312; --paper: #1C1A18; --elevated: #24211E; --desk: #0E0D0C; --wash: #2A2723; --ink: #F4F1EB; --ink-secondary: #D1CCC2; --muted: #9E988E; --faint: #746F67; --line: rgb(255 251 244 / 0.085); --line-strong: rgb(255 251 244 / 0.15); --control-line: rgb(255 251 244 / 0.24); --swatch-clay: #E0846E; --swatch-blue: #98b8c9; --swatch-pine: #83b59d; --swatch-plum: #c795a0; --swatch-amber: #e4b26a; --swatch-slate: #b0b4bc; --accent-soft: color-mix(in oklab, var(--accent) 16%, var(--paper)); --accent-foreground: #161311; --accent-hover: color-mix(in srgb, var(--accent) 86%, white); }
 :root[data-theme="dark"][data-style="spotify"] { --surface: #090909; --paper: #181818; --elevated: #282828; --desk: #000000; --wash: #303030; --ink: #f5f5f5; --ink-secondary: #d0d0d0; --muted: #a7a7a7; --faint: #727272; --swatch-clay: #1ed760; --swatch-blue: #68b6ff; --swatch-pine: #1ed760; --swatch-plum: #d29aff; --swatch-amber: #ffcf66; --swatch-slate: #c1ccd7; }
@@ -349,21 +356,7 @@
 :root[data-theme="dark"][data-style="cursor"] { --surface: #121211; --paper: #1c1c1a; --elevated: #272724; --desk: #0b0b0b; --wash: #2c2c29; --ink: #f7f7f3; --ink-secondary: #d3d2cc; --muted: #a4a39a; --faint: #707068; --swatch-clay: #ff6b22; --swatch-blue: #68a0ff; --swatch-pine: #46c99c; --swatch-plum: #bd8cff; --swatch-amber: #ff6b22; --swatch-slate: #c1c1ba; }
 :root[data-theme="dark"][data-style="starbucks"] { --surface: #09251d; --paper: #12382d; --elevated: #1b4739; --desk: #061a14; --wash: #24523f; --ink: #f2f0e8; --ink-secondary: #d2dccf; --muted: #AEC5B8; --faint: #668171; --swatch-clay: #3DBC87; --swatch-blue: #48c596; --swatch-pine: #3DBC87; --swatch-plum: #d2a85f; --swatch-amber: #d2a85f; --swatch-slate: #b7c8be; }
 
-/* Re-apply the user's accent and typeface choices after preset tokens. */
-:root[data-accent="blue"] { --accent: var(--swatch-blue); --accent-soft: color-mix(in oklab, var(--swatch-blue) 10%, var(--paper)); --accent-hover: color-mix(in oklab, var(--swatch-blue) 86%, black); }
-:root[data-accent="pine"] { --accent: var(--swatch-pine); --accent-soft: color-mix(in oklab, var(--swatch-pine) 10%, var(--paper)); --accent-hover: color-mix(in oklab, var(--swatch-pine) 86%, black); }
-:root[data-accent="plum"] { --accent: var(--swatch-plum); --accent-soft: color-mix(in oklab, var(--swatch-plum) 10%, var(--paper)); --accent-hover: color-mix(in oklab, var(--swatch-plum) 86%, black); }
-:root[data-accent="amber"] { --accent: var(--swatch-amber); --accent-soft: color-mix(in oklab, var(--swatch-amber) 11%, var(--paper)); --accent-hover: color-mix(in oklab, var(--swatch-amber) 86%, black); }
-:root[data-accent="slate"] { --accent: var(--swatch-slate); --accent-soft: color-mix(in oklab, var(--swatch-slate) 10%, var(--paper)); --accent-hover: color-mix(in oklab, var(--swatch-slate) 86%, black); }
-:root:is([data-style="linear"], [data-style="spotify"], [data-style="ferrari"], [data-style="nvidia"])[data-accent],
-:root[data-theme="dark"][data-accent="blue"],
-:root[data-theme="dark"][data-accent="pine"],
-:root[data-theme="dark"][data-accent="plum"],
-:root[data-theme="dark"][data-accent="amber"],
-:root[data-theme="dark"][data-accent="slate"] {
-  --accent-soft: color-mix(in oklab, var(--accent) 16%, var(--paper));
-  --accent-hover: color-mix(in oklab, var(--accent) 86%, white);
-}
+/* Re-apply the user's typeface choice after preset tokens. */
 :root[data-typeface="sans"] { --font-sans: var(--type-sans); }
 :root[data-typeface="google"] { --font-sans: var(--type-google); }
 :root[data-typeface="figtree"] { --font-sans: var(--type-figtree); --font-display: var(--type-figtree); }
@@ -399,6 +392,8 @@
 }
 :root[data-theme="dark"][data-style] {
   --auth-color-scheme: dark;
+}
+:root[data-theme="dark"][data-style]:where(:not([data-style="apple"])) {
   --shadow-rgb: 0 0 0;
   --bevel-card: inset 0 1px 0 var(--edge-highlight), 0 0 0 1px var(--line);
   --bevel-pill: inset 0 1px 0 var(--edge-highlight);
@@ -498,6 +493,7 @@
 
 /* Reference-specific signatures. */
 :root[data-style="apple"] .workspace .bar-wordmark { font-weight: 600; letter-spacing: -.04em; }
+:root[data-style="apple"] .workspace h1 { font-family: var(--font-display); letter-spacing: -.025em; }
 :root[data-style="linear"] .workspace .bar-wordmark { font-size: 1.05rem; letter-spacing: -.04em; }
 :root[data-style="linear"] .workspace .library,
 :root[data-style="linear"] .workspace .margin-panel { border-inline-width: 1px; }

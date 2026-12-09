@@ -9,11 +9,9 @@
   padding: 0;
   color: var(--ink);
   border: 1px solid var(--line-strong);
-  border-radius: 18px;
-  background: var(--elevated);
-  -webkit-backdrop-filter: blur(20px) saturate(140%);
-  backdrop-filter: blur(20px) saturate(140%);
-  box-shadow: inset 0 1px 0 var(--edge-highlight), var(--shadow-3);
+  border-radius: 16px;
+  background: var(--paper);
+  box-shadow: var(--shadow-3);
   overflow: hidden;
   font-size: 13.5px;
   line-height: 1.6;
@@ -25,14 +23,9 @@
   flex-direction: column;
 }
 .personal-dialog::backdrop {
-  background: var(--backdrop);
-  -webkit-backdrop-filter: blur(12px) saturate(90%);
-  backdrop-filter: blur(12px) saturate(90%);
-}
-@supports not (backdrop-filter: blur(1px)) {
-  .personal-dialog {
-    background: var(--paper);
-  }
+  background: rgba(9, 9, 11, 0.32);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
 }
 
 .personal-header {
@@ -81,13 +74,12 @@
   gap: 2px;
   margin: 0 24px;
   padding: 3px;
-  border: 1px solid var(--line);
+  border: 0;
   border-radius: 10px;
   background: var(--wash);
   flex-shrink: 0;
   overflow-x: auto;
   scrollbar-width: none;
-  border-color: var(--line-strong);
 }
 .personal-tabs::-webkit-scrollbar {
   display: none;
@@ -95,8 +87,8 @@
 .personal-tabs > button {
   flex: 1 1 auto;
   padding: 6px 12px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-xs, 6px);
+  border: 0;
+  border-radius: 7px;
   position: relative;
   color: var(--ink-secondary);
   font-size: 13.5px;
@@ -111,10 +103,9 @@
 }
 .personal-tabs > button[aria-selected="true"] {
   background: var(--elevated);
-  border-color: var(--line);
   color: var(--ink);
   font-weight: 600;
-  box-shadow: var(--shadow-1);
+  box-shadow: 0 1px 2px rgb(0 0 0 / .12), 0 0 0 1px var(--line);
 }
 .personal-tabs > button[aria-selected="true"]::after {
   content: none;
@@ -513,7 +504,7 @@
   font-size: 13.5px;
   line-height: 1.45;
   background-color: var(--paper);
-  border: 1px solid var(--line-strong);
+  border: 1px solid color-mix(in srgb, var(--ink) 50%, var(--paper));
   border-radius: var(--radius-control, 9px);
   box-shadow: inset 0 1px 2px rgb(var(--shadow-rgb, 28 24 19) / 0.04);
   transition: border-color 150ms var(--ease-state, ease), box-shadow 150ms var(--ease-state, ease), background-color 150ms var(--ease-state, ease);
@@ -908,15 +899,13 @@
   font-size: 12px;
 }
 
-/* Sticky Frosted Footer + Tactile Primary CTA */
+/* Save actions */
 .personal-footer {
   position: sticky;
   bottom: 0;
   margin: 24px -24px 0;
   padding: 16px 24px;
-  background: var(--elevated);
-  -webkit-backdrop-filter: blur(18px) saturate(140%);
-  backdrop-filter: blur(18px) saturate(140%);
+  background: var(--paper);
   border-top: 1px solid var(--line);
 }
 .personal-save-note strong {
@@ -935,24 +924,25 @@
   margin-top: 12px;
   gap: 14px;
 }
-.personal-primary {
-  min-height: 36px;
-  padding: 8px 16px !important;
-  border-radius: var(--radius-control) !important;
-  border: 1px solid var(--primary-border) !important;
-  background: var(--primary-fill) !important;
-  color: var(--accent-foreground) !important;
-  font-size: 13.5px !important;
+.personal-dialog .personal-primary {
+  min-height: 38px;
+  padding: 0 16px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: var(--primary-fill);
+  color: light-dark(#fff, #09090b);
+  font-size: 13.5px;
   font-weight: 600;
-  box-shadow: var(--bevel-button), var(--shadow-1);
-  transition: background-color var(--dur-hover) var(--ease-state), border-color var(--dur-hover) var(--ease-state), color var(--dur-hover) var(--ease-state), box-shadow var(--dur-hover) var(--ease-state);
+  box-shadow: var(--bevel-button);
+  transition: background-color 150ms var(--ease-state), transform 150ms var(--ease-state);
+  --primary-fill: light-dark(#18181b, #fafafa);
 }
-.personal-primary:hover:not(:disabled) {
+.personal-dialog .personal-primary:hover:not(:disabled) {
   filter: none;
   transform: none;
-  background: var(--accent-hover) !important;
-  border-color: var(--accent-hover) !important;
-  box-shadow: var(--bevel-button), var(--shadow-2);
+  background: color-mix(in srgb, var(--primary-fill) 90%, var(--paper));
+  border-color: transparent;
+  color: light-dark(#fff, #09090b);
 }
 .personal-remove {
   margin-right: auto;
@@ -965,7 +955,7 @@
   color: var(--error);
 }
 .personal-danger {
-  color: var(--error) !important;
+  color: color-mix(in srgb, var(--error) 65%, var(--ink)) !important;
   border-color: color-mix(in srgb, var(--error) 45%, transparent) !important;
   background: color-mix(in srgb, var(--error) 9%, var(--paper)) !important;
 }
@@ -1411,8 +1401,11 @@
 }
 
 :root:is([data-style], [data-background]:not([data-background="paper"]), [data-surface="frosted"]) .workspace dialog.personal-dialog[open] {
-  background: var(--elevated);
-  box-shadow: inset 0 1px 0 var(--edge-highlight), var(--shadow-3);
+  background: var(--paper);
+  box-shadow: var(--shadow-3);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  color-scheme: inherit;
 }
 .personal-dialog :is(small, code, output, .personal-view span, .cc-tag, .vault-card-meta) {
   font-variant-numeric: tabular-nums lining-nums;

@@ -1,7 +1,7 @@
 .memory-list.project-memory {
   min-width: 0;
   padding: 16px 16px 24px;
-  background: var(--surface);
+  background: var(--paper);
   color: var(--ink);
   font-variant-numeric: tabular-nums lining-nums;
   scroll-padding-block: 16px;
@@ -22,6 +22,7 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
+  margin-top: 12px;
 }
 
 .memory-control {
@@ -41,7 +42,7 @@
 
 .memory-control select,
 .memory-search {
-  border: 1px solid var(--line-strong, var(--line));
+  border: 1px solid var(--control-line);
   color: var(--ink);
   min-height: 34px;
   border-radius: 8px;
@@ -49,6 +50,7 @@
   padding: 8px 12px;
   box-shadow: none;
   transition: background-color 150ms cubic-bezier(0.25, 1, 0.5, 1), border-color 150ms cubic-bezier(0.25, 1, 0.5, 1), color 150ms cubic-bezier(0.25, 1, 0.5, 1), box-shadow 150ms cubic-bezier(0.25, 1, 0.5, 1);
+  border-color: color-mix(in srgb, var(--ink) 50%, var(--paper));
 }
 
 .memory-control select {
@@ -78,8 +80,8 @@
   list-style: none;
   display: inline-flex;
   align-items: center;
-  border: 1px solid var(--line-strong, var(--line));
-  border-radius: 99px;
+  border: 0;
+  border-radius: 8px;
   color: var(--ink);
   font-size: 12px;
   font-weight: 550;
@@ -88,8 +90,7 @@
   min-height: 34px;
   padding: 4px 12px;
   gap: 8px;
-  background: var(--paper);
-  box-shadow: inset 0 1px 0 var(--edge-highlight, transparent), var(--shadow-1);
+  background: var(--wash);
   transition: background-color 150ms cubic-bezier(0.25, 1, 0.5, 1), border-color 150ms cubic-bezier(0.25, 1, 0.5, 1), color 150ms cubic-bezier(0.25, 1, 0.5, 1), box-shadow 150ms cubic-bezier(0.25, 1, 0.5, 1);
 }
 
@@ -146,17 +147,9 @@
   display: flex;
   flex-direction: column;
   padding: 16px;
-  background: color-mix(in srgb, var(--elevated) 96%, transparent);
-  box-shadow: inset 0 1px 0 var(--edge-highlight, transparent), var(--shadow-2);
+  background: var(--paper);
+  box-shadow: var(--shadow-2);
   gap: 12px;
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-}
-
-@supports not (backdrop-filter: blur(1px)) {
-  .memory-sync-popover {
-    background: var(--paper);
-  }
 }
 
 .memory-popover-lead {
@@ -302,10 +295,9 @@
 .memory-mastery-strip {
   margin-block: 8px 12px;
   border: 1px solid var(--line);
-  background: var(--paper);
-  padding: 16px;
+  background: var(--surface);
+  padding: 12px;
   border-radius: 12px;
-  box-shadow: inset 0 1px 0 var(--edge-highlight, transparent), var(--shadow-1);
 }
 
 .memory-mastery-head {
@@ -462,10 +454,10 @@
 
 .memory-legend-item[aria-pressed="true"] {
   background: var(--elevated, var(--wash));
-  border-color: var(--line-strong, var(--line));
+  border-color: transparent;
   color: var(--ink);
   font-weight: 600;
-  box-shadow: var(--bevel-pill, inset 0 1px 0 var(--edge-highlight, transparent)), 0 1px 3px rgb(var(--shadow-rgb, 28 24 19) / 0.08);
+  box-shadow: 0 1px 2px rgb(0 0 0 / .12), 0 0 0 1px var(--line);
 }
 
 .memory-legend-item small {
@@ -492,11 +484,9 @@
   overflow: hidden;
   margin-block: 0 12px;
   border: 1px solid var(--line);
-  background: var(--paper);
+  background: var(--surface);
   padding: 16px;
   border-radius: 12px;
-  border-inline-start: 1px solid var(--line);
-  box-shadow: inset 0 1px 0 var(--edge-highlight, transparent), var(--shadow-1);
 }
 
 .memory-priority-callout::before {
@@ -555,7 +545,7 @@
   color: var(--ink);
   letter-spacing: -0.01em;
   text-wrap: balance;
-  font: 600 18px/1.4 var(--font-serif);
+  font: 600 17px/1.4 var(--font-sans);
 }
 
 .memory-priority-detail {
@@ -581,22 +571,24 @@
 }
 
 .memory-drill-primary {
-  min-height: 34px;
-  border: 1px solid var(--primary-border, var(--accent));
-  color: var(--accent-foreground, #fffdf9);
+  min-height: 38px;
+  border: 1px solid transparent;
+  color: light-dark(#fff, #09090b);
   font-size: 12.5px;
   font-weight: 600;
-  border-radius: 8px;
+  border-radius: 10px;
   padding: 8px 16px;
-  background: var(--accent);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / .16), var(--shadow-1);
+  background: var(--primary-fill);
+  box-shadow: var(--bevel-button);
   transition: background-color 150ms cubic-bezier(0.25, 1, 0.5, 1), border-color 150ms cubic-bezier(0.25, 1, 0.5, 1), color 150ms cubic-bezier(0.25, 1, 0.5, 1), box-shadow 150ms cubic-bezier(0.25, 1, 0.5, 1), transform 80ms ease;
+  --primary-fill: light-dark(#18181b, #fafafa);
 }
 
 .memory-drill-primary:hover:not(:disabled) {
-  color: var(--accent-foreground, #fffdf9);
+  color: light-dark(#fff, #09090b);
   transform: none;
-  box-shadow: var(--shadow-2);
+  background: color-mix(in srgb, var(--primary-fill) 90%, var(--paper));
+  border-color: transparent;
 }
 
 .memory-drill-primary:active:not(:disabled) {
@@ -729,12 +721,12 @@
 .memory-sort {
   display: inline-flex;
   align-items: center;
-  border: 1px solid var(--line);
+  border: 0;
   background: var(--wash);
   flex-shrink: 0;
-  padding: 4px;
-  gap: 4px;
-  border-radius: 12px;
+  padding: 3px;
+  gap: 2px;
+  border-radius: 10px;
 }
 
 .memory-sort button {
@@ -745,7 +737,7 @@
   transition: color var(--dur-hover, 150ms) var(--ease-state, ease), background-color var(--dur-hover, 150ms) var(--ease-state, ease), box-shadow var(--dur-hover, 150ms) var(--ease-state, ease), transform var(--dur-press, 80ms) var(--ease-out, ease);
   min-height: 32px;
   padding: 4px 12px;
-  border-radius: 8px;
+  border-radius: 7px;
 }
 
 .memory-sort button:hover {
@@ -760,7 +752,7 @@
   color: var(--ink);
   font-weight: 600;
   background: var(--elevated);
-  box-shadow: inset 0 1px 0 var(--edge-highlight, transparent), var(--shadow-1);
+  box-shadow: 0 1px 2px rgb(0 0 0 / .12), 0 0 0 1px var(--line);
 }
 
 /* Diagnostic topic cards. */
@@ -768,27 +760,20 @@
   --stage-ink: var(--accent-ink);
   --stage-wash: var(--accent-soft);
   position: relative;
-  overflow: hidden;
-  border: 1px solid var(--line);
+  border: 0;
   background: var(--paper);
   overflow-wrap: anywhere;
-  margin-block: 12px;
-  padding: 16px;
-  border-inline-start: 1px solid var(--line);
-  border-radius: 12px;
-  box-shadow: inset 0 1px 0 var(--edge-highlight, transparent), var(--shadow-1);
-  transition: background-color 150ms cubic-bezier(0.25, 1, 0.5, 1), border-color 150ms cubic-bezier(0.25, 1, 0.5, 1), color 150ms cubic-bezier(0.25, 1, 0.5, 1), box-shadow 150ms cubic-bezier(0.25, 1, 0.5, 1);
+  margin-block: 0;
+  padding: 16px 10px;
+  border-radius: 0;
+  transition: background-color 150ms var(--ease-state);
+  border-top: 1px solid var(--line);
 }
 
-.learning-card::before {
-  display: none;
-}
 
 .learning-card:hover,
 .learning-card:focus-within {
-  transform: none;
-  border-color: var(--line-strong);
-  box-shadow: var(--shadow-2);
+  background: color-mix(in srgb, var(--ink) 3%, var(--paper));
 }
 
 .learning-card[data-band="weak"] {
@@ -823,13 +808,13 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  min-height: 24px;
+  min-height: 22px;
   padding: 2px 9px;
-  border: 1px solid color-mix(in srgb, var(--stage-ink) 20%, transparent);
+  border: 0;
   border-radius: 99px;
   font-size: 11.5px;
   font-weight: 600;
-  color: var(--ink-secondary);
+  color: color-mix(in srgb, var(--stage-ink) 45%, var(--ink));
   background: var(--stage-wash);
 }
 
@@ -862,9 +847,8 @@
 
 .learning-card h3 {
   letter-spacing: -0.01em;
-  text-wrap: balance;
-  margin: 12px 0;
-  font: 600 17px/1.4 var(--font-serif);
+  margin: 8px 0;
+  font: 600 16px/1.4 var(--font-sans);
 }
 
 /* Diagnostic Callout Box */
@@ -873,9 +857,8 @@
   flex-direction: column;
   gap: 8px;
   margin: 0 0 12px;
-  padding: 12px;
+  padding: 10px 12px;
   border-radius: 8px;
-  border-inline-start: 2px solid var(--stage-ink);
   background: var(--surface);
 }
 
@@ -884,7 +867,7 @@
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.02em;
-  color: var(--stage-ink);
+  color: color-mix(in srgb, var(--stage-ink) 45%, var(--ink));
 }
 
 .memory-diagnosis-row p {
@@ -1132,7 +1115,7 @@
 }
 
 .memory-status {
-  border: 1px solid var(--line);
+  border: 0;
   color: var(--ink);
   font-size: 12px;
   font-weight: 500;
@@ -1140,7 +1123,7 @@
   padding: 4px 12px;
   border-radius: 8px;
   transition: background-color 150ms cubic-bezier(0.25, 1, 0.5, 1), border-color 150ms cubic-bezier(0.25, 1, 0.5, 1), color 150ms cubic-bezier(0.25, 1, 0.5, 1), box-shadow 150ms cubic-bezier(0.25, 1, 0.5, 1), transform 80ms ease;
-  background: var(--paper);
+  background: var(--wash);
   box-shadow: none;
 }
 

@@ -6,12 +6,12 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  padding: 5px 10px;
+  padding: 4px 8px;
   border: 1px solid var(--line);
-  border-radius: var(--radius-card, 12px);
-  background: color-mix(in srgb, var(--paper) 90%, transparent);
-  -webkit-backdrop-filter: blur(14px) saturate(130%);
-  backdrop-filter: blur(14px) saturate(130%);
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--paper) 94%, transparent);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
   box-shadow: var(--shadow-1);
 }
 
@@ -19,17 +19,20 @@
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--wash);
 }
 
 .ng-kind-chip {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  min-height: 28px;
+  min-height: 26px;
   padding: 0 9px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
+  border: 0;
+  border-radius: 6px;
   background: transparent;
   color: var(--ink-secondary);
   font: 500 12px/1 var(--font-sans);
@@ -38,14 +41,14 @@
   transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 .ng-kind-chip:hover {
-  border-color: var(--line-strong);
   background: var(--wash);
   color: var(--ink);
 }
 .ng-kind-chip[aria-pressed="true"] {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--accent-ink);
+  background: var(--elevated);
+  color: var(--ink);
+  box-shadow: 0 1px 2px rgb(0 0 0 / .12), 0 0 0 1px var(--line);
+  font-weight: 600;
 }
 
 .ng-kind-dot {
@@ -55,7 +58,7 @@
   flex-shrink: 0;
 }
 .ng-kind-dot[data-kind="concept"],
-.ng-kind-dot[data-tone="accent"] { background: var(--accent); }
+.ng-kind-dot[data-tone="accent"] { background: var(--accent-ink); }
 .ng-kind-dot[data-kind="formula"],
 .ng-kind-dot[data-tone="info"] { background: var(--info, #295c8f); }
 .ng-kind-dot[data-kind="pitfall"],
@@ -93,52 +96,46 @@
   gap: 5px;
   min-height: 28px;
   padding: 0 9px;
-  border: 1px solid var(--line-strong);
-  border-radius: 999px;
-  background: var(--paper);
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
   color: var(--ink-secondary);
   font: 500 12px/1 var(--font-sans);
   cursor: pointer;
 }
 .ng-focus-pill[aria-pressed="true"],
 .ng-focus-pill[aria-pressed="true"]:hover:not(:disabled) {
-  border-color: var(--accent);
-  background: var(--accent-soft);
+  background: color-mix(in srgb, var(--ink) 10%, var(--paper));
   color: var(--ink);
+  font-weight: 600;
 }
 
 /* SVG Cluster Zones */
 .ng-cluster-zone {
-  fill: color-mix(in srgb, var(--paper) 62%, transparent);
-  stroke: var(--line-strong);
-  stroke-width: 1.25;
+  fill: color-mix(in srgb, color-mix(in srgb, var(--cluster-tone) 6%, var(--paper)) 78%, transparent);
+  stroke: color-mix(in srgb, var(--cluster-tone) 25%, var(--paper));
+  stroke-width: 1;
   transition: fill 160ms ease, stroke 160ms ease, opacity 160ms ease;
+  --cluster-tone: var(--muted);
 }
 .ng-cluster-zone[data-tone="accent"] {
-  fill: color-mix(in srgb, var(--accent) 5%, var(--paper));
-  stroke: color-mix(in srgb, var(--accent) 28%, var(--line));
+  --cluster-tone: var(--accent);
 }
 .ng-cluster-zone[data-tone="info"] {
-  fill: color-mix(in srgb, var(--info, #295c8f) 5%, var(--paper));
-  stroke: color-mix(in srgb, var(--info, #295c8f) 28%, var(--line));
+  --cluster-tone: var(--info);
 }
 .ng-cluster-zone[data-tone="warning"] {
-  fill: color-mix(in srgb, var(--warning, #b45309) 6%, var(--paper));
-  stroke: color-mix(in srgb, var(--warning, #b45309) 32%, var(--line));
+  --cluster-tone: var(--warning);
 }
 .ng-cluster-zone[data-tone="success"] {
-  fill: color-mix(in srgb, var(--success, #246854) 5%, var(--paper));
-  stroke: color-mix(in srgb, var(--success, #246854) 28%, var(--line));
+  --cluster-tone: var(--success);
 }
 .ng-cluster-zone[data-tone="plum"] {
-  fill: color-mix(in srgb, var(--swatch-plum, #7a4b7a) 5%, var(--paper));
-  stroke: color-mix(in srgb, var(--swatch-plum, #7a4b7a) 28%, var(--line));
+  --cluster-tone: var(--swatch-plum);
 }
 .ng-cluster-zone.is-active {
   stroke-width: 2;
-}
-:root[data-theme="dark"] .ng-cluster-zone {
-  fill: color-mix(in srgb, var(--elevated) 72%, transparent);
+  stroke: color-mix(in srgb, var(--cluster-tone) 58%, var(--paper));
 }
 
 .ng-cluster-header {
@@ -166,7 +163,7 @@
 .ng-node-jewel:where([data-kind="pitfall"]) { fill: var(--warning, #b45309); }
 .ng-node-jewel:where([data-kind="application"]) { fill: var(--success, #246854); }
 .ng-node-jewel:where([data-kind="source"]) { fill: var(--muted); }
-.ng-node-jewel:where([data-kind="concept"]) { fill: var(--accent); }
+.ng-node-jewel:where([data-kind="concept"]) { fill: var(--accent-ink); }
 
 .ng-node-title-line {
   fill: var(--ink);
@@ -180,7 +177,7 @@
 .ng-node-mastery-dot[data-mastery="weak"] { fill: var(--error, #c2410c); }
 .ng-node-mastery-dot[data-mastery="learning"] { fill: var(--info, #295c8f); }
 .ng-node-mastery-dot[data-mastery="mastered"] { fill: var(--success, #246854); }
-.ng-node-mastery-dot[data-mastery="untracked"] { fill: var(--faint, #bab9b2); }
+.ng-node-mastery-dot[data-mastery="untracked"] { fill: var(--muted); }
 
 /* Interactive Legend Popover */
 .ng-legend-wrap {
@@ -197,10 +194,8 @@
   overflow-y: auto;
   padding: 12px 14px;
   border: 1px solid var(--line-strong);
-  border-radius: var(--radius-card, 14px);
-  background: var(--glass-strong, var(--paper));
-  -webkit-backdrop-filter: blur(18px) saturate(140%);
-  backdrop-filter: blur(18px) saturate(140%);
+  border-radius: 14px;
+  background: var(--paper);
   box-shadow: var(--shadow-2);
   display: flex;
   flex-direction: column;
@@ -233,11 +228,11 @@
   border-radius: 2px;
   flex-shrink: 0;
 }
-.ng-legend-line.is-explicit { background: var(--accent); }
+.ng-legend-line.is-explicit { background: var(--accent-ink); }
 .ng-legend-line.is-topic { background: var(--info, #295c8f); }
 .ng-legend-line.is-weak { background: var(--error, #c2410c); }
 .ng-legend-line.is-ai {
-  background: repeating-linear-gradient(90deg, var(--accent) 0 4px, transparent 4px 7px);
+  background: repeating-linear-gradient(90deg, var(--accent-ink) 0 4px, transparent 4px 7px);
 }
 .ng-legend-line.is-source {
   background: repeating-linear-gradient(90deg, var(--muted) 0 2px, transparent 2px 5px);
@@ -262,16 +257,16 @@
   font: 500 11px/1.2 var(--font-sans);
 }
 .ng-mastery-badge[data-mastery="weak"] {
-  background: color-mix(in srgb, var(--error, #c2410c) 14%, transparent);
-  color: var(--error, #c2410c);
+  background: color-mix(in srgb, var(--error) 10%, var(--paper));
+  color: var(--ink);
 }
 .ng-mastery-badge[data-mastery="learning"] {
-  background: color-mix(in srgb, var(--info, #295c8f) 14%, transparent);
-  color: var(--info, #295c8f);
+  background: color-mix(in srgb, var(--info) 10%, var(--paper));
+  color: var(--ink);
 }
 .ng-mastery-badge[data-mastery="mastered"] {
-  background: color-mix(in srgb, var(--success, #246854) 14%, transparent);
-  color: var(--success, #246854);
+  background: color-mix(in srgb, var(--success) 10%, var(--paper));
+  color: var(--ink);
 }
 .ng-mastery-badge[data-mastery="untracked"] {
   background: var(--wash);
@@ -285,4 +280,13 @@
   .ng-legend-popover {
     width: min(284px, calc(100vw - 32px));
   }
+}
+
+.ng-focus-pill:hover:not(:disabled) { background: var(--wash); color: var(--ink); }
+.ng-focus-pill[aria-pressed="true"] { background: color-mix(in srgb, var(--ink) 10%, var(--paper)); }
+@media (pointer: coarse) {
+  .ng-kind-chip, .ng-focus-pill { min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ng-kind-chip, .ng-cluster-zone { transition: none; }
 }

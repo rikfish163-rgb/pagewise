@@ -133,7 +133,7 @@ test('account appearance and language settings use the selected language during 
   const html = render(React.createElement(StudyAccount, { onClose() {}, onOpenAppearance() {} }));
   assert.match(html, /Customize appearance/);
   assert.match(html, /Choose your interface language/);
-  assert.match(html, /Claude · Calm paper/, 'the account summary names the active style in English');
+  assert.match(html, /Apple · Quiet white/, 'the account summary names the active style in English');
   const sheet = render(React.createElement(ThemeProvider, { initialAppearance: { font: 'serif', accent: 'pine', localFont: '' } },
     React.createElement(AppearanceDialog, { onClose() {} })));
   for (const label of [
@@ -147,7 +147,7 @@ test('account appearance and language settings use the selected language during 
   }
   assert.match(sheet, /name="interface-font"[^>]*(?:value="serif"[^>]*checked|checked[^>]*value="serif")/);
   assert.match(sheet, /name="accent"[^>]*(?:value="pine"[^>]*checked|checked[^>]*value="pine")/);
-  assert.match(sheet, /name="design-style"[^>]*(?:value="claude"[^>]*checked|checked[^>]*value="claude")/);
+  assert.match(sheet, /name="design-style"[^>]*(?:value="apple"[^>]*checked|checked[^>]*value="apple")/);
 });
 
 test('search and memory page labels use English with their original source data', () => {

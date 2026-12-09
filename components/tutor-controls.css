@@ -1,37 +1,50 @@
 .composer .tutor-controls {
   display: flex;
-  flex: 1;
   flex-direction: column;
   align-items: flex-start;
-  gap: 4px;
   min-width: 0;
 }
 
-.tutor-control-row { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 4px; width: 100%; max-width: 100%; min-width: 0; }
-.tutor-control-row .composer-model-trigger { flex: 1 1 auto; min-width: 0; padding: 4px 6px; font-size: 13px; }
-.tutor-control-row .composer-model-note { font-size: 11.5px; }
-.tutor-settings { flex: none; }
-.tutor-settings summary {
+.tutor-control-row {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 4px;
-  min-height: 32px;
-  padding: 4px 8px;
-  border: 1px solid transparent;
-  border-radius: 8px;
+  gap: 2px;
+  width: 100%;
+  min-width: 0;
+}
+.tutor-control-row .composer-model-trigger { flex: 0 1 auto; }
+.tutor-settings { flex: none; }
+.tutor-settings summary {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
   color: var(--muted);
-  font: 500 12px/1.4 var(--font-sans);
-  white-space: nowrap;
   list-style: none;
   cursor: pointer;
-  transition:
-    background-color var(--dur-hover) var(--ease-state),
-    border-color var(--dur-hover) var(--ease-state),
-    color var(--dur-hover) var(--ease-state);
+  transition: background-color 150ms var(--ease-state), color 150ms var(--ease-state);
+}
+.tutor-settings summary > span,
+.tutor-control-row .composer-model-note {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 .tutor-settings-dot {
-  width: 6px;
-  height: 6px;
+  position: absolute;
+  top: 5px;
+  right: 4px;
+  width: 5px;
+  height: 5px;
   border-radius: 50%;
   background: var(--warning);
   flex-shrink: 0;
@@ -39,7 +52,6 @@
 .tutor-settings summary::-webkit-details-marker { display: none; }
 .tutor-settings:not([open]) > .tutor-settings-panel { display: none; }
 .tutor-settings[open] summary, .tutor-settings summary:hover {
-  border-color: var(--line);
   background: var(--wash);
   color: var(--ink);
 }
@@ -51,7 +63,7 @@
   bottom: calc(100% + 8px);
   display: grid;
   gap: 12px;
-  width: min(15rem, 86vw);
+  width: min(15rem, calc(100vw - 44px));
   max-height: 50dvh;
   overflow: auto;
   padding: 12px;
@@ -92,10 +104,8 @@
 .tutor-model-status span { min-width: 0; overflow-wrap: anywhere; }
 .tutor-model-status button { flex: none; min-height: 24px; padding: 0 3px; color: var(--ink); font: inherit; text-decoration: underline; }
 @media (pointer: coarse) {
-  .tutor-settings summary, .tutor-settings-panel select { min-height: 44px; }
+  .tutor-settings-panel select { min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .tutor-settings summary { transition: none; }
 }
-
-.composer .composer-actions { align-items: center; gap: 8px; }

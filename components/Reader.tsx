@@ -160,7 +160,6 @@ export default function Reader({
   const highlightPatchSeqs=useRef(new Map<string, number>());
   const highlightsMenu=useRef<HTMLDetailsElement>(null);
   const toolsMenu=useRef<HTMLDetailsElement>(null);
-  const [toolsOpen, setToolsOpen] = useState(false);
   useEffect(()=>{
     const media=window.matchMedia('(min-width: 768px)');
     const sync=()=>{if(toolsMenu.current)toolsMenu.current.open=media.matches;};
@@ -1036,18 +1035,18 @@ export default function Reader({
         const target=pageWithin(Number(raw),count);
         input.value=String(target);goToPage(target);
       }}>
-        <label><span className="reader-page-prefix">{t("第 ")}</span><input key={current} name="page" aria-label={t("目标页码")} inputMode="numeric" enterKeyHint="go" pattern="[0-9]*" maxLength={9} defaultValue={current} disabled={!count} onFocus={e=>e.currentTarget.select()}/></label>
+        <label><input key={current} name="page" aria-label={t("目标页码")} inputMode="numeric" enterKeyHint="go" pattern="[0-9]*" maxLength={9} defaultValue={current} disabled={!count} onFocus={e=>e.currentTarget.select()}/></label>
         <span className="reader-page-total">{t("/ {0} 页", { 0: count || '—' })}</span>
         <span className="reader-page-total-short" aria-hidden="true">/ {count || '—'}</span>
         <button type="submit" disabled={!count}>{t("跳转")}</button>
       </form>
       <button aria-label={t("下一页")} disabled={current>=count} onClick={()=>goToPage(current+1)}><ChevronRight size={17}/></button></div>
-      {kind==='pdf'&&<div className="reader-quick"><button type="button" className="reader-text-toggle" aria-pressed={textReading} aria-label={t("文字阅读")} onClick={()=>{if(textReading){alignAfterText.current=true;setTextReading(false);}else{exitCropMode();stopRestoring();setTextReading(true);scroll.current?.scrollTo({top:0});}}}><AlignLeft size={16}/>{t("文字阅读")}</button></div>}
-      <details ref={toolsMenu} className="reader-tools" onToggle={event => setToolsOpen(event.currentTarget.open)}>
+      {kind==='pdf'&&<div className="reader-quick"><button type="button" className="reader-text-toggle" aria-pressed={textReading} aria-label={t("文字阅读")} title={t("文字阅读")} onClick={()=>{if(textReading){alignAfterText.current=true;setTextReading(false);}else{exitCropMode();stopRestoring();setTextReading(true);scroll.current?.scrollTo({top:0});}}}><AlignLeft size={16}/><span>{t("文字阅读")}</span></button></div>}
+      <details ref={toolsMenu} className="reader-tools">
         <summary aria-label={t("更多阅读工具")}>{t("工具")}</summary>
         <div className="reader-tools-body">
           <details ref={outlineMenu} className="reader-outline-menu" onToggle={event => setOutlineOpen(event.currentTarget.open)}>
-            <summary aria-label={t("打开文档大纲与缩略图")}>
+            <summary aria-label={t("打开文档大纲与缩略图")} title={t("大纲 / 缩略图")}>
               <ListTree size={15} aria-hidden="true" />
               <span>{t("大纲 / 缩略图")}</span>
             </summary>
@@ -1092,13 +1091,13 @@ export default function Reader({
                     ))}
                   </div>
                 </>
-              ) : outlineOpen && toolsOpen && (
+              ) : outlineOpen && (
                 <ReaderThumbnails pdf={pdf} deck={deck} count={count} current={current} onChoose={chooseOutlinePage} />
               )}
             </div>
           </details>
           {mergedHighlights.length>0&&<details ref={highlightsMenu} className="reader-highlights-menu">
-            <summary aria-label={t("页面高亮列表")}>
+            <summary aria-label={t("页面高亮列表")} title={t("页面高亮列表")}>
               <Highlighter size={15} aria-hidden="true"/>
               <span>{currentPageHighlights.length>0?t("本页高亮 · {0}", { 0: currentPageHighlights.length }):t("文档高亮 · {0}", { 0: mergedHighlights.length })}</span>
               {pageHighlightColors.length>0&&<span className="reader-hl-summary-dots" aria-hidden="true">{pageHighlightColors.map(color=><span key={color} className="hl-list-dot" data-color={color}/>)}</span>}
@@ -1134,8 +1133,8 @@ export default function Reader({
             </div>
           </details>}
           {annotations.some(item=>item.page===current)&&<details className="reader-annotation-list"><summary>{t("本页批注 · {0}", { 0: annotations.filter(item=>item.page===current).length })}</summary><div>{annotations.filter(item=>item.page===current).map(item=><button type="button" key={item.id} onClick={()=>onOpenAnnotation?.(item.id,item.page)}>{item.label}</button>)}</div></details>}
-          <div className="reader-mode"><button aria-pressed={mode==='text'} onClick={exitCropMode}><TextSelect size={16}/>{t("选文字")}</button>
-          <button aria-pressed={mode==='crop'} onClick={toggleCropMode}><Scan size={16}/>{t("框选图片")}</button>
+          <div className="reader-mode"><button aria-pressed={mode==='text'} aria-label={t("选文字")} title={t("选文字")} onClick={exitCropMode}><TextSelect size={16}/><span>{t("选文字")}</span></button>
+          <button aria-pressed={mode==='crop'} aria-label={t("框选图片")} title={t("框选图片")} onClick={toggleCropMode}><Scan size={16}/><span>{t("框选图片")}</span></button>
           </div>
           <details className="reader-display">
           <summary>{t("显示")}</summary><div>
@@ -1574,7 +1573,7 @@ function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,defaultRatio,o
         {nearby&&renderState==='empty-text'&&<div className="reader-page-status is-empty" role="status">{t("本页没有可选择的文字，可用文字阅读或框选图片。")}</div>}
         {error&&nearby&&<div className="reader-error" role="alert" title={error}>{/[一-鿿]/.test(error)?t(error):t("第 {0} 页渲染失败，请重试。", { 0: current })}<button type="button" onClick={()=>setAttempt(n=>n+1)}>{t("重试")}</button></div>}
         {(highlight&&annotationsVisible(renderState)) && <div className="reader-highlight" style={{left:`${highlight[0]*100}%`,top:`${highlight[1]*100}%`,width:`${highlight[2]*100}%`,height:`${highlight[3]*100}%`}}/>}
-        {feedback&&<div className="reader-crop-actions" role="status" aria-live="polite" style={{left:`${Math.min(60,Math.max(4,feedback.rect[0]*100))}%`,top:`${Math.min(76,Math.max(4,(feedback.rect[1]+feedback.rect[3])*100+2))}%`}} onPointerDown={event=>event.stopPropagation()}>
+        {feedback&&<div className="reader-crop-actions" role="status" aria-live="polite" style={{left:`clamp(8px, ${feedback.rect[0]*100}%, max(8px, 100% - 368px))`,top:`${Math.min(76,Math.max(4,(feedback.rect[1]+feedback.rect[3])*100+2))}%`}} onPointerDown={event=>event.stopPropagation()}>
           <div className="reader-crop-actions-head">
             <strong>{feedback.message}</strong>
             {onDismissFeedback && (

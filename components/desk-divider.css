@@ -6,7 +6,6 @@
   width: 12px;
   cursor: col-resize;
   touch-action: none;
-  outline: none;
 }
 
 .desk-divider::before,
@@ -14,69 +13,37 @@
   content: "";
   position: absolute;
   left: 50%;
-  border-radius: 999px;
+  opacity: 0;
   transform: translateX(-50%);
-  transition:
-    background-color var(--dur-hover) var(--ease-state),
-    box-shadow var(--dur-hover) var(--ease-state),
-    opacity var(--dur-hover) var(--ease-state);
-  height: 40px;
-  top: calc(50% - 20px);
-  background: var(--control-line);
-  opacity: 1;
+  transition: opacity 150ms var(--ease-state);
 }
-
 .desk-divider::before {
-  top: 0;
-  bottom: 0;
+  inset-block: 0;
   width: 1px;
-  background: var(--line);
+  background: var(--line-strong);
 }
-
 .desk-divider::after {
-  top: calc(50% - 20px);
-  width: 3px;
-  height: 40px;
-  background: var(--control-line);
-  opacity: 1;
+  top: calc(50% - 17px);
+  width: 4px;
+  height: 34px;
+  border-radius: 9999px;
+  background: var(--muted);
 }
-
 .desk-divider:is(:hover, :focus-visible)::before,
-.desk[data-resizing] .desk-divider::before {
-  background: var(--accent);
-  box-shadow: 0 0 0 2px color-mix(in oklab, var(--accent) 10%, transparent);
-}
-
 .desk-divider:is(:hover, :focus-visible)::after,
-.desk[data-resizing] .desk-divider::after {
-  background: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
-  opacity: 1;
-}
+.desk[data-resizing] .desk-divider:focus::before,
+.desk[data-resizing] .desk-divider:focus::after { opacity: 1; }
 
 .desk-divider:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
-
 .desk[data-resizing] { cursor: col-resize; user-select: none; }
 .shelf-divider { right: auto; left: calc(var(--shelf) - 6px); }
 
 @media (max-width: 1169px) {
   .shelf-divider { display: none; }
 }
-
 @media (max-width: 959px) {
   .desk-divider { display: none; }
 }
-
-@media (max-width: 650px) {
-  .desk-divider { display: none; }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .desk-divider::before,
-  .desk-divider::after { transition: none; }
-
-  .desk-divider:is(:hover, :focus-visible)::before,
-  .desk[data-resizing] .desk-divider::before,
-  .desk-divider:is(:hover, :focus-visible)::after,
-  .desk[data-resizing] .desk-divider::after { box-shadow: none; }
+  .desk-divider::before, .desk-divider::after { transition: none; }
 }

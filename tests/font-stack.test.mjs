@@ -29,9 +29,9 @@ test('a saved appearance loads the same from browser and server cookies', () => 
 });
 
 test('first visits, reset and legacy default cookies all select the default style typeface', () => {
-  assert.equal(defaultAppearance.style, 'claude');
-  assert.equal(defaultAppearance.font, 'serif');
-  assert.equal(readAppearance().font, 'serif', 'a first visit uses the default style typeface');
+  assert.equal(defaultAppearance.style, 'apple');
+  assert.equal(defaultAppearance.font, 'sans');
+  assert.equal(readAppearance().font, 'sans', 'a first visit uses the default style typeface');
   for (const font of ['default', 'retired']) {
     const raw = JSON.stringify({ font, accent: 'pine', localFont: 'My Font' });
     assert.deepEqual(readAppearance(encodeURIComponent(raw)), { font: 'sans', accent: 'pine', localFont: 'My Font' });
@@ -50,7 +50,7 @@ test('an invalid saved font falls back without dropping a valid accent', () => {
     assert.deepEqual(readAppearance(JSON.stringify({ font, accent: 'blue' })), { font: 'sans', accent: 'blue', localFont: '' });
   }
   for (const localFont of ['', 'X";color:red', 'A'.repeat(81)]) {
-    assert.deepEqual(readAppearance(JSON.stringify({ font: 'local', localFont, accent: 'bad' })), { font: 'sans', accent: 'clay', localFont: '' });
+    assert.deepEqual(readAppearance(JSON.stringify({ font: 'local', localFont, accent: 'bad' })), { font: 'sans', accent: 'blue', localFont: '' });
   }
   for (const cookie of ['%zz', 'null', '[]']) {
     assert.deepEqual(readAppearance(cookie), defaultAppearance, 'an unreadable cookie starts from the default style');

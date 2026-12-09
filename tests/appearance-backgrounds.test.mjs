@@ -41,14 +41,13 @@ const appearanceCss = readFileSync(new URL('../components/appearance.css', impor
 const layoutTsx = readFileSync(new URL('../app/layout.tsx', import.meta.url), 'utf8');
 const themeProviderTsx = readFileSync(new URL('../components/ThemeProvider.tsx', import.meta.url), 'utf8');
 
-test('readAppearance omits default background, surface, and motion keys for backward compatibility', () => {
+test('readAppearance omits legacy default background and surface keys and keeps absent motion implicit', () => {
   const withDefaults = {
     font: 'local',
     accent: 'pine',
     localFont: 'Noto Sans CJK SC',
     background: defaultBackground,
     surface: defaultSurface,
-    motion: defaultMotion,
   };
   const parsed = readAppearance(JSON.stringify(withDefaults));
   assert.deepEqual(parsed, { font: 'local', accent: 'pine', localFont: 'Noto Sans CJK SC' });
@@ -98,7 +97,9 @@ test('cookie round-trip preserves non-default background, surface, motion, and c
       localFont: '',
       background: 'dusk',
       ...(surface !== 'balanced' ? { surface } : {}),
+      motion: 'on',
     });
+    assert.equal(resolvedAppearance(parsed).motion, 'on');
   }
 });
 
@@ -128,7 +129,7 @@ test('invalid background, surface, motion, and accent values fall back safely wi
   );
   assert.deepEqual(mixed, {
     font: 'sans',
-    accent: 'clay',
+    accent: 'blue',
     localFont: '',
     background: 'mist',
     surface: 'crisp',
@@ -140,14 +141,16 @@ test('invalid background, surface, motion, and accent values fall back safely wi
 });
 
 test('resolvedAppearance supplies complete defaults and keeps explicit overrides', () => {
+  assert.equal(defaultMotion, 'off');
+  assert.equal(defaultAppearance.motion, 'off', 'resetting appearance must turn motion back off');
   assert.deepEqual(resolvedAppearance(defaultAppearance), {
-    font: 'serif',
-    accent: 'clay',
+    font: 'sans',
+    accent: 'blue',
     localFont: '',
-    style: 'claude',
-    background: 'linen',
-    surface: 'balanced',
-    motion: 'on',
+    style: 'apple',
+    background: 'paper',
+    surface: 'crisp',
+    motion: 'off',
   });
 
   assert.deepEqual(
@@ -163,7 +166,7 @@ test('resolvedAppearance supplies complete defaults and keeps explicit overrides
       font: 'google',
       accent: 'amber',
       localFont: '',
-      style: 'claude',
+      style: 'apple',
       background: 'custom',
       surface: 'crisp',
       motion: 'off',
@@ -178,10 +181,10 @@ test('an unstyled legacy appearance still resolves to a complete style without p
     font: 'sans',
     accent: 'blue',
     localFont: '',
-    style: 'claude',
-    background: 'linen',
-    surface: 'balanced',
-    motion: 'on',
+    style: 'apple',
+    background: 'paper',
+    surface: 'crisp',
+    motion: 'off',
   });
 });
 
@@ -296,7 +299,7 @@ test('CSS defines all background presets, custom wallpaper veil, surface modes, 
     assert.match(globalsCss, new RegExp(`data-surface="${surface}"`));
   }
   assert.match(globalsCss, /@supports not \(backdrop-filter:/);
-  assert.match(workspaceThemeCss, /\.workspace \.reader-page/);
+  assert.match(workspaceThemeCss, /\.workspace \.reader-page\s*\{[^}]*background:\s*#ffffff;[^}]*opacity:\s*1;/);
   assert.match(workspaceThemeCss, /box-shadow:\s*var\(--shadow-sheet\)/);
   assert.match(workspaceThemeCss, /@supports not \(backdrop-filter:/);
 });

@@ -1,9 +1,24 @@
-.workspace :is(.sh-primary,.import-button,.primary-button,.send-button):not(.source-trigger),
-.workspace :is(.sh-primary,.import-button,.primary-button,.send-button):not(.source-trigger):hover {
+.workspace :is(.sh-primary, .sh-resume-button, .import-button, .primary-button, .send-button):not(.source-trigger) {
+  background: var(--primary-fill);
+  border-color: var(--primary-border);
   color: var(--accent-foreground) !important;
 }
-.workspace :is(.sh-primary,.import-button,.primary-button,.send-button):not(.source-trigger):hover:not(:disabled) {
-  background: var(--primary-fill);
+:root .workspace :is(button.sh-primary, button.sh-resume-button, button.import-button, button.primary-button, button.send-button):not(.source-trigger):hover:not(:disabled),
+:root[data-style] .workspace .study-home :is(button.sh-primary, button.sh-resume-button):hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-style="apple"] .workspace :is(.sh-primary, .sh-resume-button, .import-button, .primary-button, .send-button):not(.source-trigger) {
+    transition:
+      background-color var(--dur-hover) var(--ease-state),
+      border-color var(--dur-hover) var(--ease-state),
+      box-shadow var(--dur-hover) var(--ease-state),
+      transform var(--dur-hover) var(--ease-state);
+  }
+  :root[data-style="apple"] .workspace :is(.sh-primary, .sh-resume-button, .import-button, .primary-button, .send-button):not(.source-trigger):active:not(:disabled) {
+    transform: scale(0.97);
+  }
 }
 .workspace :is(input:not([type=file],[type=range],[type=checkbox]),select,textarea,.composer) { border-color: var(--line-strong); }
 .workspace select {

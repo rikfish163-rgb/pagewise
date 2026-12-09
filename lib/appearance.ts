@@ -60,7 +60,7 @@ export const styleDescriptions = {
 } as const;
 
 export const styleOptions = [
-  { value: 'apple', accent: 'blue', font: 'sans', background: 'mist', surface: 'crisp' },
+  { value: 'apple', accent: 'blue', font: 'sans', background: 'paper', surface: 'crisp' },
   { value: 'linear', accent: 'slate', font: 'google', background: 'dusk', surface: 'crisp' },
   { value: 'claude', accent: 'clay', font: 'serif', background: 'linen', surface: 'balanced' },
   { value: 'spotify', accent: 'pine', font: 'google', background: 'dusk', surface: 'crisp' },
@@ -82,13 +82,13 @@ export type BackgroundMotion = 'on' | 'off';
 const baseBackground: BackgroundPreset = 'paper';
 export const defaultBackground: BackgroundPreset = 'paper';
 export const defaultSurface: SurfaceStyle = 'balanced';
-export const defaultMotion: BackgroundMotion = 'on';
-export const defaultStyle: StylePreset = 'claude';
+export const defaultMotion: BackgroundMotion = 'off';
+export const defaultStyle: StylePreset = 'apple';
 // A first visit, a missing cookie and an unreadable cookie all start from one complete style.
 // Legacy cookies without a style keep their own font and accent, and resolvedAppearance adds
 // only the style's background and material. A single invalid field falls back to this base so
 // it never rewrites the other saved fields.
-const baseAppearance: Appearance = { font: 'sans', accent: 'clay', localFont: '' };
+const baseAppearance: Appearance = { font: 'sans', accent: 'blue', localFont: '' };
 
 const defaultStyleOption = styleOptions.find(option => option.value === defaultStyle)!;
 export const defaultAppearance: Appearance = {
@@ -98,6 +98,7 @@ export const defaultAppearance: Appearance = {
   font: defaultStyleOption.font,
   background: defaultStyleOption.background,
   surface: defaultStyleOption.surface,
+  motion: defaultMotion,
 };
 
 export type Appearance = {
@@ -161,8 +162,8 @@ export function normalizeAppearance(input: unknown): Appearance {
     result.surface = value.surface as SurfaceStyle;
   }
 
-  if (value.motion === 'off') {
-    result.motion = 'off';
+  if (value.motion === 'on' || value.motion === 'off') {
+    result.motion = value.motion;
   }
 
   return result;
