@@ -20,37 +20,41 @@
     background-color var(--dur-hover) var(--ease-state),
     box-shadow var(--dur-hover) var(--ease-state),
     opacity var(--dur-hover) var(--ease-state);
+  height: 40px;
+  top: calc(50% - 20px);
+  background: var(--control-line);
+  opacity: 1;
 }
 
 .desk-divider::before {
   top: 0;
   bottom: 0;
   width: 1px;
-  background: color-mix(in oklab, var(--ink) 7%, transparent);
+  background: var(--line);
 }
 
 .desk-divider::after {
-  top: calc(50% - 16px);
+  top: calc(50% - 20px);
   width: 3px;
-  height: 32px;
-  background: var(--line-strong);
-  opacity: .58;
+  height: 40px;
+  background: var(--control-line);
+  opacity: 1;
 }
 
 .desk-divider:is(:hover, :focus-visible)::before,
 .desk[data-resizing] .desk-divider::before {
   background: var(--accent);
-  box-shadow:
-    0 0 0 3px color-mix(in oklab, var(--accent) 9%, transparent),
-    0 0 12px color-mix(in oklab, var(--accent) 24%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in oklab, var(--accent) 10%, transparent);
 }
 
 .desk-divider:is(:hover, :focus-visible)::after,
 .desk[data-resizing] .desk-divider::after {
   background: var(--accent);
-  box-shadow: 0 0 8px color-mix(in oklab, var(--accent) 26%, transparent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
   opacity: 1;
 }
+
+.desk-divider:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 
 .desk[data-resizing] { cursor: col-resize; user-select: none; }
 .shelf-divider { right: auto; left: calc(var(--shelf) - 6px); }

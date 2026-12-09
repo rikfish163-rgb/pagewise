@@ -3,18 +3,20 @@
   padding: 0;
   width: min(680px, calc(100vw - 28px));
   max-height: min(86dvh, 780px);
-  border: 1px solid var(--line-strong, var(--line));
-  border-radius: 20px;
-  background: color-mix(in srgb, var(--paper) 95%, transparent);
+  border: 1px solid var(--line-strong);
+  border-radius: 18px;
+  background: var(--elevated);
   -webkit-backdrop-filter: blur(26px) saturate(160%);
   backdrop-filter: blur(26px) saturate(160%);
   color: var(--ink);
-  box-shadow: var(--bevel-card, inset 0 1px 0 var(--edge-highlight, transparent)), var(--shadow-3, 0 32px 80px -28px var(--ink));
+  box-shadow: inset 0 1px 0 var(--edge-highlight), var(--shadow-3);
   overflow: hidden;
+  font-variant-numeric: tabular-nums lining-nums;
+  -webkit-font-smoothing: antialiased;
 }
 .nsd[open] { display: flex; flex-direction: column; }
 .nsd::backdrop {
-  background: var(--backdrop, rgb(20 18 15 / .38));
+  background: var(--backdrop);
   -webkit-backdrop-filter: blur(10px) saturate(90%);
   backdrop-filter: blur(10px) saturate(90%);
 }
@@ -25,28 +27,32 @@
 .nsd-header {
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 16px;
+  padding: 16px 24px;
   border-bottom: 1px solid var(--line);
-  background: var(--glass-strong, var(--paper));
+  background: var(--elevated);
 }
 .nsd-header > div { gap: 8px; }
 .nsd-header svg { color: var(--accent-ink); }
 .nsd-header h2 { margin: 0; font: 600 17px/1.3 var(--font-display); letter-spacing: .01em; }
 .nsd-header button {
-  width: 32px; height: 32px; border: 0; border-radius: var(--radius-control, 8px);
+  width: 34px; height: 34px; border: 1px solid transparent; border-radius: var(--radius-control, 8px);
   background: transparent; color: var(--muted); cursor: pointer;
   display: inline-flex; align-items: center; justify-content: center;
+  flex: none;
+  transition: background-color var(--dur-hover) var(--ease-state), border-color var(--dur-hover) var(--ease-state), color var(--dur-hover) var(--ease-state), box-shadow var(--dur-hover) var(--ease-state);
 }
-.nsd-header button:hover:not(:disabled) { background: var(--wash); color: var(--ink); }
-.nsd button:focus-visible, .nsd input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.nsd-header button:hover:not(:disabled) { background: var(--wash); color: var(--ink);
+  border-color: var(--line);
+}
+.nsd button:focus-visible, .nsd input:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .nsd button:disabled { opacity: .45; cursor: default; }
 
-.nsd-scope { padding: 14px 16px 4px; }
+.nsd-scope { padding: 16px 24px 8px; }
 .nsd-scope-label {
   margin: 0 0 2px;
   font-size: 12px;
-  letter-spacing: .08em;
-  color: var(--accent-ink);
+  letter-spacing: 0;
+  color: var(--muted);
 }
 .nsd-scope h3 { margin: 0 0 8px; font: 600 16px/1.45 var(--font-display); overflow-wrap: anywhere; }
 .nsd-preview {
@@ -71,36 +77,39 @@
   color: var(--muted);
   font-size: 12px;
 }
-.nsd-count { margin: 6px 0 0; color: var(--faint, var(--muted)); font-size: 12px; font-variant-numeric: tabular-nums; }
+.nsd-count { margin: 6px 0 0; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 
-.nsd-choice { padding: 8px 16px 12px; }
-.nsd-modes { gap: 4px; padding: 3px; border: 1px solid var(--line); border-radius: 11px; background: var(--wash); }
+.nsd-choice { padding: 8px 24px 16px; }
+.nsd-modes { gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 10px; background: var(--wash);
+  border-color: var(--line-strong);
+}
 .nsd-modes button {
   flex: 1;
   min-height: 36px;
   gap: 6px;
-  border: 0;
-  border-radius: 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-xs, 6px);
   background: transparent;
-  color: var(--muted);
+  color: var(--ink-secondary);
   font: 550 13px/1 var(--font-sans);
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+  transition: background-color var(--dur-hover) var(--ease-state), border-color var(--dur-hover) var(--ease-state), color var(--dur-hover) var(--ease-state), box-shadow var(--dur-hover) var(--ease-state);
 }
 .nsd-modes button[aria-pressed="true"] {
-  background: var(--elevated, var(--paper));
+  background: var(--elevated);
   color: var(--ink);
-  box-shadow: var(--bevel-pill, inset 0 1px 0 var(--edge-highlight, transparent)), 0 2px 6px -2px rgb(var(--shadow-rgb, 24 20 16) / .18);
+  box-shadow: var(--shadow-1);
+  border-color: var(--line);
 }
 .nsd-hint { margin: 10px 0 0; color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
 .nsd-targets { margin-top: 10px; }
 .nsd-search {
   display: flex; align-items: center; gap: 6px;
-  min-height: 34px; padding: 0 10px;
-  border: 1px solid var(--line-strong, var(--line)); border-radius: 9px;
+  min-height: 40px; padding: 0 10px;
+  border: 1px solid var(--line-strong); border-radius: var(--radius-control);
   background: var(--paper); color: var(--muted);
 }
 .nsd-search input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--ink); font: 13px var(--font-sans); outline: none; }
@@ -124,7 +133,7 @@
 .nsd-note-head svg { margin-inline-start: auto; color: var(--accent-ink); flex: none; }
 .nsd-number { flex: none; color: var(--accent-ink); font: 600 12px/1 var(--font-code); font-variant-numeric: tabular-nums; }
 .nsd-note-excerpt { color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.nsd-list small { color: var(--faint, var(--muted)); font-size: 11.5px; }
+.nsd-list small { color: var(--muted); font-size: 11.5px; }
 .nsd-empty { margin: 10px 0 0; color: var(--muted); font-size: 13px; }
 
 .nsd-receipt {
@@ -133,32 +142,38 @@
   margin: 0 16px 8px; padding: 8px 11px;
   border-radius: 9px; font-size: 13px;
 }
-.nsd-receipt.is-error { background: color-mix(in oklab, var(--diff-removed) 9%, var(--paper)); color: var(--ink); border: 1px solid color-mix(in oklab, var(--diff-removed) 32%, transparent); }
-.nsd-receipt.is-error strong { color: var(--diff-removed); }
-.nsd-receipt.is-saved { background: color-mix(in oklab, var(--success, #2f7a4f) 9%, var(--paper)); color: var(--ink); border: 1px solid color-mix(in oklab, var(--success, #2f7a4f) 30%, transparent); }
-.nsd-receipt.is-saved svg { color: var(--success, #2f7a4f); align-self: center; }
+.nsd-receipt.is-error { background: color-mix(in oklab, var(--error) 9%, var(--paper)); color: var(--ink); border: 1px solid color-mix(in oklab, var(--error) 32%, transparent); }
+.nsd-receipt.is-error strong { color: var(--error); }
+.nsd-receipt.is-saved { background: color-mix(in oklab, var(--success) 9%, var(--paper)); color: var(--ink); border: 1px solid color-mix(in oklab, var(--success) 30%, transparent); }
+.nsd-receipt.is-saved svg { color: var(--success); align-self: center; }
 
 .nsd-actions {
   justify-content: flex-end; gap: 8px;
-  padding: 10px 16px 14px;
+  padding: 16px 24px;
   border-top: 1px solid var(--line);
-  background: var(--glass-strong, var(--paper));
+  background: var(--elevated);
 }
 .nsd-actions button {
   min-height: 36px; padding: 0 14px;
-  border: 1px solid var(--line-strong, var(--line)); border-radius: var(--radius-control, 8px);
+  border: 1px solid var(--line-strong); border-radius: var(--radius-control, 8px);
   background: var(--paper); color: var(--ink);
   font: 500 13.5px var(--font-sans); cursor: pointer;
   display: inline-flex; align-items: center; gap: 6px;
+  transition: background-color var(--dur-hover) var(--ease-state), border-color var(--dur-hover) var(--ease-state), color var(--dur-hover) var(--ease-state), box-shadow var(--dur-hover) var(--ease-state);
 }
 .nsd-actions button:hover:not(:disabled) { background: var(--wash); }
 .nsd-actions .nsd-primary {
-  border-color: var(--primary-border, var(--accent));
-  background: var(--primary-fill, var(--accent));
-  color: var(--accent-foreground, #fefdfa);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.3), 0 6px 18px -10px var(--glow-accent, var(--accent));
+  border-color: var(--primary-border);
+  background: var(--primary-fill);
+  color: var(--accent-foreground);
+  box-shadow: var(--bevel-button), var(--shadow-1);
 }
-.nsd-actions .nsd-primary:hover:not(:disabled) { filter: brightness(1.05); }
+.nsd-actions .nsd-primary:hover:not(:disabled) { filter: none;
+  background: var(--accent-hover);
+  color: var(--accent-foreground);
+  border-color: var(--accent-hover);
+  box-shadow: var(--bevel-button), var(--shadow-2);
+}
 
 .nsd-sr-only {
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
@@ -176,3 +191,17 @@
 @media (prefers-reduced-motion: reduce) {
   .nsd * { transition: none !important; animation: none !important; }
 }
+
+.nsd-search:focus-within { outline: 2px solid var(--ring); outline-offset: 2px; }
+.nsd-search input::placeholder { color: var(--muted); opacity: 1; }
+.nsd-modes button:hover:not(:disabled) { color: var(--ink); }
+@media (max-width: 560px) {
+  .nsd-header, .nsd-actions { padding-inline: 16px; }
+  .nsd-scope, .nsd-choice { padding-inline: 16px; }
+}
+@media (pointer: coarse) {
+  .nsd-header button { width: 44px; height: 44px; }
+  .nsd-actions button, .nsd-modes button { min-height: 44px; }
+}
+
+.nsd-sheet, .nsd :is(small, time, .nsd-number) { font-variant-numeric: tabular-nums lining-nums; }

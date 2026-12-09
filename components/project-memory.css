@@ -1,14 +1,18 @@
 .memory-list.project-memory {
-  padding: 14px 16px 24px;
   min-width: 0;
-  background: var(--elevated);
+  padding: 16px 16px 24px;
+  background: var(--surface);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums lining-nums;
+  scroll-padding-block: 16px;
+  scrollbar-width: thin;
 }
 
 /* Header & Live Auto-Sync Status Pill */
 .memory-header {
   position: relative;
-  padding-bottom: 10px;
   border-bottom: 1px solid var(--line);
+  padding-bottom: 16px;
 }
 
 .memory-control,
@@ -17,7 +21,7 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px 10px;
+  gap: 8px;
 }
 
 .memory-control {
@@ -28,21 +32,23 @@
 .memory-project-select {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
   min-width: 0;
   font-size: 13px;
   color: var(--muted);
+  gap: 8px;
+  flex: 1 1 160px;
 }
 
 .memory-control select,
 .memory-search {
   border: 1px solid var(--line-strong, var(--line));
-  border-radius: var(--radius-control, 9px);
-  background-color: var(--glass-strong, var(--paper));
   color: var(--ink);
-  padding: 6px 10px;
-  box-shadow: var(--bevel-pill, inset 0 1px 0 var(--edge-highlight, transparent));
-  transition: border-color var(--dur-hover, 160ms) var(--ease-state, ease), box-shadow var(--dur-hover, 160ms) var(--ease-state, ease), background-color var(--dur-hover, 160ms) var(--ease-state, ease);
+  min-height: 34px;
+  border-radius: 8px;
+  background-color: var(--paper);
+  padding: 8px 12px;
+  box-shadow: none;
+  transition: background-color 150ms cubic-bezier(0.25, 1, 0.5, 1), border-color 150ms cubic-bezier(0.25, 1, 0.5, 1), color 150ms cubic-bezier(0.25, 1, 0.5, 1), box-shadow 150ms cubic-bezier(0.25, 1, 0.5, 1);
 }
 
 .memory-control select {
@@ -50,7 +56,10 @@
   -webkit-appearance: none;
   -moz-appearance: none;
   max-width: min(172px, 100%);
-  padding-inline: 10px 28px;
+  flex: 1;
+  min-width: 0;
+  font: 500 13px/1.45 var(--font-sans);
+  padding-inline: 12px 32px;
 }
 
 .memory-control select:focus-visible,
@@ -69,19 +78,19 @@
   list-style: none;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  min-height: 32px;
-  padding: 4px 11px;
   border: 1px solid var(--line-strong, var(--line));
   border-radius: 99px;
-  background: color-mix(in srgb, var(--paper) 92%, transparent);
   color: var(--ink);
   font-size: 12px;
   font-weight: 550;
   cursor: pointer;
   user-select: none;
-  box-shadow: var(--bevel-pill, inset 0 1px 0 var(--edge-highlight, transparent)), 0 1px 3px rgb(var(--shadow-rgb, 28 24 19) / 0.06);
-  transition: border-color var(--dur-hover, 160ms) var(--ease-state, ease), background-color var(--dur-hover, 160ms) var(--ease-state, ease), box-shadow var(--dur-hover, 160ms) var(--ease-state, ease);
+  min-height: 34px;
+  padding: 4px 12px;
+  gap: 8px;
+  background: var(--paper);
+  box-shadow: inset 0 1px 0 var(--edge-highlight, transparent), var(--shadow-1);
+  transition: background-color 150ms cubic-bezier(0.25, 1, 0.5, 1), border-color 150ms cubic-bezier(0.25, 1, 0.5, 1), color 150ms cubic-bezier(0.25, 1, 0.5, 1), box-shadow 150ms cubic-bezier(0.25, 1, 0.5, 1);
 }
 
 .memory-sync-pill > summary::-webkit-details-marker {
@@ -89,9 +98,9 @@
 }
 
 .memory-sync-pill > summary:hover {
-  border-color: var(--line-hover, var(--accent));
   background: var(--elevated, var(--paper));
-  box-shadow: var(--bevel-pill, inset 0 1px 0 var(--edge-highlight, transparent)), var(--shadow-1);
+  border-color: var(--control-line);
+  box-shadow: inset 0 1px 0 var(--edge-highlight, transparent), var(--shadow-1);
 }
 
 .memory-sync-dot {
@@ -132,16 +141,16 @@
   top: calc(100% + 8px);
   z-index: 25;
   width: min(304px, calc(100vw - 32px));
-  padding: 14px 16px;
   border: 1px solid var(--line-strong, var(--line));
   border-radius: 16px;
-  background: color-mix(in srgb, var(--paper) 92%, transparent);
-  -webkit-backdrop-filter: blur(24px) saturate(160%);
-  backdrop-filter: blur(24px) saturate(160%);
-  box-shadow: var(--bevel-card, inset 0 1px 0 var(--edge-highlight, transparent)), var(--shadow-3, 0 20px 52px -18px var(--ink));
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  padding: 16px;
+  background: color-mix(in srgb, var(--elevated) 96%, transparent);
+  box-shadow: inset 0 1px 0 var(--edge-highlight, transparent), var(--shadow-2);
+  gap: 12px;
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
 }
 
 @supports not (backdrop-filter: blur(1px)) {
@@ -198,10 +207,10 @@
   list-style: none;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   cursor: pointer;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
   user-select: none;
 }
 
@@ -215,7 +224,7 @@
 
 .memory-pricing-note {
   margin-top: 6px;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.55;
   color: var(--muted);
   display: flex;
@@ -260,9 +269,9 @@
 }
 
 .memory-feedback {
-  margin-block: 7px 9px;
   color: var(--muted);
   font-size: 12px;
+  margin-block: 8px 12px;
 }
 
 .memory-feedback:empty {
@@ -289,38 +298,39 @@
   border-color: var(--accent);
 }
 
-/* Apple Health Mastery Ring + Glossy Segmented Strip */
+/* Mastery overview and stage filters. */
 .memory-mastery-strip {
   margin-block: 8px 12px;
-  padding: 14px 16px;
   border: 1px solid var(--line);
-  border-radius: var(--radius-card, 8px);
   background: var(--paper);
-  box-shadow: none;
+  padding: 16px;
+  border-radius: 12px;
+  box-shadow: inset 0 1px 0 var(--edge-highlight, transparent), var(--shadow-1);
 }
 
 .memory-mastery-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 11px;
+  gap: 12px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
 }
 
 .memory-mastery-identity {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
   min-width: 0;
+  gap: 12px;
 }
 
 .memory-mastery-ring {
   position: relative;
   display: grid;
   place-items: center;
-  width: 38px;
-  height: 38px;
   flex: none;
+  width: 40px;
+  height: 40px;
 }
 
 .memory-mastery-ring svg {
@@ -343,9 +353,9 @@
 
 .memory-mastery-ring > span {
   position: absolute;
-  font: 650 10px/1 var(--font-code);
   color: var(--ink);
   font-variant-numeric: tabular-nums;
+  font: 600 11.5px/1 var(--font-code);
 }
 
 .memory-mastery-copy {
@@ -365,7 +375,7 @@
 .memory-mastery-meta {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex-shrink: 0;
 }
 
@@ -383,8 +393,8 @@
   border: 1px solid color-mix(in srgb, var(--warning, #9a600c) 24%, transparent);
   border-radius: 99px;
   background: color-mix(in srgb, var(--warning, #9a600c) 12%, var(--paper));
-  color: var(--warning, #9a600c);
-  font-size: 11px;
+  color: var(--ink-secondary);
+  font-size: 12px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -409,7 +419,7 @@
   border: 0;
   border-radius: 99px;
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.35);
-  transition: opacity var(--dur-hover, 160ms) var(--ease-state, ease), transform var(--dur-press, 80ms) var(--ease-out, ease), filter var(--dur-hover, 160ms) var(--ease-state, ease);
+  transition: opacity var(--dur-hover, 150ms) var(--ease-state, ease), transform var(--dur-press, 80ms) var(--ease-out, ease), filter var(--dur-hover, 150ms) var(--ease-state, ease);
 }
 
 .memory-band-segment[data-band="weak"] { background: var(--error, #b8294a); }
@@ -428,21 +438,21 @@
 .memory-band-legend {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 5px;
-  margin-top: 10px;
+  gap: 4px 8px;
+  margin-top: 12px;
 }
 
 .memory-legend-item {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  min-height: 27px;
   padding: 2px 8px;
   border: 1px solid transparent;
   border-radius: 8px;
   font-size: 12px;
   color: var(--ink-secondary, var(--muted));
-  transition: background-color var(--dur-hover, 160ms) var(--ease-state, ease), border-color var(--dur-hover, 160ms) var(--ease-state, ease), color var(--dur-hover, 160ms) var(--ease-state, ease), box-shadow var(--dur-hover, 160ms) var(--ease-state, ease);
+  transition: background-color var(--dur-hover, 150ms) var(--ease-state, ease), border-color var(--dur-hover, 150ms) var(--ease-state, ease), color var(--dur-hover, 150ms) var(--ease-state, ease), box-shadow var(--dur-hover, 150ms) var(--ease-state, ease);
+  min-height: 32px;
+  gap: 8px;
 }
 
 .memory-legend-item:hover {
@@ -459,7 +469,7 @@
 }
 
 .memory-legend-item small {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
@@ -475,18 +485,18 @@
 .memory-legend-item[data-band="developing"] .memory-legend-dot { background: var(--info, #265c91); }
 .memory-legend-item[data-band="mastered"] .memory-legend-dot { background: var(--success, #246a4e); }
 
-/* Sculpted Priority Focus Hero Card (Atmospheric Soft Warm-Coral Glow — Zero Harsh Red Outline) */
+/* Priority topic with a compact diagnostic inset. */
 .memory-priority-callout {
   --callout-ink: var(--error, #b8294a);
   position: relative;
   overflow: hidden;
   margin-block: 0 12px;
-  padding: 15px 16px;
   border: 1px solid var(--line);
-  border-inline-start: 2.5px solid var(--callout-ink);
-  border-radius: var(--radius-card, 8px);
   background: var(--paper);
-  box-shadow: none;
+  padding: 16px;
+  border-radius: 12px;
+  border-inline-start: 1px solid var(--line);
+  box-shadow: inset 0 1px 0 var(--edge-highlight, transparent), var(--shadow-1);
 }
 
 .memory-priority-callout::before {
@@ -501,7 +511,7 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
   margin-bottom: 8px;
 }
 
@@ -512,14 +522,14 @@
   padding: 2px 9px;
   border-radius: 99px;
   background: color-mix(in srgb, var(--callout-ink) 12%, var(--paper));
-  color: var(--callout-ink);
+  color: var(--ink-secondary);
   font-size: 11.5px;
   font-weight: 600;
 }
 
 .memory-priority-stat,
 .memory-priority-evidence {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
@@ -536,23 +546,23 @@
   border-radius: 6px;
   background: var(--wash);
   color: var(--ink-secondary, var(--muted));
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
 }
 
 .memory-priority-topic {
   margin: 0 0 8px;
-  font: 550 17.5px/1.4 var(--font-serif);
   color: var(--ink);
   letter-spacing: -0.01em;
   text-wrap: balance;
+  font: 600 18px/1.4 var(--font-serif);
 }
 
 .memory-priority-detail {
-  padding: 9px 11px;
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--callout-ink) 4.5%, var(--wash));
-  border-inline-start: 2.5px solid color-mix(in srgb, var(--callout-ink) 62%, transparent);
+  padding: 12px;
+  border-radius: 8px;
+  border-inline-start: 2px solid var(--callout-ink);
+  background: var(--surface);
 }
 
 .memory-priority-detail p {
@@ -566,27 +576,27 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 7px;
-  margin-top: 12px;
+  gap: 8px;
+  margin-top: 16px;
 }
 
 .memory-drill-primary {
   min-height: 34px;
-  padding: 5px 14px;
   border: 1px solid var(--primary-border, var(--accent));
-  border-radius: 9px;
-  background: var(--primary-fill, var(--accent));
   color: var(--accent-foreground, #fffdf9);
   font-size: 12.5px;
   font-weight: 600;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.28), 0 6px 16px -8px var(--glow-accent, transparent);
-  transition: filter var(--dur-hover, 160ms) var(--ease-state, ease), transform var(--dur-press, 80ms) var(--ease-out, ease), box-shadow var(--dur-hover, 160ms) var(--ease-state, ease);
+  border-radius: 8px;
+  padding: 8px 16px;
+  background: var(--accent);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .16), var(--shadow-1);
+  transition: background-color 150ms cubic-bezier(0.25, 1, 0.5, 1), border-color 150ms cubic-bezier(0.25, 1, 0.5, 1), color 150ms cubic-bezier(0.25, 1, 0.5, 1), box-shadow 150ms cubic-bezier(0.25, 1, 0.5, 1), transform 80ms ease;
 }
 
 .memory-drill-primary:hover:not(:disabled) {
-  filter: brightness(1.05);
   color: var(--accent-foreground, #fffdf9);
-  transform: translateY(-1px);
+  transform: none;
+  box-shadow: var(--shadow-2);
 }
 
 .memory-drill-primary:active:not(:disabled) {
@@ -595,34 +605,33 @@
 
 .memory-action-chip {
   min-height: 32px;
-  padding: 4px 10px;
   border: 1px solid var(--line-strong, var(--line));
-  border-radius: 9px;
   background: var(--paper);
   color: var(--ink);
   font-size: 12px;
   font-weight: 500;
-  box-shadow: var(--bevel-pill, inset 0 1px 0 var(--edge-highlight, transparent));
-  transition: border-color var(--dur-hover, 160ms) var(--ease-state, ease), background-color var(--dur-hover, 160ms) var(--ease-state, ease), transform var(--dur-press, 80ms) var(--ease-out, ease);
+  border-radius: 8px;
+  padding: 4px 12px;
+  box-shadow: none;
+  transition: background-color 150ms cubic-bezier(0.25, 1, 0.5, 1), border-color 150ms cubic-bezier(0.25, 1, 0.5, 1), color 150ms cubic-bezier(0.25, 1, 0.5, 1), box-shadow 150ms cubic-bezier(0.25, 1, 0.5, 1), transform 80ms ease;
 }
 
 .memory-action-chip:hover:not(:disabled) {
   background: var(--elevated, var(--wash));
-  border-color: var(--line-hover, var(--accent));
   color: var(--ink);
-  transform: translateY(-1px);
+  border-color: var(--control-line);
+  transform: none;
 }
 
 /* Pending Instant Friction Signals */
 .memory-pending-signals {
   margin-block: 0 12px;
-  padding: 12px 14px;
   border: 1px solid color-mix(in srgb, var(--warning, #9a600c) 24%, var(--line));
-  border-radius: 15px;
-  background:
-    radial-gradient(ellipse 75% 90% at 96% 0%, color-mix(in srgb, var(--warning, #9a600c) 8%, transparent), transparent 65%),
-    var(--paper);
-  box-shadow: var(--bevel-card, inset 0 1px 0 var(--edge-highlight, transparent)), var(--shadow-1);
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--paper);
+  border-color: var(--line);
+  box-shadow: inset 0 1px 0 var(--edge-highlight, transparent), var(--shadow-1);
 }
 
 .memory-pending-head {
@@ -636,10 +645,10 @@
 .memory-pending-title {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   font-size: 12px;
   font-weight: 600;
-  color: var(--warning, #9a600c);
+  color: var(--ink-secondary);
 }
 
 .memory-pending-title small {
@@ -673,7 +682,7 @@
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
   margin-bottom: 4px;
 }
 
@@ -682,15 +691,15 @@
   align-items: center;
   padding: 1px 7px;
   border-radius: 99px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 550;
   background: color-mix(in srgb, var(--warning, #9a600c) 14%, var(--paper));
-  color: var(--warning, #9a600c);
+  color: var(--ink-secondary);
 }
 
 .memory-signal-badge[data-reason="multi_turn_friction"] {
   background: color-mix(in srgb, var(--info, #265c91) 14%, var(--paper));
-  color: var(--info, #265c91);
+  color: var(--ink-secondary);
 }
 
 .memory-pending-excerpt {
@@ -706,36 +715,37 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px 8px;
-  margin-block: 4px 12px;
+  gap: 8px;
+  margin-block: 8px 16px;
 }
 
 .memory-search {
   flex: 1 1 150px;
   min-width: 0;
   font-size: 13px;
+  min-height: 40px;
 }
 
 .memory-sort {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  padding: 3px;
   border: 1px solid var(--line);
-  border-radius: 10px;
   background: var(--wash);
   flex-shrink: 0;
+  padding: 4px;
+  gap: 4px;
+  border-radius: 12px;
 }
 
 .memory-sort button {
-  min-height: 28px;
-  padding: 4px 9px;
-  border-radius: 7px;
   color: var(--muted);
   font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
-  transition: color var(--dur-hover, 160ms) var(--ease-state, ease), background-color var(--dur-hover, 160ms) var(--ease-state, ease), box-shadow var(--dur-hover, 160ms) var(--ease-state, ease), transform var(--dur-press, 80ms) var(--ease-out, ease);
+  transition: color var(--dur-hover, 150ms) var(--ease-state, ease), background-color var(--dur-hover, 150ms) var(--ease-state, ease), box-shadow var(--dur-hover, 150ms) var(--ease-state, ease), transform var(--dur-press, 80ms) var(--ease-out, ease);
+  min-height: 32px;
+  padding: 4px 12px;
+  border-radius: 8px;
 }
 
 .memory-sort button:hover {
@@ -747,27 +757,27 @@
 }
 
 .memory-sort button[aria-pressed="true"] {
-  background: var(--paper);
   color: var(--ink);
   font-weight: 600;
-  box-shadow: var(--bevel-pill, inset 0 1px 0 var(--edge-highlight, transparent)), 0 2px 6px -2px rgb(var(--shadow-rgb, 28 24 19) / 0.14);
+  background: var(--elevated);
+  box-shadow: inset 0 1px 0 var(--edge-highlight, transparent), var(--shadow-1);
 }
 
-/* Sculpted Diagnostic Topic Cards */
+/* Diagnostic topic cards. */
 .learning-card {
   --stage-ink: var(--accent-ink);
   --stage-wash: var(--accent-soft);
   position: relative;
   overflow: hidden;
-  margin-block: 10px;
-  padding: 14px 16px;
   border: 1px solid var(--line);
-  border-inline-start: 2.5px solid var(--stage-ink);
-  border-radius: var(--radius-card, 8px);
   background: var(--paper);
-  box-shadow: none;
   overflow-wrap: anywhere;
-  transition: border-color 160ms var(--ease-state, ease);
+  margin-block: 12px;
+  padding: 16px;
+  border-inline-start: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: inset 0 1px 0 var(--edge-highlight, transparent), var(--shadow-1);
+  transition: background-color 150ms cubic-bezier(0.25, 1, 0.5, 1), border-color 150ms cubic-bezier(0.25, 1, 0.5, 1), color 150ms cubic-bezier(0.25, 1, 0.5, 1), box-shadow 150ms cubic-bezier(0.25, 1, 0.5, 1);
 }
 
 .learning-card::before {
@@ -776,9 +786,9 @@
 
 .learning-card:hover,
 .learning-card:focus-within {
-  border-color: var(--control-line, var(--line-strong));
-  box-shadow: none;
   transform: none;
+  border-color: var(--line-strong);
+  box-shadow: var(--shadow-2);
 }
 
 .learning-card[data-band="weak"] {
@@ -806,20 +816,20 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
 }
 
 .memory-stage-label {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   min-height: 24px;
   padding: 2px 9px;
   border: 1px solid color-mix(in srgb, var(--stage-ink) 20%, transparent);
   border-radius: 99px;
   font-size: 11.5px;
   font-weight: 600;
-  color: var(--stage-ink);
+  color: var(--ink-secondary);
   background: var(--stage-wash);
 }
 
@@ -830,13 +840,13 @@
   border-radius: 6px;
   background: var(--wash);
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 
 .memory-evidence-pill.is-recurring {
   background: color-mix(in srgb, var(--warning, #9a600c) 14%, var(--paper));
-  color: var(--warning, #9a600c);
+  color: var(--ink-secondary);
   font-weight: 600;
 }
 
@@ -845,33 +855,33 @@
   align-items: center;
   gap: 3px;
   margin-left: auto;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--warning, #9a600c);
 }
 
 .learning-card h3 {
-  margin: 9px 0 7px;
-  font: 550 17px/1.4 var(--font-serif);
   letter-spacing: -0.01em;
   text-wrap: balance;
+  margin: 12px 0;
+  font: 600 17px/1.4 var(--font-serif);
 }
 
 /* Diagnostic Callout Box */
 .memory-diagnosis {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  margin: 0 0 11px;
-  padding: 9px 11px;
-  border-radius: 10px;
-  border-inline-start: 2.5px solid var(--stage-ink);
-  background: color-mix(in srgb, var(--stage-ink) 4%, var(--wash));
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 12px;
+  border-radius: 8px;
+  border-inline-start: 2px solid var(--stage-ink);
+  background: var(--surface);
 }
 
 .memory-diagnosis-kicker {
   display: inline-block;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.02em;
   color: var(--stage-ink);
@@ -886,16 +896,16 @@
 }
 
 .memory-sources {
-  margin-top: 10px;
-  padding: 10px 0 0;
   border-top: 1px solid var(--line);
   background: transparent;
+  margin-top: 12px;
+  padding: 12px 0 0;
 }
 
 .sources-label {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   font-size: 12px;
   color: var(--muted);
 }
@@ -931,28 +941,29 @@
 
 .source-pages {
   display: flex;
-  gap: 5px;
   flex-wrap: wrap;
-  margin-top: 4px;
+  gap: 8px;
+  margin-top: 8px;
 }
 
 .source-pages button {
-  min-height: 26px;
   border: 1px solid var(--line);
   border-radius: 8px;
   padding: 2px 8px;
-  background: var(--wash);
-  color: var(--accent-ink);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
-  box-shadow: var(--bevel-pill, inset 0 1px 0 var(--edge-highlight, transparent));
-  transition: border-color var(--dur-hover, 160ms) var(--ease-state, ease), background-color var(--dur-hover, 160ms) var(--ease-state, ease), transform var(--dur-press, 80ms) var(--ease-out, ease);
+  min-height: 32px;
+  background: var(--surface);
+  color: var(--ink-secondary);
+  box-shadow: none;
+  transition: background-color 150ms cubic-bezier(0.25, 1, 0.5, 1), border-color 150ms cubic-bezier(0.25, 1, 0.5, 1), color 150ms cubic-bezier(0.25, 1, 0.5, 1), box-shadow 150ms cubic-bezier(0.25, 1, 0.5, 1), transform 80ms ease;
 }
 
 .source-pages button:hover {
-  background: var(--accent-soft);
-  border-color: var(--line-hover, var(--accent-ink));
-  transform: translateY(-1px);
+  transform: none;
+  background: var(--elevated);
+  border-color: var(--control-line);
+  color: var(--ink);
 }
 
 .source-pages button:active {
@@ -961,19 +972,20 @@
 
 /* Refined Vertical Evidence Timeline */
 .learning-evidence {
-  margin-top: 10px;
   color: var(--muted);
   font-size: 13px;
+  margin-top: 12px;
 }
 
 .learning-evidence summary {
-  min-height: 30px;
   padding-block: 5px;
   cursor: pointer;
   font-size: 12px;
   font-weight: 550;
   color: var(--ink-secondary, var(--muted));
-  transition: color var(--dur-hover, 160ms) var(--ease-state, ease);
+  transition: color var(--dur-hover, 150ms) var(--ease-state, ease);
+  min-height: 32px;
+  padding: 8px 0;
 }
 
 .learning-evidence summary:hover {
@@ -1030,9 +1042,9 @@
 .memory-timeline-head {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex-wrap: wrap;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .memory-kind-badge {
@@ -1042,17 +1054,17 @@
   border-radius: 99px;
   font-weight: 600;
   background: color-mix(in srgb, var(--info, #265c91) 12%, var(--paper));
-  color: var(--info, #265c91);
+  color: var(--ink-secondary);
 }
 
 .memory-kind-badge[data-kind="gap"] {
   background: color-mix(in srgb, var(--error, #b8294a) 12%, var(--paper));
-  color: var(--error, #b8294a);
+  color: var(--ink-secondary);
 }
 
 .memory-kind-badge[data-kind="progress"] {
   background: color-mix(in srgb, var(--success, #246a4e) 12%, var(--paper));
-  color: var(--success, #246a4e);
+  color: var(--ink-secondary);
 }
 
 .memory-timeline-error {
@@ -1092,26 +1104,27 @@
 .learning-actions {
   justify-content: flex-end;
   border-top: 1px solid var(--line);
-  margin-top: 11px;
-  padding-top: 10px;
+  margin-top: 16px;
+  padding-top: 12px;
 }
 
 .memory-drill-btn {
-  min-height: 31px;
-  padding: 4px 11px;
   border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
-  border-radius: 9px;
   background: var(--accent-soft);
   color: var(--accent-ink);
   font-size: 12px;
   font-weight: 600;
   box-shadow: var(--bevel-pill, inset 0 1px 0 var(--edge-highlight, transparent));
-  transition: border-color var(--dur-hover, 160ms) var(--ease-state, ease), background-color var(--dur-hover, 160ms) var(--ease-state, ease), transform var(--dur-press, 80ms) var(--ease-out, ease);
+  min-height: 32px;
+  padding: 4px 12px;
+  border-radius: 8px;
+  transition: background-color 150ms cubic-bezier(0.25, 1, 0.5, 1), border-color 150ms cubic-bezier(0.25, 1, 0.5, 1), color 150ms cubic-bezier(0.25, 1, 0.5, 1), box-shadow 150ms cubic-bezier(0.25, 1, 0.5, 1), transform 80ms ease;
 }
 
 .memory-drill-btn:hover:not(:disabled) {
   border-color: var(--accent);
-  transform: translateY(-1px);
+  transform: none;
+  box-shadow: var(--shadow-1);
 }
 
 .memory-drill-btn:active:not(:disabled) {
@@ -1119,22 +1132,22 @@
 }
 
 .memory-status {
-  min-height: 31px;
-  padding: 4px 10px;
   border: 1px solid var(--line);
-  border-radius: 9px;
-  background: var(--glass-strong, var(--paper));
   color: var(--ink);
-  box-shadow: var(--bevel-pill, inset 0 1px 0 var(--edge-highlight, transparent));
   font-size: 12px;
   font-weight: 500;
-  transition: border-color var(--dur-hover, 160ms) var(--ease-state, ease), background-color var(--dur-hover, 160ms) var(--ease-state, ease), transform var(--dur-press, 80ms) var(--ease-out, ease);
+  min-height: 32px;
+  padding: 4px 12px;
+  border-radius: 8px;
+  transition: background-color 150ms cubic-bezier(0.25, 1, 0.5, 1), border-color 150ms cubic-bezier(0.25, 1, 0.5, 1), color 150ms cubic-bezier(0.25, 1, 0.5, 1), box-shadow 150ms cubic-bezier(0.25, 1, 0.5, 1), transform 80ms ease;
+  background: var(--paper);
+  box-shadow: none;
 }
 
 .memory-status:hover:not(:disabled) {
   border-color: var(--line-strong, var(--line));
   background: var(--elevated, var(--wash));
-  transform: translateY(-1px);
+  transform: none;
 }
 
 .memory-status:active:not(:disabled) {
@@ -1144,15 +1157,15 @@
 .project-memory > .empty-memory {
   position: relative;
   max-width: 44ch;
-  margin: 28px auto 12px;
-  padding: 38px 24px;
   border: 1px solid var(--line);
   border-radius: 16px;
-  background: radial-gradient(80% 100% at 50% 0%, var(--accent-soft), transparent 75%), var(--paper);
-  box-shadow: var(--bevel-card, inset 0 1px 0 var(--edge-highlight, transparent)), var(--shadow-1);
   color: var(--muted);
-  font: 500 16px/1.9 var(--font-serif);
   text-align: center;
+  margin: 24px auto 16px;
+  padding: 32px 24px;
+  background: var(--paper);
+  box-shadow: inset 0 1px 0 var(--edge-highlight, transparent), var(--shadow-1);
+  font: 500 15px/1.72 var(--font-serif);
 }
 
 .project-memory > .empty-memory::before {
@@ -1163,6 +1176,24 @@
   margin: 0 auto 18px;
   background: var(--accent);
 }
+
+.project-memory :is(button, select, input, summary):focus-visible { outline: 2px solid var(--ring, var(--accent)); outline-offset: 2px; }
+
+.project-memory .text-button { min-height: 32px; font-size: 12px; }
+
+.memory-search::placeholder { color: var(--muted); opacity: 1; }
+
+.memory-sync-pill[open] > summary { background: var(--elevated); border-color: var(--control-line); }
+
+.memory-status[aria-pressed="true"] { color: var(--ink); background: var(--elevated); border-color: var(--control-line); box-shadow: var(--shadow-1); }
+
+:where(:root[data-theme="dark"]) :is(.memory-mastery-strip, .memory-priority-callout, .learning-card, .memory-sync-popover) { box-shadow: inset 0 1px 0 rgb(255 251 244 / .07), var(--shadow-1); }
+
+.memory-stage-label > svg { color: var(--stage-ink); }
+
+.memory-priority-tag > svg { color: var(--callout-ink); }
+
+.memory-pending-title > svg { color: var(--warning); }
 
 @media (pointer: coarse) {
   .memory-sync-pill > summary,
@@ -1207,3 +1238,7 @@
     transform: none;
   }
 }
+
+@media (pointer: coarse) { .memory-control select, .memory-search, .project-memory .text-button { min-height: 44px; } }
+
+@media (prefers-reduced-motion: reduce) { .memory-control select, .memory-search, .memory-sync-pill > summary, .learning-evidence summary { transition: none; } .memory-drill-btn:active:not(:disabled), .memory-drill-primary:active:not(:disabled), .memory-action-chip:active:not(:disabled) { transform: none; } }

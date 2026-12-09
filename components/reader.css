@@ -15,11 +15,18 @@
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 6px;
-  padding: 5px 18px;
+  gap: 8px;
+  padding: 8px 16px;
   border-bottom: 1px solid var(--line);
   background: var(--surface);
   font-size: 12px;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+/* Presets share the utility surface without changing responsive toolbar geometry. */
+:root[data-style] .workspace .desk .reader-toolbar {
+  background: var(--surface);
+  border-bottom-color: var(--line);
 }
 
 /* Grouped Hairline Controls: Pager | Quick Reading | Mode Segmented */
@@ -28,11 +35,11 @@
 .reader-toolbar .reader-mode {
   display: inline-flex;
   align-items: center;
-  gap: 1px;
+  gap: 2px;
   padding: 2px;
   border: 1px solid var(--line);
-  border-radius: 5px;
-  background: var(--paper);
+  border-radius: var(--radius-control);
+  background: var(--wash);
   box-shadow: none;
 }
 
@@ -42,16 +49,17 @@
   align-items: center;
   justify-content: center;
   gap: 4px;
-  min-height: 25px;
-  padding: 2px 8px;
+  min-height: 30px;
+  padding: 4px 8px;
   border: 1px solid transparent;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   color: var(--ink-secondary);
   cursor: pointer;
   transition:
     color var(--dur-hover) var(--ease-state),
     background-color var(--dur-hover) var(--ease-state),
     border-color var(--dur-hover) var(--ease-state);
+  font: 500 12px/1.4 var(--font-sans);
 }
 
 .reader-toolbar button:hover:not(:disabled),
@@ -60,38 +68,40 @@
   color: var(--ink);
 }
 
-.reader-toolbar button:disabled { cursor: default; opacity: .34; }
+.reader-toolbar button:disabled { cursor: default; color: var(--muted); opacity: 1; }
 
 .reader-toolbar button[aria-pressed=true] {
   border-color: var(--line);
-  background: var(--surface);
+  background: var(--elevated);
   color: var(--ink);
-  font-weight: 500;
-  box-shadow: none;
+  font-weight: 550;
+  box-shadow: var(--shadow-1);
 }
 
 .reader-toolbar .reader-mode {
-  background: var(--paper);
+  background: var(--wash);
+  border-radius: var(--radius-control);
 }
 
 .reader-toolbar .reader-mode button[aria-pressed=true] {
   border-color: var(--line);
-  background: var(--surface);
+  background: var(--elevated);
   color: var(--ink);
-  font-weight: 500;
-  box-shadow: 0 1px 2px rgb(23 23 20 / 0.04);
+  font-weight: 550;
+  box-shadow: var(--shadow-1);
 }
 
+.reader-toolbar button[aria-pressed=true] svg,
 .reader-toolbar .reader-mode button[aria-pressed=true] svg {
   color: var(--accent-ink);
 }
 
 .reader-toolbar :is(.reader-thumbnails > summary, .reader-highlights-menu > summary, .reader-display > summary) {
   border: 1px solid var(--line);
-  border-radius: 5px;
+  border-radius: var(--radius-control);
   background: var(--paper);
   box-shadow: none;
-  padding: 3px 9px;
+  padding: 4px 8px;
   min-height: 30px;
 }
 
@@ -114,10 +124,13 @@
   position: relative;
   flex: 1;
   min-height: 260px;
-  padding: 22px 28px 24px;
+  padding: 24px 32px 32px;
   overflow: auto;
   background-color: var(--desk);
   background-image: none;
+  scroll-padding: 24px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--control-line) transparent;
 }
 
 /* Sacred Archival Paper Sheet */
@@ -130,7 +143,7 @@
   border-radius: 6px;
   background: #ffffff;
   color: #111111;
-  box-shadow: var(--shadow-sheet, 0 0 0 1px #e6e3dc, 0 2px 12px rgb(23 23 20 / 0.035));
+  box-shadow: var(--shadow-sheet);
   line-height: normal;
   user-select: text;
 }
@@ -186,6 +199,7 @@
 .reader-page-stack { scroll-margin-block: 12px; }
 
 /* Floating Frosted Glass Selection Popover ("Atelier Luminance") */
+:root[data-style] .workspace .desk .reader-selection-actions,
 .reader-selection-actions {
   position: absolute;
   visibility: hidden;
@@ -193,23 +207,24 @@
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 7px;
-  padding: 8px 10px;
+  gap: 8px;
+  padding: 8px 12px;
   border: 1px solid var(--line-strong);
-  border-radius: 16px;
-  background: color-mix(in srgb, var(--paper) 90%, transparent);
-  box-shadow: var(--bevel-card, inset 0 1px 0 var(--edge-highlight)), var(--shadow-3);
-  -webkit-backdrop-filter: blur(26px) saturate(165%);
-  backdrop-filter: blur(26px) saturate(165%);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--elevated) 98%, transparent);
+  box-shadow: var(--shadow-2);
+  -webkit-backdrop-filter: blur(20px) saturate(120%);
+  backdrop-filter: blur(20px) saturate(120%);
   animation: selection-arrive 140ms var(--ease-out);
 }
 
 .reader-selection-tier-colors {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 0 2px 6px;
+  padding: 0 0 8px;
   border-bottom: 1px solid var(--line);
 }
 
@@ -228,12 +243,14 @@
   align-items: center;
   padding: 0 4px;
   border: 1px solid var(--line-strong);
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: var(--wash);
-  color: var(--muted);
+  color: var(--ink-secondary);
   font-family: var(--font-code);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.5;
+  min-height: 20px;
+  box-shadow: 0 1px 0 var(--control-line);
 }
 
 .reader-selection-color-hint {
@@ -257,10 +274,10 @@
 }
 
 .reader-selection-tier-actions button {
-  min-height: 33px;
-  padding: 5px 11px;
+  min-height: 32px;
+  padding: 4px 12px;
   border: 1px solid transparent;
-  border-radius: 9px;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--ink-secondary);
   font-size: 13px;
@@ -284,18 +301,14 @@
   background: var(--primary-fill);
   color: var(--accent-foreground);
   font-weight: 600;
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.30),
-    0 6px 16px -8px var(--glow-accent);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.16), var(--shadow-1);
 }
 
 .reader-selection-tier-actions .reader-selection-primary:hover {
   background: var(--primary-fill);
   color: var(--accent-foreground);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.38),
-    0 9px 20px -8px var(--glow-accent);
-  transform: translateY(-1px);
+  box-shadow: var(--shadow-2);
+  transform: none;
 }
 
 .reader-selection-tier-actions .reader-selection-close {
@@ -304,7 +317,7 @@
   color: var(--muted);
 }
 
-.reader-selection-tier-actions button:active { transform: scale(.98); }
+.reader-selection-tier-actions button:active { transform: translateY(0.5px); }
 
 .reader-crop-feedback {
   position: absolute;
@@ -314,16 +327,16 @@
   flex-wrap: wrap;
   gap: 8px;
   max-width: min(320px, 90%);
-  padding: 7px 11px;
+  padding: 8px 12px;
   border: 1px solid var(--line-strong);
-  border-radius: 13px;
-  background: color-mix(in srgb, var(--paper) 92%, transparent);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--elevated) 98%, transparent);
   color: var(--ink);
   font-size: 12px;
   line-height: 1.4;
-  box-shadow: var(--bevel-card, inset 0 1px 0 var(--edge-highlight)), var(--shadow-2);
-  -webkit-backdrop-filter: blur(22px) saturate(155%);
-  backdrop-filter: blur(22px) saturate(155%);
+  box-shadow: var(--shadow-2);
+  -webkit-backdrop-filter: blur(20px) saturate(120%);
+  backdrop-filter: blur(20px) saturate(120%);
   pointer-events: auto;
 }
 
@@ -331,7 +344,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  min-height: 26px;
+  min-height: 30px;
   padding: 2px 8px;
   border: 1px solid color-mix(in oklab, var(--accent) 32%, transparent);
   border-radius: 999px;
@@ -360,7 +373,7 @@
   padding: 4px 10px;
   border: 1px solid var(--line);
   border-radius: 10px;
-  background: color-mix(in srgb, var(--paper) 90%, transparent);
+  background: color-mix(in srgb, var(--elevated) 98%, transparent);
   color: var(--ink-secondary);
   box-shadow: var(--bevel-pill, inset 0 1px 0 var(--edge-highlight)), 0 1px 3px rgb(var(--shadow-rgb) / 0.05);
   cursor: pointer;
@@ -401,15 +414,15 @@
   width: min(324px, calc(100vw - 24px));
   display: flex;
   flex-direction: column;
-  gap: 9px;
-  padding: 11px;
+  gap: 8px;
+  padding: 12px;
   border: 1px solid var(--line-strong);
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--paper) 90%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--elevated) 98%, transparent);
   color: var(--ink);
-  box-shadow: var(--bevel-card, inset 0 1px 0 var(--edge-highlight)), var(--shadow-2);
-  -webkit-backdrop-filter: blur(24px) saturate(160%);
-  backdrop-filter: blur(24px) saturate(160%);
+  box-shadow: var(--shadow-2);
+  -webkit-backdrop-filter: blur(20px) saturate(120%);
+  backdrop-filter: blur(20px) saturate(120%);
 }
 
 .reader-hl-popover-bar {
@@ -597,11 +610,11 @@
   max-width: min(380px, calc(100vw - 24px));
   padding: 6px;
   border: 1px solid var(--line-strong);
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--paper) 90%, transparent);
-  box-shadow: var(--bevel-card, inset 0 1px 0 var(--edge-highlight)), var(--shadow-2);
-  -webkit-backdrop-filter: blur(24px) saturate(160%);
-  backdrop-filter: blur(24px) saturate(160%);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--elevated) 98%, transparent);
+  box-shadow: var(--shadow-2);
+  -webkit-backdrop-filter: blur(20px) saturate(120%);
+  backdrop-filter: blur(20px) saturate(120%);
 }
 
 .reader-display > div button {
@@ -638,7 +651,7 @@
   padding: 5px 10px;
   border: 1px solid var(--line);
   border-radius: 10px;
-  background: color-mix(in srgb, var(--paper) 90%, transparent);
+  background: color-mix(in srgb, var(--elevated) 98%, transparent);
   color: var(--ink-secondary);
   box-shadow: var(--bevel-pill, inset 0 1px 0 var(--edge-highlight)), 0 1px 3px rgb(var(--shadow-rgb) / 0.05);
   cursor: pointer;
@@ -666,11 +679,11 @@
   padding: 10px;
   overflow-x: auto;
   border: 1px solid var(--line-strong);
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--paper) 90%, transparent);
-  box-shadow: var(--bevel-card, inset 0 1px 0 var(--edge-highlight)), var(--shadow-2);
-  -webkit-backdrop-filter: blur(24px) saturate(160%);
-  backdrop-filter: blur(24px) saturate(160%);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--elevated) 98%, transparent);
+  box-shadow: var(--shadow-2);
+  -webkit-backdrop-filter: blur(20px) saturate(120%);
+  backdrop-filter: blur(20px) saturate(120%);
 }
 
 .reader-thumbnails [role=option] {
@@ -905,7 +918,7 @@
 .reader-tools-body > .reader-mode {
   display: inline-flex;
   align-items: center;
-  gap: 1px;
+  gap: 2px;
   padding: 2px;
   border: 1px solid var(--line);
   border-radius: 5px;
@@ -948,7 +961,7 @@
   border: 1px solid var(--line);
   border-radius: 16px;
   background: var(--paper);
-  box-shadow: var(--bevel-card, inset 0 1px 0 var(--edge-highlight)), var(--shadow-2);
+  box-shadow: var(--shadow-2);
   color: var(--ink);
 }
 
@@ -1000,15 +1013,15 @@
 
 .reader-jump input {
   width: 3.1em;
-  min-height: 26px;
+  min-height: 30px;
   padding: 2px 4px;
   border: 1px solid var(--line);
-  border-radius: 7px;
+  border-radius: var(--radius-xs);
   background: var(--surface);
   color: var(--ink);
   font-variant-numeric: tabular-nums;
   text-align: center;
-  box-shadow: inset 0 1px 2px rgb(var(--shadow-rgb) / 0.04);
+  box-shadow: none;
   transition: border-color 150ms var(--ease-state), background-color 150ms var(--ease-state);
 }
 
@@ -1066,10 +1079,16 @@
   .reader-highlights-popover,
   .reader-page-annotation-popover,
   .reader-display > div,
-  .reader-thumbnails[open] > div { background: var(--paper); }
+  .reader-thumbnails[open] > div { background: var(--elevated); }
 }
 
 @media (pointer: coarse) {
+  .workspace .desk .reader-toolbar button,
+  .workspace .desk .reader-toolbar summary,
+  .workspace .desk .reader-jump input,
+  .reader-selection-actions .reader-selection-tier-actions button,
+  .reader-crop-hl-btn { min-width: 44px; min-height: 44px; }
+
   .reader-hint-pointer { display: none; }
   .reader-hint-touch { display: inline; }
   .reader-selection-kbd { display: none; }
@@ -1109,6 +1128,7 @@
     visibility: visible !important;
   }
 
+  .workspace .desk .document-reader .reader-toolbar,
   .document-reader .reader-toolbar {
     position: relative;
     flex-flow: row nowrap;
@@ -1198,8 +1218,8 @@
   }
 
   .reader-selection-tier-actions .reader-selection-close {
-    width: 40px;
-    min-height: 40px;
+    width: 44px;
+    min-height: 44px;
   }
 
   .reader-text-reading {
@@ -1224,7 +1244,13 @@
   .reader-scroll { padding: 10px; }
 }
 
+.reader-selection-tier-actions button:focus-visible,
+.reader-crop-hl-btn:focus-visible,
+.reader-tools > summary:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+
 @media (prefers-reduced-motion: reduce) {
+  .reader-jump input, .reader-hl-list-item, .reader-page-annotation-tip { transition: none; }
+
   .reader-highlight,
   .reader-selection-actions { animation: none; }
 

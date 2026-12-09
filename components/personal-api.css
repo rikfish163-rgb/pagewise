@@ -9,21 +9,23 @@
   padding: 0;
   color: var(--ink);
   border: 1px solid var(--line-strong);
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--paper) 96%, transparent);
+  border-radius: 18px;
+  background: var(--elevated);
   -webkit-backdrop-filter: blur(20px) saturate(140%);
   backdrop-filter: blur(20px) saturate(140%);
-  box-shadow: var(--bevel-card), var(--shadow-3);
+  box-shadow: inset 0 1px 0 var(--edge-highlight), var(--shadow-3);
   overflow: hidden;
   font-size: 13.5px;
   line-height: 1.6;
+  font-variant-numeric: tabular-nums lining-nums;
+  -webkit-font-smoothing: antialiased;
 }
 .personal-dialog[open] {
   display: flex;
   flex-direction: column;
 }
 .personal-dialog::backdrop {
-  background: var(--backdrop, rgb(20 18 15 / 0.42));
+  background: var(--backdrop);
   -webkit-backdrop-filter: blur(12px) saturate(90%);
   backdrop-filter: blur(12px) saturate(90%);
 }
@@ -38,11 +40,11 @@
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 20px 26px 14px;
+  padding: 24px 24px 16px;
   flex-shrink: 0;
 }
 .personal-header h2 {
-  font: 600 22px/1.3 var(--font-display, var(--font-serif));
+  font: 600 19px/1.38 var(--font-display);
   letter-spacing: -0.02em;
   margin: 0;
   color: var(--ink);
@@ -55,14 +57,17 @@
 .personal-dialog .personal-close {
   width: 34px;
   height: 34px;
-  border-radius: 9px;
+  border-radius: var(--radius-control);
   border: 1px solid transparent;
   font-size: 24px;
   line-height: 1;
   color: var(--muted);
   padding: 0;
   flex-shrink: 0;
-  transition: background-color 150ms var(--ease-state, ease), color 150ms var(--ease-state, ease), border-color 150ms var(--ease-state, ease);
+  transition: background-color var(--dur-hover) var(--ease-state), border-color var(--dur-hover) var(--ease-state), color var(--dur-hover) var(--ease-state), box-shadow var(--dur-hover) var(--ease-state);
+  display: grid;
+  place-items: center;
+  background: transparent;
 }
 .personal-close:hover:not(:disabled) {
   background: var(--wash);
@@ -73,41 +78,43 @@
 /* Segmented Pill Tabs (Raycast style) */
 .personal-tabs {
   display: flex;
-  gap: 4px;
-  margin: 0 26px;
-  padding: 4px;
+  gap: 2px;
+  margin: 0 24px;
+  padding: 3px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: 10px;
   background: var(--wash);
   flex-shrink: 0;
   overflow-x: auto;
   scrollbar-width: none;
+  border-color: var(--line-strong);
 }
 .personal-tabs::-webkit-scrollbar {
   display: none;
 }
 .personal-tabs > button {
   flex: 1 1 auto;
-  padding: 7px 14px;
+  padding: 6px 12px;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: var(--radius-xs, 6px);
   position: relative;
-  color: var(--muted);
+  color: var(--ink-secondary);
   font-size: 13.5px;
   font-weight: 500;
   white-space: nowrap;
-  transition: background-color 150ms var(--ease-state, ease), color 150ms var(--ease-state, ease), box-shadow 150ms var(--ease-state, ease), border-color 150ms var(--ease-state, ease);
+  transition: background-color var(--dur-hover) var(--ease-state), border-color var(--dur-hover) var(--ease-state), color var(--dur-hover) var(--ease-state), box-shadow var(--dur-hover) var(--ease-state);
+  min-height: 36px;
 }
 .personal-tabs > button:hover:not(:disabled):not([aria-selected="true"]) {
   color: var(--ink);
   background: color-mix(in srgb, var(--paper) 45%, transparent);
 }
 .personal-tabs > button[aria-selected="true"] {
-  background: var(--paper);
+  background: var(--elevated);
   border-color: var(--line);
   color: var(--ink);
   font-weight: 600;
-  box-shadow: var(--bevel-pill, inset 0 1px 0 rgb(255 255 255 / 0.14)), 0 2px 6px -2px rgb(var(--shadow-rgb, 28 24 19) / 0.14);
+  box-shadow: var(--shadow-1);
 }
 .personal-tabs > button[aria-selected="true"]::after {
   content: none;
@@ -118,7 +125,7 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
-  padding: 18px 26px 0;
+  padding: 24px 24px 0;
 }
 .personal-dialog button {
   font: inherit;
@@ -135,7 +142,7 @@
 .personal-dialog input:focus-visible,
 .personal-dialog select:focus-visible,
 .personal-dialog textarea:focus-visible {
-  outline: 2px solid var(--ring, var(--accent-ink));
+  outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
 
@@ -152,8 +159,8 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--success, #246a4e);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--success, #246a4e) 22%, transparent);
+  background: var(--success);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--success) 22%, transparent);
   flex-shrink: 0;
 }
 
@@ -165,9 +172,9 @@
   height: 24px;
   flex: none;
   border-radius: 7px;
-  font: 700 9.5px/1 var(--font-code);
+  font: 700 11px/1 var(--font-code);
   letter-spacing: -0.02em;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.30), 0 2px 5px -2px rgb(0 0 0 / 0.28);
+  box-shadow: inset 0 1px 0 var(--edge-highlight), var(--shadow-1);
 }
 
 /* Sculpted Multi-Profile Vault Strip */
@@ -177,7 +184,7 @@
   background: color-mix(in srgb, var(--surface) 72%, transparent);
   border: 1px solid var(--line);
   border-radius: 14px;
-  box-shadow: inset 0 1px 0 var(--edge-highlight, rgb(255 255 255 / 0.1));
+  box-shadow: inset 0 1px 0 var(--edge-highlight);
 }
 .vault-strip-head {
   display: flex;
@@ -206,7 +213,7 @@
 .vault-add-btn:hover:not(:disabled) {
   border-color: var(--accent);
   color: var(--accent-ink);
-  transform: translateY(-1px);
+  transform: none;
 }
 .vault-cards {
   display: grid;
@@ -228,7 +235,8 @@
 .vault-card:hover {
   border-color: var(--line-strong);
   box-shadow: var(--bevel-pill), var(--shadow-1);
-  transform: translateY(-1px);
+  transform: none;
+  background: var(--elevated);
 }
 .vault-card.is-editing {
   border-color: var(--accent-ink);
@@ -236,10 +244,8 @@
 }
 .vault-card.is-active {
   border-color: var(--accent);
-  background:
-    radial-gradient(ellipse 90% 100% at 100% 0%, color-mix(in oklab, var(--accent) 13%, transparent), transparent 66%),
-    color-mix(in oklab, var(--accent-soft) 64%, var(--paper));
-  box-shadow: 0 0 0 1px color-mix(in oklab, var(--accent) 26%, transparent), 0 8px 20px -12px var(--glow-accent, transparent);
+  background: var(--accent-soft);
+  box-shadow: var(--shadow-1);
 }
 .vault-card-main {
   display: flex;
@@ -278,8 +284,8 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--success, #246a4e);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--success, #246a4e) 22%, transparent);
+  background: var(--success);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--success) 22%, transparent);
   flex-shrink: 0;
 }
 .vault-card-meta {
@@ -306,8 +312,8 @@
   gap: 3px;
   font-size: 11.5px;
   font-weight: 600;
-  color: var(--success, #246a4e);
-  background: color-mix(in srgb, var(--success, #246a4e) 12%, var(--paper));
+  color: var(--success);
+  background: color-mix(in srgb, var(--success) 12%, var(--paper));
   border-radius: 99px;
   white-space: nowrap;
   padding: 2px 8px;
@@ -381,11 +387,11 @@
   transition: background-color 140ms var(--ease-state, ease), color 140ms var(--ease-state, ease), box-shadow 140ms var(--ease-state, ease);
 }
 .preset-filter > button[aria-pressed="true"] {
-  background: var(--paper);
+  background: var(--elevated);
   border-color: var(--line);
   color: var(--ink);
   font-weight: 600;
-  box-shadow: var(--bevel-pill), 0 1px 3px rgb(var(--shadow-rgb, 28 24 19) / 0.10);
+  box-shadow: var(--shadow-1);
 }
 .preset-grid {
   display: grid;
@@ -409,18 +415,16 @@
 }
 .preset-tile:hover:not(:disabled) {
   border-color: var(--line-strong);
-  background: var(--elevated, var(--paper));
-  transform: translateY(-1px);
+  background: var(--elevated);
+  transform: none;
   box-shadow: var(--bevel-pill), var(--shadow-1);
 }
 .preset-tile[aria-pressed="true"] {
-  background:
-    radial-gradient(ellipse 90% 100% at 100% 0%, color-mix(in oklab, var(--accent) 14%, transparent), transparent 65%),
-    color-mix(in oklab, var(--accent-soft) 72%, var(--paper));
+  background: var(--accent-soft);
   border-color: var(--accent);
   color: var(--ink);
   font-weight: 600;
-  box-shadow: 0 0 0 1px color-mix(in oklab, var(--accent) 30%, transparent), 0 8px 20px -12px var(--glow-accent, transparent);
+  box-shadow: var(--shadow-1);
 }
 .preset-tile-name {
   flex: 1;
@@ -430,7 +434,7 @@
   white-space: nowrap;
 }
 .preset-tile-badge {
-  font-size: 10px;
+  font-size: 11px;
   padding: 1px 6px;
   border-radius: 99px;
   background: var(--wash);
@@ -526,7 +530,7 @@
 .personal-dialog input::placeholder,
 .personal-dialog textarea::placeholder {
   color: var(--muted);
-  opacity: 0.78;
+  opacity: 1;
 }
 .personal-dialog input:disabled,
 .personal-dialog select:disabled,
@@ -559,11 +563,11 @@
   color: var(--ink);
 }
 .personal-protocol > button[aria-pressed="true"] {
-  background: var(--paper);
+  background: var(--elevated);
   border-color: var(--line);
   color: var(--ink);
   font-weight: 600;
-  box-shadow: var(--bevel-pill), 0 1px 4px rgb(var(--shadow-rgb, 28 24 19) / 0.10);
+  box-shadow: var(--shadow-1);
 }
 
 .personal-secret {
@@ -645,8 +649,8 @@
 .personal-add-model > button:hover:not(:disabled),
 .personal-vision-model button:hover:not(:disabled),
 .cc-upload-btn:hover:not(:disabled) {
-  background: var(--elevated, var(--surface));
-  border-color: var(--control-line, var(--rail));
+  background: var(--elevated);
+  border-color: var(--control-line);
 }
 
 .personal-model-toolbar {
@@ -668,12 +672,15 @@
   font-weight: 500;
   border-radius: 6px;
   color: var(--muted);
+  border: 1px solid transparent;
+  transition: background-color var(--dur-hover) var(--ease-state), border-color var(--dur-hover) var(--ease-state), color var(--dur-hover) var(--ease-state), box-shadow var(--dur-hover) var(--ease-state);
 }
 .personal-view > button[aria-pressed="true"] {
-  background: var(--paper);
+  background: var(--elevated);
   color: var(--ink);
   font-weight: 600;
-  box-shadow: var(--bevel-pill), 0 1px 3px rgb(var(--shadow-rgb, 28 24 19) / 0.12);
+  box-shadow: var(--shadow-1);
+  border-color: var(--line);
 }
 .personal-view span {
   font: 11px var(--font-code);
@@ -735,7 +742,7 @@
   flex-shrink: 0;
 }
 .personal-model-chip small {
-  font: 600 10.5px var(--font-sans);
+  font: 600 11px var(--font-sans);
   white-space: nowrap;
   color: var(--accent-ink);
 }
@@ -835,7 +842,7 @@
   overflow-wrap: anywhere;
 }
 .personal-results .is-ok > span {
-  color: var(--success, var(--accent-ink));
+  color: var(--success);
 }
 .personal-results .is-failed > span {
   color: var(--error);
@@ -905,9 +912,9 @@
 .personal-footer {
   position: sticky;
   bottom: 0;
-  margin: 18px -26px 0;
-  padding: 15px 26px 18px;
-  background: color-mix(in srgb, var(--paper) 92%, transparent);
+  margin: 24px -24px 0;
+  padding: 16px 24px;
+  background: var(--elevated);
   -webkit-backdrop-filter: blur(18px) saturate(140%);
   backdrop-filter: blur(18px) saturate(140%);
   border-top: 1px solid var(--line);
@@ -930,19 +937,22 @@
 }
 .personal-primary {
   min-height: 36px;
-  padding: 7px 17px !important;
-  border-radius: 10px !important;
-  border: 1px solid var(--primary-border, transparent) !important;
-  background: var(--primary-fill, var(--accent)) !important;
-  color: var(--accent-foreground, #fffdf9) !important;
+  padding: 8px 16px !important;
+  border-radius: var(--radius-control) !important;
+  border: 1px solid var(--primary-border) !important;
+  background: var(--primary-fill) !important;
+  color: var(--accent-foreground) !important;
   font-size: 13.5px !important;
   font-weight: 600;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.30), 0 6px 18px -8px var(--glow-accent, transparent);
-  transition: filter 150ms var(--ease-state, ease), transform 140ms var(--ease-out, ease);
+  box-shadow: var(--bevel-button), var(--shadow-1);
+  transition: background-color var(--dur-hover) var(--ease-state), border-color var(--dur-hover) var(--ease-state), color var(--dur-hover) var(--ease-state), box-shadow var(--dur-hover) var(--ease-state);
 }
 .personal-primary:hover:not(:disabled) {
-  filter: brightness(1.05);
-  transform: translateY(-1px);
+  filter: none;
+  transform: none;
+  background: var(--accent-hover) !important;
+  border-color: var(--accent-hover) !important;
+  box-shadow: var(--bevel-button), var(--shadow-2);
 }
 .personal-remove {
   margin-right: auto;
@@ -963,11 +973,11 @@
 /* Sculpted Site Default Spotlight */
 .personal-site-default {
   margin: 6px 0 28px;
-  padding: 24px 26px;
+  padding: 24px;
   max-width: 580px;
   border: 1px solid var(--line);
   border-radius: 16px;
-  background: var(--aura-hero, none), var(--paper);
+  background: var(--paper);
   box-shadow: var(--bevel-card), var(--shadow-1);
 }
 .personal-site-default > span {
@@ -1019,8 +1029,8 @@
 }
 .local-preset-card:hover:not(:disabled) {
   border-color: var(--line-strong);
-  background: var(--elevated, var(--paper));
-  transform: translateY(-1px);
+  background: var(--elevated);
+  transform: none;
   box-shadow: var(--bevel-pill), var(--shadow-1);
 }
 .local-preset-copy {
@@ -1045,12 +1055,10 @@
   white-space: nowrap;
 }
 .local-preset-card[aria-pressed="true"] {
-  background:
-    radial-gradient(ellipse 90% 100% at 100% 0%, color-mix(in oklab, var(--accent) 13%, transparent), transparent 65%),
-    color-mix(in oklab, var(--accent-soft) 68%, var(--paper));
+  background: var(--accent-soft);
   border-color: var(--accent);
   color: var(--ink);
-  box-shadow: 0 0 0 1px color-mix(in oklab, var(--accent) 26%, transparent), var(--shadow-1);
+  box-shadow: var(--shadow-1);
 }
 .local-gateway-note {
   margin-bottom: 10px;
@@ -1061,10 +1069,10 @@
   gap: 7px;
   padding: 9px 12px;
   margin: 10px 0;
-  border: 1px solid color-mix(in srgb, var(--success, #246a4e) 26%, transparent);
+  border: 1px solid color-mix(in srgb, var(--success) 26%, transparent);
   border-radius: 10px;
-  background: color-mix(in srgb, var(--success, #246a4e) 11%, var(--paper));
-  color: var(--success, #246a4e);
+  background: color-mix(in srgb, var(--success) 11%, var(--paper));
+  color: var(--success);
   font-size: 12.5px;
   font-weight: 500;
 }
@@ -1125,7 +1133,7 @@
   background: var(--wash);
   border: 1px solid var(--line);
   font-size: 11.5px;
-  color: var(--ink-secondary, var(--muted));
+  color: var(--ink-secondary);
   font-family: var(--font-code);
 }
 .cc-import-input-bar {
@@ -1157,11 +1165,11 @@
   border: 1px solid var(--line);
   border-radius: 14px;
   background: color-mix(in srgb, var(--surface) 76%, transparent);
-  box-shadow: inset 0 1px 0 var(--edge-highlight, rgb(255 255 255 / 0.08));
+  box-shadow: inset 0 1px 0 var(--edge-highlight);
 }
 .cc-preview-group.is-skipped {
-  border-color: color-mix(in srgb, var(--warning, #9a600c) 24%, var(--line));
-  background: color-mix(in srgb, var(--warning, #9a600c) 7%, var(--surface));
+  border-color: color-mix(in srgb, var(--warning) 24%, var(--line));
+  background: color-mix(in srgb, var(--warning) 7%, var(--surface));
 }
 .cc-preview-head {
   display: flex;
@@ -1278,7 +1286,7 @@
   background: color-mix(in oklab, var(--accent-soft) 80%, var(--paper));
   border: 1px solid color-mix(in oklab, var(--accent) 22%, transparent);
   color: var(--accent-ink);
-  font: 550 10.5px/1.5 var(--font-code);
+  font: 550 11px/1.5 var(--font-code);
 }
 .cc-tag.is-muted {
   background: var(--wash);
@@ -1388,4 +1396,24 @@
   .local-model-select-row {
     flex-wrap: wrap;
   }
+}
+
+.personal-dialog summary:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.personal-dialog .personal-model-chip { color: var(--ink-secondary); }
+.personal-dialog .personal-model-chip[aria-pressed="true"] { color: var(--ink); }
+@media (max-width: 600px) {
+  .vault-cards, .local-preset-grid { grid-template-columns: minmax(0, 1fr); }
+  .personal-footer { padding-bottom: max(16px, env(safe-area-inset-bottom)); }
+}
+@media (pointer: coarse) {
+  .personal-dialog .personal-close { width: 44px; height: 44px; }
+  .personal-tabs > button, .personal-footer-actions > button, .personal-protocol > button { min-height: 44px; }
+}
+
+:root:is([data-style], [data-background]:not([data-background="paper"]), [data-surface="frosted"]) .workspace dialog.personal-dialog[open] {
+  background: var(--elevated);
+  box-shadow: inset 0 1px 0 var(--edge-highlight), var(--shadow-3);
+}
+.personal-dialog :is(small, code, output, .personal-view span, .cc-tag, .vault-card-meta) {
+  font-variant-numeric: tabular-nums lining-nums;
 }
