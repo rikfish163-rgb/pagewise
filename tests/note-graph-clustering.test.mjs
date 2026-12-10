@@ -281,7 +281,7 @@ test('upgraded feature components render cleanly via SSR in both zh-CN and en wi
     onOpenDoc() {},
     onOpenNote() {},
     onOpenNotebook() {},
-    onOpenSpiderweb() {},
+    onOpenNetwork() {},
     onOpenReview() {},
     onOpenImport() {},
     onOpenExport() {},

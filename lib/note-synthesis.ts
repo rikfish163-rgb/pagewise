@@ -268,7 +268,7 @@ function collectSources(input: NoteSynthesisInput): NoteSourceInput[] {
   return noteSaveSources(raw);
 }
 
-export function formatSourceAnchorLink(source: NoteSourceInput, documentName?: string): string {
+function formatSourceAnchorLink(source: NoteSourceInput, documentName?: string): string {
   const docLabel = documentName ? stripExt(documentName) : '';
   if (source.docId && source.page !== undefined) {
     const params = new URLSearchParams({

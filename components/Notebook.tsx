@@ -812,7 +812,7 @@ export default function Notebook({
             graph={fullGraph}
             onSelectNote={id => { setActiveId(id); setMobileEditing(true); }}
             onQuickConnect={openQuickConnect}
-            onOpenSpiderweb={() => {
+            onOpenNetwork={() => {
               if (full) setSurfaceMode('graph');
               else {
                 setSurfaceMode('graph');

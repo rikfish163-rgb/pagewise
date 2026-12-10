@@ -413,7 +413,7 @@ export function readEvidence(raw: string, snapshot: JobSnapshot): CompletedRecor
 }
 
 /** Keep a bounded semantic catalog with recent, difficult, and older concepts represented. */
-export function selectMemoryCandidates(cards: TopicCard[], query: string) {
+function selectMemoryCandidates(cards: TopicCard[], query: string) {
   if (cards.length <= 40) return cards;
   const normalized = normalize(query).slice(0, 5500);
   const score = (card: TopicCard) => {

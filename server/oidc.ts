@@ -148,7 +148,7 @@ export function oidcConfig(bindings: OidcBindings = {}, provider: OAuthProvider 
   };
 }
 
-export function transactionMatchesProvider(config: OidcConfig, transaction: LoginTransaction): boolean {
+function transactionMatchesProvider(config: OidcConfig, transaction: LoginTransaction): boolean {
   if (config.provider === "github") return transaction.nonce === "github";
   if (config.provider === "x") return transaction.nonce === "x";
   if (config.provider === "linuxdo") return transaction.nonce === "linuxdo";

@@ -1,9 +1,9 @@
-export const WALLPAPER_DB_NAME = 'pagewise-appearance-v1';
-export const WALLPAPER_STORE_NAME = 'wallpapers';
-export const WALLPAPER_ACTIVE_KEY = 'active';
+const WALLPAPER_DB_NAME = 'pagewise-appearance-v1';
+const WALLPAPER_STORE_NAME = 'wallpapers';
+const WALLPAPER_ACTIVE_KEY = 'active';
 
 export const WALLPAPER_MAX_INPUT_BYTES = 12 * 1024 * 1024; // 12 MiB
-export const WALLPAPER_MAX_STORED_BYTES = Math.round(2.5 * 1024 * 1024); // 2.5 MiB
+const WALLPAPER_MAX_STORED_BYTES = Math.round(2.5 * 1024 * 1024); // 2.5 MiB
 export const WALLPAPER_MAX_EDGE = 2560;
 
 export const WALLPAPER_DIM_RANGE = { min: 0.15, max: 0.75, default: 0.36 } as const;

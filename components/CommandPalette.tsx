@@ -52,7 +52,7 @@ export type CommandPaletteProps = {
   onOpenDoc: (doc: StudyDoc, page?: number, threadId?: string) => void;
   onOpenNote: (noteId: string) => void;
   onOpenNotebook: () => void;
-  onOpenSpiderweb: () => void;
+  onOpenNetwork: () => void;
   onOpenReview: () => void;
   onOpenImport: () => void;
   onOpenExport: () => void;
@@ -95,7 +95,7 @@ export function CommandPalette({
   onOpenDoc,
   onOpenNote,
   onOpenNotebook,
-  onOpenSpiderweb,
+  onOpenNetwork,
   onOpenReview,
   onOpenImport,
   onOpenExport,
@@ -152,12 +152,12 @@ export function CommandPalette({
         run: () => { onClose(); onOpenReview(); },
       },
       {
-        id: 'act-spiderweb',
+        id: 'act-network',
         group: t('常用命令'),
         title: t('打开知识网络'),
         subtitle: t('按知识类型与掌握度聚类查看关联'),
         icon: 'graph',
-        run: () => { onClose(); onOpenSpiderweb(); },
+        run: () => { onClose(); onOpenNetwork(); },
       },
       {
         id: 'act-notebook',
@@ -272,7 +272,7 @@ export function CommandPalette({
     return list;
   }, [
     query, reading, pageCount, onJumpPage, currentPage, resolvedTheme, t, locale,
-    docs, threads, notes, onClose, onOpenReview, onOpenSpiderweb, onOpenNotebook,
+    docs, threads, notes, onClose, onOpenReview, onOpenNetwork, onOpenNotebook,
     onOpenExport, onOpenImport, onToggleTheme, onToggleCrop, onOpenShortcuts, onOpenProject, onOpenNote, onOpenDoc,
   ]);
 

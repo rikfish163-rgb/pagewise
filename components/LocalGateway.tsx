@@ -641,7 +641,6 @@ export function LocalGateway({
   );
 }
 
-export const Magpie = LocalGateway;
 
 export function MagpieModelPicker({
   gateway,

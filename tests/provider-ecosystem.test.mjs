@@ -42,7 +42,7 @@ const {
   discoverLocalModels,
   normalizeLocalBase,
 } = await import('../components/LocalGateway.tsx');
-const MagpieExports = await import('../components/Magpie.tsx');
+const GatewayExports = await import('../components/LocalGateway.tsx');
 const { PersonalApiEditor } = await import('../components/PersonalApi.tsx');
 
 function memoryBucket() {
@@ -573,7 +573,7 @@ test('multi-profile R2 vault supports backward-compat upgrade, CRUD, zero-token 
   assert.equal(normalizeVault(null), null);
 });
 
-test('LocalGateway enforces loopback-only, supports responses/chat/anthropic protocols, optional key, and Magpie barrel exports', async () => {
+test('LocalGateway enforces loopback-only, supports responses/chat/anthropic protocols, optional key, and gateway helper exports', async () => {
   // Reject non-loopback hosts
   for (const bad of ['https://api.openai.com/v1', 'http://192.168.1.2:15721/v1', 'http://evil.com:3425/v1']) {
     assert.throws(() => normalizeLocalBase(bad), /本机回环/);
@@ -638,12 +638,10 @@ test('LocalGateway enforces loopback-only, supports responses/chat/anthropic pro
   );
   assert.deepEqual(models, ['gpt-5.4', 'claude-sonnet-4-5']);
 
-  // Magpie.tsx barrel re-exports all required helpers
-  assert.equal(typeof MagpieExports.localAnswer, 'function');
-  assert.equal(typeof MagpieExports.localMemoryTask, 'function');
-  assert.equal(typeof MagpieExports.localModelTask, 'function');
-  assert.equal(typeof MagpieExports.Magpie, 'function');
-  assert.equal(typeof MagpieExports.MagpieModelPicker, 'function');
+  // LocalGateway exposes every helper the workspace consumes
+  for (const name of ['localAnswer', 'localMemoryTask', 'localModelTask', 'MagpieModelPicker']) {
+    assert.equal(typeof GatewayExports[name], 'function');
+  }
 
   // SSR render smoke tests for LocalGateway & PersonalApiEditor presets
   const localHtml = renderToStaticMarkup(React.createElement(LocalGateway, { connection: null, change() {} }));

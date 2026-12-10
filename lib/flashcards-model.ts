@@ -76,7 +76,7 @@ const MINUTE_MS = 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_DAILY_GOAL = 12;
 
-export function todayDateKey(now: number = Date.now()): string {
+function todayDateKey(now: number = Date.now()): string {
   const date = new Date(now);
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, '0');
@@ -199,7 +199,7 @@ export async function persistFlashcardRating(
   return commit();
 }
 
-export function defaultScheduleForCard(cardId: string, now: number = Date.now()): FlashcardSchedule {
+function defaultScheduleForCard(cardId: string, now: number = Date.now()): FlashcardSchedule {
   return {
     cardId,
     intervalDays: 0,

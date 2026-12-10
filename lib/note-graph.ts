@@ -397,7 +397,7 @@ export function nodeClusterKey(node: NoteGraphNode, dimension: NoteClusterDimens
   return node.project || '独立笔记';
 }
 
-export function clusterDisplayMeta(key: string, dimension: NoteClusterDimension): { label: string; tone: string } {
+function clusterDisplayMeta(key: string, dimension: NoteClusterDimension): { label: string; tone: string } {
   if (dimension === 'kind') {
     const kind = (NOTE_KNOWLEDGE_KINDS as readonly string[]).includes(key)
       ? (key as NoteKnowledgeKind)
@@ -1378,7 +1378,7 @@ export function layoutNoteGraph(
   return points;
 }
 
-export function selectEnrichBatch(notes: readonly StudyNote[], maxNotes = 40): StudyNote[] {
+function selectEnrichBatch(notes: readonly StudyNote[], maxNotes = 40): StudyNote[] {
   return [...notes]
     .sort((a, b) => b.updatedAt - a.updatedAt || b.number - a.number)
     .slice(0, maxNotes);

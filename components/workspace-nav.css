@@ -85,7 +85,7 @@
 }
 
 @media (max-width: 820px) {
-  .workspace-bar .bar-spiderweb > span { display: none; }
+  .workspace-bar .bar-network > span { display: none; }
 }
 @media (max-width: 750px) {
   .bar-nav, .bar-tools { gap: 2px; }
@@ -112,7 +112,7 @@
   .workspace-bar .bar-tools > .bar-appearance > span { display: none; }
 
   /* Keep the compact command shortcut alongside the full set of reading actions. */
-  .workspace .masthead.workspace-bar.is-reader .bar-nav > .bar-spiderweb,
+  .workspace .masthead.workspace-bar.is-reader .bar-nav > .bar-network,
   .workspace .masthead.workspace-bar.is-reader .bar-tools > :is(.bar-import, .bar-theme) { display: inline-flex; }
 }
 

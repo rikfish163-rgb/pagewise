@@ -3,7 +3,7 @@
 import { lazy, Suspense, useState } from 'react';
 import { Plug } from 'lucide-react';
 import { useLocale } from './LocaleProvider';
-import type { Gateway } from './Magpie';
+import type { Gateway } from './LocalGateway';
 import type { PublicProfile } from './PersonalApi';
 
 const loadPersonalApi = () => import('./PersonalApi');

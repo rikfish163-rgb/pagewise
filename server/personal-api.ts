@@ -5,7 +5,7 @@ import {DEV_ALLOWED_PROVIDER_HOSTS,type AuthStyle} from '../lib/provider-presets
 
 export const PERSONAL_PROTOCOLS=['chat','responses','anthropic','gemini'] as const;
 export type PersonalProtocol=typeof PERSONAL_PROTOCOLS[number];
-export const AUTH_STYLES=['default','bearer','x-api-key'] as const;
+const AUTH_STYLES=['default','bearer','x-api-key'] as const;
 export const MAX_VAULT_PROFILES=20;
 
 export type PersonalProfile={

@@ -1,5 +1,6 @@
 import type {Discussion, MessageSource} from './workspace-model';
 import {markdownSummary} from './markdown.ts';
+import {MAX_SOURCE_TEXT} from './workspace-sources.ts';
 
 export const ANSWER_QUOTE_PREFIX = '引自讲解：';
 export const MAX_ANSWER_QUOTE_LENGTH = 5000;
@@ -30,7 +31,6 @@ export type DraftBook = {version: 1; drafts: Record<string, WorkspaceDraft>};
 
 const MAX_DRAFT_TEXT = 4000;
 const MAX_CITATIONS = 12;
-const MAX_SOURCE_TEXT = 700;
 const KINDS = new Set(['selection', 'page', 'attachment', 'answer']);
 const validPage = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value > 0 && value <= 100000;

@@ -12,7 +12,7 @@ export function toMilli(points:number) {
 }
 export const toPoints = (milli:number) => milli / milliPerPoint;
 
-export const creditRules = [
+const creditRules = [
   {kind:'discussion_completed',label:'每日首次保存完整问答',credits:5,dailyLimit:1},
   {kind:'note_saved',label:'每日首次保存非空笔记变更',credits:2,dailyLimit:1},
 ] as const;
@@ -48,7 +48,7 @@ export function creditAccountGrant(db:D1Database,owner:string,now:number,afterCh
   return db.prepare(`INSERT INTO credit_income(id,owner,created_at) SELECT ?,?,?
     WHERE ${afterChange?'changes()>0':'1'} ON CONFLICT(owner) DO NOTHING`).bind(crypto.randomUUID(),owner,now);
 }
-export async function ensureCreditAccount(db:D1Database,owner:string,now=Date.now()) {
+async function ensureCreditAccount(db:D1Database,owner:string,now=Date.now()) {
   await creditAccountGrant(db,owner,now).run();
 }
 // The old Worker sets reserved=1 for a one-point hold. Metered reservations use

@@ -1,16 +1,16 @@
 'use client';
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { localMemoryTask, type Gateway } from './Magpie';
+import { localMemoryTask, type Gateway } from './LocalGateway';
 import { chargeLimit, type CreditAccount } from './useStudyCredits';
 import type { IndexJob, ModelTask, ProjectMemoryView, TopicCard } from '../lib/learning-memory';
 
-export const MEMORY_PREFERENCE_KEY = 'pagewise:automatic-memory';
+const MEMORY_PREFERENCE_KEY = 'pagewise:automatic-memory';
 export const MEMORY_BACKOFF_MS = [1200, 4000, 12000] as const;
-export const MEMORY_MAX_CONSECUTIVE_FAILURES = 3;
-export const MEMORY_BUSY_RETRY_MS = 10_000;
+const MEMORY_MAX_CONSECUTIVE_FAILURES = 3;
+const MEMORY_BUSY_RETRY_MS = 10_000;
 
-export class MemoryQuoteChangedError extends Error {
+class MemoryQuoteChangedError extends Error {
   constructor(message = '报价已变更，请核对最新上限后重试。') {
     super(message);
     this.name = 'MemoryQuoteChangedError';

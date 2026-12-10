@@ -7,7 +7,7 @@ export type MemoryErrorType = 'concept' | 'derivation' | 'boundary' | 'applicati
 export type RecommendedAction = 'drill' | 'revisit_source' | 'verify_mastery';
 export type PendingFrictionReason = 'difficulty_cue' | 'multi_turn_friction';
 
-export const MEMORY_ERROR_TYPES = ['concept', 'derivation', 'boundary', 'application', 'recall'] as const;
+const MEMORY_ERROR_TYPES = ['concept', 'derivation', 'boundary', 'application', 'recall'] as const;
 
 export function isMemoryErrorType(value: unknown): value is MemoryErrorType {
   return typeof value === 'string' && (MEMORY_ERROR_TYPES as readonly string[]).includes(value);

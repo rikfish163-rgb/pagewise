@@ -4,21 +4,21 @@ import { useEffect, useRef } from 'react';
 
 type LeafKind = 'maple' | 'ginkgo' | 'willow' | 'petal' | 'osmanthus' | 'fleck';
 
-export const DEFAULT_LEAF_COUNT = 48;
-export const MIN_LEAF_COUNT = 12;
-export const MAX_LEAF_COUNT = 120;
+const DEFAULT_LEAF_COUNT = 48;
+const MIN_LEAF_COUNT = 12;
+const MAX_LEAF_COUNT = 120;
 
-export const DEFAULT_LEAF_SIZE = 12;
-export const MIN_LEAF_SIZE = 7;
-export const MAX_LEAF_SIZE = 24;
+const DEFAULT_LEAF_SIZE = 12;
+const MIN_LEAF_SIZE = 7;
+const MAX_LEAF_SIZE = 24;
 
-export function clampLeafCount(value: unknown): number {
+function clampLeafCount(value: unknown): number {
   const parsed = typeof value === 'number' ? value : Number(value);
   if (!Number.isFinite(parsed)) return DEFAULT_LEAF_COUNT;
   return Math.round(Math.min(MAX_LEAF_COUNT, Math.max(MIN_LEAF_COUNT, parsed)));
 }
 
-export function clampLeafSize(value: unknown): number {
+function clampLeafSize(value: unknown): number {
   const parsed = typeof value === 'number' ? value : Number(value);
   if (!Number.isFinite(parsed)) return DEFAULT_LEAF_SIZE;
   return Math.round(Math.min(MAX_LEAF_SIZE, Math.max(MIN_LEAF_SIZE, parsed)) * 2) / 2;

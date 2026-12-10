@@ -233,7 +233,7 @@ test('StudyHome surfaces Weakness Quick-Banner, Knowledge Network shortcut, and 
     onOpenDoc() {},
     onImport() {},
     onOpenNotebook() {},
-    onOpenSpiderweb() {},
+    onOpenNetwork() {},
     onDrillWeakness() {},
   };
 

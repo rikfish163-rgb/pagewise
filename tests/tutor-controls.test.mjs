@@ -14,7 +14,7 @@ registerHooks({resolve(specifier,context,next){
 register();
 const { TutorControls }=await import('../components/TutorControls.tsx');
 const { default: PersonalModelPicker }=await import('../components/PersonalModelPicker.tsx');
-const { MagpieModelPicker }=await import('../components/Magpie.tsx');
+const { MagpieModelPicker }=await import('../components/LocalGateway.tsx');
 const { default: LocaleProvider }=await import('../components/LocaleProvider.tsx');
 const { resolveActiveModelLabel, resolveActiveSourceLabel }=await import('../components/Workspace.tsx');
 const render=(value,availability)=>renderToStaticMarkup(React.createElement(TutorControls,{value,availability,onChange(){}}));

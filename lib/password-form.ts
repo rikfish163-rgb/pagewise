@@ -3,8 +3,8 @@ export type PasswordFormField = "email" | "password" | "name" | "code" | "human"
 export type PasswordFormError = { field: PasswordFormField; message: string };
 
 const emailFormat = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.[a-z]{2,}$/i;
-export const passwordMinLength = 8;
-export const passwordMaxLength = 128;
+const passwordMinLength = 8;
+const passwordMaxLength = 128;
 
 export function normalizeLoginEmail(input: string | null): string | undefined {
   const email = input?.trim().toLowerCase();

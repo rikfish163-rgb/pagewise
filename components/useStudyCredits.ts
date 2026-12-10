@@ -16,7 +16,7 @@ export function chargeLimit(account: CreditAccount | null, kind: 'answerCap' | '
   // Discard any sub-millipoint remainder before displaying or authorizing a charge.
   return Math.max(0, Math.floor(Number((available * 1000).toPrecision(15))) / 1000);
 }
-export const creditsChangedEvent = 'pagewise:credits-changed';
+const creditsChangedEvent = 'pagewise:credits-changed';
 
 export function useStudyCredits() {
   const [account, setAccount] = useState<CreditAccount | null>(null);

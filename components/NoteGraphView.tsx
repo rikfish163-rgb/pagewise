@@ -1407,13 +1407,13 @@ export function NoteLocalGraphDrawer({
   noteId,
   graph,
   onSelectNote,
-  onOpenSpiderweb,
+  onOpenNetwork,
   onQuickConnect,
 }: {
   noteId: string;
   graph: NoteGraph;
   onSelectNote: (id: string) => void;
-  onOpenSpiderweb?: () => void;
+  onOpenNetwork?: () => void;
   onQuickConnect?: () => void;
 }) {
   const { t } = useLocale();
@@ -1461,11 +1461,11 @@ export function NoteLocalGraphDrawer({
               {t('关联')}
             </button>
           )}
-          {onOpenSpiderweb && (
+          {onOpenNetwork && (
             <button
               type="button"
               className="ng-local-link-btn"
-              onClick={e => { e.preventDefault(); e.stopPropagation(); onOpenSpiderweb(); }}
+              onClick={e => { e.preventDefault(); e.stopPropagation(); onOpenNetwork(); }}
             >
               <Network size={12} aria-hidden="true" />
               {t('在知识网络中查看')}

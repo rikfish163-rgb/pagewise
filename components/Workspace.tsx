@@ -9,7 +9,7 @@ import {makeNoteSynthesisTask, parseNoteSynthesisOutput, type NoteSynthesisInput
 import {highlightBounds, type HighlightCreateInput, type HighlightUpdateInput, type StudyHighlight} from '@/lib/highlights-model';
 import type {NoteSaveReceipt} from './NoteSaveDialog';
 import Shelf from './Shelf';
-import {MagpieModelPicker,localAnswer,localMemoryTask,localModelTask,type Gateway} from './Magpie';
+import {MagpieModelPicker,localAnswer,localMemoryTask,localModelTask,type Gateway} from './LocalGateway';
 import {combineImages,documentOverview,planQuestionSources,type PageReader} from './study-context';
 import './study-desk.css';
 import PersonalModelPicker from './PersonalModelPicker';
@@ -1825,7 +1825,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
  <style>{`
    .workspace .masthead.workspace-bar .bar-command-trigger { display: none; }
    @media (max-width: 520px) {
-     .workspace .masthead.workspace-bar.is-reader :is(.bar-spiderweb, .bar-import, .bar-theme) { display: none; }
+     .workspace .masthead.workspace-bar.is-reader :is(.bar-network, .bar-import, .bar-theme) { display: none; }
      .workspace .masthead.workspace-bar.is-reader .bar-command-trigger { display: inline-flex; }
      .workspace .masthead.workspace-bar.is-reader .bar-wordmark svg { display: block; }
    }
@@ -1842,7 +1842,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
      {!home&&<>
        <button type="button" className="bar-control bar-notebook" title={t('笔记本')} aria-label={t('打开笔记本')}
          aria-current={notebookOpen&&noteView.mode!=='graph'?'page':undefined} onMouseEnter={()=>{void loadNotebook();}} onClick={()=>openNotebook(undefined,undefined,undefined,'document')}><NotebookPen size={17}/><span>{t('笔记本')}</span></button>
-       <button type="button" className="bar-control bar-spiderweb" title={t('知识网络')} aria-label={t('打开知识网络')}
+       <button type="button" className="bar-control bar-network" title={t('知识网络')} aria-label={t('打开知识网络')}
          aria-current={notebookOpen&&noteView.mode==='graph'?'page':undefined} onMouseEnter={()=>{void loadNotebook();}} onClick={()=>openNotebook(reading?doc.course:undefined,undefined,undefined,'graph')}><Network size={17} aria-hidden="true"/><span>{t('知识网络')}</span></button>
      </>}
    </nav>
@@ -1882,7 +1882,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
    setMemoryProject(current=>current===project?(target??null):current);
    memory.invalidate(project);
    if(target)memory.invalidate(target);
- }} onOpenMemory={openProjectMemory} onOpenNotebook={project=>openNotebook(project,undefined,undefined,'document')} onOpenSpiderweb={project=>openNotebook(project,undefined,undefined,'graph')} onExportGuide={project=>openExportGuide(project)} surfaceRequest={homeSurfaceReq} onDrillWeakness={drillWeakness} onMarkTopicMastered={markTopicMastered} memoryViews={memory.views} onMoveDoc={chooseMove} onPinDoc={item=>void organize(item,{pinned:!item.pinned})} onRemoveDoc={item=>setRemove({kind:'doc',id:item.id,name:item.name})} threads={threads} notes={notes} onOpenNote={id=>openNotebook(undefined,undefined,id,'document')} onPractice={openPracticeDraft} loadMemory={loadMemoryView} onOpenDoc={openDocument} onViewSource={viewSource} onImport={openImport} onSample={()=>{const existing=docs.find(isSampleDoc);openDocument(existing??sample,existing?undefined:1);}}/>:<section className="hub-loading" role="status">{libraryError||t("正在读取资料库…")}{libraryError&&<button onClick={()=>reloadLibrary(n=>n+1)}>{t("重试")}</button>}{libraryError.includes('登录')&&<a href="/login">{t("登录")}</a>}</section>}</div>
+ }} onOpenMemory={openProjectMemory} onOpenNotebook={project=>openNotebook(project,undefined,undefined,'document')} onOpenNetwork={project=>openNotebook(project,undefined,undefined,'graph')} onExportGuide={project=>openExportGuide(project)} surfaceRequest={homeSurfaceReq} onDrillWeakness={drillWeakness} onMarkTopicMastered={markTopicMastered} memoryViews={memory.views} onMoveDoc={chooseMove} onPinDoc={item=>void organize(item,{pinned:!item.pinned})} onRemoveDoc={item=>setRemove({kind:'doc',id:item.id,name:item.name})} threads={threads} notes={notes} onOpenNote={id=>openNotebook(undefined,undefined,id,'document')} onPractice={openPracticeDraft} loadMemory={loadMemoryView} onOpenDoc={openDocument} onViewSource={viewSource} onImport={openImport} onSample={()=>{const existing=docs.find(isSampleDoc);openDocument(existing??sample,existing?undefined:1);}}/>:<section className="hub-loading" role="status">{libraryError||t("正在读取资料库…")}{libraryError&&<button onClick={()=>reloadLibrary(n=>n+1)}>{t("重试")}</button>}{libraryError.includes('登录')&&<a href="/login">{t("登录")}</a>}</section>}</div>
  {notebookMounted&&<Suspense fallback={notebookOpen?<section className="hub-loading" role="status">{t("正在载入笔记本…")}</section>:null}><Notebook visible={notebookOpen||reading&&tab==='note'} full={notebookOpen} panelHost={notePanelHost}
    docs={docs} threads={threads} projects={notebookProjects} currentSource={doc.id==='sample'?undefined:currentNoteSource(doc,thread)}
    view={noteView} inserts={inserts} retryInsertId={retryInsertId} onInsertResult={onNoteInsertResult} onNotesChange={onNotesChange}
@@ -2082,7 +2082,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
    onOpenDoc={openDocument}
    onOpenNote={id => openNotebook(undefined, undefined, id, 'document')}
    onOpenNotebook={() => openNotebook(reading ? doc.course : undefined, undefined, undefined, 'document')}
-   onOpenSpiderweb={() => openNotebook(reading ? doc.course : undefined, undefined, undefined, 'graph')}
+   onOpenNetwork={() => openNotebook(reading ? doc.course : undefined, undefined, undefined, 'graph')}
    onOpenReview={() => openReviewFlashcards(reading ? doc.course : null)}
    onOpenImport={() => openImport(reading ? doc.course : undefined)}
    onOpenExport={() => openExportGuide(reading ? doc.course : null)}

@@ -85,7 +85,7 @@ const baseBackground: BackgroundPreset = 'paper';
 export const defaultBackground: BackgroundPreset = 'paper';
 export const defaultSurface: SurfaceStyle = 'balanced';
 export const defaultMotion: BackgroundMotion = 'on';
-export const defaultStyle: StylePreset = 'apple';
+const defaultStyle: StylePreset = 'apple';
 // A first visit, a missing cookie and an unreadable cookie all start from one complete style.
 // Legacy cookies without a style keep their own font and accent, and resolvedAppearance adds
 // only the style's background and material. A single invalid field falls back to this base so
