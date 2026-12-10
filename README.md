@@ -37,6 +37,6 @@ npm run start      # 使用 Wrangler 本地预览构建产物
 
 ## 部署（Cloudflare Workers + GitHub Actions）
 
-- **自动部署**：推送到 `main` 或 `sites/pagewise-v2` 时，[.github/workflows/deploy.yml](./.github/workflows/deploy.yml) 自动执行 `npm test` → `npm run lint` → `npm run build` → `wrangler d1 migrations apply pagewise-db --remote` → `wrangler deploy`。
+- **自动部署**：推送到 `main` 时，[.github/workflows/deploy.yml](./.github/workflows/deploy.yml) 自动执行 `npm test` → `npm run lint` → `npm run build` → `wrangler d1 migrations apply pagewise-db --remote` → `wrangler deploy`。
 - **手动写入 Secrets**：运行 `./scripts/setup-cf-secrets.sh` 或使用 `npx wrangler secret put <KEY>`。
 - **必需 GitHub Secrets**：`CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID`。

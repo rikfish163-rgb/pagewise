@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - main
-      - sites/pagewise-v2
   workflow_dispatch:
 
 concurrency:
