@@ -355,7 +355,7 @@ export default function FlashcardSession({
 
           {!revealed ? (
             <div className="fc-reveal-bar">
-              <span className="fc-queue-counter">{t('按 Space 翻面查看讲解')}</span>
+              <span className="fc-queue-counter fc-kbd-hint">{t('按 Space 翻面查看讲解')}</span>
               <button type="button" className="fc-reveal-btn" disabled={disabled} onClick={() => setRevealedId(currentCard.id)}>
                 <Eye size={16} aria-hidden="true" />
                 {t('翻面查看答案')}

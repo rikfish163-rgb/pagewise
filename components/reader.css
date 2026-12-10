@@ -946,6 +946,12 @@
   .reader-display > div { background: var(--elevated); }
 }
 
+@media (max-width: 767px) {
+  .reader-hint-pointer { display: none; }
+  .reader-hint-touch { display: inline; }
+  .reader-selection-kbd { display: none; }
+}
+
 @media (pointer: coarse) {
   .reader-selection-actions .reader-selection-tier-actions button,
   .reader-crop-hl-btn { min-width: 44px; min-height: 44px; }

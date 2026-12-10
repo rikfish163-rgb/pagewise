@@ -293,17 +293,12 @@
 }
 
 @media (min-width: 960px) {
-  .workspace .desk > .margin-panel { border-inline-start-color: transparent; }
-
-  /* Extend the document heading across the split so both control strips start on the same row. */
-  .workspace .margin-panel::before {
-    content: "";
-    flex: 0 0 calc(var(--document-heading-height) + var(--reader-draft-height, 0px));
-    border-bottom: 1px solid var(--line);
-    background: var(--surface);
+  .workspace .desk > .margin-panel { border-inline-start: 1px solid var(--line); }
+  :root .workspace .desk .margin-panel .margin-header {
+    flex: 0 0 var(--document-heading-height);
+    height: var(--document-heading-height);
   }
-  .workspace .desk:has(.reader-column > .reader-hint .reader-draft-entry) { --reader-draft-height: 40px; }
-  .workspace .reader-column > .reader-hint:has(.reader-draft-entry) { flex: 0 0 var(--reader-draft-height); }
+  .workspace .reader-column > .reader-hint:has(.reader-draft-entry) { flex: 0 0 40px; }
 }
 @media (max-width: 410px) {
   :root .workspace .desk .margin-panel .margin-header { padding-inline: 8px; }

@@ -730,7 +730,7 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
       <button type="button" className="sh-example" onClick={onSample}>
         {/* eslint-disable-next-line @next/next/no-img-element -- Pre-sized preview of the actual lecture. */}
         <img src="/lesson-cover.webp" width={756} height={519} alt="" loading={visible.length?'lazy':'eager'}/>
-        <span className="sh-example-caption"><strong>{t("采样与混叠")}</strong><span>{t("打开示例讲义")}<ArrowRight size={14} aria-hidden="true"/></span></span>
+        <span className="sh-example-caption"><strong>{t("采样与混叠")}</strong><span>{t("打开示例讲义")}</span></span>
       </button>
       <button type="button" className="sh-example-dismiss" aria-label={t('不再提示示例讲义')} onClick={() => {
         setSampleDismissed(true);

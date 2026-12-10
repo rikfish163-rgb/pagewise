@@ -6,8 +6,8 @@
   gap: 16px;
   padding: 4px 0 24px;
   width: 100%;
-  max-width: 760px;
-  margin-inline: auto;
+  max-width: 860px;
+  margin-inline: 0;
   font-variant-numeric: tabular-nums;
 }
 
@@ -42,7 +42,7 @@
   color: var(--ink);
 }
 .fc-progress-head span {
-  font: 500 12.5px/1.2 var(--font-code, monospace);
+  font: 500 12.5px/1.2 var(--font-sans);
   color: var(--muted);
 }
 
@@ -101,7 +101,7 @@
   padding: 3px;
   border-radius: 10px;
 }
-.fc-filter-btn {
+.fc-shell button.fc-filter-btn {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -114,11 +114,11 @@
   font: 500 12.5px/1 var(--font-sans);
   cursor: pointer;
 }
-.fc-filter-btn:hover:not(:disabled) {
+.fc-shell button.fc-filter-btn:hover:not(:disabled) {
   background: var(--wash);
   color: var(--ink);
 }
-.fc-filter-btn[aria-pressed="true"] {
+.fc-shell button.fc-filter-btn[aria-pressed="true"] {
   background: var(--elevated);
   color: var(--ink);
   box-shadow: 0 1px 2px rgb(0 0 0 / .12), 0 0 0 1px var(--line);
@@ -126,7 +126,7 @@
 }
 
 .fc-queue-counter {
-  font: 500 12.5px/1.2 var(--font-code, monospace);
+  font: 500 12.5px/1.2 var(--font-sans);
   color: var(--muted);
 }
 
@@ -178,11 +178,11 @@
   background: color-mix(in srgb, var(--success, #246854) 12%, transparent);
   color: var(--success, #246854);
 }
-.fc-source-chip {
+.fc-shell button.fc-source-chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 3px 9px;
+  gap: 5px;
+  padding: 4px 10px;
   border: 1px solid var(--line);
   border-radius: 999px;
   background: transparent;
@@ -190,9 +190,10 @@
   color: var(--muted);
   cursor: pointer;
 }
-.fc-source-chip:hover {
-  border-color: var(--accent);
-  color: var(--accent-ink);
+.fc-shell button.fc-source-chip:hover {
+  border-color: var(--line-strong);
+  background: var(--wash);
+  color: var(--ink);
 }
 
 .fc-face-front {
@@ -218,7 +219,7 @@
   letter-spacing: -.02em;
 }
 
-.fc-hint-toggle {
+.fc-shell button.fc-hint-toggle {
   align-self: flex-start;
   padding: 4px 10px;
   border: 1px solid var(--line);
@@ -226,7 +227,7 @@
   font-size: 12px;
   color: var(--muted);
 }
-.fc-hint-toggle:hover {
+.fc-shell button.fc-hint-toggle:hover {
   background: var(--wash);
   color: var(--ink);
 }
@@ -248,37 +249,53 @@
   padding-top: 12px;
   border-top: 1px solid var(--line);
 }
-.fc-reveal-btn {
+.fc-shell button.fc-reveal-btn {
+  --fc-primary-bg: #18181b;
+  --fc-primary-fg: #ffffff;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
   min-height: 42px;
   padding: 0 22px;
-  border-radius: 10px;
-  background: var(--primary-fill);
-  color: light-dark(#fff, #09090b);
-  font: 600 14px/1 var(--font-sans);
-  box-shadow: var(--bevel-button);
-  --primary-fill: light-dark(#18181b, #fafafa);
   border: 1px solid transparent;
+  border-radius: 10px;
+  background: var(--fc-primary-bg);
+  color: var(--fc-primary-fg);
+  font: 600 14px/1 var(--font-sans);
+  white-space: nowrap;
+  box-shadow: var(--bevel-button);
   transition: background-color 150ms var(--ease-state), transform 150ms var(--ease-state);
 }
-button.fc-reveal-btn:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--primary-fill) 90%, var(--paper));
-  color: light-dark(#fff, #09090b);
+:root[data-theme="dark"] .fc-shell button.fc-reveal-btn {
+  --fc-primary-bg: #fafafa;
+  --fc-primary-fg: #09090b;
+}
+.fc-shell button.fc-reveal-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--fc-primary-bg) 88%, var(--paper));
+  color: var(--fc-primary-fg);
   border-color: transparent;
 }
-.fc-kbd {
+.fc-shell .fc-kbd {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   min-width: 22px;
+  min-height: 20px;
   height: 20px;
   padding: 0 5px;
   border-radius: 5px;
-  border: 1px solid color-mix(in srgb, currentColor 50%, transparent);
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--muted);
+  box-shadow: none;
   font: 500 11px/1 var(--font-code, monospace);
+}
+.fc-shell button.fc-reveal-btn .fc-kbd {
+  border-color: color-mix(in srgb, currentColor 28%, transparent);
+  background: color-mix(in srgb, currentColor 14%, transparent);
+  color: currentColor;
+  box-shadow: none;
 }
 
 .fc-face-back {
@@ -304,7 +321,7 @@ button.fc-reveal-btn:hover:not(:disabled) {
   flex-wrap: wrap;
   gap: 8px;
 }
-.fc-link-btn {
+.fc-shell button.fc-link-btn {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -316,7 +333,7 @@ button.fc-reveal-btn:hover:not(:disabled) {
   font: 500 12.5px/1 var(--font-sans);
   color: var(--ink-secondary);
 }
-.fc-link-btn:hover {
+.fc-shell button.fc-link-btn:hover {
   border-color: var(--accent);
   color: var(--accent-ink);
 }
@@ -327,7 +344,7 @@ button.fc-reveal-btn:hover:not(:disabled) {
   gap: 10px;
   padding-top: 6px;
 }
-.fc-rate-btn {
+.fc-shell button.fc-rate-btn {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -343,7 +360,7 @@ button.fc-reveal-btn:hover:not(:disabled) {
   --fc-rating-tone: var(--ink-secondary);
   min-width: 0;
 }
-.fc-rate-btn:hover:not(:disabled) {
+.fc-shell button.fc-rate-btn:hover:not(:disabled) {
   transform: translateY(-1px);
   color: var(--ink);
   border-color: var(--fc-rating-tone);
@@ -412,6 +429,16 @@ button.fc-reveal-btn:hover:not(:disabled) {
   margin-top: 6px;
 }
 
+@media (max-width: 767px), (pointer: coarse) {
+  .fc-shell .fc-kbd,
+  .fc-shell .fc-kbd-hint {
+    display: none;
+  }
+  .fc-reveal-bar {
+    justify-content: flex-end;
+  }
+}
+
 @media (max-width: 640px) {
   .fc-card {
     padding: 18px 16px;
@@ -421,6 +448,9 @@ button.fc-reveal-btn:hover:not(:disabled) {
   }
   .fc-rate-bar {
     gap: 6px;
+  }
+  .fc-shell button.fc-reveal-btn {
+    width: 100%;
   }
 }
 

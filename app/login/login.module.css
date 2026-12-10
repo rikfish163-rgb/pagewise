@@ -201,7 +201,7 @@
 .shell .notice[role="alert"] { padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--auth-error) 30%, var(--paper)); border-radius: 10px; background: color-mix(in srgb, var(--auth-error) 6%, var(--paper)); color: var(--auth-error); font-size: 13px; line-height: 1.55; }
 
 .codeField { display: flex; align-items: stretch; gap: 8px; min-width: 0; }
-.shell .codeInput { min-width: 0; letter-spacing: 3px; font-variant-numeric: tabular-nums; }
+.shell .codeInput { flex: 1 1 0%; width: auto; min-width: 0; letter-spacing: 3px; font-variant-numeric: tabular-nums; }
 .shell .codeInput::placeholder { letter-spacing: 0; }
 
 .shell :is(.primary, .method, .sendCode) {
@@ -226,7 +226,7 @@
   transition: background-color 150ms var(--ease-state), border-color 150ms var(--ease-state), color 150ms var(--ease-state), transform 150ms var(--ease-state);
 }
 
-.shell .sendCode { flex: 0 1 auto; color: var(--auth-link); }
+.shell .sendCode { flex: 0 0 auto; padding-inline: 14px; color: var(--auth-link); white-space: nowrap; }
 .shell :is(.method, .sendCode):hover:not(:disabled) { border-color: var(--auth-input-hover); background: var(--wash); }
 .shell .primary {
   width: 100%;
@@ -288,7 +288,8 @@
   .navItem { font-size: 12px; padding-inline: 5px; }
   .main { padding: 24px 12px 18px; }
   .authCard { padding: 20px 18px; }
-  .shell :is(.method, .sendCode) { gap: 5px; padding-inline: 8px; }
+  .shell .method { gap: 5px; padding-inline: 8px; }
+  .shell .sendCode { gap: 5px; padding-inline: 10px; }
 }
 
 @media (forced-colors: active) {
