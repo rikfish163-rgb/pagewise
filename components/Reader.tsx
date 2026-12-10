@@ -785,6 +785,7 @@ export default function Reader({
     return () => document.removeEventListener('keydown', onKey);
   }, [count, error, textMode, toggleCropMode]);
 
+  const fetchUrl = revision === 0 && localFile ? '' : url;
   useEffect(() => {
     let stopped = false;
     const abort = new AbortController();
@@ -802,15 +803,15 @@ export default function Reader({
         const [lib, localBytes, persistedBytes] = await Promise.all([
           import('pdfjs-dist'),
           localRead,
-          revision === 0 && !localFile ? getCachedDocumentBytesAsync(url) : Promise.resolve(null),
+          revision === 0 && !localFile && fetchUrl ? getCachedDocumentBytesAsync(fetchUrl) : Promise.resolve(null),
         ]);
         if (stopped) return;
-        if (localBytes && !url.includes('/local-')) setCachedDocumentBytes(url, localBytes);
+        if (localBytes && fetchUrl && !fetchUrl.includes('/local-')) setCachedDocumentBytes(fetchUrl, localBytes);
         const cachedBytes = localBytes ?? persistedBytes;
         lib.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
         const start=performance.now();
         pdfTask=lib.getDocument({
-          ...(cachedBytes ? {data:new Uint8Array(cachedBytes.slice(0))} : {url, disableStream:true, disableAutoFetch:true}),
+          ...(cachedBytes ? {data:new Uint8Array(cachedBytes.slice(0))} : {url: fetchUrl, disableStream:true, disableAutoFetch:true}),
           isEvalSupported:false,
           cMapUrl:'/pdfjs/cmaps/', cMapPacked:true, standardFontDataUrl:'/pdfjs/standard_fonts/', wasmUrl:'/pdfjs/wasm/',
         });
@@ -846,28 +847,28 @@ export default function Reader({
         void extractPdfOutline(document).then(items => {
           if (!stopped) setOutlineItems(items);
         }).catch(() => {});
-        if (!cachedBytes) {
+        if (!cachedBytes && fetchUrl) {
           void document.getData().then((raw) => {
             if (!stopped && raw.byteLength > 0) {
               const copy = new Uint8Array(raw.byteLength);
               copy.set(raw);
-              setCachedDocumentBytes(url, copy.buffer);
+              setCachedDocumentBytes(fetchUrl, copy.buffer);
             }
           }).catch(() => {});
         }
       } else {
-        const cachedDeck = revision === 0 && !localFile ? getCachedPptxDeck<Deck>(url) : null;
+        const cachedDeck = revision === 0 && !localFile && fetchUrl ? getCachedPptxDeck<Deck>(fetchUrl) : null;
         if (cachedDeck) {
           setDeck(cachedDeck);setCount(cachedDeck.slides.length);setBusy(false);
           return;
         }
         const localBytes=await localRead;
         if (stopped) return;
-        if (localBytes) setCachedDocumentBytes(url, localBytes);
+        if (localBytes && fetchUrl && !fetchUrl.includes('/local-')) setCachedDocumentBytes(fetchUrl, localBytes);
         let bytes=localBytes;
         if(!bytes){
           const start=performance.now();
-          bytes = await fetchDocumentBytesCached(url, abort.signal);
+          bytes = await fetchDocumentBytesCached(fetchUrl, abort.signal);
           if(stopped)return;
           performance.measure('pagewise:document-download',{start,detail:{kind,bytes:bytes.byteLength}});
         }
@@ -878,14 +879,14 @@ export default function Reader({
         if (!slides.length) throw new Error('这份 PPTX 没有可显示的幻灯片');
         if (!stopped) {
           const parsedDeck: Deck = { pres, slides };
-          setCachedPptxDeck(url, parsedDeck);
+          if (fetchUrl && !fetchUrl.includes('/local-')) setCachedPptxDeck(fetchUrl, parsedDeck);
           performance.measure('pagewise:pptx-initialize',{start:parseStartedAt,detail:{source:localBytes?'local':'network'}});
           setDeck(parsedDeck);setCount(slides.length);setBusy(false);
         }
       }
     })().catch(e=>{if(!stopped) {const message=e instanceof Error?e.message:'';setError(message&&!/failed to fetch|networkerror|load failed/i.test(message)?message:'无法读取文件，请检查网络后重新加载。');setBusy(false);}});
     return () => { stopped=true;abort.abort();void pdfTask?.destroy(); };
-  },[url,localFile,kind,revision]);
+  },[fetchUrl,localFile,kind,revision]);
 
 
   useLayoutEffect(()=>{

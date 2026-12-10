@@ -120,6 +120,7 @@
 .reader-page {
   position: relative;
   isolation: isolate;
+  flex: none;
   min-width: 240px;
   max-width: none;
   margin: 0 auto;
@@ -537,7 +538,7 @@
   position: relative;
   display: flex;
   align-items: flex-start;
-  justify-content: center;
+  justify-content: safe center;
 }
 
 .reader-scroll[data-layout=single] .reader-page-stack {

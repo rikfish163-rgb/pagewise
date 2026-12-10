@@ -357,10 +357,10 @@
 .divider { display: flex; align-items: center; gap: 10px; margin: 20px 0 14px; color: var(--ink-secondary); font-size: 12px; text-align: center; }
 .divider::before,
 .divider::after { content: ''; flex: 1; border-top: 1px solid var(--line); }
-.methods { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 104px), 1fr)); gap: 8px; }
+.methods { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 108px), 1fr)); gap: 8px; }
 .methods[data-count="4"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .methods > form { min-width: 0; }
-.shell .method { width: 100%; }
+.shell .method { width: 100%; gap: 6px; padding: 8px 10px; font-size: 13px; white-space: nowrap; }
 .providerLogo { flex-shrink: 0; width: 16px; height: 16px; object-fit: contain; }
 :global([data-theme="dark"]) .providerLogo[data-provider="github"] { filter: invert(1); }
 
