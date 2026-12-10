@@ -2,7 +2,7 @@
 
 import { useLocale } from './LocaleProvider';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { AlignLeft, BookOpen, ChevronLeft, ChevronRight, Eye, EyeOff, Highlighter, ListTree, MessageSquare, Scan, Search, Sparkles, StickyNote, TextSelect, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { AlignLeft, BookOpen, ChevronLeft, ChevronRight, Eye, EyeOff, Highlighter, ListTree, MessageSquare, Scan, Search, StickyNote, TextSelect, X, ZoomIn, ZoomOut } from 'lucide-react';
 import {
   buildFallbackPageOutline,
   extractPdfOutline,
@@ -1048,7 +1048,7 @@ export default function Reader({
           <details ref={outlineMenu} className="reader-outline-menu" onToggle={event => setOutlineOpen(event.currentTarget.open)}>
             <summary aria-label={t("打开文档大纲与缩略图")} title={t("大纲 / 缩略图")}>
               <ListTree size={15} aria-hidden="true" />
-              <span>{t("大纲 / 缩略图")}</span>
+              <span>{t("大纲")}</span>
             </summary>
             <div className="reader-outline-popover">
               <div className="reader-outline-head">
@@ -1137,7 +1137,7 @@ export default function Reader({
           <button aria-pressed={mode==='crop'} aria-label={t("框选图片")} title={t("框选图片")} onClick={toggleCropMode}><Scan size={16}/><span>{t("框选图片")}</span></button>
           </div>
           <details className="reader-display">
-          <summary>{t("显示")}</summary><div>
+          <summary aria-label={t("显示与缩放")} title={t("显示与缩放")}><span>{Math.round(zoom * 100)}%</span></summary><div>
           <button aria-pressed={layout==='continuous'} onClick={()=>setLayout('continuous')}>{t("连续")}</button>
           <button aria-pressed={layout==='single'} onClick={()=>setLayout('single')}>{t("单页")}</button>
           <span className="reader-display-sep" aria-hidden="true"/>
@@ -1590,7 +1590,6 @@ function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,defaultRatio,o
                 className={`reader-crop-cmd ${idx === 0 ? 'is-primary' : ''}`}
                 onClick={() => onCropPreset(preset.id, acceptedCrop)}
               >
-                {idx === 0 && <Sparkles size={12} aria-hidden="true" />}
                 {preset.id === 'save_figure_card' && <BookOpen size={12} aria-hidden="true" />}
                 {t(preset.shortLabel)}
               </button>

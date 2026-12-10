@@ -35,7 +35,7 @@
   min-width: 0;
 }
 .nl-header h1 { white-space: nowrap; font: 600 22px/1.3 var(--font-sans); letter-spacing: -0.02em; margin: 0; }
-.nl-header > div > svg { color: var(--accent-ink); flex-shrink: 0; }
+.nl-header > div > svg { color: var(--muted); flex-shrink: 0; }
 .nl-header button, .nl-document-empty button { min-height: 32px; white-space: nowrap; flex-shrink: 0; border: 0; padding: 5px 12px;  cursor: pointer; border-radius: 8px; transition: background-color 150ms cubic-bezier(0.25, 1, 0.5, 1), border-color 150ms cubic-bezier(0.25, 1, 0.5, 1), color 150ms cubic-bezier(0.25, 1, 0.5, 1), box-shadow 150ms cubic-bezier(0.25, 1, 0.5, 1), transform 80ms ease; }
 .nl-header button:hover:not(:disabled) {
   background: var(--wash); transform: none;
@@ -43,15 +43,14 @@
 }
 .nl-header button:active:not(:disabled), .nl-document-empty button:active:not(:disabled) { transform: scale(.98); }
 .nl-header .nl-create, .nl-document-empty button {
-  background: var(--primary-fill); color: light-dark(#fff, #09090b);
+  background: var(--primary-fill); color: var(--accent-foreground);
   box-shadow: var(--bevel-button);
-  --primary-fill: light-dark(#18181b, #fafafa);
   border: 1px solid transparent;
   border-radius: 10px;
-  min-height: 38px;
+  min-height: 36px;
 }
 .nl-header .nl-create:hover:not(:disabled), .nl-document-empty button:hover:not(:disabled) {
-  border-color: transparent; background: color-mix(in srgb, var(--primary-fill) 90%, var(--paper)); color: light-dark(#fff, #09090b);
+  border-color: transparent; background: var(--accent-hover); color: var(--accent-foreground);
    transform: none;
 }
 .nl-view-switch {
@@ -111,13 +110,21 @@
   padding: 2px 8px;
   font-size: 12px;
 }
+.nl-meta-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
 .nl-tags-row {
   flex: none;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 12px;
+  gap: 6px;
+  margin-bottom: 0;
 }
 .nl-tags-icon {
   color: var(--muted);
@@ -301,7 +308,7 @@
 .nl-note[aria-current="page"] {  background: var(--wash-strong);  }
 .nl-note:hover:not(:disabled) {  background: var(--wash); color: var(--ink); }
 .nl-note[aria-current="page"]:hover {  background: var(--wash-strong); }
-.nl-number { flex: none; color: var(--accent-ink); font-size: 13px; font-variant-numeric: tabular-nums; }
+.nl-number { flex: none; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .nl-note-heading strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 14px; }
 .nl-note-excerpt { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; margin: 3px 0; color: var(--ink-secondary); font-size: 12px; line-height: 1.6; }
 .nl-note small { display: block; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums lining-nums; }
@@ -355,18 +362,19 @@
 .nl-note-title { flex: none; width: 100%; min-width: 0; padding: 4px 0; border: 0; background: transparent; color: var(--ink); letter-spacing: -0.02em; margin: 16px 0 12px; font: 600 clamp(24px, 2.5vw, 30px)/1.3 var(--font-sans); }
 .nl-sources { flex: none; margin-bottom: 8px; }
 .nl-sources-heading { justify-content: space-between; flex-wrap: wrap; font-size: 14px; color: var(--muted); }
-.nl-sources-heading button { min-height: 28px; color: var(--accent-ink); }
+.nl-sources-heading button { min-height: 28px; color: var(--ink-secondary); }
+.nl-sources-heading button:hover:not(:disabled) { color: var(--ink); }
 .nl-sources > p { margin: 5px 0; color: var(--muted); font-size: 14px; }
 .nl-sources ul { max-height: min(16dvh, 150px); overflow: auto; display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0; padding: 0; list-style: none; }
 .nl-sources li { display: flex; min-width: 0; max-width: 100%; align-items: center; border: 1px solid var(--line); background: var(--wash); border-radius: var(--radius-control, 8px); box-shadow: inset 0 1px 0 var(--edge-highlight, transparent); }
 .nl-source-toggle { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 3px 0; color: var(--ink-secondary); }
 .nl-source-toggle > svg:last-child { transform: rotate(-90deg); }
 .nl-source-toggle[aria-expanded="true"] > svg:last-child { transform: rotate(90deg); }
-.nl-source-page { flex: none; color: var(--accent-ink); font-size: 13px; font-weight: 600; }
+.nl-source-page { flex: none; color: var(--muted); font-size: 12.5px; font-weight: 500; }
 .nl-source-link { min-width: 0; padding: 6px 8px; text-align: left; justify-content: flex-start; }
 .nl-source-link:disabled { opacity: 1; cursor: default; color: var(--muted); }
 .nl-source-link > span { min-width: 0; display: flex; flex-wrap: wrap; gap: 0 8px; }
-.nl-source-link strong { font-size: 13px; font-weight: 500; color: var(--accent-ink); }
+.nl-source-link strong { font-size: 13px; font-weight: 550; color: var(--ink); }
 .nl-source-link > span > span { font-size: 14px; max-width: 34ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nl-source-link small { width: 100%; color: var(--muted); font-size: 12px; }
 .nl-source-remove { flex: none; min-width: 28px; height: 30px; color: var(--muted); }
@@ -542,18 +550,8 @@
 }
 @media (prefers-reduced-motion: reduce) { .nl-search, .nl-document-empty button, .notebook-library .nb-preview a[href^="#pagewise-note:"] { transition: none; } }
 
-:root:is([data-style], [data-background]:not([data-background="paper"]), [data-surface]) .workspace .notebook-library {
-  background: var(--paper);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-:root:is([data-background]:not([data-background="paper"]), [data-surface]) .workspace .notebook-library .nl-index {
-  background: var(--surface);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
 .nl-dialog-actions button[type="submit"]:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--primary-fill) 90%, var(--paper));
-  color: light-dark(#fff, #09090b);
+  background: var(--accent-hover);
+  color: var(--accent-foreground);
   border-color: transparent;
 }

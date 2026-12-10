@@ -10,7 +10,6 @@ import {
   MessageSquareText,
   NotebookPen,
   RotateCcw,
-  Sparkles,
 } from 'lucide-react';
 import {
   buildFlashcards,
@@ -226,7 +225,7 @@ export default function FlashcardSession({
   if (!allCards.length && !masteryFailures.size) {
     return (
       <div className="fc-summary" role="region" aria-label={t('主动回忆闪卡')}>
-        <span className="fc-summary-icon" aria-hidden="true"><Sparkles size={22} /></span>
+        <span className="fc-summary-icon" aria-hidden="true"><BookOpen size={22} /></span>
         <h3>{t('还没有可自测的闪卡')}</h3>
         <p>{t('在讲义页边提问、保存笔记（支持 :: 速记问答卡）或完成一次薄弱点诊断后，系统会自动生成间隔复习闪卡队列。')}</p>
       </div>

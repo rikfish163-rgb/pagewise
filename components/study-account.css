@@ -42,8 +42,9 @@
 }
 .study-account__close:active{transform:scale(.98)}
 .study-account__scroll{min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding: 0 24px 24px;flex:1}
-.study-account__toolbar{display:flex;justify-content:space-between;align-items:center;gap:12px;padding-top:17px;color:var(--muted);font-size:14px}
-.study-account__toolbar button{padding:0 3px;color:var(--accent-ink);text-decoration:underline;text-underline-offset:4px}
+.study-account__toolbar{display:flex;justify-content:space-between;align-items:center;gap:12px;padding-top:17px;color:var(--muted);font-size:13px;font-weight:500}
+.study-account__toolbar button{min-height:32px;padding:0 10px;border:1px solid var(--line);border-radius:var(--radius-control,8px);background:var(--paper);color:var(--ink-secondary);font-size:12.5px;text-decoration:none}
+.study-account__toolbar button:hover:not(:disabled){border-color:var(--line-strong);background:var(--wash);color:var(--ink)}
 .study-account__balance{position:relative;margin-top: 16px;padding: 16px;border: 1px solid var(--line);border-radius: 14px;background: var(--surface);}
 .study-account__balance dl {
   display: grid;
@@ -100,20 +101,19 @@
   background: var(--paper);
 }
 .study-account__footer button {
-  --primary-fill: light-dark(#18181b, #fafafa);
   min-height: 38px;
   padding: 0 16px;
   border: 0;
   border-radius: 10px;
   background: var(--primary-fill);
-  color: light-dark(#fff, #09090b);
+  color: var(--accent-foreground);
   box-shadow: var(--bevel-button);
   font-weight: 600;
   transition: background-color 150ms var(--ease-state), transform 150ms var(--ease-state);
 }
 .study-account__footer button:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--primary-fill) 90%, var(--paper));
-  color: light-dark(#fff, #09090b);
+  background: var(--accent-hover);
+  color: var(--accent-foreground);
 }
 .study-account__footer button:active{box-shadow:inset 0 1px 3px rgb(0 0 0 / .16);transform:scale(.98)}
 .study-account__sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
@@ -174,9 +174,10 @@
 .study-account__call{margin-top:6px}
 .study-account .study-account__usage strong{font-size:12px;font-weight:550;color:var(--ink-secondary)}
 
-.study-account__auth{display:flex;flex-wrap:wrap;gap:5px 18px;align-items:center;padding-top:12px;font-size:.875rem}
+.study-account__auth{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:14px 0 4px;font-size:13px}
 .study-account__auth form{margin:0}
-.study-account__auth a,.study-account__auth button{display:inline-flex;align-items:center;min-height:36px;padding:0;color:var(--accent-ink);text-decoration:underline;text-underline-offset:3px}
+.study-account__auth a,.study-account__auth button{display:inline-flex;align-items:center;min-height:34px;padding:0 12px;border:1px solid var(--line);border-radius:var(--radius-control,8px);background:var(--surface);color:var(--ink-secondary);font-weight:500;text-decoration:none;transition:background-color 150ms var(--ease-state),border-color 150ms var(--ease-state),color 150ms var(--ease-state)}
+.study-account__auth a:hover,.study-account__auth button:hover{border-color:var(--line-strong);background:var(--wash);color:var(--ink)}
 .study-account__appearance{display:grid;grid-template-columns:minmax(125px,1fr) auto;align-items:center;gap:16px;padding:17px 0;border-bottom:1px solid var(--line)}
 .study-account__appearance h3{font: 600 15px/1.5 var(--font-sans);margin:0}
 .study-account__appearance p{margin:3px 0 0;color:var(--muted);font-size:13px;line-height:1.55}
@@ -209,19 +210,6 @@
 @media(pointer:coarse){.study-account .account-appearance-link,.study-account .study-account__leaf-reset button{min-height:44px}.study-account__pagination button{min-height:44px}}
 @media(prefers-reduced-motion:reduce){.study-account[open],.study-account::backdrop{animation:none!important}.study-account__close:hover,.study-account__close:active,.study-account__footer button:hover,.study-account__footer button:active,.study-account__pagination button:not(:disabled):hover,.study-account__pagination button:not(:disabled):active{transform:none}}
 
-:root:is([data-style], [data-background]:not([data-background="paper"]), [data-surface="frosted"]) .workspace dialog.study-account[open] {
-  background: var(--paper);
-  box-shadow: var(--shadow-3);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-  color-scheme: inherit;
-}
-@media (min-width: 601px) {
-  :root[data-style] .workspace dialog.study-account { border-radius: 16px 0 0 16px; }
-}
-@media (max-width: 600px) {
-  :root[data-style] .workspace dialog.study-account { border-radius: 0; }
-}
 @media (pointer: coarse) {
   .study-account .study-account__close { width: 44px; height: 44px; min-height: 44px; }
   .study-account__footer button { min-height: 44px; }

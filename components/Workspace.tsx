@@ -23,7 +23,7 @@ import { TutorControls, useTutorSettings } from './TutorControls';
 import StudyHome from './StudyHome';
 import {readProgress,recentReader} from './reading-progress';
 import { chargeLimit, creditNumber, useStudyCredits } from './useStudyCredits';
-import {BookOpen, CircleUserRound, MessageSquareText, Moon, Network, NotebookPen, Palette, Paperclip, PencilLine, Search, Sparkles, Sun, Zap} from 'lucide-react';
+import {BookOpen, CircleUserRound, MessageSquareText, Moon, Network, NotebookPen, Palette, Paperclip, PencilLine, Search, Sun, Zap} from 'lucide-react';
 import { useTheme } from './ThemeProvider';
 import { CommandPalette, ShortcutHelpDialog } from './CommandPalette';
 import ExportGuideDialog from './ExportGuideDialog';
@@ -1378,7 +1378,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
  setQuestions(v=>({...v,[key]:v[key]?.trim()===q?'':v[key]||'',[id]:v[id]?.trim()===q?'':v[id]||''}));
  writeDraftBook(book=>removeDraft(removeDraft(book,key),id));
  setPracticeDrafts(values=>{if(!values[id])return values;const next={...values};delete next[id];return next;});
- setReceipts(v=>({...v,[id]:typeof reply.creditsCharged==='number'?`回答已保存 · 本次扣 ${creditNumber.format(reply.creditsCharged)} 积分`:freeQuestion?'回答已保存 · 0.000 站内积分':'回答已保存 · 查看账户积分明细'}));
+ setReceipts(v=>({...v,[id]:typeof reply.creditsCharged==='number'?`回答已保存 · 本次扣 ${creditNumber.format(reply.creditsCharged)} 积分`:freeQuestion?'回答已保存 · 0 站内积分':'回答已保存 · 查看账户积分明细'}));
  setExtras(v=>({...v,[key]:[],[id]:[]}));setThreads(v=>updateThread(v,id,t=>({...t,messages:[...t.messages,{role:'assistant',content:reply.answer,processing:reply.processing,memorySources:reply.memorySources,...(reply.sources?.length?{sources:reply.sources}:{})}],refs:reply.refs})));
  if(freeQuestion)memory.enqueue(doc.course,id);
  else memory.invalidate(doc.course);
@@ -1822,14 +1822,6 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
    el.style.overflowY=el.scrollHeight>maxHeight?'auto':'hidden';
  },[question,active,tab,reading,mobilePanel]);
  return <main className="workspace" onClickCapture={followNotebookSource}>
- <style>{`
-   .workspace .masthead.workspace-bar .bar-command-trigger { display: none; }
-   @media (max-width: 520px) {
-     .workspace .masthead.workspace-bar.is-reader :is(.bar-network, .bar-import, .bar-theme) { display: none; }
-     .workspace .masthead.workspace-bar.is-reader .bar-command-trigger { display: inline-flex; }
-     .workspace .masthead.workspace-bar.is-reader .bar-wordmark svg { display: block; }
-   }
- `}</style>
  {reading&&temporarySource&&<button type="button" className="reader-return reader-return-floating" onClick={returnToReading}>{returnLabel}</button>}
  <header inert={discussionOverlay} className={`masthead workspace-bar ${home?'is-home':''} ${reading?'is-reader':''}`}>
    {reading&&<button ref={shelfTrigger} type="button" className="bar-control bar-icon" aria-label={t('切换资料库')} title={t('切换资料库')}
@@ -1928,14 +1920,14 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
    analyze={memory.analyze} mark={memory.mark}
    openSource={openMemorySource} startReview={drillWeakness}
    onDrillWeakness={drillWeakness} onOpenPendingSignal={openPendingSignal}/></Suspense>:<>{items.length>0&&<div className="thread-strip"><button type="button" className="thread-add" aria-label={t("新提问")} title={t("新提问")} onClick={newQuestion}><Icon name="plus" size={18}/></button><details className="thread-picker" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))e.currentTarget.open=false}} onKeyDown={e=>{if(e.key==='Escape'&&e.currentTarget.open){e.stopPropagation();e.currentTarget.open=false;e.currentTarget.querySelector('summary')?.focus()}}}>
- <summary title={existing?discussionTitle(existing, locale):undefined}><span>{existing?discussionTitle(existing, locale):t("历史对话")}</span><Icon name="chevron" size={13}/></summary>
+ <summary title={existing?discussionTopic(existing):undefined}><span>{existing?discussionTopic(existing):t("历史对话")}</span><Icon name="chevron" size={13}/></summary>
  <div className="thread-options" aria-label={t("历史对话")}>
   <label className="thread-search-label"><Search size={14}/><input aria-label={t("搜索历史讨论")} placeholder={t("搜索问题或页码")} value={threadSearch} onChange={event=>setThreadSearch(event.target.value)}/></label>
-  {[...items].sort((a,b)=>latestQuestionTime(b)-latestQuestionTime(a)).filter(t=>!threadSearch.trim()||(`${discussionTitle(t)} ${t.page} ${t.messages.map(message=>message.content).join(' ')}`).toLocaleLowerCase().includes(threadSearch.trim().toLocaleLowerCase())).map(discussion=><button type="button" key={discussion.id} title={discussionTitle(discussion, locale)} aria-current={active===discussion.id} onClick={e=>{const picker=e.currentTarget.closest('details');if(picker){picker.open=false;picker.querySelector('summary')?.focus()}openThread(discussion)}}>{t("{0}{1} · 第 {2} 页", { 0: pending[discussion.id]?t('回答中 · '):'', 1: discussionTitle(discussion, locale), 2: discussion.page })}</button>)}
+  {[...items].sort((a,b)=>latestQuestionTime(b)-latestQuestionTime(a)).filter(t=>!threadSearch.trim()||(`${discussionTitle(t)} ${t.page} ${t.messages.map(message=>message.content).join(' ')}`).toLocaleLowerCase().includes(threadSearch.trim().toLocaleLowerCase())).map(discussion=><button type="button" key={discussion.id} title={discussionTitle(discussion, locale)} aria-current={active===discussion.id} onClick={e=>{const picker=e.currentTarget.closest('details');if(picker){picker.open=false;picker.querySelector('summary')?.focus()}openThread(discussion)}}>{t("{0}{1} · 第 {2} 页", { 0: pending[discussion.id]?t('回答中 · '):'', 1: discussionTopic(discussion), 2: discussion.page })}</button>)}
   {!items.some(t=>!threadSearch.trim()||(`${discussionTitle(t)} ${t.page} ${t.messages.map(message=>message.content).join(' ')}`).toLocaleLowerCase().includes(threadSearch.trim().toLocaleLowerCase()))&&<p className="thread-search-empty">{t("没有匹配的讨论")}</p>}
  </div>
  </details><button className="icon-button" aria-label={t("删除当前讨论")} disabled={!existing||active.startsWith('draft-')||currentPending} onClick={()=>thread&&setRemove({kind:'thread',id:thread.id,name:selectionLabel(thread)})}><Icon name="trash" size={15}/></button></div>}
- <details className="conversation-notes" aria-label={t("当前对话的笔记")}>
+ {(hasAnswer || conversationNotes.length > 0) && <details className="conversation-notes" aria-label={t("当前对话的笔记")}>
    <summary><NotebookPen size={14}/><span>{t("对话笔记{0}", { 0: conversationNotes.length?` · ${conversationNotes.length}`:'' })}</span><Icon name="chevron" size={12}/></summary>
    <div className="conversation-notes-body">
      <div className="conversation-notes-heading">
@@ -1945,7 +1937,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
      </div>
      {conversationNotes.length>0&&<div className="conversation-note-links">{conversationNotes.slice(0,3).map(note=><button type="button" key={note.id} onClick={()=>openMarginNotes(note.id)}><span>{noteNumber(note.number)} {note.title}</span></button>)}{conversationNotes.length>3&&<button type="button" onClick={()=>openMarginNotes()}>{t("查看全部 {0} 条", { 0: conversationNotes.length })}</button>}</div>}
    </div>
- </details>
+ </details>}
  {(visibleDocDrafts.length>0||needsDraftImages)&&<div className="unsent-drafts" role="group" aria-label={t("未发送草稿")}>
    <span className="unsent-drafts-label" title={t("草稿只保存在本机此账户，换设备或换账户不会出现")}>{t("未发送草稿")}</span>
    {visibleDocDrafts.map(draft=>{
@@ -1980,7 +1972,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
      <button type="button" onClick={()=>draftPageQuestion(true)}><PencilLine size={15} aria-hidden="true"/><span>{t("考考我")}</span></button>
    </div>
  </div>}
- <div className="conversation" role="region" aria-label={t("讨论正文")} tabIndex={0} onScroll={event=>{const view=event.currentTarget;followDiscussion.current=view.scrollHeight-view.clientHeight-view.scrollTop<=28;if(followDiscussion.current)setUnseenReply(false);}}>{primaryImage&&<div className="selected-passage"><div><span>{t("第 {0} 页 · 图像选区", { 0: thread.page })}</span><button className="text-button" onClick={()=>locateSource(doc,thread.page)}>{t("定位原文")}<Icon name="chevron" size={12}/></button><button type="button" className="image-remove" disabled={currentPending} onClick={removePrimaryImage} aria-label={t("移除首次框选的图片")} title={t("移除图片")}>×</button></div><img src={primaryImage} alt={t("第 {0} 页框选内容", { 0: thread.page })}/></div>}{!errors[active]&&thread.messages.length===0&&(primaryImage||citations.length>0||(primaryTextVisible))&&<div className="start-discussion"><p>{t("这段内容，你想弄懂什么？")}</p><div className="quick-actions"><button aria-describedby="question-price" disabled={currentPending||needsDraftImages||!ready||creditBlocked} onClick={()=>ask('请结合讲义上下文，解释这个选区的内容，并给出直观例子。')}>{t("解释一下")}</button><button aria-describedby="question-price" disabled={currentPending||needsDraftImages||!ready||creditBlocked} onClick={()=>ask('请把选区内容翻译成中文；如果原文已经是中文，请翻译成英文。保留公式与术语。')}>{t("翻译选区")}</button></div><div className="ws-multimodal-chips">{MULTIMODAL_CROP_PRESETS.filter((p): p is typeof p & { kind: 'ask'; id: Exclude<MultimodalPresetId, 'save_figure_card'> } => p.kind === 'ask').map(preset => <button key={preset.id} type="button" className="ws-multimodal-chip" aria-describedby="question-price" disabled={currentPending||needsDraftImages||!ready||creditBlocked} onClick={()=>void ask(buildMultimodalPresetPrompt(preset.id, thread.page, locale))}><Sparkles size={12} aria-hidden="true"/>{t(preset.label)}</button>)}</div></div>}{thread.messages.map((m,i)=><div className={`message ${m.role==='user'?'user-message':'assistant-message'}`} key={i}
+ <div className="conversation" role="region" aria-label={t("讨论正文")} tabIndex={0} onScroll={event=>{const view=event.currentTarget;followDiscussion.current=view.scrollHeight-view.clientHeight-view.scrollTop<=28;if(followDiscussion.current)setUnseenReply(false);}}>{primaryImage&&<div className="selected-passage"><div><span>{t("第 {0} 页 · 图像选区", { 0: thread.page })}</span><button className="text-button" onClick={()=>locateSource(doc,thread.page)}>{t("定位原文")}<Icon name="chevron" size={12}/></button><button type="button" className="image-remove" disabled={currentPending} onClick={removePrimaryImage} aria-label={t("移除首次框选的图片")} title={t("移除图片")}>×</button></div><img src={primaryImage} alt={t("第 {0} 页框选内容", { 0: thread.page })}/></div>}{!errors[active]&&thread.messages.length===0&&(primaryImage||citations.length>0||(primaryTextVisible))&&<div className="start-discussion"><p>{t("这段内容，你想弄懂什么？")}</p><div className="quick-actions"><button aria-describedby="question-price" disabled={currentPending||needsDraftImages||!ready||creditBlocked} onClick={()=>ask('请结合讲义上下文，解释这个选区的内容，并给出直观例子。')}>{t("解释一下")}</button><button aria-describedby="question-price" disabled={currentPending||needsDraftImages||!ready||creditBlocked} onClick={()=>ask('请把选区内容翻译成中文；如果原文已经是中文，请翻译成英文。保留公式与术语。')}>{t("翻译选区")}</button></div><div className="ws-multimodal-chips">{MULTIMODAL_CROP_PRESETS.filter((p): p is typeof p & { kind: 'ask'; id: Exclude<MultimodalPresetId, 'save_figure_card'> } => p.kind === 'ask').map(preset => <button key={preset.id} type="button" className="ws-multimodal-chip" aria-describedby="question-price" disabled={currentPending||needsDraftImages||!ready||creditBlocked} onClick={()=>void ask(buildMultimodalPresetPrompt(preset.id, thread.page, locale))}>{t(preset.label)}</button>)}</div></div>}{thread.messages.map((m,i)=><div className={`message ${m.role==='user'?'user-message':'assistant-message'}`} key={i}
    data-answer-index={m.role==='assistant'?i:undefined} tabIndex={m.role==='assistant'?-1:undefined}>
    <span className="message-label">{m.role==='user'?[t('我的问题'),questionTime(m.createdAt, locale)].filter(Boolean).join(' · '):t("页边")}</span>{m.role==='assistant'?<><div onMouseUp={e=>selectAnswerQuote(e.currentTarget,i)}><Suspense fallback={<div className="markdown-answer">{m.content}</div>}><MarkdownAnswer content={m.content}/></Suspense></div>
    <AnswerSources sources={messageSources(m,doc.id,thread.messages[i-1]?.page).map(source=>source.kind==='answer'?restoreAnswerCitation(source,thread,i):source)}
@@ -1996,7 +1988,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
    <div className="citation-tools composer-materials">
      <div className="material-summary" id="question-materials" role="status" aria-label={t("本轮材料")}>
        <BookOpen size={14} aria-hidden="true"/>
-       <span>{t("手选 {count} 项",{count:handPicked})}</span>
+       {handPicked > 0 && <span>{t("已选 {count} 项",{count:handPicked})}</span>}
        {automaticMaterials&&<span className={materialPlan.error?'material-error':'material-scope'}>{automaticMaterials}</span>}
      </div>
      <label className="attach-file" title={t("支持 PNG、JPEG、WebP 图片，也可粘贴到提问框")}>
@@ -2012,7 +2004,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
      {quote?.threadId===active&&<button type="button" className="citation-followup" disabled={currentPending||handPicked>=MAX_MESSAGE_SOURCES} onClick={addAnswerQuote}>{t("引用到追问")}</button>}
      {excerpts.length>0&&<button className="save-excerpt" type="button" title={t('保存所选文字和来源页码')} onClick={saveExcerpts}><NotebookPen size={13}/>{t("保存所选文字")}</button>}
    </div>
-   <div className="question-price" id="question-price" role="status"><button type="button" className="composer-source-pill" data-source={gateway?'local':personal?'personal':'site'} title={t("切换模型来源")} aria-label={t("当前模型：{0}",{0:activeModelLabel})} onClick={()=>document.querySelector<HTMLButtonElement>('.source-trigger')?.click()}><i className="composer-source-dot" aria-hidden="true"/><span>{sourceLabel}</span></button>{priceLabel&&<span className="composer-price-cap">{t(priceLabel)}</span>}{!freeQuestion&&automaticMemory&&pricing&&<span className="composer-auto-price">{t(automaticPriceLabel)}</span>}{!freeQuestion&&!!credits.error&&<button type="button" disabled={credits.loading} onClick={()=>void credits.refresh()}>{t("重新读取")}</button>}{insufficientCredits&&<><strong>{t("新提问的可用积分不足。保存学习笔记可获得积分，或改用 Magpie / 个人 API，站内扣分为 0.000。")}</strong><button type="button" onClick={()=>openMarginNotes(undefined,false)}>{t("写笔记赚积分")}</button><button type="button" onClick={()=>document.querySelector<HTMLButtonElement>('.source-trigger')?.click()}>{t("切换模型来源")}</button></>}{!freeQuestion&&credits.error?.includes('登录')&&<a href="/login">{t("登录")}</a>}</div><label className="sr-only" htmlFor="question">{t("向课件提问")}</label><textarea ref={questionInput} id="question" aria-describedby="question-materials question-price" onPaste={event=>{
+   <div className="question-price" id="question-price" role="status"><button type="button" className="composer-source-pill" data-source={gateway?'local':personal?'personal':'site'} title={t("切换模型来源")} aria-label={t("当前模型：{0}",{0:activeModelLabel})} onClick={()=>document.querySelector<HTMLButtonElement>('.source-trigger')?.click()}><i className="composer-source-dot" aria-hidden="true"/><span>{sourceLabel}</span></button>{priceLabel&&<span className="composer-price-cap">{t(priceLabel)}</span>}{!freeQuestion&&automaticMemory&&pricing&&<span className="composer-auto-price">{t(automaticPriceLabel)}</span>}{!freeQuestion&&!!credits.error&&<button type="button" disabled={credits.loading} onClick={()=>void credits.refresh()}>{t("重新读取")}</button>}{insufficientCredits&&<><strong>{t("新提问的可用积分不足。保存学习笔记可获得积分，或改用个人 API / 本地模型，站内扣分为 0。")}</strong><button type="button" onClick={()=>openMarginNotes(undefined,false)}>{t("写笔记赚积分")}</button><button type="button" onClick={()=>document.querySelector<HTMLButtonElement>('.source-trigger')?.click()}>{t("切换模型来源")}</button></>}{!freeQuestion&&credits.error?.includes('登录')&&<a href="/login">{t("登录")}</a>}</div><label className="sr-only" htmlFor="question">{t("向课件提问")}</label><textarea ref={questionInput} id="question" aria-describedby="question-materials question-price" onPaste={event=>{
    const clipboard=event.clipboardData;
    const files=Array.from(clipboard.files).filter(file=>file.type.startsWith('image/'));
    const images=files.length?files:Array.from(clipboard.items)

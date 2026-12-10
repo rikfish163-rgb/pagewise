@@ -12,7 +12,6 @@ import {
   PencilLine,
   RefreshCw,
   RotateCcw,
-  Sparkles,
   Target,
   Zap,
 } from 'lucide-react';
@@ -602,7 +601,7 @@ export default function ProjectMemory(props: ProjectMemoryProps) {
         <section className="memory-pending-signals" aria-label={t('实时发现的学习卡点')}>
           <div className="memory-pending-head">
             <span className="memory-pending-title">
-              <Sparkles size={14} aria-hidden="true" />
+              <AlertTriangle size={14} aria-hidden="true" />
               {t('实时发现的学习卡点')}
               <small>{pendingSignals.length}</small>
             </span>

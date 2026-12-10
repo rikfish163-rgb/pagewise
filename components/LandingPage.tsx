@@ -1,7 +1,6 @@
 'use client';
 
 import {
-  ArrowRight,
   ArrowUp,
   ChevronDown,
   ChevronLeft,
@@ -72,7 +71,7 @@ export default function LandingPage() {
               {copy('阅读课件，在原文旁追问，把读懂的概念连成可回看的笔记。', 'Read your course materials, ask questions beside the source, and connect what you learn in notes you can revisit.')}
             </p>
             <div className={styles.actions}>
-              <a className={styles.primaryBtn} href="/login?mode=register">{copy('开始阅读', 'Start reading')}<ArrowRight size={16} aria-hidden="true" /></a>
+              <a className={styles.primaryBtn} href="/login?mode=register">{copy('开始阅读', 'Start reading')}</a>
               <a className={styles.secondaryBtn} href="/login">{copy('打开工作区', 'Open workspace')}</a>
             </div>
           </div>
@@ -157,13 +156,12 @@ export default function LandingPage() {
             <h2 id="workflow-title">{copy('从读到懂，再到复习。', 'From reading to review.')}</h2>
           </div>
           <ol className={styles.steps} role="list">
-            {steps.map(({ icon: Icon, title, text }, index) => (
+            {steps.map(({ icon: Icon, title, text }) => (
               <li className={styles.stepCard} key={title}>
-                <div className={styles.stepTop} aria-hidden="true">
-                  <span className={styles.featureIcon}><Icon size={18} /></span>
-                  <span className={styles.stepNumber}>0{index + 1}</span>
+                <div className={styles.stepTitleRow}>
+                  <Icon size={17} strokeWidth={1.75} aria-hidden="true" className={styles.inlineIcon} />
+                  <h3>{title}</h3>
                 </div>
-                <h3>{title}</h3>
                 <p>{text}</p>
               </li>
             ))}
@@ -177,8 +175,10 @@ export default function LandingPage() {
           <div className={styles.features}>
             {features.map(({ icon: Icon, title, text }) => (
               <article className={styles.featureCard} key={title}>
-                <span className={styles.featureIcon}><Icon size={18} aria-hidden="true" /></span>
-                <h3>{title}</h3>
+                <div className={styles.featureTitleRow}>
+                  <Icon size={16} strokeWidth={1.75} aria-hidden="true" className={styles.inlineIcon} />
+                  <h3>{title}</h3>
+                </div>
                 <p>{text}</p>
               </article>
             ))}
@@ -186,8 +186,11 @@ export default function LandingPage() {
         </section>
 
         <section className={styles.closing} aria-labelledby="closing-title">
-          <h2 id="closing-title">{copy('从下一页开始。', 'Start with the next page.')}</h2>
-          <a className={styles.primaryBtn} href="/login?mode=register">{t('创建账号')}<ArrowRight size={16} aria-hidden="true" /></a>
+          <div>
+            <h2 id="closing-title">{copy('从下一页开始。', 'Start with the next page.')}</h2>
+            <p className={styles.closingSub}>{copy('导入你的第一份讲义，在原文旁建立持久的理解。', 'Bring your first lecture and build understanding right beside the page.')}</p>
+          </div>
+          <a className={styles.primaryBtn} href="/login?mode=register">{t('创建账号')}</a>
         </section>
       </main>
 

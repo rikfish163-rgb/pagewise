@@ -3,7 +3,7 @@
 import { useLocale } from './LocaleProvider';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useTheme } from './ThemeProvider';
-import { fontLabels, styleLabels } from '../lib/appearance';
+import { backgroundLabels } from '../lib/appearance';
 import LanguageSwitcher from './LanguageSwitcher';
 import { creditNumber, hasPricing, type Pricing } from './useStudyCredits';
 import './study-account.css';
@@ -68,7 +68,7 @@ const tierLabels: Record<string,string> = {default:'标准', fast:'Fast', ultraf
 function CallCharge({ call }: { call: ExpenseCall }) {
   const { t } = useLocale();
   const price=call.usagePricing;
-  if(!price&&call.costUsd==null)return <p>{t("未回传费用，本次免计（0.000 分）")}</p>;
+  if(!price&&call.costUsd==null)return <p>{t("未回传费用，本次免计（0 分）")}</p>;
   const usd=price?.usd??call.costUsd??0;
   return <>
     <p>{price
@@ -77,7 +77,7 @@ function CallCharge({ call }: { call: ExpenseCall }) {
       {' · '}{t('US${usd} · 折合 {credits} 分', {
         usd: usdNumber.format(usd), credits: creditNumber.format(call.meteredCredits),
       })}
-      {!call.chargeable && t(' · 本次免计（0.000 分）')}
+      {!call.chargeable && t(' · 本次免计（0 分）')}
     </p>
     {price&&<p>{t('官方单价（美元／百万 token） · 输入 {input} · 缓存读取 {cached} · 输出 {output}', {
       input: price.rates.input, cached: price.rates.cached, output: price.rates.output,
@@ -124,7 +124,8 @@ export default function StudyAccount({ onClose, onOpenAppearance, showAdmin = fa
   const timestamp = new Intl.DateTimeFormat(locale, {
     timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
   });
-  const { appearance } = useTheme();
+  const { resolved, theme } = useTheme();
+  const themeSummary = theme === 'system' ? '跟随系统' : theme === 'dark' ? '深色' : '浅色';
   const dialog = useRef<HTMLDialogElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const ledgerHeading = useRef<HTMLHeadingElement>(null);
@@ -196,7 +197,7 @@ export default function StudyAccount({ onClose, onOpenAppearance, showAdmin = fa
     </header>
     <div className="study-account__scroll">
       <section className="study-account__appearance" aria-labelledby="study-account-appearance">
-        <div><h3 id="study-account-appearance">{t('外观')}</h3><p>{t(styleLabels[appearance.style ?? 'claude'])} · {appearance.font === 'local' ? appearance.localFont : t(fontLabels[appearance.font])}</p></div>
+        <div><h3 id="study-account-appearance">{t('外观')}</h3><p>{t(themeSummary)} · {t(backgroundLabels[resolved.background])}</p></div>
         <button type="button" className="account-appearance-link" aria-haspopup="dialog" onClick={onOpenAppearance}>{t('调整外观')}</button>
       </section>
       <section className="study-account__appearance" aria-labelledby="study-account-language">
@@ -247,10 +248,9 @@ export default function StudyAccount({ onClose, onOpenAppearance, showAdmin = fa
         <details className="study-account__disclosure">
           <summary id={pricingId}>{t("积分使用规则")}</summary>
           <div className="study-account__disclosure-body" aria-labelledby={pricingId}>
-            {hasPricing(account.pricing) ? <p>{t("按实际 token 和 OpenAI 官方单价计费，每 1 美元折算为 {0} 分。每次回答最多 {1} 分，记忆整理另计，每批最多 {2} 分。两项均以可用积分为限。", { 0: creditNumber.format(account.pricing.creditsPerUsd), 1: creditNumber.format(account.pricing.answerCap), 2: creditNumber.format(account.pricing.memoryCap) })}</p> : <p>{t("当前站点报价暂不可用。")}</p>}
+            {hasPricing(account.pricing) ? <p>{t("按实际 token 用量计费，每 1 美元折算为 {0} 分。每次回答最多 {1} 分，记忆整理另计，每批最多 {2} 分。两项均以可用积分为限。", { 0: creditNumber.format(account.pricing.creditsPerUsd), 1: creditNumber.format(account.pricing.answerCap), 2: creditNumber.format(account.pricing.memoryCap) })}</p> : <p>{t("当前站点报价暂不可用。")}</p>}
             <p>{t("问答的记忆检索和生成回答分别核价，合计后结算。超过本次上限的部分由站点承担。")}</p>
-            <p><a href="https://developers.openai.com/api/docs/pricing" target="_blank" rel="noreferrer">{t("OpenAI 官方价格表")}</a></p>
-            <p>{t("个人 API 与 Magpie 使用自己的模型额度，问答和记忆整理均为 0.000 站内积分。")}</p>
+            <p>{t("个人 API 与本地模型使用自己的额度，问答和记忆整理均为 0 站内积分。")}</p>
           </div>
         </details>
         <details className="study-account__disclosure">
@@ -261,7 +261,7 @@ export default function StudyAccount({ onClose, onOpenAppearance, showAdmin = fa
               <div><strong>{t(rule.label)}</strong><p>{t("每日最多 {0} 次 · {1}", { 0: rule.dailyLimit, 1: rule.earnedToday ? t('今日已获得') : t('今日尚未获得') })}</p></div>
               <span className="study-account__credit">+{creditNumber.format(rule.credits)}<small>{t(" 分")}</small></span>
             </li>)}</ul>
-            <p className="study-account__note">{t("每个账户一次性获赠 200.000 分。每日奖励按北京时间 00:00 重置。")}</p>
+            <p className="study-account__note">{t("每个账户一次性获赠 200 分。每日奖励按北京时间 00:00 重置。")}</p>
             <p className="study-account__note">{t("阅读、上传、空白或未修改的笔记不计分。")}</p>
           </div>
         </details>

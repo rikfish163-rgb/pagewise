@@ -3,7 +3,6 @@
   --document-heading-height: 46px;
   height: calc(100dvh - var(--masthead-h, 48px));
 }
-:root[data-style] .workspace .desk .document-heading,
 .workspace .desk .document-heading {
   display: flex; align-items: center; justify-content: space-between; gap: 16px;
   height: var(--document-heading-height); min-height: var(--document-heading-height); padding: 0 16px;
@@ -52,7 +51,6 @@
   .desk[data-folded=true] > :is(.library, .shelf-divider) { display: none; }
 }
 
-:root[data-style] .workspace .desk > .library,
 .workspace .library {
   border-right-color: var(--line);
   background: var(--surface);
@@ -371,7 +369,6 @@
   letter-spacing: 0.01em;
 }
 
-:root[data-style] .workspace .desk .selected-passage,
 .selected-passage {
   margin-bottom: 16px;
   padding: 12px 16px;
@@ -1168,7 +1165,6 @@
 
 @media (max-width: 767px) {
   .workspace .reader-scroll { padding: 16px 12px 24px; }
-  :root[data-style] .workspace .desk .document-heading,
   .workspace .desk .document-heading { height: auto; min-height: 46px; padding-block: 8px; }
   .document-identity { flex-wrap: wrap; gap: 4px 12px; }
 
@@ -1282,6 +1278,9 @@
   white-space: nowrap;
 }
 .workspace .composer-source-pill > span { overflow: hidden; text-overflow: ellipsis; }
+.workspace .composer > .question-price:not(:has(.composer-auto-price, .composer-price-cap, strong, a, button:not(.composer-source-pill))) .composer-source-pill[data-source="site"] {
+  display: none;
+}
 .workspace .composer > .question-price:not(:has(.composer-auto-price, strong, a, button:not(.composer-source-pill))) .composer-source-pill {
   position: relative;
   justify-content: center;

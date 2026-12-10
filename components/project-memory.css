@@ -276,19 +276,20 @@
 }
 
 .memory-inline-cta {
-  min-height: 26px;
-  padding: 2px 10px;
-  border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent);
-  border-radius: 99px;
-  background: var(--accent-soft);
-  color: var(--accent-ink);
-  font-size: 12px;
-  font-weight: 550;
-  box-shadow: var(--bevel-pill, inset 0 1px 0 var(--edge-highlight, transparent));
+  min-height: 30px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: var(--primary-fill);
+  color: var(--accent-foreground);
+  font-size: 12.5px;
+  font-weight: 600;
+  box-shadow: var(--bevel-button);
 }
 
 .memory-inline-cta:hover:not(:disabled) {
-  border-color: var(--accent);
+  background: var(--accent-hover);
+  color: var(--accent-foreground);
 }
 
 /* Mastery overview and stage filters. */
@@ -571,23 +572,22 @@
 }
 
 .memory-drill-primary {
-  min-height: 38px;
+  min-height: 36px;
   border: 1px solid transparent;
-  color: light-dark(#fff, #09090b);
+  color: var(--accent-foreground);
   font-size: 12.5px;
   font-weight: 600;
-  border-radius: 10px;
-  padding: 8px 16px;
+  border-radius: 9px;
+  padding: 0 14px;
   background: var(--primary-fill);
   box-shadow: var(--bevel-button);
-  transition: background-color 150ms cubic-bezier(0.25, 1, 0.5, 1), border-color 150ms cubic-bezier(0.25, 1, 0.5, 1), color 150ms cubic-bezier(0.25, 1, 0.5, 1), box-shadow 150ms cubic-bezier(0.25, 1, 0.5, 1), transform 80ms ease;
-  --primary-fill: light-dark(#18181b, #fafafa);
+  transition: background-color 150ms cubic-bezier(0.25, 1, 0.5, 1), border-color 150ms cubic-bezier(0.25, 1, 0.5, 1), color 150ms cubic-bezier(0.25, 1, 0.5, 1), transform 80ms ease;
 }
 
 .memory-drill-primary:hover:not(:disabled) {
-  color: light-dark(#fff, #09090b);
+  color: var(--accent-foreground);
   transform: none;
-  background: color-mix(in srgb, var(--primary-fill) 90%, var(--paper));
+  background: var(--accent-hover);
   border-color: transparent;
 }
 

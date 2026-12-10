@@ -8,8 +8,7 @@
   container: reader / inline-size;
 }
 
-.document-reader .reader-toolbar,
-:root[data-style] .workspace .desk .reader-toolbar {
+.document-reader .reader-toolbar {
   position: relative;
   z-index: 6;
   display: flex;
@@ -100,6 +99,9 @@
 .reader-quick { display: flex; flex: none; align-items: center; gap: 6px; }
 .reader-tools-body > .reader-mode { position: relative; margin-inline-start: 6px; }
 .reader-tools-body > .reader-mode::before { position: absolute; inset-inline-start: -7px; }
+@media (min-width: 768px) {
+  .reader-tools-body > .reader-display { margin-inline-start: auto; }
+}
 
 .reader-scroll {
   position: relative;
@@ -180,7 +182,6 @@
 .reader-page-stack { scroll-margin-block: 12px; }
 
 /* Floating Frosted Glass Selection Popover ("Atelier Luminance") */
-:root[data-style] .workspace .desk .reader-selection-actions,
 .reader-selection-actions {
   position: absolute;
   visibility: hidden;
@@ -973,9 +974,10 @@
 }
 
 @media (min-width: 768px) {
-  .reader-tools { display: contents; }
+  .reader-tools { display: flex; flex: 1; min-width: 0; align-items: center; }
+  .reader-tools::details-content { display: flex; flex: 1; min-width: 0; align-items: center; }
   .document-reader .reader-toolbar .reader-tools > summary { display: none; }
-  .reader-tools-body { display: flex; }
+  .reader-tools-body { display: flex; flex: 1; min-width: 0; }
   /* Anchor popovers to .reader-toolbar so they stay clamped inside .document-reader */
   .reader-toolbar .reader-tools-body > :is(.reader-highlights-menu, .reader-display) { position: static; }
   .reader-highlights-popover { right: 8px; max-width: min(320px, calc(100% - 16px)); }

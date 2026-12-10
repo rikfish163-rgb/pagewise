@@ -2,7 +2,7 @@
 
 import { useLocale } from './LocaleProvider';
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { AlertTriangle, ArrowRight, BookOpen, ChevronRight, CircleCheck, Download, FileText, FolderOpen, History, Layers, MessageSquareText, MoreHorizontal, Network, NotebookPen, PencilLine, Plus, Quote, RotateCcw, Search, Target, X } from 'lucide-react';
+import { AlertTriangle, BookOpen, ChevronRight, CircleCheck, Download, FileText, FolderOpen, History, Layers, MessageSquareText, MoreHorizontal, Network, NotebookPen, PencilLine, Plus, Quote, RotateCcw, Search, Target, X } from 'lucide-react';
 import type { Discussion, StudyDoc } from '../lib/workspace-model';
 import type { StudyNote } from '../lib/notebook-model';
 import { noteExcerpt, noteNumber } from '../lib/notebook-model';
@@ -540,7 +540,7 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
       <h2 id="sh-resume-title">{title(recent)}</h2>
       <p className="sh-resume-date">{[activeProject===null && recent.course, t("上次读到第 {0} 页", {0:checkpoints.get(recent.id)})].filter(Boolean).join(' · ')}</p>
     </div>
-    <button type="button" className="sh-resume-button" onMouseEnter={()=>warmReaderDoc(recent)} onFocus={()=>warmReaderDoc(recent)} onClick={()=>onOpenDoc(recent)}>{t("继续阅读")}<ArrowRight size={16} aria-hidden="true"/></button>
+    <button type="button" className="sh-resume-button" onMouseEnter={()=>warmReaderDoc(recent)} onFocus={()=>warmReaderDoc(recent)} onClick={()=>onOpenDoc(recent)}>{t("继续阅读")}</button>
   </section>;
 
   function renderReviewEntryItem(doc: StudyDoc, entry: ReviewEntry, showDocName: boolean, matched?: { card?: TopicCard; diagnostics?: TopicDiagnostics }) {
@@ -589,21 +589,6 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
       {activeProject && onOpenMemory && <button type="button" onClick={()=>onOpenMemory(activeProject)}>{t("复习主题")}</button>}
     </div>;
     return <div className="sh-review">
-      <div className="sh-document-toolbar">
-        <div className="sh-segmented" role="group" aria-label={t("复习模式")}>
-          <button type="button" aria-pressed={reviewMode==='flashcards'} onClick={()=>setReviewMode('flashcards')}>
-            <Layers size={14} aria-hidden="true"/>{t("闪卡自测")}
-          </button>
-          <button type="button" aria-pressed={reviewMode==='list'} onClick={()=>setReviewMode('list')}>
-            <FileText size={14} aria-hidden="true"/>{t("复习清单")}
-          </button>
-        </div>
-        {onExportGuide && (
-          <button type="button" className="sh-memory-link" onClick={()=>onExportGuide(activeProject)}>
-            <Download size={14} aria-hidden="true"/>{t("导出复习讲义")}
-          </button>
-        )}
-      </div>
       {masteryError && <p className="sh-review-error" role="alert">{t('掌握状态同步失败，请重试')}</p>}
       {memoryError && <div className="sh-review-error" role="alert">
         <span>{t(memoryError)}</span>
@@ -807,6 +792,23 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
           <button type="button" aria-pressed={surface==='library'} onClick={()=>setSurface('library')}><FileText size={16} aria-hidden="true"/>{t("资料")}</button>
           <button type="button" aria-pressed={surface==='review'} onClick={()=>setSurface('review')}><RotateCcw size={16} aria-hidden="true"/>{t("复习")}</button>
         </div>
+        {surface==='review' && !reviewEmpty && (
+          <div className="sh-viewbar-actions">
+            <div className="sh-review-mode-tabs" role="group" aria-label={t("复习模式")}>
+              <button type="button" aria-pressed={reviewMode==='flashcards'} onClick={()=>setReviewMode('flashcards')}>
+                <Layers size={14} aria-hidden="true"/>{t("闪卡自测")}
+              </button>
+              <button type="button" aria-pressed={reviewMode==='list'} onClick={()=>setReviewMode('list')}>
+                <FileText size={14} aria-hidden="true"/>{t("复习清单")}
+              </button>
+            </div>
+            {onExportGuide && (
+              <button type="button" className="sh-memory-link" onClick={()=>onExportGuide(activeProject)}>
+                <Download size={14} aria-hidden="true"/>{t("导出讲义")}
+              </button>
+            )}
+          </div>
+        )}
       </div>
       {error && <div className="sh-error" role="alert"><strong>{t("资料暂时未能完整载入")}</strong><span>{t(error)}</span><span>{t("请刷新页面后重试。")}</span></div>}
       {preloadError && <div className="sh-review-error" role="alert">
@@ -837,9 +839,25 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
               {intake}
             </div>
           </div>
-          {(activeProject === null ? recentDocs : sortedVisible).map(doc => <div className="sh-material-row" key={doc.id}>
+          <div className="sh-material-list">
+          {(activeProject === null ? recentDocs : sortedVisible).map(doc => {
+            const isSampleCover = doc.name.includes('采样与混叠');
+            return <div className="sh-material-row" key={doc.id}>
             <button type="button" className="sh-document" title={doc.name} onMouseEnter={()=>warmReaderDoc(doc)} onFocus={()=>warmReaderDoc(doc)} onClick={()=>onOpenDoc(doc)}>
-              <span className="sh-file"><FileText size={20}/><small>{doc.kind.toUpperCase()}</small></span>
+              <span className={`sh-file ${isSampleCover ? 'is-cover' : ''}`} aria-hidden="true">
+                {isSampleCover ? (
+                  /* eslint-disable-next-line @next/next/no-img-element -- Thumbnail preview of the lecture cover. */
+                  <img src="/lesson-cover.webp" width={88} height={60} alt="" loading="lazy" />
+                ) : (
+                  <span className="sh-page-thumb">
+                    <i className="sh-page-thumb-head" />
+                    <i />
+                    <i />
+                    <i className="sh-page-thumb-short" />
+                  </span>
+                )}
+                <small>{doc.kind.toUpperCase()}</small>
+              </span>
               <span className="sh-document-copy">
                 <strong>{title(doc)}</strong>
                 <span className="sh-document-meta">
@@ -847,7 +865,7 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
                   {checkpoints.has(doc.id) && <span className="sh-meta-chip is-page">{t("第 {0} 页", { 0: checkpoints.get(doc.id) })}</span>}
                 </span>
               </span>
-              <time>{dateLabel(doc.visited, locale)}</time><ChevronRight size={17}/>
+              <time>{dateLabel(doc.visited, locale)}</time><ChevronRight size={16}/>
             </button>
             <details className="sh-project-menu" name="study-material-actions">
               <summary aria-label={t("整理 {0}", { 0: doc.name })}><MoreHorizontal size={17} aria-hidden="true"/></summary>
@@ -857,7 +875,9 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
                 <button type="button" onClick={event=>{event.currentTarget.closest('details')?.removeAttribute('open');onRemoveDoc(doc);}}>{t("删除")}</button>
               </div>
             </details>
-          </div>)}
+          </div>;
+          })}
+          </div>
         </section>
       </>}
     </div>

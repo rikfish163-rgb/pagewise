@@ -340,7 +340,34 @@
   padding: 3px;
   border-radius: 10px;
 }
-.study-home .sh-viewbar-actions { display: inline-flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.study-home .sh-viewbar-actions { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.study-home .sh-review-mode-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.study-home .sh-review-mode-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+  transition: background-color 150ms var(--ease-state), color 150ms var(--ease-state);
+}
+.study-home .sh-review-mode-tabs button:hover {
+  background: var(--wash);
+  color: var(--ink);
+}
+.study-home .sh-review-mode-tabs button[aria-pressed="true"] {
+  background: var(--wash);
+  color: var(--ink);
+  font-weight: 600;
+}
 .study-home .sh-views button, .study-home .sh-related {
   display: inline-flex;
   align-items: center;
@@ -660,25 +687,28 @@
   font-weight: 500;
   box-shadow: 0 1px 2px rgb(0 0 0 / .12), 0 0 0 1px var(--line);
 }
-/* Editorial Document Shelf Cards */
+/* Editorial Hairline Document List with Miniature Page Thumbnails */
+.study-home .sh-material-list {
+  border-top: 1px solid var(--line);
+}
 .study-home .sh-material-row {
   position: relative;
   display: flex;
   align-items: center;
   min-width: 0;
   min-height: 68px;
-  margin-bottom: 8px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--paper);
-  box-shadow: var(--shadow-1);
-  transition: border-color 150ms var(--ease-state), background-color 150ms var(--ease-state), box-shadow 150ms var(--ease-state), transform 150ms var(--ease-state);
+  margin-bottom: 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  transition: background-color 150ms var(--ease-state);
 }
 .study-home .sh-material-row::after { display: none; }
 .study-home .sh-material-row:is(:hover, :focus-within) {
-  border-color: var(--line-strong);
-  background: var(--elevated);
-  box-shadow: var(--shadow-2);
+  background: var(--wash);
+  box-shadow: none;
 }
 .study-home .sh-material-row:has(> .sh-project-menu[open]) {
   z-index: 7;
@@ -689,9 +719,9 @@
   gap: 16px;
   width: 100%;
   min-width: 0;
-  min-height: 66px;
-  padding: 16px 48px 16px 16px;
-  border-radius: inherit;
+  min-height: 68px;
+  padding: 13px 46px 13px 8px;
+  border-radius: 10px;
   background: transparent;
   text-align: left;
 }
@@ -699,26 +729,62 @@
 .study-home .sh-document:focus-visible { outline-offset: -3px; }
 .study-home .sh-file {
   position: relative;
-  display: grid;
-  place-content: center;
-  justify-items: center;
-  gap: 3px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
   flex: none;
-  width: 44px;
-  height: 48px;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: var(--surface);
-  color: var(--ink-secondary);
-  box-shadow: none;
+  width: 40px;
+  height: 50px;
+  padding: 6px 5px 5px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: #ffffff;
+  color: #52525b;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
+  overflow: hidden;
+}
+.study-home .sh-file.is-cover {
+  padding: 0;
+}
+.study-home .sh-file.is-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.study-home .sh-page-thumb {
+  display: flex;
+  flex-direction: column;
+  gap: 3.5px;
+  width: 100%;
+}
+.study-home .sh-page-thumb i {
+  display: block;
+  height: 2px;
+  width: 100%;
+  border-radius: 1px;
+  background: #d4d4d8;
+}
+.study-home .sh-page-thumb i.sh-page-thumb-head {
+  height: 3.5px;
+  width: 68%;
+  background: #3f3f46;
+  margin-bottom: 2px;
+}
+.study-home .sh-page-thumb i.sh-page-thumb-short {
+  width: 55%;
 }
 .study-home .sh-file small {
-  padding: 0 2px;
-  border-radius: 3px;
-  background: transparent;
-  color: var(--ink-secondary);
-  font: 600 11px/1.2 var(--font-sans);
-  letter-spacing: 0.02em;
+  position: absolute;
+  inset: auto 0 0;
+  padding: 2px 3px;
+  background: color-mix(in srgb, #f4f4f5 92%, transparent);
+  border-top: 1px solid #e4e4e7;
+  color: #52525b;
+  font: 600 8.5px/1.2 var(--font-sans);
+  letter-spacing: 0.04em;
+  text-align: center;
 }
 .study-home .sh-document-copy {
   flex: 1;
@@ -730,14 +796,14 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-family: var(--font-sans);
-  font-size: 14px;
-  font-weight: 550;
+  font-size: 14.5px;
+  font-weight: 500;
   line-height: 1.45;
   letter-spacing: -0.01em;
   color: var(--ink);
   transition: color var(--dur-hover) var(--ease-state);
 }
-.study-home .sh-material-row:is(:hover, :focus-within) .sh-document-copy strong { color: var(--accent-ink); }
+.study-home .sh-material-row:is(:hover, :focus-within) .sh-document-copy strong { color: var(--ink); }
 .study-home .sh-document-copy > .sh-document-meta {
   display: flex;
   align-items: center;
@@ -1383,7 +1449,7 @@
   text-align: start;
 }
 .study-home .sh-note-content:hover { background: color-mix(in srgb, var(--wash) 70%, transparent); }
-.study-home .sh-review-number { color: var(--accent-ink); font: 600 12px/1 var(--font-code); font-variant-numeric: tabular-nums; }
+.study-home .sh-review-number { color: var(--muted); font: 500 12px/1 var(--font-sans); font-variant-numeric: tabular-nums; }
 .study-home .sh-note-review small { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 @media (max-width: 640px) {
@@ -1557,9 +1623,6 @@
   background: color-mix(in oklab, var(--success) 14%, var(--paper));
   color: var(--success);
 }
-:root[data-surface="crisp"] .study-home .sh-weakness-banner {
-  background: var(--paper);
-}
 
 /* Weakness-first Review Surface & Touch Ergonomics */
 .study-home .sh-review-flat {
@@ -1661,26 +1724,10 @@
   }
 }
 
-/* Surface hierarchy belongs to the component, including in visual presets. */
-:root[data-style] .workspace .study-home :is(.sh-resume, .sh-weakness-banner) {
-  border-radius: 18px;
-  background: var(--paper);
-  box-shadow: inset 0 1px 0 var(--edge-highlight), var(--shadow-1);
-}
-.study-home :is(.sh-resume, .sh-weakness-banner):is(:hover, :focus-within),
-:root[data-style] .workspace .study-home :is(.sh-resume, .sh-weakness-banner):is(:hover, :focus-within) {
+.study-home :is(.sh-resume, .sh-weakness-banner):is(:hover, :focus-within) {
   border-color: var(--line-strong);
   background: var(--elevated);
   box-shadow: inset 0 1px 0 var(--edge-highlight), var(--shadow-2);
-}
-:root[data-style] .workspace .study-home .sh-material-row:is(:hover, :focus-within) {
-  border-color: var(--line-strong);
-  background: var(--elevated);
-  box-shadow: var(--shadow-2);
-}
-:root[data-style] .workspace .study-home .sh-material-row .sh-document {
-  background: transparent;
-  box-shadow: none;
 }
 .study-home .sh-create-actions > button:not(.sh-primary, .sh-project-delete):hover:not(:disabled),
 .move-document-dialog button:not(.primary-button):hover:not(:disabled) {
@@ -1753,31 +1800,6 @@
   backdrop-filter: blur(4px);
 }
 
-/* Keep the component geometry and paper canvas when a workspace preset is active. */
-:root:is([data-style], [data-background]:not([data-background="paper"]), [data-surface]) .workspace .study-home .sh-main {
-  background: var(--paper);
-}
-:root:is([data-style], [data-background], [data-surface]) .workspace .study-home .sh-sidebar {
-  background: var(--surface);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-:root[data-style] .workspace .study-home .sh-nav-item { border-radius: 8px; }
-:root[data-style] .workspace .study-home .sh-search-trigger { border-radius: 9px; }
-:root[data-style] .workspace .study-home :is(.sh-primary, .sh-resume-button) {
-  border-radius: 10px;
-  border-color: transparent;
-}
-:root[data-style] .workspace .study-home .sh-example-card { border-radius: 14px; }
-:root[data-style] .workspace .study-home .is-compact .sh-example-card { box-shadow: none; }
-:root:is([data-background]:not([data-background="paper"]), [data-surface="frosted"]) .workspace .study-home .sh-material-row .sh-document {
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-
-@media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  .study-home .sh-material-row:hover:not(:has(.sh-project-menu[open])) { transform: translateY(-1px); }
-}
 @media (hover: hover) and (pointer: fine) {
   .study-home .sh-material-row:not(:hover, :focus-within) .sh-project-menu:not([open]) { opacity: 0; }
   .study-home .sh-material-row .sh-project-menu { transition: opacity 150ms var(--ease-state); }

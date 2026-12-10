@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { BookOpen, BookmarkPlus, MessageSquare, Sparkles, StickyNote, Trash2, X } from 'lucide-react';
+import { BookOpen, BookmarkPlus, MessageSquare, StickyNote, Trash2, X } from 'lucide-react';
 import {
   HIGHLIGHT_COLORS,
   HIGHLIGHT_COLOR_LABELS,
@@ -577,7 +577,7 @@ export function HighlightInspector({
                 onClose();
               }}
             >
-              <Sparkles size={13} />
+              <MessageSquare size={13} />
               <span>{t('向 AI 提问')}</span>
             </button>
           )}

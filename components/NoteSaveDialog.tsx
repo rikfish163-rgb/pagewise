@@ -2,7 +2,7 @@
 
 import { useLocale } from './LocaleProvider';
 import {useEffect, useId, useMemo, useRef, useState} from 'react';
-import {AlertTriangle, Check, FilePlus2, NotebookPen, Search, Sparkles, Wand2, X} from 'lucide-react';
+import {AlertTriangle, Check, FilePlus2, FileText, NotebookPen, Search, X} from 'lucide-react';
 import type { ModelTask } from '../lib/learning-memory';
 import {
   makeNoteSynthesisTask,
@@ -44,6 +44,17 @@ export type NoteSaveDialogProps = {
 
 const dateLabel = (value: number, locale: Locale) =>
   Number.isFinite(value) ? new Intl.DateTimeFormat(locale, {month: locale === 'en' ? 'short' : 'numeric', day: 'numeric'}).format(value) : '';
+
+function readableNotePreview(raw: string): string {
+  return raw
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/\*\*(.+?)\*\*/g, '$1')
+    .replace(/__(.+?)__/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
 
 function sourceLine(source: NoteSaveIntent['sources'][number], locale: Locale = 'zh-CN'): string {
   return [source.project, source.page ? translate(locale, '第 {page} 页', { page: source.page }) : ''].filter(Boolean).join(' · ')
@@ -196,6 +207,7 @@ export default function NoteSaveDialog({
 
   if (!intent) return null;
   const preview = (activeDraft ? activeDraft.body : (intent.previewText ?? intent.text)).trim();
+  const displayPreview = readableNotePreview(preview);
   return <dialog ref={dialog} className="nsd" aria-labelledby={titleId}
     onCancel={event => {event.preventDefault(); if (!busy && !aiBusy) dismiss();}}
     onClick={event => {if (event.target === event.currentTarget && !busy && !aiBusy) dismiss();}}>
@@ -224,15 +236,10 @@ export default function NoteSaveDialog({
         ) : (
           <h3>{effectiveTitle}</h3>
         )}
-        <pre className="nsd-preview">{preview || t("没有可保存的正文")}</pre>
+        <div className="nsd-preview">{displayPreview || t("没有可保存的正文")}</div>
         {sources.length > 0 && <ul className="nsd-sources" aria-label={t("内容来源")}>
           {sources.map(source => <li key={sourceLine(source)}>{sourceLine(source, locale)}</li>)}
         </ul>}
-        <p className="nsd-count">{activeDraft
-          ? t("{0} 字符 · {1}", { 0: preview.length.toLocaleString(), 1: aiDraft ? t('AI 精炼笔记') : t('零成本结构化整理') })
-          : t(intent.kind === 'selection'
-            ? "{0} 字符 · 保留原文和来源页码"
-            : "{0} 字符 · 保留原文", { 0: preview.length.toLocaleString() })}</p>
       </section>
 
       <section className="nsd-refine" aria-label={t("精致结构化整理")}>
@@ -249,7 +256,7 @@ export default function NoteSaveDialog({
                 if (!next) { setAiDraft(null); setAiError(''); setCustomTitle(null); }
               }}
             />
-            <Wand2 size={14} aria-hidden="true"/>
+            <FileText size={14} aria-hidden="true"/>
             <span>{t("精致结构化整理")}</span>
           </label>
           <div className="nsd-refine-actions">
@@ -261,9 +268,8 @@ export default function NoteSaveDialog({
                 title={modelLabel ? t("当前模型：{0}", { 0: modelLabel }) : undefined}
                 onClick={() => { void runAiRefine(); }}
               >
-                <Sparkles size={13} aria-hidden="true"/>
-                {aiBusy ? t("正在精炼…") : aiDraft ? t("重新 AI 精炼") : t("AI 精炼笔记")}
-                {modelLabel && !aiBusy && <small className="nsd-ai-model-hint">· {modelLabel}</small>}
+                <FileText size={13} aria-hidden="true"/>
+                {aiBusy ? t("正在精炼…") : aiDraft ? t("重新精炼") : t("AI 精炼笔记")}
               </button>
             )}
           </div>
@@ -320,7 +326,7 @@ export default function NoteSaveDialog({
         </div>
 
         {mode === 'create'
-          ? <p className="nsd-hint">{t("新笔记会以「{0}」为题，并关联上面列出的来源。", { 0: effectiveTitle || t('未命名笔记') })}</p>
+          ? null
           : <div className="nsd-targets">
             <label className="nsd-search" htmlFor={searchId}><Search size={15} aria-hidden="true"/>
               <span className="nsd-sr-only">{t("搜索要追加的笔记")}</span>

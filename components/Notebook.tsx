@@ -6,7 +6,7 @@ import {lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo,
 import {createPortal} from 'react-dom';
 import {
   BookOpen, ChevronLeft, Columns2, Download, FileText, Link2, MessageSquare, Network,
-  NotebookPen, Pencil, Plus, Search, Sparkles, Tag, Trash2, Wand2, X,
+  NotebookPen, Pencil, Plus, Search, Tag, Trash2, X,
 } from 'lucide-react';
 import type { ModelTask, TopicCard } from '../lib/learning-memory';
 import {
@@ -746,88 +746,90 @@ export default function Notebook({
           focusAfterSwitch.current = 'list'; setMobileEditing(false);
         }}><ChevronLeft size={17}/>{t("笔记列表")}</button>}
         <NoteNumberField key={`${note.id}:${note.number}`} number={note.number} onSave={number => edit({number})}/>
-        {note.origin === 'auto_refined' && <span className="nl-origin-pill is-header"><Sparkles size={12} aria-hidden="true"/>{t("精炼笔记")}</span>}
+        {note.origin === 'auto_refined' && <span className="nl-origin-pill is-header">{t("精炼笔记")}</span>}
         <button type="button" className="nl-delete" aria-label={t("删除这条笔记")} disabled={entry.status === 'saving'}
           onClick={() => {setRemoving(note); deleteDialog.current?.showModal();}}><Trash2 size={16}/></button>
       </div>
       <input className="nl-note-title" aria-label={t("笔记标题")} placeholder={t("未命名笔记")} maxLength={120} value={note.title} onChange={event => edit({title: event.target.value})}/>
-      <div className="nl-tags-row" aria-label={t("笔记标签")}>
-        <Tag size={13} aria-hidden="true" className="nl-tags-icon"/>
-        {(note.tags ?? []).map(tag => (
-          <span key={tag} className="nl-tag-chip">
-            {tag}
-            <button type="button" aria-label={t("移除标签：{0}", { 0: tag })}
-              onClick={() => edit({ tags: (note.tags ?? []).filter(item => item !== tag) })}><X size={11} aria-hidden="true"/></button>
-          </span>
-        ))}
-        <input
-          className="nl-tag-input"
-          type="text"
-          maxLength={40}
-          aria-label={t("添加笔记标签")}
-          placeholder={t("+ 标签")}
-          value={tagDraft}
-          onChange={e => setTagDraft(e.target.value)}
-          onKeyDown={e => {
-            if (e.nativeEvent.isComposing) return;
-            if (e.key === 'Enter' || e.key === ',') {
-              e.preventDefault();
-              addTag(tagDraft);
-            }
-          }}
-          onBlur={() => { if (tagDraft.trim()) addTag(tagDraft); }}
-        />
-      </div>
-      <div className="nl-sources">
-        <button className="nl-source-toggle" type="button" aria-expanded={sourcesOpen} aria-controls={sourcesId} onClick={() => setSourcesOpen(!sourcesOpen)}>
-          <Link2 size={14}/>{t("关联来源")} · {displaySources.length}<ChevronLeft size={14} aria-hidden="true"/>
-        </button>
-        <div id={sourcesId} hidden={!sourcesOpen}>
-          {displaySources.length > 0 && <ul>{displaySources.map(source => {
-            const page = source.page !== undefined ? t('第 {page} 页', {page: source.page}) : undefined;
-            const name = source.documentName ?? (source.docId ? t('资料') : t('整个项目'));
-            const label = [source.project, name, source.discussionTitle, page].filter(Boolean).join(' · ');
-            return <li key={source.key}>
-              <button type="button" className="nl-source-link" disabled={!source.available || !source.docId} title={label}
-                onClick={() => onOpenSource(source)}>{source.threadId ? <MessageSquare size={14}/> : <FileText size={14}/>}
-                <span><strong>{source.project}</strong>{page && <b className="nl-source-page">{page}</b>}
-                  <span>{name}</span>{source.discussionTitle && <small>{source.discussionTitle}</small>}
-                  {!source.available && <small>{t("来源已删除，笔记仍保留")}</small>}
-                </span>
-              </button>
-              <button type="button" className="nl-source-remove" aria-label={t("移除关联：{0}", {0: label})}
-                onClick={() => edit({sources: note.sources.filter(item => item.key !== source.key)})}><X size={14}/></button>
-            </li>;
-          })}</ul>}
-          <div className="nl-sources-heading">
-            {currentSource?.threadId && !note.sources.some(source => source.key === noteSourceKey(currentSource)) && <button type="button" onClick={addCurrentSource}><MessageSquare size={14}/>{t("关联当前对话")}</button>}
-            <button type="button" onClick={openSources}><Plus size={14}/>{t("关联项目或对话")}</button>
-          </div>
-        </div>
-      </div>
-      {surfaceMode !== 'split' && (
-        <Suspense fallback={null}>
-          <NoteLocalGraphDrawer
-            noteId={note.id}
-            graph={fullGraph}
-            onSelectNote={id => { setActiveId(id); setMobileEditing(true); }}
-            onQuickConnect={openQuickConnect}
-            onOpenNetwork={() => {
-              if (full) setSurfaceMode('graph');
-              else {
-                setSurfaceMode('graph');
-                onExpand(note.id);
-              }
-            }}
-          />
-        </Suspense>
-      )}
       <NotebookEditor key={note.id} body={note.body} title={note.title} number={note.number}
         status={entry.error ?? saveLabels[entry.status]} blocked={entry.status === 'conflict'}
         quickInsertNotes={quickInsertNotes}
         onOpenWikiLink={id => { setActiveId(id); setMobileEditing(true); }}
         onChange={body => edit({body})} onRetry={() => {void save(note.id);}} onReload={() => {void reloadSaved();}} reloading={reloading}/>
       {entry.status === 'error' && <button type="button" className="nl-retry-save" onClick={() => {void save(note.id);}}>{t("重试保存")}</button>}
+      <div className="nl-meta-footer">
+        <div className="nl-tags-row" aria-label={t("笔记标签")}>
+          <Tag size={13} aria-hidden="true" className="nl-tags-icon"/>
+          {(note.tags ?? []).map(tag => (
+            <span key={tag} className="nl-tag-chip">
+              {tag}
+              <button type="button" aria-label={t("移除标签：{0}", { 0: tag })}
+                onClick={() => edit({ tags: (note.tags ?? []).filter(item => item !== tag) })}><X size={11} aria-hidden="true"/></button>
+            </span>
+          ))}
+          <input
+            className="nl-tag-input"
+            type="text"
+            maxLength={40}
+            aria-label={t("添加笔记标签")}
+            placeholder={t("+ 标签")}
+            value={tagDraft}
+            onChange={e => setTagDraft(e.target.value)}
+            onKeyDown={e => {
+              if (e.nativeEvent.isComposing) return;
+              if (e.key === 'Enter' || e.key === ',') {
+                e.preventDefault();
+                addTag(tagDraft);
+              }
+            }}
+            onBlur={() => { if (tagDraft.trim()) addTag(tagDraft); }}
+          />
+        </div>
+        <div className="nl-sources">
+          <button className="nl-source-toggle" type="button" aria-expanded={sourcesOpen} aria-controls={sourcesId} onClick={() => setSourcesOpen(!sourcesOpen)}>
+            <Link2 size={14}/>{t("关联来源")} · {displaySources.length}<ChevronLeft size={14} aria-hidden="true"/>
+          </button>
+          <div id={sourcesId} hidden={!sourcesOpen}>
+            {displaySources.length > 0 && <ul>{displaySources.map(source => {
+              const page = source.page !== undefined ? t('第 {page} 页', {page: source.page}) : undefined;
+              const name = source.documentName ?? (source.docId ? t('资料') : t('整个项目'));
+              const label = [source.project, name, source.discussionTitle, page].filter(Boolean).join(' · ');
+              return <li key={source.key}>
+                <button type="button" className="nl-source-link" disabled={!source.available || !source.docId} title={label}
+                  onClick={() => onOpenSource(source)}>{source.threadId ? <MessageSquare size={14}/> : <FileText size={14}/>}
+                  <span><strong>{source.project}</strong>{page && <b className="nl-source-page">{page}</b>}
+                    <span>{name}</span>{source.discussionTitle && <small>{source.discussionTitle}</small>}
+                    {!source.available && <small>{t("来源已删除，笔记仍保留")}</small>}
+                  </span>
+                </button>
+                <button type="button" className="nl-source-remove" aria-label={t("移除关联：{0}", {0: label})}
+                  onClick={() => edit({sources: note.sources.filter(item => item.key !== source.key)})}><X size={14}/></button>
+              </li>;
+            })}</ul>}
+            <div className="nl-sources-heading">
+              {currentSource?.threadId && !note.sources.some(source => source.key === noteSourceKey(currentSource)) && <button type="button" onClick={addCurrentSource}><MessageSquare size={14}/>{t("关联当前对话")}</button>}
+              <button type="button" onClick={openSources}><Plus size={14}/>{t("关联项目或对话")}</button>
+            </div>
+          </div>
+        </div>
+        {surfaceMode !== 'split' && (
+          <Suspense fallback={null}>
+            <NoteLocalGraphDrawer
+              noteId={note.id}
+              graph={fullGraph}
+              onSelectNote={id => { setActiveId(id); setMobileEditing(true); }}
+              onQuickConnect={openQuickConnect}
+              onOpenNetwork={() => {
+                if (full) setSurfaceMode('graph');
+                else {
+                  setSurfaceMode('graph');
+                  onExpand(note.id);
+                }
+              }}
+            />
+          </Suspense>
+        )}
+      </div>
     </article>;
   }
 
@@ -849,7 +851,7 @@ export default function Notebook({
             </button>
           </div>
           <button type="button" className="nl-synth-trigger" disabled={!loaded} onClick={openSynthDialog}>
-            <Sparkles size={15} aria-hidden="true"/>{t("提炼笔记")}
+            <FileText size={14} aria-hidden="true"/>{t("提炼笔记")}
           </button>
           {onExportGuide && (
             <button type="button" className="nl-synth-trigger" disabled={!loaded} onClick={() => onExportGuide(project || undefined)}>
@@ -996,10 +998,10 @@ export default function Notebook({
         <div className="nl-dialog-actions nl-synth-actions">
           <button type="button" disabled={synthBusy} onClick={() => synthDialog.current?.close()}>{t("取消")}</button>
           <button type="button" disabled={synthBusy} onClick={() => { void runSynthesis('deterministic'); }}>
-            <Wand2 size={15} aria-hidden="true"/>{t("零成本结构化整理")}
+            <FileText size={15} aria-hidden="true"/>{t("零成本结构化整理")}
           </button>
           <button type="submit" disabled={synthBusy}>
-            <Sparkles size={15} aria-hidden="true"/>{synthBusy ? t("正在提炼…") : t("AI 精炼笔记")}
+            <FileText size={14} aria-hidden="true"/>{synthBusy ? t("正在提炼…") : t("AI 精炼笔记")}
           </button>
         </div>
       </form>

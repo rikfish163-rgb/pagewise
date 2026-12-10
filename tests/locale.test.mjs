@@ -133,21 +133,15 @@ test('account appearance and language settings use the selected language during 
   const html = render(React.createElement(StudyAccount, { onClose() {}, onOpenAppearance() {} }));
   assert.match(html, /Customize appearance/);
   assert.match(html, /Choose your interface language/);
-  assert.match(html, /Apple · Quiet white/, 'the account summary names the active style in English');
-  const sheet = render(React.createElement(ThemeProvider, { initialAppearance: { font: 'serif', accent: 'pine', localFont: '' } },
+  assert.match(html, /System · Soft/, 'the account summary names the active theme and canvas in English');
+  const sheet = render(React.createElement(ThemeProvider, { initialAppearance: { background: 'black', motion: 'off' } },
     React.createElement(AppearanceDialog, { onClose() {} })));
   for (const label of [
-    'Interface font', 'Noto Serif SC', 'Google Sans', 'Figtree', 'LXGW WenKai', 'System', 'Light', 'Dark',
-    'Accent color', 'Reset appearance', 'Design style',
-    'Apple · Quiet white', 'Linear · Night rail', 'Claude · Calm paper', 'Spotify · Immersive green',
-    'Stripe · Spectrum finance', 'Ferrari · Racing red', 'Airbnb · Soft stay', 'NVIDIA · Neon engineering',
-    'Cursor · Tool gray', 'Starbucks · Forest gold',
+    'System', 'Light', 'Dark', 'Canvas background', 'Soft', 'Pure white', 'Pure black', 'Reset appearance',
   ]) {
     assert.ok(sheet.includes('>' + label + '<'), label);
   }
-  assert.match(sheet, /name="interface-font"[^>]*(?:value="serif"[^>]*checked|checked[^>]*value="serif")/);
-  assert.match(sheet, /name="accent"[^>]*(?:value="pine"[^>]*checked|checked[^>]*value="pine")/);
-  assert.match(sheet, /name="design-style"[^>]*(?:value="apple"[^>]*checked|checked[^>]*value="apple")/);
+  assert.match(sheet, /name="background-preset"[^>]*(?:value="black"[^>]*checked|checked[^>]*value="black")/);
 });
 
 test('search and memory page labels use English with their original source data', () => {

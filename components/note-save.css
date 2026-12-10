@@ -30,7 +30,7 @@
   background: var(--paper);
 }
 .nsd-header > div { gap: 8px; }
-.nsd-header svg { color: var(--accent-ink); }
+.nsd-header > div svg { color: var(--muted); }
 .nsd-header h2 { margin: 0; font: 600 17px/1.3 var(--font-display); letter-spacing: .01em; }
 .nsd-header button {
   width: 34px; height: 34px; border: 1px solid transparent; border-radius: var(--radius-control, 8px);
@@ -129,7 +129,7 @@
 .nsd-note-head { gap: 7px; min-width: 0; }
 .nsd-note-head strong { font: 600 13.5px/1.4 var(--font-sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nsd-note-head svg { margin-inline-start: auto; color: var(--accent-ink); flex: none; }
-.nsd-number { flex: none; color: var(--accent-ink); font: 600 12px/1 var(--font-code); font-variant-numeric: tabular-nums; }
+.nsd-number { flex: none; color: var(--muted); font: 500 12px/1 var(--font-sans); font-variant-numeric: tabular-nums; }
 .nsd-note-excerpt { color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nsd-list small { color: var(--muted); font-size: 11.5px; }
 .nsd-empty { margin: 10px 0 0; color: var(--muted); font-size: 13px; }
@@ -162,17 +162,16 @@
 .nsd-actions button:hover:not(:disabled) { background: var(--wash); }
 .nsd-actions .nsd-primary {
   background: var(--primary-fill);
-  color: light-dark(#fff, #09090b);
+  color: var(--accent-foreground);
   box-shadow: var(--bevel-button);
-  --primary-fill: light-dark(#18181b, #fafafa);
   border: 1px solid transparent;
   border-radius: 10px;
   min-height: 38px;
 }
 .nsd-actions .nsd-primary:hover:not(:disabled) {
- filter: none;
-  background: color-mix(in srgb, var(--primary-fill) 90%, var(--paper));
-  color: light-dark(#fff, #09090b);
+  filter: none;
+  background: var(--accent-hover);
+  color: var(--accent-foreground);
   border-color: transparent;
 }
 

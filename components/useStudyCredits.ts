@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 export type Pricing = { creditsPerUsd: number; answerCap: number; memoryCap: number };
 export type CreditAccount = { balance: number; availableBalance: number; pricing: Pricing };
-export const creditNumber = new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
+export const creditNumber = new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 0, maximumFractionDigits: 3 });
 
 export function hasPricing(pricing?: Pricing): pricing is Pricing {
   return !!pricing && [pricing.creditsPerUsd, pricing.answerCap, pricing.memoryCap].every(n => Number.isFinite(n) && n > 0);

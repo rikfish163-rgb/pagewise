@@ -104,16 +104,27 @@ html { scroll-padding-top: calc(var(--masthead-h, 52px) + 12px); }
   --control-line: rgba(15, 23, 42, 0.18);
   --rail: var(--control-line);
 
-  /* Interaction accents and solid action colors */
-  --swatch-clay: #b44936;
-  --swatch-blue: #0071E3;
-  --swatch-pine: #246854;
-  --swatch-plum: #7a4b7a;
-  --swatch-amber: #975C07;
-  --swatch-slate: #3b4454;
-  --accent: var(--swatch-blue);
-  --accent-ink: color-mix(in srgb, var(--accent) 88%, black);
-  --accent-soft: color-mix(in srgb, var(--accent) 9%, transparent);
+  /* Unified typography & spacing scale */
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-base: 14px;
+  --text-md: 15px;
+  --text-lg: 18px;
+  --text-xl: 22px;
+  --text-2xl: 28px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --radius-pill: 999px;
+
+  /* Interaction accent (reserved strictly for focus rings, selection, and active links) */
+  --accent: #0071E3;
+  --accent-ink: #005BB5;
+  --accent-soft: rgba(0, 113, 227, 0.09);
   --accent-foreground: #FFFFFF;
   --accent-hover: #27272A;
   --primary-fill: #18181B;
@@ -129,22 +140,9 @@ html { scroll-padding-top: calc(var(--masthead-h, 52px) + 12px); }
   --bevel-card: inset 0 1px 0 var(--edge-highlight), 0 0 0 1px var(--line);
   --bevel-pill: inset 0 1px 0 var(--edge-highlight);
   --bevel-button: inset 0 1px 0 rgb(255 255 255 / 0.14), 0 1px 2px rgb(0 0 0 / 0.08);
-  --panel-opacity: 0.88;
-  --panel-strong-opacity: 0.94;
-  --desk-opacity: 0.90;
-  --panel-blur: 18px;
-  --panel-saturate: 145%;
-  --panel-glass: color-mix(in srgb, var(--paper) calc(var(--panel-opacity) * 100%), transparent);
-  --panel-glass-strong: color-mix(in srgb, var(--paper) calc(var(--panel-strong-opacity) * 100%), transparent);
-  --panel-surface: color-mix(in srgb, var(--surface) calc(var(--panel-opacity) * 100%), transparent);
-  --desk-surface: color-mix(in srgb, var(--desk) calc(var(--desk-opacity) * 100%), transparent);
-  --wallpaper-dim: 0.36;
-  --wallpaper-blur: 4px;
-  --wallpaper-fit: cover;
-  --wallpaper-veil: color-mix(in srgb, var(--surface) calc(var(--wallpaper-dim, 0.36) * 100%), transparent);
-  --glass: color-mix(in srgb, var(--paper) 76%, transparent);
-  --glass-strong: var(--panel-glass-strong);
-  --backdrop: rgb(15 23 42 / 0.38);
+  --glass: color-mix(in srgb, var(--paper) 92%, transparent);
+  --glass-strong: var(--paper);
+  --backdrop: rgb(15 23 42 / 0.36);
 
   /* Elevation follows the surface hierarchy. */
   --shadow-rgb: 0 0 0;
@@ -203,14 +201,9 @@ html { scroll-padding-top: calc(var(--masthead-h, 52px) + 12px); }
   --line-strong: rgba(255, 255, 255, 0.15);
   --line-hover: color-mix(in oklab, var(--accent) 58%, transparent);
   --control-line: rgba(255, 255, 255, 0.24);
-  --swatch-clay: #E0846E;
-  --swatch-blue: #3B82F6;
-  --swatch-pine: #85cfb2;
-  --swatch-plum: #d9a7d2;
-  --swatch-amber: #f0be6a;
-  --swatch-slate: #b4c1d8;
-  --accent-ink: color-mix(in srgb, var(--accent) 75%, white);
-  --accent-soft: color-mix(in srgb, var(--accent) 16%, transparent);
+  --accent: #3B82F6;
+  --accent-ink: #60A5FA;
+  --accent-soft: rgba(59, 130, 246, 0.16);
   --accent-foreground: #09090B;
   --accent-hover: #E4E4E7;
   --primary-fill: #FAFAFA;
@@ -221,8 +214,8 @@ html { scroll-padding-top: calc(var(--masthead-h, 52px) + 12px); }
   --bevel-card: inset 0 1px 0 var(--edge-highlight), 0 0 0 1px var(--line);
   --bevel-pill: inset 0 1px 0 var(--edge-highlight);
   --bevel-button: inset 0 1px 0 rgb(255 255 255 / 0.16);
-  --glass: color-mix(in srgb, var(--paper) 76%, transparent);
-  --glass-strong: var(--panel-glass-strong);
+  --glass: color-mix(in srgb, var(--paper) 92%, transparent);
+  --glass-strong: var(--paper);
   --backdrop: rgb(0 0 0 / 0.68);
   --shadow-rgb: 0 0 0;
   --shadow-nav: 0 12px 36px -14px rgb(0 0 0 / 0.78);
@@ -240,64 +233,6 @@ html { scroll-padding-top: calc(var(--masthead-h, 52px) + 12px); }
   --warning: #F2C36B;
   --error: #F28DA6;
   --info: #87BCF0;
-}
-:root[data-typeface="sans"] { --font-sans: var(--type-sans); }
-:root[data-typeface="google"] { --font-sans: var(--type-google); }
-:root[data-typeface="figtree"] { --font-sans: var(--type-figtree); --font-display: var(--type-figtree); }
-:root[data-typeface="serif"] { --font-sans: var(--type-song); --font-display: var(--type-song); --font-serif: var(--type-song); }
-:root[data-typeface="wenkai"] { --font-sans: var(--type-kai); --font-display: var(--type-kai); --font-serif: var(--type-kai); }
-:root[data-typeface="local"] { --font-sans: var(--local-typeface), var(--type-sans); }
-:root[data-accent="clay"] { --accent: var(--swatch-clay); }
-:root[data-accent="blue"] { --accent: var(--swatch-blue); }
-:root[data-accent="pine"] { --accent: var(--swatch-pine); }
-:root[data-accent="plum"] { --accent: var(--swatch-plum); }
-:root[data-accent="amber"] { --accent: var(--swatch-amber); }
-:root[data-accent="slate"] { --accent: var(--swatch-slate); }
-
-:root:where(:not([data-style]), [data-style="apple"]):where(:not([data-accent]), [data-accent="blue"]) {
-  --accent-ink: #005BB5;
-  --accent-soft: rgba(0, 113, 227, 0.09);
-}
-:root[data-theme="dark"]:where(:not([data-style]), [data-style="apple"]):where(:not([data-accent]), [data-accent="blue"]) {
-  --accent-ink: #60A5FA;
-}
-
-/* Surface translucency presets with WCAG AA readability floors */
-:root[data-surface="balanced"] {
-  --panel-opacity: 0.88;
-  --panel-strong-opacity: 0.94;
-  --desk-opacity: 0.90;
-  --panel-blur: 18px;
-  --panel-saturate: 145%;
-}
-:root[data-surface="crisp"] {
-  --panel-opacity: 0.99;
-  --panel-strong-opacity: 1;
-  --desk-opacity: 0.99;
-  --panel-blur: 0px;
-  --panel-saturate: 100%;
-  --glass: var(--paper);
-  --glass-strong: var(--paper);
-}
-:root[data-surface="frosted"] {
-  --panel-opacity: 0.80;
-  --panel-strong-opacity: 0.86;
-  --desk-opacity: 0.78;
-  --panel-blur: 24px;
-  --panel-saturate: 158%;
-  --glass: color-mix(in srgb, var(--paper) 74%, transparent);
-  --glass-strong: color-mix(in srgb, var(--paper) 84%, transparent);
-}
-@supports not (backdrop-filter: blur(1px)) {
-  :root[data-surface="balanced"],
-  :root[data-surface="frosted"] {
-    --panel-opacity: 0.98;
-    --panel-strong-opacity: 0.99;
-    --desk-opacity: 0.98;
-    --panel-blur: 0px;
-    --glass: var(--paper);
-    --glass-strong: var(--paper);
-  }
 }
 body {
   font-weight: 400;
@@ -337,6 +272,13 @@ body::after{display:none}
   --line: rgba(15, 23, 42, 0.09);
   --line-strong: rgba(15, 23, 42, 0.16);
   --control-line: rgba(15, 23, 42, 0.22);
+  --accent: #0071E3;
+  --accent-ink: #005BB5;
+  --accent-soft: rgba(0, 113, 227, 0.09);
+  --accent-foreground: #FFFFFF;
+  --primary-fill: #18181B;
+  --primary-border: #18181B;
+  --accent-hover: #27272A;
 }
 :root[data-background="white"] body,
 :root[data-theme="dark"][data-background="white"] body {
@@ -362,8 +304,9 @@ body::after{display:none}
   --line: rgba(255, 255, 255, 0.10);
   --line-strong: rgba(255, 255, 255, 0.18);
   --control-line: rgba(255, 255, 255, 0.26);
-  --accent-ink: color-mix(in srgb, var(--accent) 75%, white);
-  --accent-soft: color-mix(in srgb, var(--accent) 18%, transparent);
+  --accent: #3B82F6;
+  --accent-ink: #60A5FA;
+  --accent-soft: rgba(59, 130, 246, 0.18);
   --accent-foreground: #09090b;
   --primary-fill: #fafafa;
   --primary-border: #fafafa;
@@ -377,58 +320,6 @@ body::after{display:none}
 :root[data-background="black"] body::before,
 :root[data-theme="dark"][data-background="black"] body::before { opacity: 0; }
 
-/* Curated Keynote Ambient Backdrops — Light theme */
-:root[data-background="linen"] body {
-  background-color: var(--surface);
-  background-image:
-    radial-gradient(ellipse 72% 58% at 14% 6%, rgb(255 253 249 / 0.56), transparent 64%),
-    radial-gradient(ellipse 56% 52% at 90% 88%, rgb(232 225 212 / 0.24), transparent 62%);
-  background-size: auto;
-}
-:root[data-background="linen"] body::before { opacity: 0; }
-
-:root[data-background="mist"] body {
-  background-color: #f0f4f8;
-  background-image:
-    radial-gradient(ellipse 76% 64% at 10% 4%, rgb(202 224 248 / 0.78), transparent 60%),
-    radial-gradient(ellipse 64% 58% at 92% 14%, rgb(204 234 228 / 0.66), transparent 58%),
-    radial-gradient(ellipse 62% 64% at 56% 98%, rgb(232 220 242 / 0.52), transparent 62%);
-  background-size: auto;
-}
-:root[data-background="mist"] body::before { opacity: 0; }
-
-:root[data-background="sage"] body {
-  background-color: #eff4ef;
-  background-image:
-    radial-gradient(ellipse 72% 62% at 88% 6%, rgb(184 220 200 / 0.62), transparent 58%),
-    radial-gradient(ellipse 64% 60% at 8% 90%, rgb(224 222 198 / 0.56), transparent 60%),
-    radial-gradient(ellipse 52% 48% at 48% 42%, rgb(255 254 250 / 0.78), transparent 68%);
-  background-size: auto;
-}
-:root[data-background="sage"] body::before { opacity: 0; }
-
-:root[data-background="dusk"] body {
-  background-color: #f6f0ec;
-  background-image:
-    radial-gradient(ellipse 74% 60% at 50% -10%, rgb(255 224 192 / 0.86), transparent 60%),
-    radial-gradient(ellipse 60% 58% at 92% 76%, rgb(228 194 214 / 0.58), transparent 60%),
-    radial-gradient(ellipse 54% 56% at 6% 84%, rgb(240 208 186 / 0.52), transparent 58%);
-  background-size: auto;
-}
-:root[data-background="dusk"] body::before { opacity: 0; }
-
-:root[data-background="grid"] body {
-  background-color: #f7f6f2;
-  background-image:
-    radial-gradient(ellipse 68% 54% at 86% 6%, color-mix(in srgb, var(--accent-soft) 45%, transparent), transparent 62%),
-    linear-gradient(to right, rgb(24 23 21 / 0.036) 1px, transparent 1px),
-    linear-gradient(to bottom, rgb(24 23 21 / 0.036) 1px, transparent 1px),
-    linear-gradient(to right, rgb(24 23 21 / 0.068) 1px, transparent 1px),
-    linear-gradient(to bottom, rgb(24 23 21 / 0.068) 1px, transparent 1px);
-  background-size: auto, 24px 24px, 24px 24px, 120px 120px, 120px 120px;
-}
-:root[data-background="grid"] body::before { opacity: 0; }
-
 body:has(.workspace)>.nextjs-portal{position:relative;z-index:20}
 body:has(.workspace) .workspace,body:has(.login-page) .login-page,body:has(.admin-credits) .admin-credits{position:relative;z-index:1}
 .workspace .home-surface{background:transparent}
@@ -437,81 +328,8 @@ body:has(.workspace) .workspace,body:has(.login-page) .login-page,body:has(.admi
 :root[data-theme="dark"] body{background-image:linear-gradient(180deg,color-mix(in srgb,var(--paper) 28%,transparent),transparent 65%)}
 :root[data-theme="dark"] body::after{opacity:.13}
 
-/* Curated Keynote Ambient Backdrops — Dark theme (OLED Architectural Lighting) */
-:root[data-theme="dark"][data-background="linen"] body {
-  background-color: var(--surface);
-  background-image:
-    radial-gradient(ellipse 70% 58% at 14% 6%, rgb(96 76 56 / 0.14), transparent 60%),
-    radial-gradient(ellipse 58% 54% at 88% 86%, rgb(82 64 46 / 0.10), transparent 60%);
-  background-size: auto;
-}
-:root[data-theme="dark"][data-background="linen"] body::before { opacity: 0; }
-
-:root[data-theme="dark"][data-background="mist"] body {
-  background-color: #0b1017;
-  background-image:
-    radial-gradient(ellipse 76% 64% at 12% 6%, rgb(58 112 174 / 0.30), transparent 60%),
-    radial-gradient(ellipse 62% 58% at 88% 16%, rgb(44 114 108 / 0.24), transparent 58%),
-    radial-gradient(ellipse 60% 62% at 58% 96%, rgb(96 70 132 / 0.22), transparent 62%);
-  background-size: auto;
-}
-:root[data-theme="dark"][data-background="mist"] body::before { opacity: 0; }
-
-:root[data-theme="dark"][data-background="sage"] body {
-  background-color: #0a120f;
-  background-image:
-    radial-gradient(ellipse 72% 62% at 86% 8%, rgb(48 124 96 / 0.30), transparent 58%),
-    radial-gradient(ellipse 62% 58% at 10% 88%, rgb(86 102 68 / 0.22), transparent 60%),
-    radial-gradient(ellipse 48% 44% at 50% 44%, rgb(38 56 48 / 0.24), transparent 70%);
-  background-size: auto;
-}
-:root[data-theme="dark"][data-background="sage"] body::before { opacity: 0; }
-
-:root[data-theme="dark"][data-background="dusk"] body {
-  background-color: #0e0c12;
-  background-image:
-    radial-gradient(ellipse 76% 58% at 50% -10%, rgb(224 148 86 / 0.26), transparent 58%),
-    radial-gradient(ellipse 62% 58% at 90% 80%, rgb(156 82 126 / 0.24), transparent 60%),
-    radial-gradient(ellipse 52% 54% at 8% 82%, rgb(118 82 146 / 0.18), transparent 58%);
-  background-size: auto;
-}
-:root[data-theme="dark"][data-background="dusk"] body::before { opacity: 0; }
-
-:root[data-theme="dark"][data-background="grid"] body {
-  background-color: #0c0d10;
-  background-image:
-    radial-gradient(ellipse 68% 54% at 86% 6%, color-mix(in srgb, var(--accent-soft) 52%, transparent), transparent 62%),
-    linear-gradient(to right, rgb(255 255 255 / 0.032) 1px, transparent 1px),
-    linear-gradient(to bottom, rgb(255 255 255 / 0.032) 1px, transparent 1px),
-    linear-gradient(to right, rgb(255 255 255 / 0.065) 1px, transparent 1px),
-    linear-gradient(to bottom, rgb(255 255 255 / 0.065) 1px, transparent 1px);
-  background-size: auto, 24px 24px, 24px 24px, 120px 120px, 120px 120px;
-}
-:root[data-theme="dark"][data-background="grid"] body::before { opacity: 0; }
-
 body:has(.desk:not([hidden]))::after{display:none}
 body:has(.desk:not([hidden]))::before{opacity:.1}
-
-/* Custom local wallpaper layer + adaptive readability veil (overrides desk/mobile suppression) */
-:root[data-background="custom"][data-wallpaper-ready="true"] body {
-  background-image: none;
-}
-:root[data-background="custom"][data-wallpaper-ready="true"] body::before {
-  opacity: 1;
-  background-color: var(--surface);
-  background-image: var(--custom-wallpaper-image);
-  background-position: center;
-  background-repeat: no-repeat;
-  background-size: var(--wallpaper-fit, cover);
-  filter: blur(var(--wallpaper-blur, 4px));
-  transform: scale(1.06);
-  transform-origin: center;
-}
-:root[data-background="custom"][data-wallpaper-ready="true"] body::after {
-  display: block;
-  opacity: 1;
-  background: var(--wallpaper-veil);
-}
 @media(min-width:768px) and (max-width:950px){.workspace .desk{grid-template-columns:minmax(0,1fr) minmax(280px,var(--panel-track))}.workspace .desk>.library{display:none}.workspace .desk>.library.is-open{display:flex;position:fixed;z-index:50;top:var(--masthead-h, 52px);bottom:0;left:0;width:min(300px,82vw);box-shadow:12px 0 36px color-mix(in srgb,var(--ink) 15%,transparent)}.workspace .desk[data-folded="true"]{grid-template-columns:minmax(0,1fr) var(--panel-track)}.workspace .desk[data-folded="true"]>.library.is-open{display:flex}.workspace .desk[data-folded="true"]>.reader-column{grid-column:1}.workspace .desk[data-folded="true"]>.margin-panel{grid-column:2}.workspace .desk .reader-column{grid-column:1}.workspace .desk>.margin-panel{grid-column:2}}
 @media(max-width:767px){.workspace .desk{display:block;height:calc(100dvh - var(--masthead-h, 52px))}.workspace .desk>.library{display:none}.workspace .desk>.library.is-open{display:flex;position:fixed;z-index:50;top:var(--masthead-h, 52px);bottom:0;left:0;width:min(320px,88vw);box-shadow:12px 0 36px color-mix(in srgb,var(--ink) 15%,transparent)}.workspace .desk>.reader-column{display:flex;width:100%;height:100%}.workspace .desk>.margin-panel{inset:var(--masthead-h, 52px) 0 0}.study-home .sh-sidebar{position:sticky;top:0;z-index:2;box-shadow:0 4px 15px color-mix(in srgb,var(--ink) 4%,transparent)}.study-home .sh-sidebar>nav{scrollbar-width:none}.study-home .sh-sidebar>nav::-webkit-scrollbar{display:none}.workspace .masthead{height:var(--masthead-h, 52px);padding-inline:12px}}
 
@@ -525,12 +343,10 @@ body:has(.desk:not([hidden]))::before{opacity:.1}
 .sh-primary,.import-button,.primary-button,.send-button{box-shadow:var(--bevel-button),var(--shadow-1)}
 .sh-primary:hover,.import-button:hover,.primary-button:hover,.send-button:hover{transform:none}
 .study-home :is(a,.sh-sample,.sh-memory-link){text-decoration:none}
-.study-home :is(.sh-sample,.sh-memory-link)::after{content:"";display:block;height:1px;width:100%;position:absolute;bottom:2px;left:0;background:currentColor;transform:scaleX(0);transform-origin:left;transition:transform .2s ease}
-.study-home :is(.sh-sample,.sh-memory-link){position:relative}
-.study-home :is(.sh-sample,.sh-memory-link):hover::after,.study-home :is(.sh-sample,.sh-memory-link):focus-visible::after{transform:scaleX(1)}
 .workspace :is(.library,.margin-panel,.personal-dialog,.study-account,.dialog,.move-document-dialog,.screenshot-preview-dialog){color-scheme:light}
-:root[data-theme="dark"] .workspace :is(.library,.margin-panel,.personal-dialog,.study-account,.dialog,.move-document-dialog,.screenshot-preview-dialog){color-scheme:dark}
-@media(prefers-reduced-motion:reduce){.study-home :is(.sh-sample,.sh-memory-link)::after{transition:none}.sh-primary:hover,.import-button:hover,.primary-button:hover,.send-button:hover{transform:none}}
+:root[data-theme="dark"] .workspace :is(.library,.margin-panel,.personal-dialog,.study-account,.dialog,.move-document-dialog,.screenshot-preview-dialog),
+:root[data-background="black"] .workspace :is(.library,.margin-panel,.personal-dialog,.study-account,.dialog,.move-document-dialog,.screenshot-preview-dialog){color-scheme:dark}
+@media(prefers-reduced-motion:reduce){.sh-primary:hover,.import-button:hover,.primary-button:hover,.send-button:hover{transform:none}}
 .workspace .study-home,
 .workspace .hub-loading {
   position: relative;

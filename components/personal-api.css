@@ -1400,13 +1400,6 @@
   .personal-tabs > button, .personal-footer-actions > button, .personal-protocol > button { min-height: 44px; }
 }
 
-:root:is([data-style], [data-background]:not([data-background="paper"]), [data-surface="frosted"]) .workspace dialog.personal-dialog[open] {
-  background: var(--paper);
-  box-shadow: var(--shadow-3);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-  color-scheme: inherit;
-}
 .personal-dialog :is(small, code, output, .personal-view span, .cc-tag, .vault-card-meta) {
   font-variant-numeric: tabular-nums lining-nums;
 }

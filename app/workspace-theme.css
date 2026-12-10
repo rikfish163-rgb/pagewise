@@ -3,20 +3,19 @@
   border-color: var(--primary-border);
   color: var(--accent-foreground) !important;
 }
-:root .workspace :is(button.sh-primary, button.sh-resume-button, button.import-button, button.primary-button, button.send-button):not(.source-trigger):hover:not(:disabled),
-:root[data-style] .workspace .study-home :is(button.sh-primary, button.sh-resume-button):hover:not(:disabled) {
+:root .workspace :is(button.sh-primary, button.sh-resume-button, button.import-button, button.primary-button, button.send-button):not(.source-trigger):hover:not(:disabled) {
   background: var(--accent-hover);
   border-color: var(--accent-hover);
 }
 @media (prefers-reduced-motion: no-preference) {
-  :root[data-style="apple"] .workspace :is(.sh-primary, .sh-resume-button, .import-button, .primary-button, .send-button):not(.source-trigger) {
+  .workspace :is(.sh-primary, .sh-resume-button, .import-button, .primary-button, .send-button):not(.source-trigger) {
     transition:
       background-color var(--dur-hover) var(--ease-state),
       border-color var(--dur-hover) var(--ease-state),
       box-shadow var(--dur-hover) var(--ease-state),
       transform var(--dur-hover) var(--ease-state);
   }
-  :root[data-style="apple"] .workspace :is(.sh-primary, .sh-resume-button, .import-button, .primary-button, .send-button):not(.source-trigger):active:not(:disabled) {
+  .workspace :is(.sh-primary, .sh-resume-button, .import-button, .primary-button, .send-button):not(.source-trigger):active:not(:disabled) {
     transform: scale(0.97);
   }
 }
@@ -39,7 +38,7 @@
   transition: border-color var(--dur-hover) var(--ease-state), background-color var(--dur-hover) var(--ease-state), box-shadow var(--dur-hover) var(--ease-state);
 }
 :root[data-theme="dark"] .workspace select,
-:root:is([data-style="linear"], [data-style="spotify"], [data-style="ferrari"], [data-style="nvidia"]) .workspace select {
+:root[data-background="black"] .workspace select {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='13' height='13' viewBox='0 0 24 24' fill='none' stroke='%239e988e' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
 .workspace select:hover:not(:disabled) {
@@ -156,19 +155,28 @@
   color: var(--muted);
 }
 .study-home .sh-search-sheet header button:hover { background: var(--wash); color: var(--ink); }
+/* Integrated borderless command-palette search input (no inner box-in-box) */
 .study-home .sh-search-tools {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   flex: none;
   gap: 8px;
-  min-height: 64px;
-  padding: 8px 16px 16px;
+  min-height: 54px;
+  padding: 6px 16px 10px;
   border-bottom: 1px solid var(--line);
 }
 .study-home .sh-search-tools .sh-search { flex: 1 1 230px; width: auto; }
-.study-home .sh-search-tools .sh-search > svg { color: var(--accent-ink); }
-.study-home .sh-search-tools .sh-search input { font-size: 16px; line-height: 1.5; }
+.study-home .sh-search-tools .sh-search > svg { color: var(--muted); }
+.study-home .sh-search-tools .sh-search input {
+  border: 0;
+  outline: none;
+  box-shadow: none;
+  background: transparent;
+  font-size: 15px;
+  line-height: 1.5;
+}
+.study-home .sh-search-tools .sh-search input:focus-visible { outline: none; box-shadow: none; }
 .study-home .sh-search-tools .sh-search-scope {
   flex: none;
 }
@@ -391,102 +399,15 @@
   border: 0;
 }
 
-/* Ambient & custom background surface integration (balanced / frosted) */
-:root:is([data-background]:not([data-background="paper"]), [data-surface="frosted"]) .workspace .masthead {
-  background: var(--panel-glass-strong);
-  -webkit-backdrop-filter: blur(var(--panel-blur)) saturate(var(--panel-saturate));
-  backdrop-filter: blur(var(--panel-blur)) saturate(var(--panel-saturate));
-}
-
-:root:is([data-background]:not([data-background="paper"]), [data-surface="frosted"]) .workspace :is(
-  .library,
-  .margin-panel,
-  .document-heading,
-  .reader-toolbar,
-  .study-home .sh-sidebar,
-  .notebook-library .nl-index
-) {
-  background: var(--panel-glass);
-  -webkit-backdrop-filter: blur(var(--panel-blur)) saturate(var(--panel-saturate));
-  backdrop-filter: blur(var(--panel-blur)) saturate(var(--panel-saturate));
-}
-
-:root:is([data-background]:not([data-background="paper"]), [data-surface="frosted"]) .workspace .reader-scroll {
-  background: var(--desk-surface);
-}
-
-:root:is([data-background]:not([data-background="paper"]), [data-surface="frosted"]) .workspace .notebook-library {
-  background: var(--panel-glass-strong);
-  -webkit-backdrop-filter: blur(var(--panel-blur)) saturate(var(--panel-saturate));
-  backdrop-filter: blur(var(--panel-blur)) saturate(var(--panel-saturate));
-}
-
-:root:is([data-background]:not([data-background="paper"]), [data-surface="frosted"]) .workspace :is(
-  .study-home .sh-resume,
-  .study-home .sh-document,
-  .study-home .sh-card,
-  .dialog,
-  .personal-dialog,
-  .study-account,
-  .appearance-sheet
-) {
-  background: var(--panel-glass-strong);
-  -webkit-backdrop-filter: blur(var(--panel-blur)) saturate(var(--panel-saturate));
-  backdrop-filter: blur(var(--panel-blur)) saturate(var(--panel-saturate));
-  box-shadow: var(--bevel-card), var(--shadow-2);
-}
-
-/* High-contrast crisp solid material override */
-:root[data-surface="crisp"] .workspace :is(
-  .masthead,
-  .library,
-  .margin-panel,
-  .document-heading,
-  .reader-toolbar,
-  .study-home .sh-sidebar,
-  .notebook-library,
-  .notebook-library .nl-header,
-  .notebook-library .nl-index,
-  .study-home .sh-search-sheet,
-  .study-home .sh-project-actions,
-  .appearance-sheet
-) {
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-:root[data-surface="crisp"] .workspace :is(.masthead, .margin-panel, .document-heading, .notebook-library, .appearance-sheet) {
+/* Solid crisp surfaces across all workspaces */
+.workspace :is(.masthead, .margin-panel, .document-heading, .notebook-library, .appearance-sheet) {
   background: var(--paper);
 }
-:root[data-surface="crisp"] .workspace :is(.library, .reader-toolbar, .notebook-library .nl-index) {
+.workspace :is(.library, .reader-toolbar, .notebook-library .nl-index) {
   background: var(--surface);
 }
-:root[data-surface="crisp"] .workspace .study-home .sh-sidebar {
-  background: var(--paper);
-}
-:root[data-surface="crisp"] .workspace .study-home .sh-search-sheet {
-  background: var(--elevated);
-}
-:root[data-surface="crisp"] .workspace .reader-scroll {
+.workspace .reader-scroll {
   background: var(--desk);
-}
-
-@supports not (backdrop-filter: blur(1px)) {
-  .workspace :is(
-    .masthead,
-    .library,
-    .margin-panel,
-    .document-heading,
-    .reader-toolbar,
-    .study-home .sh-sidebar,
-    .notebook-library,
-    .notebook-library .nl-index,
-    .appearance-sheet
-  ) {
-    background: var(--paper);
-  }
-  .workspace .reader-scroll {
-    background: var(--desk);
-  }
 }
 
 /* ==========================================================================

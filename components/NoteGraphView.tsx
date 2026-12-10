@@ -28,7 +28,6 @@ import {
   Plus,
   Search,
   SlidersHorizontal,
-  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
@@ -710,7 +709,59 @@ export default function NoteGraphView({
               <AlertTriangle size={14} strokeWidth={1.7} aria-hidden="true" />
               {t('薄弱点相关')}
             </button>
+
+            <div className="ng-filter-kinds" role="group" aria-label={t('按知识类型筛选')}>
+              <button
+                type="button"
+                className="ng-kind-chip"
+                aria-pressed={kindFilter === 'all'}
+                onClick={() => setKindFilter('all')}
+              >
+                {t('全部类型')}
+              </button>
+              {NOTE_KNOWLEDGE_KINDS.map(kind => {
+                const count = rawGraph.nodes.filter(n => n.knowledgeKind === kind).length;
+                return (
+                  <button
+                    key={kind}
+                    type="button"
+                    className="ng-kind-chip"
+                    aria-pressed={kindFilter === kind}
+                    onClick={() => setKindFilter(prev => (prev === kind ? 'all' : kind))}
+                  >
+                    <span className="ng-kind-dot" data-kind={kind} aria-hidden="true" />
+                    <span>{t(NOTE_KNOWLEDGE_KIND_LABELS[kind])}</span>
+                    {count > 0 && <small>{count}</small>}
+                  </button>
+                );
+              })}
+            </div>
           </div>
+
+          {selectedNoteId && nodeMap.has(selectedNoteId) && (
+            <button
+              type="button"
+              className="ng-focus-pill"
+              aria-pressed={focusHops > 0}
+              onClick={() => setFocusHops(prev => (prev === 0 ? 1 : prev === 1 ? 2 : 0))}
+            >
+              <Focus size={13} aria-hidden="true" />
+              {focusHops === 0
+                ? t('聚焦关联')
+                : t('{0} 跳子图', { 0: focusHops })}
+            </button>
+          )}
+          {activeClusterKey && (
+            <button
+              type="button"
+              className="ng-focus-pill"
+              aria-pressed="true"
+              onClick={() => setActiveClusterKey(null)}
+            >
+              <span>{t('退出分组隔离')}</span>
+              <X size={12} aria-hidden="true" />
+            </button>
+          )}
 
           <div className="ng-toolbar-spacer">
             {onCreateEdge && graph.nodes.length >= 2 && (
@@ -735,64 +786,11 @@ export default function NoteGraphView({
                 disabled={enriching || !canDiscoverLinks || graph.nodes.length < 2}
                 onClick={() => { void onDiscoverLinks(projectFilter); }}
               >
-                <Sparkles size={14} strokeWidth={1.7} aria-hidden="true" />
+                <Network size={14} strokeWidth={1.7} aria-hidden="true" />
                 <span>{discoverLabel}</span>
               </button>
             )}
           </div>
-        </div>
-
-        <div className="ng-filter-strip" aria-label={t('知识类型与聚焦筛选')}>
-          <div className="ng-kind-pills" role="group" aria-label={t('按知识类型筛选')}>
-            <button
-              type="button"
-              className="ng-kind-chip"
-              aria-pressed={kindFilter === 'all'}
-              onClick={() => setKindFilter('all')}
-            >
-              {t('全部类型')}
-            </button>
-            {NOTE_KNOWLEDGE_KINDS.map(kind => {
-              const count = rawGraph.nodes.filter(n => n.knowledgeKind === kind).length;
-              return (
-                <button
-                  key={kind}
-                  type="button"
-                  className="ng-kind-chip"
-                  aria-pressed={kindFilter === kind}
-                  onClick={() => setKindFilter(prev => (prev === kind ? 'all' : kind))}
-                >
-                  <span className="ng-kind-dot" data-kind={kind} aria-hidden="true" />
-                  <span>{t(NOTE_KNOWLEDGE_KIND_LABELS[kind])}</span>
-                  {count > 0 && <small>{count}</small>}
-                </button>
-              );
-            })}
-          </div>
-          {selectedNoteId && nodeMap.has(selectedNoteId) && (
-            <button
-              type="button"
-              className="ng-focus-pill"
-              aria-pressed={focusHops > 0}
-              onClick={() => setFocusHops(prev => (prev === 0 ? 1 : prev === 1 ? 2 : 0))}
-            >
-              <Focus size={13} aria-hidden="true" />
-              {focusHops === 0
-                ? t('聚焦关联子图')
-                : t('已聚焦 {0} 跳子图（点此切换）', { 0: focusHops })}
-            </button>
-          )}
-          {activeClusterKey && (
-            <button
-              type="button"
-              className="ng-focus-pill"
-              aria-pressed="true"
-              onClick={() => setActiveClusterKey(null)}
-            >
-              <span>{t('退出分组隔离')}</span>
-              <X size={12} aria-hidden="true" />
-            </button>
-          )}
         </div>
 
         {enrichError && (
@@ -1278,125 +1276,128 @@ export default function NoteGraphView({
         </div>
       )}
 
-      {/* Floating Frosted Glass Bottom HUD */}
+      {/* Unified Quiet Bottom HUD */}
       <div className="ng-bottom-bar">
-        <div className="ng-segmented" role="group" aria-label={t('布局模式')}>
-          <button
-            type="button"
-            aria-pressed={layoutMode === 'cluster' && viewMode === 'canvas'}
-            onClick={() => chooseCanvasLayout('cluster')}
-          >
-            <Layers size={13} aria-hidden="true" />
-            {t('聚类分区')}
-          </button>
-          <button
-            type="button"
-            aria-pressed={layoutMode === 'force' && viewMode === 'canvas'}
-            onClick={() => chooseCanvasLayout('force')}
-          >
-            <Network size={13} aria-hidden="true" />
-            {t('力导向')}
-          </button>
-          <button
-            type="button"
-            aria-pressed={layoutMode === 'radial' && viewMode === 'canvas'}
-            onClick={() => chooseCanvasLayout('radial')}
-          >
-            <Compass size={13} aria-hidden="true" />
-            {t('径向聚焦')}
-          </button>
-          <button
-            type="button"
-            aria-pressed={viewMode === 'list'}
-            onClick={() => setViewMode('list')}
-          >
-            <List size={13} aria-hidden="true" />
-            {t('清单视图')}
-          </button>
-        </div>
-
-        <div className="ng-legend-wrap">
-          <button
-            type="button"
-            className="ng-chip-btn"
-            aria-expanded={legendOpen}
-            onClick={() => setLegendOpen(v => !v)}
-          >
-            <HelpCircle size={13} aria-hidden="true" />
-            {t('图例')}
-          </button>
-          {legendOpen && (
-            <div className="ng-legend-popover" role="region" aria-label={t('知识网络图例')}>
-              <div className="ng-legend-section">
-                <h4>{t('知识类型（左侧色条）')}</h4>
-                <div className="ng-legend-grid">
-                  {NOTE_KNOWLEDGE_KINDS.map(kind => (
-                    <span key={kind} className="ng-legend-item">
-                      <span className="ng-kind-dot" data-kind={kind} aria-hidden="true" />
-                      {t(NOTE_KNOWLEDGE_KIND_LABELS[kind])}
-                    </span>
-                  ))}
-                </div>
-              </div>
-              <div className="ng-legend-section">
-                <h4>{t('掌握状态（右上圆点）')}</h4>
-                <div className="ng-legend-grid">
-                  {NOTE_MASTERY_STATES.map(st => (
-                    <span key={st} className="ng-legend-item">
-                      <span
-                        className="ng-kind-dot"
-                        data-tone={st === 'weak' ? 'warning' : st === 'learning' ? 'info' : st === 'mastered' ? 'success' : 'neutral'}
-                        aria-hidden="true"
-                      />
-                      {t(NOTE_MASTERY_LABELS[st])}
-                    </span>
-                  ))}
-                </div>
-              </div>
-              <div className="ng-legend-section">
-                <h4>{t('连线含义')}</h4>
-                <div className="ng-legend-grid">
-                  <span className="ng-legend-item"><span className="ng-legend-line is-explicit" />{t('正文引用 / 手动')}</span>
-                  <span className="ng-legend-item"><span className="ng-legend-line is-source" />{t(NOTE_GRAPH_RELATION_LABELS.shared_source)}</span>
-                  <span className="ng-legend-item"><span className="ng-legend-line is-topic" />{t('共同学习主题')}</span>
-                  <span className="ng-legend-item"><span className="ng-legend-line is-weak" />{t('攻克薄弱点')}</span>
-                  <span className="ng-legend-item"><span className="ng-legend-line is-ai" />{t('AI 语义 / 概念')}</span>
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
-
-        <span className="ng-stats-pill ng-stats">
-          {t('{0} 条笔记 · {1} 条关联', { 0: graph.nodes.length, 1: graph.edges.length })}
-          {manualEdgeCount > 0 && ` · ${t('{0} 条手动', { 0: manualEdgeCount })}`}
-          {aiEdgeCount > 0 && ` · ${t('{0} 条 AI', { 0: aiEdgeCount })}`}
-        </span>
-
-        {viewMode === 'canvas' && (
-          <div className="ng-zoom-bar" role="group" aria-label={t('画布缩放')}>
+        <div className="ng-hud-dock">
+          <div className="ng-segmented" role="group" aria-label={t('布局模式')}>
             <button
               type="button"
-              aria-label={t('缩小')}
-              onClick={() => setZoom(z => Math.max(0.42, Math.round((z - 0.15) * 100) / 100))}
+              aria-pressed={layoutMode === 'cluster' && viewMode === 'canvas'}
+              onClick={() => chooseCanvasLayout('cluster')}
             >
-              <Minus size={13} aria-hidden="true" />
-            </button>
-            <button type="button" aria-label={t('重置缩放')} onClick={fitView}>
-              {`${Math.round(zoom * 100)}%`}
+              <Layers size={13} aria-hidden="true" />
+              {t('聚类')}
             </button>
             <button
               type="button"
-              aria-label={t('放大')}
-              onClick={() => setZoom(z => Math.min(2.4, Math.round((z + 0.15) * 100) / 100))}
+              aria-pressed={layoutMode === 'force' && viewMode === 'canvas'}
+              onClick={() => chooseCanvasLayout('force')}
             >
-              <Plus size={13} aria-hidden="true" />
+              <Network size={13} aria-hidden="true" />
+              {t('力导向')}
             </button>
-            <button type="button" title={t('居中适配')} aria-label={t('居中适配')} onClick={fitView}>
-              <Focus size={13} aria-hidden="true" />
+            <button
+              type="button"
+              aria-pressed={layoutMode === 'radial' && viewMode === 'canvas'}
+              onClick={() => chooseCanvasLayout('radial')}
+            >
+              <Compass size={13} aria-hidden="true" />
+              {t('径向')}
+            </button>
+            <button
+              type="button"
+              aria-pressed={viewMode === 'list'}
+              onClick={() => setViewMode('list')}
+            >
+              <List size={13} aria-hidden="true" />
+              {t('清单')}
             </button>
           </div>
-        )}
+
+          <span className="ng-dock-sep" aria-hidden="true" />
+
+          <div className="ng-legend-wrap">
+            <button
+              type="button"
+              className="ng-chip-btn"
+              aria-label={t('图例')}
+              title={t('图例')}
+              aria-expanded={legendOpen}
+              onClick={() => setLegendOpen(v => !v)}
+            >
+              <HelpCircle size={13} aria-hidden="true" />
+              <span>{t('{0} 笔记 · {1} 关联', { 0: graph.nodes.length, 1: graph.edges.length })}</span>
+            </button>
+            {legendOpen && (
+              <div className="ng-legend-popover" role="region" aria-label={t('知识网络图例')}>
+                <div className="ng-legend-section">
+                  <h4>{t('知识类型（左侧色条）')}</h4>
+                  <div className="ng-legend-grid">
+                    {NOTE_KNOWLEDGE_KINDS.map(kind => (
+                      <span key={kind} className="ng-legend-item">
+                        <span className="ng-kind-dot" data-kind={kind} aria-hidden="true" />
+                        {t(NOTE_KNOWLEDGE_KIND_LABELS[kind])}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+                <div className="ng-legend-section">
+                  <h4>{t('掌握状态（右上圆点）')}</h4>
+                  <div className="ng-legend-grid">
+                    {NOTE_MASTERY_STATES.map(st => (
+                      <span key={st} className="ng-legend-item">
+                        <span
+                          className="ng-kind-dot"
+                          data-tone={st === 'weak' ? 'warning' : st === 'learning' ? 'info' : st === 'mastered' ? 'success' : 'neutral'}
+                          aria-hidden="true"
+                        />
+                        {t(NOTE_MASTERY_LABELS[st])}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+                <div className="ng-legend-section">
+                  <h4>{t('连线含义')}</h4>
+                  <div className="ng-legend-grid">
+                    <span className="ng-legend-item"><span className="ng-legend-line is-explicit" />{t('正文引用 / 手动')}</span>
+                    <span className="ng-legend-item"><span className="ng-legend-line is-source" />{t(NOTE_GRAPH_RELATION_LABELS.shared_source)}</span>
+                    <span className="ng-legend-item"><span className="ng-legend-line is-topic" />{t('共同学习主题')}</span>
+                    <span className="ng-legend-item"><span className="ng-legend-line is-weak" />{t('攻克薄弱点')}</span>
+                    <span className="ng-legend-item"><span className="ng-legend-line is-ai" />{t('AI 语义 / 概念')}</span>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {viewMode === 'canvas' && (
+            <>
+              <span className="ng-dock-sep" aria-hidden="true" />
+              <div className="ng-zoom-bar" role="group" aria-label={t('画布缩放')}>
+                <button
+                  type="button"
+                  aria-label={t('缩小')}
+                  onClick={() => setZoom(z => Math.max(0.42, Math.round((z - 0.15) * 100) / 100))}
+                >
+                  <Minus size={13} aria-hidden="true" />
+                </button>
+                <button type="button" aria-label={t('重置缩放')} onClick={fitView}>
+                  {`${Math.round(zoom * 100)}%`}
+                </button>
+                <button
+                  type="button"
+                  aria-label={t('放大')}
+                  onClick={() => setZoom(z => Math.min(2.4, Math.round((z + 0.15) * 100) / 100))}
+                >
+                  <Plus size={13} aria-hidden="true" />
+                </button>
+                <button type="button" title={t('居中适配')} aria-label={t('居中适配')} onClick={fitView}>
+                  <Focus size={13} aria-hidden="true" />
+                </button>
+              </div>
+            </>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -1441,7 +1442,7 @@ export function NoteLocalGraphDrawer({
   const directedRelations = new Set(['explicit_link', 'prerequisite', 'extends', 'applies_to', 'resolves_weakness', 'manual']);
 
   return (
-    <details className="ng-local-drawer" open={neighbors.length > 0 && neighbors.length <= 5}>
+    <details className="ng-local-drawer">
       <summary className="ng-local-summary">
         <GitBranch size={14} strokeWidth={1.7} aria-hidden="true" />
         <strong>{t('本条关联')} · {neighbors.length}</strong>

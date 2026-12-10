@@ -14,7 +14,6 @@
 }
 
 :root .workspace > header.masthead.workspace-bar,
-:root[data-style] .workspace > header.masthead.workspace-bar,
 :root .workspace:has(> .home-surface[data-scrolled="true"]:not([hidden])) .masthead.workspace-bar {
   border-bottom: 1px solid var(--line);
   background: color-mix(in srgb, var(--paper) 88%, transparent);
@@ -80,7 +79,6 @@
 
 @supports not (backdrop-filter: blur(1px)) {
   :root .workspace > header.masthead.workspace-bar,
-  :root[data-style] .workspace > header.masthead.workspace-bar,
   :root .workspace:has(> .home-surface[data-scrolled="true"]:not([hidden])) .masthead.workspace-bar { background: var(--paper); }
 }
 
@@ -111,9 +109,10 @@
   .workspace-bar .bar-import > span,
   .workspace-bar .bar-tools > .bar-appearance > span { display: none; }
 
-  /* Keep the compact command shortcut alongside the full set of reading actions. */
-  .workspace .masthead.workspace-bar.is-reader .bar-nav > .bar-network,
-  .workspace .masthead.workspace-bar.is-reader .bar-tools > :is(.bar-import, .bar-theme) { display: inline-flex; }
+  /* On compact mobile reader screens keep 5 essential controls (menu, home, search, theme, account). */
+  :root .workspace .masthead.workspace-bar.is-reader :is(.bar-notebook, .bar-network, .bar-import, .bar-appearance, .source-trigger) { display: none; }
+  :root .workspace .masthead.workspace-bar.is-reader .bar-command-trigger { display: inline-flex; }
+  :root .workspace .masthead.workspace-bar.is-reader .bar-wordmark svg { display: block; }
 }
 
 @media (prefers-reduced-motion: reduce) {

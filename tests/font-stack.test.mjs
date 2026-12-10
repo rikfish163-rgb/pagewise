@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { defaultAppearance, localFontName, readAppearance } from '../lib/appearance.ts';
+import { defaultAppearance, readAppearance } from '../lib/appearance.ts';
 
 const globals = readFileSync(new URL('../app/globals.css', import.meta.url), 'utf8');
 const fontFaces = readFileSync(new URL('../app/absolutely-fonts.css', import.meta.url), 'utf8');
@@ -21,50 +21,26 @@ function families(value) {
 }
 
 test('a saved appearance loads the same from browser and server cookies', () => {
-  const prefs = { font: 'local', accent: 'pine', localFont: 'Noto Sans CJK SC' };
+  const prefs = { background: 'black', motion: 'off' };
   const raw = JSON.stringify(prefs);
   for (const cookie of [raw, encodeURIComponent(raw)]) assert.deepEqual(readAppearance(cookie), prefs);
-  assert.equal(localFontName(' 苹方-简 '), '苹方-简');
-  assert.deepEqual(readAppearance(), defaultAppearance, 'a first visit starts from the complete default style');
+  assert.deepEqual(readAppearance(), defaultAppearance, 'a first visit starts from the default appearance');
 });
 
-test('first visits, reset and legacy default cookies all select the default style typeface', () => {
-  assert.equal(defaultAppearance.style, 'apple');
-  assert.equal(defaultAppearance.font, 'sans');
-  assert.equal(readAppearance().font, 'sans', 'a first visit uses the default style typeface');
-  for (const font of ['default', 'retired']) {
-    const raw = JSON.stringify({ font, accent: 'pine', localFont: 'My Font' });
-    assert.deepEqual(readAppearance(encodeURIComponent(raw)), { font: 'sans', accent: 'pine', localFont: 'My Font' });
-  }
-});
-
-test('explicit font choices including Google Sans survive the change of default', () => {
-  for (const font of ['sans', 'serif', 'wenkai', 'google', 'figtree', 'local']) {
-    const prefs = { font, accent: 'blue', localFont: 'DejaVu Sans' };
-    assert.deepEqual(readAppearance(encodeURIComponent(JSON.stringify(prefs))), prefs);
-  }
-});
-
-test('an invalid saved font falls back without dropping a valid accent', () => {
-  for (const font of ['Missing', 'constructor', '__proto__', {}]) {
-    assert.deepEqual(readAppearance(JSON.stringify({ font, accent: 'blue' })), { font: 'sans', accent: 'blue', localFont: '' });
-  }
-  for (const localFont of ['', 'X";color:red', 'A'.repeat(81)]) {
-    assert.deepEqual(readAppearance(JSON.stringify({ font: 'local', localFont, accent: 'bad' })), { font: 'sans', accent: 'blue', localFont: '' });
-  }
+test('invalid or corrupt appearance cookies safely fall back to defaults', () => {
   for (const cookie of ['%zz', 'null', '[]']) {
-    assert.deepEqual(readAppearance(cookie), defaultAppearance, 'an unreadable cookie starts from the default style');
+    assert.deepEqual(readAppearance(cookie), defaultAppearance);
   }
 });
 
-test('the WenKai preset reaches every shipped face before any system font', () => {
+test('the shipped WenKai fallback stack keeps local faces ahead of system fonts', () => {
   const declared = [...fontFaces.matchAll(/font-family:\s*"([^"]+)"/g)].map(match => match[1]);
   const shippedWenkai = declared.filter(name => name.includes('WenKai'));
   const stack = families(rootVariable('--type-kai'));
 
   const positions = shippedWenkai.map(family => {
     const index = stack.indexOf(family);
-    assert.notEqual(index, -1, `${family} ships with the site but is unreachable from the WenKai preset`);
+    assert.notEqual(index, -1, `${family} ships with the site but is unreachable from --type-kai`);
     return index;
   });
   assert.deepEqual(positions, [...positions].sort((a, b) => a - b), 'keep the small UI subset ahead of the full repertoire');

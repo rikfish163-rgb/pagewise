@@ -27,7 +27,6 @@ import {
   ShieldCheck,
   Server,
   AlertTriangle,
-  Sparkles,
 } from 'lucide-react';
 
 type Protocol = 'chat' | 'responses' | 'anthropic' | 'gemini';
@@ -1266,7 +1265,7 @@ function CcSwitchImportPanel({
       )}
       {notice && (
         <p className="local-status-ok cc-import-msg" role="status">
-          <Sparkles size={15} aria-hidden="true" />
+          <Check size={15} aria-hidden="true" />
           <span>{t(notice)}</span>
         </p>
       )}
