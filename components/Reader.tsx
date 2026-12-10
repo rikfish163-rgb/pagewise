@@ -35,7 +35,7 @@ import 'pdfjs-dist/web/pdf_viewer.css';
 import './reader.css';
 import {
   fetchDocumentBytesCached,
-  getCachedDocumentBytes,
+  getCachedDocumentBytesAsync,
   getCachedPptxDeck,
   setCachedDocumentBytes,
   setCachedPptxDeck,
@@ -799,10 +799,14 @@ export default function Reader({
         ? localFile.arrayBuffer().catch(() => null)
         : null;
       if (kind === 'pdf') {
-        const [lib, localBytes] = await Promise.all([import('pdfjs-dist'), localRead]);
+        const [lib, localBytes, persistedBytes] = await Promise.all([
+          import('pdfjs-dist'),
+          localRead,
+          revision === 0 && !localFile ? getCachedDocumentBytesAsync(url) : Promise.resolve(null),
+        ]);
         if (stopped) return;
-        if (localBytes) setCachedDocumentBytes(url, localBytes);
-        const cachedBytes = localBytes ?? (revision === 0 ? getCachedDocumentBytes(url) : null);
+        if (localBytes && !url.includes('/local-')) setCachedDocumentBytes(url, localBytes);
+        const cachedBytes = localBytes ?? persistedBytes;
         lib.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
         const start=performance.now();
         pdfTask=lib.getDocument({
@@ -905,7 +909,7 @@ export default function Reader({
       let image:string|undefined,content:string;
       if(pdf){const p=await pdf.getPage(n);const data=await p.getTextContent();content=data.items.map(item=>'str' in item?item.str:'').join(' ');
         if(!includeImage)return {page:n,text:content.slice(0,4500)};
-        const viewport=p.getViewport({scale:Math.min(1.5,1200/p.getViewport({scale:1}).width)});const c=document.createElement('canvas');c.width=viewport.width;c.height=viewport.height;await p.render({canvas:c,viewport}).promise;image=c.toDataURL('image/jpeg',.75);
+        const viewport=p.getViewport({scale:Math.min(2.2,1600/p.getViewport({scale:1}).width)});const c=document.createElement('canvas');c.width=viewport.width;c.height=viewport.height;await p.render({canvas:c,viewport}).promise;image=c.toDataURL('image/jpeg',.85);
       }else{const {renderSlideToSvg}=await import('@office-kit/pptx-preview');const markup=await safeSvg(renderSlideToSvg(deck!.pres,deck!.slides[n-1],{textLayout:'svg',eastAsianFamily:'sans-serif'}));content=Array.from(new DOMParser().parseFromString(markup,'image/svg+xml').querySelectorAll('text'),t=>t.textContent).join(' ');if(includeImage)image='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(markup);}
       return {page:n,text:content.slice(0,4500),image};
     }};
@@ -1386,6 +1390,13 @@ function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,defaultRatio,o
   const [drag,setDrag]=useState<Rect|null>(null);
   const surface=useRef<HTMLDivElement>(null),canvas=useRef<HTMLCanvasElement>(null),text=useRef<HTMLDivElement>(null);
   const start=useRef<number[]|null>(null),svg=useRef(''),rendered=useRef(0);
+  const baseWidthRef=useRef(0);
+  const [renderZoom,setRenderZoom]=useState(zoom);
+  useEffect(()=>{
+    if(zoom===renderZoom)return;
+    const timer=window.setTimeout(()=>setRenderZoom(zoom),110);
+    return ()=>window.clearTimeout(timer);
+  },[zoom,renderZoom]);
   const pointerDownPos=useRef<[number,number]|null>(null);
   const renderStartedAt=useRef(0);
   const selectionFrame=useRef(0);
@@ -1396,7 +1407,7 @@ function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,defaultRatio,o
     const element=surface.current;
     if(!element)return;
     const observer=new IntersectionObserver(([entry])=>setVisible(entry.isIntersecting),
-      {root:element.closest('.reader-scroll'),rootMargin:'240px 0px'});
+      {root:element.closest('.reader-scroll'),rootMargin:'800px 0px'});
     observer.observe(element);
     return ()=>observer.disconnect();
   },[]);
@@ -1421,8 +1432,8 @@ function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,defaultRatio,o
   useEffect(()=> {
     if(!nearby||!surface.current) return;
     const resize = new ResizeObserver(()=> {
-      if(kind==='pdf' && text.current && canvas.current?.width) {
-        const scale=surface.current!.getBoundingClientRect().width/canvas.current.width*1.5;
+      if(kind==='pdf' && text.current && baseWidthRef.current > 0) {
+        const scale=surface.current!.getBoundingClientRect().width/baseWidthRef.current;
         text.current.style.setProperty('--total-scale-factor',String(scale));
       }
     });
@@ -1433,31 +1444,53 @@ function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,defaultRatio,o
     if(!nearby||(!pdf&&!deck))return;
     let stopped=false; let task: {cancel:()=>void}|undefined;
     renderStartedAt.current=performance.now();
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- Reset status for this external renderer task.
-    setBusy(true); setError(''); setHasText(kind!=='pdf'); rendered.current=0; setDrag(null);
+    const isSamePageUpgrade = kind === 'pdf' && rendered.current === current;
+    if (!isSamePageUpgrade) {
+      setBusy(true); setError(''); setHasText(kind!=='pdf'); rendered.current=0; setDrag(null);
+      if(text.current)text.current.replaceChildren();
+    }
     const layer=text.current;
-    if(layer)layer.replaceChildren();
     (async()=> {
       if(pdf) {
         const lib = await import('pdfjs-dist'), p = await pdf.getPage(current);
-        const viewport = p.getViewport({scale:1.5});
-        if(!stopped)setRatio(viewport.width/viewport.height);
-        const buffer = document.createElement('canvas'); buffer.width=viewport.width;buffer.height=viewport.height;
-        const render = p.render({canvas:buffer,viewport});task=render;
+        const baseViewport = p.getViewport({scale:1});
+        baseWidthRef.current = baseViewport.width;
+        if(!stopped)setRatio(baseViewport.width/baseViewport.height);
+        const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 1.5), 3);
+        const cssWidth = Math.max(surface.current?.getBoundingClientRect().width || 0, 760 * renderZoom);
+        const rawScale = (cssWidth * dpr) / Math.max(baseViewport.width, 1);
+        const maxAreaScale = Math.sqrt(16_000_000 / Math.max(1, baseViewport.width * baseViewport.height));
+        const renderScale = Math.min(4.0, maxAreaScale, Math.max(2.0, Math.ceil(rawScale * 4) / 4));
+        const viewport = p.getViewport({scale:renderScale});
+        const buffer = document.createElement('canvas');
+        buffer.width=Math.max(1, Math.round(viewport.width));
+        buffer.height=Math.max(1, Math.round(viewport.height));
+        const render = p.render({canvas:buffer,viewport,intent:'display'});task=render;
         await render.promise;
-        const content = await p.getTextContent();
         if(stopped || !canvas.current || !layer) return;
         canvas.current.width=buffer.width;canvas.current.height=buffer.height;
-        canvas.current.getContext('2d')!.drawImage(buffer,0,0);
-        const temporary=document.createElement('div');
-        temporary.style.setProperty('--scale-factor','1.5');
-        temporary.style.setProperty('--total-scale-factor','1.5');
-        const tl = new lib.TextLayer({textContentSource:content,container:temporary,viewport});
-        await tl.render();
-        if(stopped) {tl.cancel();return;}
-        layer.replaceChildren(...temporary.childNodes);layer.style.cssText=temporary.style.cssText;layer.style.width='100%';layer.style.height='100%';
-        layer.style.setProperty('--total-scale-factor',String(surface.current!.getBoundingClientRect().width/buffer.width*1.5));
-        if(!stopped)setHasText(content.items.some(item=>'str' in item&&item.str.trim().length>0));
+        const ctx = canvas.current.getContext('2d');
+        if (ctx) {
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
+          ctx.drawImage(buffer,0,0);
+        }
+        if (!isSamePageUpgrade) {
+          const content = await p.getTextContent();
+          if(stopped || !layer) return;
+          const textViewport = p.getViewport({scale:1.5});
+          const temporary=document.createElement('div');
+          temporary.style.setProperty('--scale-factor','1.5');
+          temporary.style.setProperty('--total-scale-factor','1.5');
+          const tl = new lib.TextLayer({textContentSource:content,container:temporary,viewport:textViewport});
+          await tl.render();
+          if(stopped) {tl.cancel();return;}
+          layer.replaceChildren(...temporary.childNodes);layer.style.cssText=temporary.style.cssText;layer.style.width='100%';layer.style.height='100%';
+          layer.style.setProperty('--total-scale-factor',String(surface.current!.getBoundingClientRect().width/baseViewport.width));
+          if(!stopped)setHasText(content.items.some(item=>'str' in item&&item.str.trim().length>0));
+        } else {
+          layer.style.setProperty('--total-scale-factor',String(surface.current!.getBoundingClientRect().width/baseViewport.width));
+        }
         svg.current='';
       } else if(deck && layer) {
         const {renderSlideToSvg} = await import('@office-kit/pptx-preview');
@@ -1475,7 +1508,7 @@ function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,defaultRatio,o
       if(!stopped) {rendered.current=current;setBusy(false);}
     })().catch(e=> {if(!stopped){setError(e instanceof Error?e.message:'页面渲染失败');setBusy(false);}});
     return ()=>{stopped=true;task?.cancel();};
-  },[pdf,deck,current,nearby,attempt,kind]);
+  },[pdf,deck,current,nearby,attempt,kind,renderZoom]);
 
   useLayoutEffect(()=>{
     if(nearby&&!busy&&!error&&rendered.current===current)onPageRendered?.(renderStartedAt.current);

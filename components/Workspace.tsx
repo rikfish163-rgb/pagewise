@@ -42,7 +42,7 @@ import { discussionNoteBlocks, roundSourceLines } from '@/lib/workspace-notes';
 import { ANSWER_QUOTE_PREFIX, MAX_ANSWER_QUOTE_LENGTH, answerQuotePage, citationText, draftForThread, draftStorageKey, draftsForDoc, emptyDraftBook, moveDraft, parseDraftBook, removeDraft, restoreAnswerCitation, saveDraft, type DraftBook, type DraftCitation, type WorkspaceDraft } from '@/lib/workspace-drafts';
 import { parseWorkspaceRoute, workspaceReaderStart, workspaceRouteUrl } from '@/lib/workspace-route';
 import { practicePrompt } from '@/lib/practice-draft';
-import { evictCachedDocument } from '@/lib/document-cache';
+import { evictCachedDocument, setCachedDocumentBytes } from '@/lib/document-cache';
 
 const loadReader = () => import('./ReaderBoundary');
 const loadNotebook = () => import('./NotebookBoundary');
@@ -478,6 +478,14 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
  const docsRef=useRef<StudyDoc[]>([]);
  useEffect(()=>{docsRef.current=docs;},[docs]);
  const [freshUpload,setFreshUpload]=useState<{id:string;file:File}|null>(null);
+ const [uploadSync,setUploadSync]=useState<{tempId:string;realId?:string;file:File;course:string;kind:'pdf'|'pptx';bytes:ArrayBuffer;progress:number;status:'uploading'|'done'|'error';error?:string}|null>(null);
+ const uploadRenderKeys=useRef(new Map<string,string>());
+ const pendingUploads=useRef(new Map<string,Promise<string>>());
+ const prewarmReaderEngine=useCallback((name:string)=>{
+   void loadReader();
+   if(/\.pptx$/i.test(name))void import('@office-kit/pptx');
+   else void import('pdfjs-dist');
+ },[]);
  useEffect(()=>{
    if(freshUpload&&(home||freshUpload.id!==docId))setFreshUpload(null);
  },[docId,freshUpload,home]);
@@ -730,7 +738,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
    catch(error){setMoveError((error as Error).message);}
    finally{setMoving(false);}
  }
- function dropped(f:File,c?:string){if(!/\.(pdf|pptx)$/i.test(f.name)||f.size>20*1024*1024){setError('请选择 20 MiB 以内的 PDF 或 PPTX');return}setError('');setFile(f);if(c)setCourse(c);setUpload(true);}
+ function dropped(f:File,c?:string){if(!/\.(pdf|pptx)$/i.test(f.name)||f.size>20*1024*1024){setError('请选择 20 MiB 以内的 PDF 或 PPTX');return}setError('');setFile(f);prewarmReaderEngine(f.name);if(c)setCourse(c);setUpload(true);}
  const samplePromise=useRef<Promise<string>|null>(null), savedDoc=useRef(''), bottom=useRef<HTMLDivElement>(null);
  const followDiscussion=useRef(true);
  const discussionSeen=useRef('');
@@ -1313,7 +1321,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
  const attachment=await combineImages([...(imageSnapshot&&(pictures.length||gateway)?[imageSnapshot]:[]),...pictures]);
  if(personal&&!gateway&&!personalVision&&attachment&&(citationSnapshot.some(s=>s.image)||extracts.some(s=>!s.text?.trim())))throw Error('请选用支持图片输入的模型。');
  visual=personal&&!gateway&&!personalVision?undefined:attachment;
- const sourceDocId=snapshot.docId==='sample'?await ensureSample():snapshot.docId;
+ const sourceDocId=await ensureCloudDocId(snapshot.docId);
  const pageLimit=reader?.count??0;
  roundSources=selectionSources([
    ...(primaryText&&primaryText!=='按页提问'?[{page:snapshot.page,text:primaryText,rect:snapshot.image?undefined:snapshot.rect,kind:'selection' as const}]:[]),
@@ -1329,8 +1337,8 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
  context=operation.body.context as string;sourcePage=operation.body.sourcePage as number;visual=operation.body.attachment as string|undefined;
  if(key.startsWith('draft-')&&!operation.threadId){
    if(!operation.creation){
-     const documentId=snapshot.docId==='sample'?await ensureSample():snapshot.docId;
-     operation.creation={requestId:operation.requestId,docId:snapshot.docId==='sample'?documentId:snapshot.docId,page:snapshot.page,text:primaryText,unanchored:!primaryText&&!imageSnapshot,image:imageSnapshot,rect:imageSnapshot||(!snapshot.image&&primaryText)?snapshot.rect:undefined};
+     const documentId=await ensureCloudDocId(snapshot.docId);
+     operation.creation={requestId:operation.requestId,docId:documentId,page:snapshot.page,text:primaryText,unanchored:!primaryText&&!imageSnapshot,image:imageSnapshot,rect:imageSnapshot||(!snapshot.image&&primaryText)?snapshot.rect:undefined};
    }
    const created=await request<{id:string}>('/threads',json(operation.creation));
    const linkedHighlightId=pendingHighlightThreads.current[key];
@@ -1403,24 +1411,90 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
      memory.enqueue(doc.course,id,chargeLimit(updated,'memoryCap'));
    }
  }}
+ async function ensureCloudDocId(targetId:string):Promise<string>{
+   if(targetId==='sample')return ensureSample();
+   if(targetId.startsWith('local-')){
+     const inflight=pendingUploads.current.get(targetId);
+     if(inflight)return inflight;
+     throw Error('讲义尚未完成云端同步，请先点击重试同步。');
+   }
+   return targetId;
+ }
+ function uploadDocumentXhr(form:FormData,onProgress:(pct:number)=>void):Promise<{id:string}>{
+   return new Promise((resolve,reject)=>{
+     const xhr=new XMLHttpRequest();
+     xhr.open('POST','/api/study/docs',true);
+     xhr.withCredentials=true;
+     xhr.upload.onprogress=event=>{
+       if(event.lengthComputable&&event.total>0){
+         onProgress(Math.min(99,Math.max(5,Math.round((event.loaded/event.total)*96))));
+       }
+     };
+     xhr.onload=()=>{
+       let data:{id?:string;error?:string}={};
+       try{data=JSON.parse(xhr.responseText||'{}') as {id?:string;error?:string};}catch{data={};}
+       if(xhr.status>=200&&xhr.status<300&&data.id){resolve({id:data.id});return;}
+       reject(new Error(data.error||`上传失败（${xhr.status}）`));
+     };
+     xhr.onerror=()=>reject(new Error('网络连接中断，上传未能完成。'));
+     xhr.ontimeout=()=>reject(new Error('上传超时，请重试。'));
+     xhr.send(form);
+   });
+ }
+ function startCloudUpload(tempId:string,pickedFile:File,trimmedCourse:string,kind:'pdf'|'pptx',bytes:ArrayBuffer){
+   const form=new FormData();
+   form.append('file',pickedFile);
+   form.append('course',trimmedCourse);
+   const start=performance.now();
+   setUploadSync({tempId,file:pickedFile,course:trimmedCourse,kind,bytes,progress:6,status:'uploading'});
+   const syncPromise=uploadDocumentXhr(form,pct=>{
+     setUploadSync(prev=>prev&&prev.tempId===tempId?{...prev,progress:pct}:prev);
+   }).then(result=>{
+     performance.measure('pagewise:document-upload',{start,detail:{kind,bytes:pickedFile.size}});
+     const realId=result.id;
+     uploadRenderKeys.current.set(realId,uploadRenderKeys.current.get(tempId)??tempId);
+     setCachedDocumentBytes(`/api/study/docs/${realId}/file`,bytes);
+     const realDoc:StudyDoc={id:realId,name:pickedFile.name,course:trimmedCourse,kind};
+     setDocs(values=>values.map(item=>item.id===tempId?{...realDoc,visited:item.visited??Date.now()}:item));
+     setThreads(values=>values.map(t=>t.docId===tempId?{...t,docId:realId}:t));
+     setFreshUpload(prev=>prev&&prev.id===tempId?{id:realId,file:prev.file}:prev);
+     setDocId(current=>current===tempId?realId:current);
+     void organize(realDoc,{visit:true});
+     setUploadSync(prev=>prev&&prev.tempId===tempId?{...prev,realId,progress:100,status:'done'}:prev);
+     window.setTimeout(()=>{
+       setUploadSync(prev=>prev&&prev.tempId===tempId&&prev.status==='done'?null:prev);
+     },1800);
+     return realId;
+   }).catch(err=>{
+     const msg=err instanceof Error?err.message:'上传失败';
+     setUploadSync(prev=>prev&&prev.tempId===tempId?{...prev,status:'error',error:msg}:prev);
+     throw err;
+   }).finally(()=>{
+     pendingUploads.current.delete(tempId);
+   });
+   pendingUploads.current.set(tempId,syncPromise);
+   return syncPromise;
+ }
  async function uploadFile(e:React.FormEvent){
    e.preventDefault();
    if(!file||!course.trim())return;
    setUploading(true);
    setError('');
    try{
-     const form=new FormData();
-     form.append('file',file);
-     form.append('course',course.trim());
-     const start=performance.now();
-     const result=await request<{id:string}>('/docs',{method:'POST',body:form});
-     const kind=file.name.toLowerCase().endsWith('.pptx')?'pptx':'pdf';
-     performance.measure('pagewise:document-upload',{start,detail:{kind,bytes:file.size}});
-     const doc:StudyDoc={id:result.id,name:file.name,course:course.trim(),kind};
-     setDocs(values=>[...values,{...doc,visited:Date.now()}]);
-     void organize(doc,{visit:true});
-     setFreshUpload({id:result.id,file});
-     setDocId(result.id);
+     const pickedFile=file;
+     const trimmedCourse=course.trim();
+     const kind: 'pdf'|'pptx' = pickedFile.name.toLowerCase().endsWith('.pptx')?'pptx':'pdf';
+     const bytes=await pickedFile.arrayBuffer();
+     if(kind==='pdf'){
+       const header=new TextDecoder().decode(bytes.slice(0,5));
+       if(header!=='%PDF-')throw new Error('文件不是有效的 PDF，请确认后重试。');
+     }
+     const tempId=`local-${crypto.randomUUID()}`;
+     uploadRenderKeys.current.set(tempId,tempId);
+     const optimisticDoc:StudyDoc={id:tempId,name:pickedFile.name,course:trimmedCourse,kind,visited:Date.now()};
+     setDocs(values=>[optimisticDoc,...values]);
+     setFreshUpload({id:tempId,file:pickedFile});
+     setDocId(tempId);
      requestReaderPage(1);
      newQuestion();
      navigate(true);
@@ -1428,6 +1502,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
      setUpload(false);
      setLibrary(false);
      setFile(null);
+     void startCloudUpload(tempId,pickedFile,trimmedCourse,kind,bytes).catch(()=>{});
    }catch(error){
      setError(error instanceof Error?error.message:'上传失败');
    }finally{
@@ -1466,7 +1541,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
  const docHighlights=highlightsByDoc[doc.id]??[];
  async function handleCreateHighlight(input:HighlightCreateInput):Promise<StudyHighlight|null>{
    try{
-     const resolvedDocId=input.docId==='sample'?await ensureSample():input.docId;
+     const resolvedDocId=await ensureCloudDocId(input.docId);
      const normalizedInput:HighlightCreateInput={...input,docId:resolvedDocId};
      const existingList=highlightsByDoc[resolvedDocId]??[];
      const duplicate=findDuplicateHighlight(existingList,normalizedInput);
@@ -1889,14 +1964,24 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
    <div className="document-heading">
      <div className="document-identity">
        <h1 title={doc.name}>{doc.name.replace(/\.(pdf|pptx)$/i,'')}</h1>
-       <p className="document-meta"><span title={doc.course}>{doc.course}</span><span>{doc.kind.toUpperCase()}</span></p>
+       <p className="document-meta">
+         <span title={doc.course}>{doc.course}</span>
+         <span>{doc.kind.toUpperCase()}</span>
+         {uploadSync&&(uploadSync.tempId===doc.id||uploadSync.realId===doc.id)&&(
+           <span className={`document-sync-pill is-${uploadSync.status}`} role="status">
+             {uploadSync.status==='uploading'&&<><span>{t("同步云端 {0}%",{0:uploadSync.progress})}</span><i style={{width:`${uploadSync.progress}%`}}/></>}
+             {uploadSync.status==='done'&&<span>{t("已同步云端")}</span>}
+             {uploadSync.status==='error'&&<><span>{t("云端同步失败")}</span><button type="button" onClick={()=>{void startCloudUpload(uploadSync.tempId,uploadSync.file,uploadSync.course,uploadSync.kind,uploadSync.bytes).catch(()=>{});}}>{t("重试")}</button></>}
+           </span>
+         )}
+       </p>
      </div>
      <button ref={discussionTrigger} type="button" className="discussion-launch" aria-controls="discussion-panel" aria-expanded={mobilePanel} onClick={openDiscussion}>
        <MessageSquareText size={16} aria-hidden="true"/>{t("讨论")}{items.length>0&&<small>{items.length}</small>}
      </button>
    </div>
    <div className={`reader-hint ${temporarySource||croppedImageCount>0||cropPending?'has-active-banner':''}`}>{temporarySource&&<button type="button" className="reader-return-inline" onClick={returnToReading}>{returnLabel}</button>}{(croppedImageCount>0||cropPending)&&<button className="reader-draft-entry" type="button" aria-label={t("问题草稿，{0} 张截图", { 0: croppedImageCount })} onClick={()=>{setTab('discussions');openDiscussion();}}>{t("问题草稿 · {0} 张截图{1}", { 0: croppedImageCount, 1: cropPending?t(' · 正在处理'):'' })}</button>}</div>
-   <div className="reader-stage" ref={readerStage}>{reading&&libraryLoaded&&<Suspense fallback={<div className="reader-loading" role="status">{t("正在打开讲义…")}</div>}><Reader lookup={lookup} key={doc.id} documentId={doc.id} localFile={freshUpload?.id===doc.id?freshUpload.file:undefined} navigation={{...readerRequest,temporary:temporarySource}} url={doc.id==='sample'?'/lesson.pdf':`/api/study/docs/${doc.id}/file`} kind={doc.kind} page={page} onPage={next=>{setPage(next);if(temporarySource)return;try{localStorage.setItem('pagewise:page:'+doc.id,String(next))}catch{}}} onSelect={select} onCrop={attachCrop} onCropPreset={handleCropPreset} onCropStart={beginCrop} onCropState={updateCropPending} onDismiss={()=>{setThreads(v=>dismissSelection(v,active,currentPending,question));newQuestion();setMobilePanel(false);}} onReady={onReaderReady} focusPage={sourceFocus?.page??thread?.page} focusRect={sourceFocus?sourceFocus.rect:thread?.docId===doc.id&&!omitImage[active]?thread.rect:undefined} annotations={items.filter(item=>item.messages.length>0).map(item=>({id:item.id,page:item.page,label:discussionTitle(item),rect:item.rect}))} onOpenAnnotation={(id,sourcePage)=>{const annotation=items.find(item=>item.id===id);if(annotation)openThread(annotation,sourcePage)}} highlights={docHighlights} focusHighlightId={focusHighlightId} onCreateHighlight={handleCreateHighlight} onUpdateHighlight={handleUpdateHighlight} onDeleteHighlight={handleDeleteHighlight} onAskHighlight={handleAskHighlight} onSaveHighlightToNote={handleSaveHighlightToNote} onOpenHighlightThread={handleOpenHighlightThread} onOpenHighlightNote={handleOpenHighlightNote}/></Suspense>}</div>
+   <div className="reader-stage" ref={readerStage}>{reading&&libraryLoaded&&<Suspense fallback={<div className="reader-loading" role="status">{t("正在打开讲义…")}</div>}><Reader lookup={lookup} key={uploadRenderKeys.current.get(doc.id)??doc.id} documentId={doc.id} localFile={freshUpload?.id===doc.id?freshUpload.file:undefined} navigation={{...readerRequest,temporary:temporarySource}} url={doc.id==='sample'?'/lesson.pdf':`/api/study/docs/${doc.id}/file`} kind={doc.kind} page={page} onPage={next=>{setPage(next);if(temporarySource)return;try{localStorage.setItem('pagewise:page:'+doc.id,String(next))}catch{}}} onSelect={select} onCrop={attachCrop} onCropPreset={handleCropPreset} onCropStart={beginCrop} onCropState={updateCropPending} onDismiss={()=>{setThreads(v=>dismissSelection(v,active,currentPending,question));newQuestion();setMobilePanel(false);}} onReady={onReaderReady} focusPage={sourceFocus?.page??thread?.page} focusRect={sourceFocus?sourceFocus.rect:thread?.docId===doc.id&&!omitImage[active]?thread.rect:undefined} annotations={items.filter(item=>item.messages.length>0).map(item=>({id:item.id,page:item.page,label:discussionTitle(item),rect:item.rect}))} onOpenAnnotation={(id,sourcePage)=>{const annotation=items.find(item=>item.id===id);if(annotation)openThread(annotation,sourcePage)}} highlights={docHighlights} focusHighlightId={focusHighlightId} onCreateHighlight={handleCreateHighlight} onUpdateHighlight={handleUpdateHighlight} onDeleteHighlight={handleDeleteHighlight} onAskHighlight={handleAskHighlight} onSaveHighlightToNote={handleSaveHighlightToNote} onOpenHighlightThread={handleOpenHighlightThread} onOpenHighlightNote={handleOpenHighlightNote}/></Suspense>}</div>
  </section>
  <DeskDivider/>
  {discussionOverlay&&<button className="discussion-backdrop" type="button" tabIndex={-1} aria-label={t("返回讲义")} onClick={closeDiscussion}/>}
@@ -2041,7 +2126,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
    </form>}
  </dialog>
  {error&&!upload&&<div className="global-error" role="alert">{t(error)}{error.includes('登录')&&<a href="/login">{t("登录")}</a>}<button className="icon-button" aria-label={t("关闭提示")} onClick={()=>setError('')}><Icon name="close" size={15}/></button></div>}
- {upload&&<div className="modal-backdrop"><section className="dialog" role="dialog" aria-modal="true" aria-labelledby="upload-title"><button className="dialog-close icon-button" aria-label={t("关闭导入")} disabled={uploading} onClick={()=>setUpload(false)}><Icon name="close"/></button><span className="dialog-kicker">{t("我的资料库")}</span><h2 id="upload-title">{t("把讲义放到页边")}</h2><p>{t("PDF 或 PowerPoint，按课程收好。")}</p><form onSubmit={uploadFile}><label htmlFor="course">{t("归入项目")}</label><input list="import-projects" id="course" autoFocus maxLength={100} required value={course} onChange={e=>setCourse(e.target.value)} placeholder={t("选择已有项目或输入新项目名")}/><datalist id="import-projects">{[...new Set([...docs.map(d=>d.course),...savedProjects])].map(name=><option key={name} value={name}/>)}</datalist><label className="file-drop" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();if(e.dataTransfer.files[0])dropped(e.dataTransfer.files[0])}} htmlFor="file-upload"><Icon name="upload" size={26}/><strong>{file?file.name:t("选择一份讲义")}</strong><span>{t("支持 .pdf、.pptx · 最多 20 MiB")}</span><input id="file-upload" type="file" accept=".pdf,.pptx,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation" onChange={e=>{const f=e.target.files?.[0]||null;if(f&&f.size>20*1024*1024){setError('文件超过 20 MiB，请选择较小的文件。');setFile(null);}else{setError('');setFile(f);}}}/></label>{error&&<p className="form-error" role="alert">{t(error)}{error.includes('登录')&&<a href="/login">{t(" 登录")}</a>}</p>}<button className="primary-button" disabled={!file||!course.trim()||uploading}>{uploading?t("正在导入…"):t("导入并开始阅读")}</button><small className="upload-privacy"><Icon name="lock" size={12}/>{t("资料与讨论保存在你的账户下")}</small></form></section></div>}
+ {upload&&<div className="modal-backdrop"><section className="dialog" role="dialog" aria-modal="true" aria-labelledby="upload-title"><button className="dialog-close icon-button" aria-label={t("关闭导入")} disabled={uploading} onClick={()=>setUpload(false)}><Icon name="close"/></button><span className="dialog-kicker">{t("我的资料库")}</span><h2 id="upload-title">{t("把讲义放到页边")}</h2><p>{t("PDF 或 PowerPoint，按课程收好。")}</p><form onSubmit={uploadFile}><label htmlFor="course">{t("归入项目")}</label><input list="import-projects" id="course" autoFocus maxLength={100} required value={course} onChange={e=>setCourse(e.target.value)} placeholder={t("选择已有项目或输入新项目名")}/><datalist id="import-projects">{[...new Set([...docs.map(d=>d.course),...savedProjects])].map(name=><option key={name} value={name}/>)}</datalist><label className="file-drop" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();if(e.dataTransfer.files[0])dropped(e.dataTransfer.files[0])}} htmlFor="file-upload"><Icon name="upload" size={26}/><strong>{file?file.name:t("选择一份讲义")}</strong><span>{t("支持 .pdf、.pptx · 最多 20 MiB")}</span><input id="file-upload" type="file" accept=".pdf,.pptx,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation" onChange={e=>{const f=e.target.files?.[0]||null;if(f&&f.size>20*1024*1024){setError('文件超过 20 MiB，请选择较小的文件。');setFile(null);}else{setError('');setFile(f);if(f)prewarmReaderEngine(f.name);}}}/></label>{error&&<p className="form-error" role="alert">{t(error)}{error.includes('登录')&&<a href="/login">{t(" 登录")}</a>}</p>}<button className="primary-button" disabled={!file||!course.trim()||uploading}>{uploading?t("正在导入…"):t("导入并开始阅读")}</button><small className="upload-privacy"><Icon name="lock" size={12}/>{t("资料与讨论保存在你的账户下")}</small></form></section></div>}
  {saveIntent&&<Suspense fallback={null}><NoteSaveDialog intent={saveIntent} notes={notes} busy={saveBusy} receipt={saveReceipt} onConfirm={choice=>void confirmNoteSave(choice)} onClose={closeNoteSave} onRunNoteAiTask={runLocalNoteAiTask} onAiSynthesize={runNoteSaveSynthesis} modelLabel={activeModelLabel}/></Suspense>}
  <dialog ref={draftDeleteDialog} className="dialog draft-delete-dialog" role="alertdialog"
    aria-labelledby="draft-delete-title" aria-describedby="draft-delete-name draft-delete-detail" onClose={()=>setDraftToDelete(null)}>

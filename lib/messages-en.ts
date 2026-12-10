@@ -1602,5 +1602,8 @@ export const englishMessages: Readonly<Record<string, string>> = {
   "{0} 笔记 · {1} 关联": "{0} notes · {1} links",
   "已选 {count} 项": "{count} selected",
   "重新精炼": "Refine again",
-  "新提问的可用积分不足。保存学习笔记可获得积分，或改用个人 API / 本地模型，站内扣分为 0。": "Not enough site credits for a new question. Save study notes to earn credits, or switch to a personal API / local model for 0 site credits."
+  "新提问的可用积分不足。保存学习笔记可获得积分，或改用个人 API / 本地模型，站内扣分为 0。": "Not enough site credits for a new question. Save study notes to earn credits, or switch to a personal API / local model for 0 site credits.",
+  "同步云端 {0}%": "Syncing {0}%",
+  "已同步云端": "Synced",
+  "云端同步失败": "Sync failed"
 };

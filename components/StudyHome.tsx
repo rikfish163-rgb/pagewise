@@ -706,6 +706,10 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
   </>;
 
   const intake = <section className={`sh-intake ${visible.length ? 'is-compact' : 'is-empty'}`} aria-label={t("添加课程资料")}>
+    {!visible.length && <figure className="sh-empty-art" aria-hidden="true">
+      {/* eslint-disable-next-line @next/next/no-img-element -- Pre-sized gallery still-life vignette */}
+      <img src="/art/study-empty.webp" width={1200} height={900} alt="" loading="eager"/>
+    </figure>}
     <div className="sh-import">
       {!visible.length && <h2>{activeProject === null ? t("添加课程资料") : t("这个项目还没有资料")}</h2>}
       <button type="button" ref={importButton} className="sh-primary" onClick={()=>onImport(activeProject??undefined)}><Plus size={17} aria-hidden="true"/>{t("导入资料")}</button>

@@ -88,20 +88,20 @@ html { scroll-padding-top: calc(var(--masthead-h, 52px) + 12px); }
 
 :root {
   color-scheme: light;
-  --surface: #F5F5F7;
-  --paper: #FFFFFF;
+  --surface: #F6F5F2;
+  --paper: #FCFBF9;
   --elevated: #FFFFFF;
-  --desk: #F1F1F4;
-  --wash: rgba(15, 23, 42, 0.048);
-  --wash-strong: rgba(15, 23, 42, 0.088);
-  --ink: #111113;
-  --ink-secondary: #3F3F46;
-  --muted: #63636E;
-  --faint: #71717A;
-  --line: rgba(15, 23, 42, 0.08);
-  --line-strong: rgba(15, 23, 42, 0.14);
+  --desk: #EFEDE8;
+  --wash: rgba(20, 20, 22, 0.045);
+  --wash-strong: rgba(20, 20, 22, 0.085);
+  --ink: #141416;
+  --ink-secondary: #3E3E44;
+  --muted: #686872;
+  --faint: #787882;
+  --line: rgba(20, 20, 22, 0.085);
+  --line-strong: rgba(20, 20, 22, 0.145);
   --line-hover: color-mix(in oklab, var(--accent) 44%, transparent);
-  --control-line: rgba(15, 23, 42, 0.18);
+  --control-line: rgba(20, 20, 22, 0.19);
   --rail: var(--control-line);
 
   /* Unified typography & spacing scale */
@@ -121,14 +121,14 @@ html { scroll-padding-top: calc(var(--masthead-h, 52px) + 12px); }
   --space-8: 32px;
   --radius-pill: 999px;
 
-  /* Interaction accent (reserved strictly for focus rings, selection, and active links) */
-  --accent: #0071E3;
-  --accent-ink: #005BB5;
-  --accent-soft: rgba(0, 113, 227, 0.09);
+  /* Architectural prism cobalt accent (reserved strictly for focus rings, selection, and active links) */
+  --accent: #1C54B2;
+  --accent-ink: #174696;
+  --accent-soft: rgba(28, 84, 178, 0.09);
   --accent-foreground: #FFFFFF;
-  --accent-hover: #27272A;
-  --primary-fill: #18181B;
-  --primary-border: #18181B;
+  --accent-hover: #2C2C30;
+  --primary-fill: #161618;
+  --primary-border: #161618;
 
   --seg-track: var(--wash);
   --seg-thumb: var(--elevated);
@@ -165,8 +165,8 @@ html { scroll-padding-top: calc(var(--masthead-h, 52px) + 12px); }
   --radius-hero: 18px;
   --page-gutter: clamp(20px, 4vw, 64px);
   --section-gap: clamp(40px, 5vw, 72px);
-  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
-  --ease-state: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-state: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-exit: cubic-bezier(0.4, 0, 1, 1);
   --dur-press: 80ms;
   --dur-popover: 140ms;
@@ -187,23 +187,23 @@ html { scroll-padding-top: calc(var(--masthead-h, 52px) + 12px); }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --surface: #09090B;
-  --paper: #111113;
-  --elevated: #18181B;
-  --desk: #0D0D10;
+  --surface: #0D0D0F;
+  --paper: #131316;
+  --elevated: #1B1B1F;
+  --desk: #0A0A0C;
   --wash: rgba(255, 255, 255, 0.06);
   --wash-strong: rgba(255, 255, 255, 0.11);
-  --ink: #F5F5F7;
+  --ink: #F5F5F3;
   --ink-secondary: #D4D4D8;
   --muted: #9A9AA6;
   --faint: #71717A;
-  --line: rgba(255, 255, 255, 0.08);
-  --line-strong: rgba(255, 255, 255, 0.15);
+  --line: rgba(255, 255, 255, 0.085);
+  --line-strong: rgba(255, 255, 255, 0.155);
   --line-hover: color-mix(in oklab, var(--accent) 58%, transparent);
   --control-line: rgba(255, 255, 255, 0.24);
-  --accent: #3B82F6;
-  --accent-ink: #60A5FA;
-  --accent-soft: rgba(59, 130, 246, 0.16);
+  --accent: #5C92F5;
+  --accent-ink: #82B0FF;
+  --accent-soft: rgba(92, 146, 245, 0.16);
   --accent-foreground: #09090B;
   --accent-hover: #E4E4E7;
   --primary-fill: #FAFAFA;
@@ -372,3 +372,35 @@ body:has(.desk:not([hidden])) .paper-leaves {
   .paper-leaves { display: none; }
 }
 @media(prefers-reduced-motion:reduce){body::after{animation:none!important}}
+
+/* Calibrated gallery motion & tactile dialog entrances */
+@keyframes gallery-modal-in {
+  from { opacity: 0; transform: translateY(7px) scale(0.986); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes gallery-backdrop-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.modal-backdrop {
+  animation: gallery-backdrop-in 180ms var(--ease-out);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+.modal-backdrop > .dialog,
+dialog[open]:not(.study-account) {
+  animation: gallery-modal-in 210ms var(--ease-out);
+}
+dialog::backdrop {
+  animation: gallery-backdrop-in 180ms var(--ease-out);
+}
+.workspace button:active:not(:disabled) {
+  transform: scale(0.982);
+}
+@media (prefers-reduced-motion: reduce) {
+  .modal-backdrop,
+  .modal-backdrop > .dialog,
+  dialog[open],
+  dialog::backdrop { animation: none !important; }
+  .workspace button:active:not(:disabled) { transform: none !important; }
+}

@@ -3,6 +3,7 @@
 import { BookOpen, CircleUserRound, LockKeyhole } from 'lucide-react';
 import Image from 'next/image';
 import Link from 'next/link';
+import { useEffect, useState } from 'react';
 import type { SiteAccount } from '../app/site-account';
 import type { PasswordFormMode } from '../lib/password-form';
 import styles from '../app/login/login.module.css';
@@ -65,7 +66,18 @@ export default function LoginScreen({ account, ready, localPreview = false, mode
   message?: string;
   linked: boolean;
 }) {
-  const { t } = useLocale();
+  const { locale, t } = useLocale();
+  const [allowMotion, setAllowMotion] = useState(false);
+  const [videoReady, setVideoReady] = useState(false);
+
+  useEffect(() => {
+    const media = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const sync = () => setAllowMotion(!media.matches);
+    sync();
+    media.addEventListener('change', sync);
+    return () => media.removeEventListener('change', sync);
+  }, []);
+
   const authPath = (destination: PasswordFormMode) => {
     const search = new URLSearchParams({
       ...(destination !== 'login' ? { mode: destination } : {}),
@@ -99,139 +111,126 @@ export default function LoginScreen({ account, ready, localPreview = false, mode
 
   return (
     <div className={styles.shell}>
-      <header className={styles.header}>
-        <Link className={styles.brand} href="/" prefetch={false} aria-label={t('页边首页')}>
-          <span className={styles.brandMark}><BookOpen size={20} aria-hidden="true" /></span>
-          <span>{t('页边')}<span className={styles.brandEnglish}>Pagewise</span></span>
-        </Link>
-        <nav className={styles.nav} aria-label={t('页边导航')}>
-          <a className={styles.navItem} href={readerPath}><BookOpen size={16} aria-hidden="true" />{t('我的阅读器')}</a>
-          <LanguageSwitcher compact />
-        </nav>
-      </header>
-
-      <main className={styles.main}>
-        <section className={styles.authCard} aria-label={t(account ? '当前账号' : '登录与注册')}>
-          <div className={styles.welcome}>
-            <div className={styles.asideHeader}>
-              <span className={styles.kicker}>
-                <span className={styles.kickerDot} aria-hidden="true" />
-                {t('深度阅读与页边笔记')}
-              </span>
-              <h1>{t(title)}</h1>
-              <p className={styles.intro}>{t(intro)}</p>
-              {mode === 'reset' && !account && <p className={styles.recoveryHelp}>
-                {t('曾用邮箱验证码登录？也可以在这里设置密码。')}
-              </p>}
-            </div>
-            {!account && mode !== 'reset' && !emailChallenge && (
-              <div className={styles.bookplate} aria-hidden="true">
-                <div className={styles.bookplateBar}>
-                  <span className={styles.bookplateDoc}>
-                    <span className={styles.bookplateBadge}>PDF</span>
-                    <span>{t('采样与混叠')}</span>
-                  </span>
-                  <span>{t('信号与系统 · 第 1 页')}</span>
-                </div>
-                <div className={styles.bookplateSpread}>
-                  <div className={styles.bookplatePage}>
-                    <div className={styles.bookplateFig}>
-                      <svg viewBox="0 0 180 76" fill="none" xmlns="http://www.w3.org/2000/svg">
-                        <line x1="12" y1="38" x2="168" y2="38" stroke="currentColor" strokeOpacity="0.16" strokeWidth="1" />
-                        <path
-                          d="M14 38 C28 10, 44 10, 58 38 C72 66, 88 66, 102 38 C116 10, 132 10, 146 38 C154 54, 162 54, 168 38"
-                          stroke="currentColor"
-                          strokeOpacity="0.72"
-                          strokeWidth="1.4"
-                          strokeLinecap="round"
-                        />
-                        <line x1="36" y1="38" x2="36" y2="17" stroke="var(--accent)" strokeWidth="1.2" />
-                        <circle cx="36" cy="17" r="2.2" fill="var(--accent)" />
-                        <line x1="80" y1="38" x2="80" y2="59" stroke="var(--accent)" strokeWidth="1.2" />
-                        <circle cx="80" cy="59" r="2.2" fill="var(--accent)" />
-                        <line x1="124" y1="38" x2="124" y2="17" stroke="var(--accent)" strokeWidth="1.2" />
-                        <circle cx="124" cy="17" r="2.2" fill="var(--accent)" />
-                      </svg>
-                    </div>
-                    <div className={styles.bookplateLines}>
-                      <span className={styles.textLine} style={{ width: '92%' }} />
-                      <span className={`${styles.textLine} ${styles.textLineAccent}`} style={{ width: '78%' }} />
-                      <span className={styles.textLine} style={{ width: '64%' }} />
-                    </div>
-                  </div>
-                  <div className={styles.bookplateMargin}>
-                    <div className={styles.marginNote}>
-                      <span className={styles.marginNoteLabel}>{t('页边批注')}</span>
-                      <span className={styles.marginNoteText}>{t('当采样频率低于两倍最高频率时，高频分量会折叠进基带。')}</span>
-                    </div>
-                    <div className={styles.marginLink}>
-                      <span className={styles.marginLinkLabel}>{t('知识网络')}</span>
-                      <span>{t('与傅里叶频谱关联')}</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-            <p className={styles.privacy}>
-              <LockKeyhole size={15} aria-hidden="true" />
-              <span>{t('你的资料、笔记和讨论仅限你的账号访问。')}</span>
+      <aside className={styles.atelierPane} aria-hidden="true">
+        {/* eslint-disable-next-line @next/next/no-img-element -- Pre-sized architectural gallery still */}
+        <img
+          className={styles.atelierStill}
+          src="/art/login-atrium.webp"
+          width={1080}
+          height={1920}
+          alt=""
+          fetchPriority="high"
+        />
+        {allowMotion && (
+          <video
+            className={`${styles.atelierVideo} ${videoReady ? styles.atelierVideoReady : ''}`}
+            src="/art/login-atrium-loop.mp4"
+            poster="/art/login-atrium.webp"
+            autoPlay
+            loop
+            muted
+            playsInline
+            preload="metadata"
+            onCanPlay={() => setVideoReady(true)}
+            onError={() => setVideoReady(false)}
+          />
+        )}
+        <div className={styles.atelierScrim} />
+        <div className={styles.atelierOverlay}>
+          <div className={styles.atelierWordmark}>
+            <span className={styles.brandMark}><BookOpen size={16} aria-hidden="true" /></span>
+            <span>{t('页边')}{locale === 'zh-CN' && <span className={styles.brandEnglish}>Pagewise</span>}</span>
+          </div>
+          <div className={styles.atelierCaption}>
+            <p className={styles.atelierLead}>
+              {locale === 'en' ? 'Read closely. Think in the margins.' : '深入阅读，在页边思考。'}
+            </p>
+            <p className={styles.atelierSub}>
+              {locale === 'en' ? 'Open your slides and build lasting understanding beside the page.' : '翻开讲义，在原文旁建立持久的理解。'}
             </p>
           </div>
-          <div className={styles.formPane}>
-            {localPreview && <p className={styles.notice} role="status">
-              {t('本地界面预览，安全验证使用测试模式。')}
-              {' '}<a className={styles.textAction} href={`https://pagewise.htsjustin.com${authPath(mode)}`}>
-                {t('前往正式站点完成注册与登录')}
-              </a>
-            </p>}
-            {!account && !emailChallenge && (mode === 'reset' ? (
-              <a className={styles.backToLogin} href={authPath('login')}>{t('返回登录')}</a>
-            ) : (
-              <nav className={styles.authNavigation} aria-label={t('登录与注册')}>
-                <a href={authPath('login')} aria-current={mode === 'login' ? 'page' : undefined}>{t('登录')}</a>
-                <a href={authPath('register')} aria-current={mode === 'register' ? 'page' : undefined}>{t('注册')}</a>
-              </nav>
-            ))}
-            {message && <p className={styles.notice}
-              role={linked || message === '验证码已发送，请查看邮箱。' || message === '密码已重设，请使用新密码登录。' ? 'status' : 'alert'}>
-              {t(message)}
-            </p>}
-            {account ? (<>
-                <div className={styles.identity}>
-                  <CircleUserRound size={24} aria-hidden="true" />
-                  <div>
-                    <h2>{account.displayName || account.email || t('页边账号')}</h2>
-                    {account.email && account.email !== account.displayName && <p>{account.email}</p>}
+        </div>
+      </aside>
+
+      <div className={styles.authColumn}>
+        <header className={styles.header}>
+          <Link className={styles.brand} href="/" prefetch={false} aria-label={t('页边首页')}>
+            <span className={styles.brandMark}><BookOpen size={18} aria-hidden="true" /></span>
+            <span>{t('页边')}<span className={styles.brandEnglish}>Pagewise</span></span>
+          </Link>
+          <nav className={styles.nav} aria-label={t('页边导航')}>
+            <a className={styles.navItem} href={readerPath}><BookOpen size={15} aria-hidden="true" />{t('我的阅读器')}</a>
+            <LanguageSwitcher compact />
+          </nav>
+        </header>
+
+        <main className={styles.main}>
+          <section className={styles.authCard} aria-label={t(account ? '当前账号' : '登录与注册')}>
+            <div className={styles.welcome}>
+              <div className={styles.asideHeader}>
+                <h1>{t(title)}</h1>
+                <p className={styles.intro}>{t(intro)}</p>
+                {mode === 'reset' && !account && <p className={styles.recoveryHelp}>
+                  {t('曾用邮箱验证码登录？也可以在这里设置密码。')}
+                </p>}
+              </div>
+            </div>
+            <div className={styles.formPane}>
+              {localPreview && <p className={styles.notice} role="status">
+                {t('本地界面预览，安全验证使用测试模式。')}
+                {' '}<a className={styles.textAction} href={`https://pagewise.htsjustin.com${authPath(mode)}`}>
+                  {t('前往正式站点完成注册与登录')}
+                </a>
+              </p>}
+              {!account && !emailChallenge && (mode === 'reset' ? (
+                <a className={styles.backToLogin} href={authPath('login')}>{t('返回登录')}</a>
+              ) : (
+                <nav className={styles.authNavigation} aria-label={t('登录与注册')}>
+                  <a href={authPath('login')} aria-current={mode === 'login' ? 'page' : undefined}>{t('登录')}</a>
+                  <a href={authPath('register')} aria-current={mode === 'register' ? 'page' : undefined}>{t('注册')}</a>
+                </nav>
+              ))}
+              {message && <p className={styles.notice}
+                role={linked || message === '验证码已发送，请查看邮箱。' || message === '密码已重设，请使用新密码登录。' ? 'status' : 'alert'}>
+                {t(message)}
+              </p>}
+              {account ? (<>
+                  <div className={styles.identity}>
+                    <CircleUserRound size={24} aria-hidden="true" />
+                    <div>
+                      <h2>{account.displayName || account.email || t('页边账号')}</h2>
+                      {account.email && account.email !== account.displayName && <p>{account.email}</p>}
+                    </div>
                   </div>
-                </div>
-                <a className={styles.primary} href={readerPath}>{t('继续阅读')}</a>
-            </>) : emailChallenge ? (
-              <EmailLoginForm ready={ready.email} siteKey={ready.emailTurnstileSiteKey}
-                challenge={!emailLink && emailChallenge} returnTo={returnTo} />
-            ) : (
-              <EmailPasswordForm key={mode} mode={mode} ready={ready.email} siteKey={ready.emailTurnstileSiteKey}
-                returnTo={returnTo} />
-            )}
-            {!account && mode !== 'reset' && providers && <>
-              <div className={styles.divider}><span>{t('或使用以下方式继续')}</span></div>
-              {providers}
-            </>}
-            {account && (
-              <section className={styles.secondary} aria-labelledby="link-login-title">
-                <h2 id="link-login-title">{t('添加登录方式')}</h2>
-                <p>{t('关联新的登录方式，下次仍可进入同一资料库。')}</p>
-                {providers}
+                  <a className={styles.primary} href={readerPath}>{t('继续阅读')}</a>
+              </>) : emailChallenge ? (
                 <EmailLoginForm ready={ready.email} siteKey={ready.emailTurnstileSiteKey}
-                  link challenge={emailLink && emailChallenge} returnTo={returnTo} />
-              </section>
-            )}
-          </div>
-        </section>
-      </main>
-      <footer className={styles.footer}>
-        <LockKeyhole size={15} aria-hidden="true" />
-        <p>{t('你的资料、笔记和讨论仅限你的账号访问。')}</p>
-      </footer>
+                  challenge={!emailLink && emailChallenge} returnTo={returnTo} />
+              ) : (
+                <EmailPasswordForm key={mode} mode={mode} ready={ready.email} siteKey={ready.emailTurnstileSiteKey}
+                  returnTo={returnTo} />
+              )}
+              {!account && mode !== 'reset' && providers && <>
+                <div className={styles.divider}><span>{t('或使用以下方式继续')}</span></div>
+                {providers}
+              </>}
+              {account && (
+                <section className={styles.secondary} aria-labelledby="link-login-title">
+                  <h2 id="link-login-title">{t('添加登录方式')}</h2>
+                  <p>{t('关联新的登录方式，下次仍可进入同一资料库。')}</p>
+                  {providers}
+                  <EmailLoginForm ready={ready.email} siteKey={ready.emailTurnstileSiteKey}
+                    link challenge={emailLink && emailChallenge} returnTo={returnTo} />
+                </section>
+              )}
+            </div>
+          </section>
+        </main>
+        <footer className={styles.footer}>
+          <LockKeyhole size={14} aria-hidden="true" />
+          <p>{t('你的资料、笔记和讨论仅限你的账号访问。')}</p>
+        </footer>
+      </div>
     </div>
   );
 }

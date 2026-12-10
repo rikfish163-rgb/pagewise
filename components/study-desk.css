@@ -29,6 +29,47 @@
 .document-meta > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .document-meta > span + span { display: inline-flex; flex: none; align-items: center; gap: 8px; }
 .document-meta > span + span::before { content: ""; width: 3px; height: 3px; border-radius: 50%; background: currentColor; }
+.document-meta > .document-sync-pill::before { display: none; }
+.document-sync-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--wash);
+  color: var(--ink-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  overflow: hidden;
+}
+.document-sync-pill > i {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--accent-ink);
+  transition: width 160ms var(--ease-state);
+}
+.document-sync-pill.is-done {
+  color: var(--success);
+  border-color: color-mix(in srgb, var(--success) 30%, var(--line));
+}
+.document-sync-pill.is-error {
+  color: var(--error);
+  border-color: color-mix(in srgb, var(--error) 35%, var(--line));
+}
+.document-sync-pill button {
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
 
 .workspace .reader-stage { padding: 0; }
 .workspace .reader-scroll { padding: 24px clamp(16px, 2vw, 32px) 32px; }

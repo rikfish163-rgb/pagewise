@@ -733,7 +733,10 @@ export default function Notebook({
     if (!entry || !note) {
       return full && loaded ? (
         <div className="nl-document-empty">
-          <NotebookPen size={38}/>
+          <figure className="nl-empty-art" aria-hidden="true">
+            {/* eslint-disable-next-line @next/next/no-img-element -- Pre-sized gallery empty-state vignette */}
+            <img src="/art/study-empty.webp" width={1200} height={900} alt="" loading="lazy"/>
+          </figure>
           <h2>{t("把思考留在笔记里")}</h2>
           <p>{t("选择一条笔记继续写，或新建一条。")}<br/>{t("笔记可以关联来自不同项目的对话。")}</p>
           <button type="button" disabled={creating} onClick={() => {void create();}}><Plus size={16}/>{t("新建笔记")}</button>

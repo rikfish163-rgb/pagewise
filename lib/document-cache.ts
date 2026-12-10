@@ -1,16 +1,134 @@
 /**
- * Bounded in-memory LRU cache for recently viewed PDF/PPTX bytes and parsed
- * PPTX decks, plus coalesced hover prefetching for instant document switching.
+ * Two-tier bounded LRU cache (L1 in-memory + L2 IndexedDB) for recently viewed
+ * PDF/PPTX bytes and parsed PPTX decks, plus coalesced hover prefetching for
+ * instant document switching and cross-reload zero-latency opens.
  */
 
-const MAX_BYTE_ENTRIES = 6;
-const MAX_TOTAL_BYTES = 48 * 1024 * 1024;
+const MAX_BYTE_ENTRIES = 8;
+const MAX_TOTAL_BYTES = 64 * 1024 * 1024;
 const MAX_DECK_ENTRIES = 4;
+
+const IDB_NAME = 'pagewise-doc-cache-v1';
+const IDB_STORE = 'docs';
+const IDB_MAX_ENTRIES = 12;
+const IDB_MAX_BYTES = 80 * 1024 * 1024;
+
+type StoredDocRecord = {
+  url: string;
+  bytes: ArrayBuffer;
+  size: number;
+  updatedAt: number;
+};
 
 const byteCache = new Map<string, ArrayBuffer>();
 const inflightBytes = new Map<string, Promise<ArrayBuffer>>();
 const deckCache = new Map<string, unknown>();
 let totalCachedBytes = 0;
+let idbPromise: Promise<IDBDatabase | null> | null = null;
+
+function openCacheDb(): Promise<IDBDatabase | null> {
+  if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+  if (idbPromise) return idbPromise;
+  idbPromise = new Promise<IDBDatabase | null>((resolve) => {
+    try {
+      const req = indexedDB.open(IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(IDB_STORE)) {
+          const store = db.createObjectStore(IDB_STORE, { keyPath: 'url' });
+          store.createIndex('updatedAt', 'updatedAt');
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+      req.onblocked = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+  return idbPromise;
+}
+
+async function readIdbBytes(url: string): Promise<ArrayBuffer | null> {
+  const db = await openCacheDb();
+  if (!db) return null;
+  return new Promise<ArrayBuffer | null>((resolve) => {
+    try {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      const store = tx.objectStore(IDB_STORE);
+      const req = store.get(url);
+      req.onsuccess = () => {
+        const record = req.result as StoredDocRecord | undefined;
+        if (!record?.bytes || record.bytes.byteLength === 0) {
+          resolve(null);
+          return;
+        }
+        try {
+          store.put({ ...record, updatedAt: Date.now() });
+        } catch {
+          // Best-effort LRU touch.
+        }
+        resolve(record.bytes);
+      };
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+async function writeIdbBytes(url: string, bytes: ArrayBuffer): Promise<void> {
+  if (bytes.byteLength === 0 || bytes.byteLength > IDB_MAX_BYTES) return;
+  const db = await openCacheDb();
+  if (!db) return;
+  try {
+    const copy = bytes.slice(0);
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      const store = tx.objectStore(IDB_STORE);
+      store.put({ url, bytes: copy, size: copy.byteLength, updatedAt: Date.now() } satisfies StoredDocRecord);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+    });
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      const store = tx.objectStore(IDB_STORE);
+      const req = store.getAll();
+      req.onsuccess = () => {
+        const rows = (req.result as StoredDocRecord[]).sort((a, b) => a.updatedAt - b.updatedAt);
+        let total = rows.reduce((sum, item) => sum + (item.size || item.bytes?.byteLength || 0), 0);
+        let count = rows.length;
+        for (const row of rows) {
+          if (count <= IDB_MAX_ENTRIES && total <= IDB_MAX_BYTES) break;
+          if (row.url === url) continue;
+          store.delete(row.url);
+          total -= row.size || row.bytes?.byteLength || 0;
+          count -= 1;
+        }
+      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  } catch {
+    // Ignore storage quota or private-mode restrictions.
+  }
+}
+
+async function deleteIdbBytes(url: string): Promise<void> {
+  const db = await openCacheDb();
+  if (!db) return;
+  try {
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).delete(url);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  } catch {
+    // Best-effort eviction.
+  }
+}
 
 function touchBytes(url: string, bytes: ArrayBuffer) {
   byteCache.delete(url);
@@ -34,7 +152,19 @@ export function getCachedDocumentBytes(url: string): ArrayBuffer | null {
   return hit;
 }
 
-export function setCachedDocumentBytes(url: string, bytes: ArrayBuffer): void {
+export async function getCachedDocumentBytesAsync(url: string): Promise<ArrayBuffer | null> {
+  const mem = getCachedDocumentBytes(url);
+  if (mem) return mem;
+  if (!url) return null;
+  const persisted = await readIdbBytes(url);
+  if (persisted) {
+    setCachedDocumentBytesMemoryOnly(url, persisted);
+    return persisted;
+  }
+  return null;
+}
+
+function setCachedDocumentBytesMemoryOnly(url: string, bytes: ArrayBuffer): void {
   if (!url || bytes.byteLength === 0 || bytes.byteLength > MAX_TOTAL_BYTES) return;
   const prev = byteCache.get(url);
   if (prev) {
@@ -46,22 +176,32 @@ export function setCachedDocumentBytes(url: string, bytes: ArrayBuffer): void {
   trimByteCache();
 }
 
+export function setCachedDocumentBytes(url: string, bytes: ArrayBuffer): void {
+  if (!url || bytes.byteLength === 0 || bytes.byteLength > MAX_TOTAL_BYTES) return;
+  setCachedDocumentBytesMemoryOnly(url, bytes);
+  void writeIdbBytes(url, bytes);
+}
+
 export async function fetchDocumentBytesCached(url: string, signal?: AbortSignal): Promise<ArrayBuffer> {
   const cached = getCachedDocumentBytes(url);
   if (cached) return cached;
 
   let pending = inflightBytes.get(url);
   if (!pending) {
-    pending = fetch(url, { credentials: 'same-origin' })
-      .then(async (response) => {
-        if (!response.ok) throw new Error(`读取文件失败（${response.status}）`);
-        const bytes = await response.arrayBuffer();
-        setCachedDocumentBytes(url, bytes);
-        return bytes;
-      })
-      .finally(() => {
-        inflightBytes.delete(url);
-      });
+    pending = (async () => {
+      const persisted = await readIdbBytes(url);
+      if (persisted) {
+        setCachedDocumentBytesMemoryOnly(url, persisted);
+        return persisted;
+      }
+      const response = await fetch(url, { credentials: 'same-origin' });
+      if (!response.ok) throw new Error(`读取文件失败（${response.status}）`);
+      const bytes = await response.arrayBuffer();
+      setCachedDocumentBytes(url, bytes);
+      return bytes;
+    })().finally(() => {
+      inflightBytes.delete(url);
+    });
     inflightBytes.set(url, pending);
   }
 
@@ -114,4 +254,5 @@ export function evictCachedDocument(url: string): void {
     byteCache.delete(url);
   }
   deckCache.delete(url);
+  void deleteIdbBytes(url);
 }
