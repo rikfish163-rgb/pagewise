@@ -92,14 +92,22 @@ async function gatewayFetch(
   send: typeof fetch = fetch,
 ): Promise<GatewayPayload> {
   const base = normalizeLocalBase(cfg.base);
+  const timeoutSignal = AbortSignal.timeout(timeoutMs);
+  const combinedSignal =
+    init.signal && typeof AbortSignal.any === 'function'
+      ? AbortSignal.any([timeoutSignal, init.signal])
+      : init.signal ?? timeoutSignal;
   const res = await send(base + path, {
     ...init,
     redirect: 'error',
-    signal: AbortSignal.timeout(timeoutMs),
+    signal: combinedSignal,
     headers: localHeaders(cfg, init.headers),
-  }).catch(() => {
+  }).catch((error) => {
+    if (init.signal?.aborted || (error instanceof DOMException && error.name === 'AbortError')) {
+      throw error;
+    }
     throw Error(
-      '连接失败。请确认本机网关（Magpie / CC-Switch）已启动并允许本站访问，如使用 VPN TUN 模式请绕过 127.0.0.1。',
+      '连接失败。请确认本机 Magpie 已启动并允许本站访问，如使用 VPN TUN 模式请绕过 127.0.0.1。',
     );
   });
   const data = (await res.json().catch(() => ({}))) as GatewayPayload;
@@ -147,6 +155,7 @@ async function runGatewayRequest(
     image?: string;
     tokenBudget?: number;
     timeoutMs?: number;
+    signal?: AbortSignal;
   },
   send: typeof fetch = fetch,
 ): Promise<string> {
@@ -175,7 +184,7 @@ async function runGatewayRequest(
     const data = await gatewayFetch(
       cfg,
       '/chat/completions',
-      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: params.signal },
       params.timeoutMs,
       send,
     );
@@ -201,7 +210,7 @@ async function runGatewayRequest(
     const data = await gatewayFetch(
       cfg,
       '/messages',
-      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: params.signal },
       params.timeoutMs,
       send,
     );
@@ -233,7 +242,7 @@ async function runGatewayRequest(
   const data = await gatewayFetch(
     cfg,
     '/responses',
-    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: params.signal },
     params.timeoutMs,
     send,
   );
@@ -264,6 +273,7 @@ export async function localAnswer(
   memory: ReturnType<typeof projectLearningContext>,
   topics?: ReturnType<typeof memoryPromptData>,
   send: typeof fetch = fetch,
+  signal?: AbortSignal,
 ): Promise<string> {
   const inputText = JSON.stringify({
     问题: question,
@@ -278,6 +288,7 @@ export async function localAnswer(
       inputText,
       history,
       image,
+      signal,
     },
     send,
   );
@@ -337,13 +348,7 @@ const GATEWAY_AUTH_STYLES: { id: GatewayAuthStyle; label: string }[] = [
   { id: 'none', label: '无密钥' },
 ];
 
-const LOCAL_MONOGRAMS: Record<GatewayPreset, { glyph: string; bg: string; fg: string }> = {
-  magpie: { glyph: 'MG', bg: 'linear-gradient(135deg, #d97706, #92400e)', fg: '#ffffff' },
-  'cc-switch-responses': { glyph: 'CC', bg: 'linear-gradient(135deg, #059669, #047857)', fg: '#ffffff' },
-  'cc-switch-chat': { glyph: 'CC', bg: 'linear-gradient(135deg, #059669, #047857)', fg: '#ffffff' },
-  'cc-switch-anthropic': { glyph: 'CC', bg: 'linear-gradient(135deg, #059669, #047857)', fg: '#ffffff' },
-  'custom-local': { glyph: 'GW', bg: 'linear-gradient(135deg, #475569, #334155)', fg: '#ffffff' },
-};
+const MAGPIE_PRESET: LocalGatewayPreset = LOCAL_GATEWAY_PRESETS[0];
 
 export function LocalGateway({
   connection,
@@ -353,11 +358,10 @@ export function LocalGateway({
   change: (v: Gateway | null) => void;
 }) {
   const { t } = useLocale();
-  const [preset, setPreset] = useState<GatewayPreset>(connection?.preset ?? 'magpie');
-  const [base, setBase] = useState(connection?.base ?? 'http://127.0.0.1:3425/v1');
-  const [protocol, setProtocol] = useState<GatewayProtocol>(connection?.protocol ?? 'responses');
+  const [base, setBase] = useState(connection?.base ?? MAGPIE_PRESET.base);
+  const [protocol, setProtocol] = useState<GatewayProtocol>(connection?.protocol ?? MAGPIE_PRESET.protocol);
   const [authStyle, setAuthStyle] = useState<GatewayAuthStyle>(
-    connection?.authStyle ?? (connection && !connection.key ? 'none' : 'bearer'),
+    connection?.authStyle ?? (connection && !connection.key ? 'none' : MAGPIE_PRESET.authStyle),
   );
   const [key, setKey] = useState(connection?.key ?? '');
   const [models, setModels] = useState<string[]>(
@@ -368,17 +372,6 @@ export function LocalGateway({
   const [status, setStatus] = useState('');
   const [connectedInfo, setConnectedInfo] = useState('');
   const [loading, setLoading] = useState(false);
-
-  const activePresetMeta = LOCAL_GATEWAY_PRESETS.find((item) => item.id === preset) ?? LOCAL_GATEWAY_PRESETS[0];
-
-  function selectPreset(item: LocalGatewayPreset) {
-    setPreset(item.id);
-    setBase(item.base);
-    setProtocol(item.protocol);
-    setAuthStyle(item.authStyle);
-    setStatus('');
-    setConnectedInfo('');
-  }
 
   async function discover() {
     setLoading(true);
@@ -435,39 +428,26 @@ export function LocalGateway({
       key: authStyle === 'none' ? '' : key.trim(),
       model: cleanModel,
       models: cleanModels,
-      preset,
+      preset: 'magpie',
       protocol,
       authStyle,
-      name: activePresetMeta.name,
+      name: 'Magpie',
     });
   }
 
   return (
     <section id="personal-panel-magpie" role="tabpanel" aria-labelledby="personal-tab-magpie" className="local-gateway-panel">
-      <div className="local-preset-grid" role="group" aria-label={t('选择本机网关类型')}>
-        {LOCAL_GATEWAY_PRESETS.map((item) => {
-          const mono = LOCAL_MONOGRAMS[item.id] ?? LOCAL_MONOGRAMS['custom-local'];
-          return (
-            <button
-              key={item.id}
-              type="button"
-              className="local-preset-card"
-              aria-pressed={preset === item.id}
-              onClick={() => selectPreset(item)}
-            >
-              <span className="preset-monogram" style={{ background: mono.bg, color: mono.fg }} aria-hidden="true">
-                {mono.glyph}
-              </span>
-              <div className="local-preset-copy">
-                <strong>{t(item.name)}</strong>
-                <code>{item.base}</code>
-              </div>
-            </button>
-          );
-        })}
+      <div className="local-preset-single">
+        <span className="preset-monogram" style={{ background: 'linear-gradient(135deg, #d97706, #92400e)', color: '#ffffff' }} aria-hidden="true">
+          MG
+        </span>
+        <div className="local-preset-copy">
+          <strong>{MAGPIE_PRESET.name}</strong>
+          <code>{MAGPIE_PRESET.base}</code>
+        </div>
       </div>
 
-      <p className="personal-hint local-gateway-note">{t(activePresetMeta.note)}</p>
+      <p className="personal-hint local-gateway-note">{t(MAGPIE_PRESET.note)}</p>
 
       {connectedInfo && (
         <div className="local-status-ok" role="status">
@@ -506,7 +486,7 @@ export function LocalGateway({
             <input
               id="magpie-base"
               value={base}
-              placeholder="http://127.0.0.1:15721/v1"
+              placeholder="http://127.0.0.1:3425/v1"
               onChange={(e) => {
                 setBase(e.target.value);
                 setStatus('');
@@ -610,8 +590,8 @@ export function LocalGateway({
         </summary>
         <ul>
           <li>{t('Magpie：在 Magpie 的「允许调用 magpie 的网页」中添加当前站点域名。')}</li>
-          <li>{t('CC-Switch：请确认已开启本地路由代理（默认端口 15721），如使用代理软件 TUN 模式请将 127.0.0.1 加入绕过列表。')}</li>
-          <li>{t('浏览器提示访问本地网络权限时请选择允许；若代理未开放 /models，可直接手填模型 ID 后连接。')}</li>
+          <li>{t('如使用代理软件 TUN 模式，请将 127.0.0.1 加入绕过列表。')}</li>
+          <li>{t('浏览器提示访问本地网络权限时请选择允许；若未开放 /models，可直接手填模型 ID 后连接。')}</li>
         </ul>
       </details>
 
@@ -624,7 +604,7 @@ export function LocalGateway({
       <footer className="personal-footer">
         <div className="personal-save-note">
           <strong>{t('本机直连 · 0 站内积分')}</strong>
-          <p>{t('请求直接从浏览器发往本机回环网关，不经由云端服务器中转，密钥不上传。')}</p>
+          <p>{t('请求直接从浏览器发往本机 Magpie 网关，不经由云端服务器中转，密钥不上传。')}</p>
         </div>
         <div className="personal-footer-actions">
           {connection && (
@@ -633,7 +613,7 @@ export function LocalGateway({
             </button>
           )}
           <button type="button" className="personal-primary" disabled={!canApply} onClick={applyGateway}>
-            {preset === 'magpie' ? t('使用 Magpie') : t('使用本机网关')}
+            {t('使用 Magpie')}
           </button>
         </div>
       </footer>
@@ -651,14 +631,10 @@ export function MagpieModelPicker({
 }) {
   const { t } = useLocale();
   const options = [...new Set([gateway.model, ...(gateway.models ?? [])].filter(Boolean))];
-  const label =
-    !gateway.preset || gateway.preset === 'magpie'
-      ? t('本次提问使用的 Magpie 模型')
-      : t('本次提问使用的本机网关模型');
   return (
     <div className="personal-picker">
       <ComposerModelPicker
-        label={label}
+        label={t('本次提问使用的 Magpie 模型')}
         value={gateway.model}
         onChange={choose}
         options={options.map((id) => ({ value: id, label: id }))}

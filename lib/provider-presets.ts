@@ -42,7 +42,7 @@ export type ProviderPreset = {
 };
 
 export type LocalGatewayPreset = {
-  id: 'magpie' | 'cc-switch-responses' | 'cc-switch-chat' | 'cc-switch-anthropic' | 'custom-local';
+  id: 'magpie';
   name: string;
   base: string;
   protocol: 'responses' | 'chat' | 'anthropic';
@@ -4205,23 +4205,6 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     ]
   },
   {
-    "id": "codex",
-    "name": "Codex",
-    "group": "login",
-    "base": "https://chatgpt.com/backend-api/codex",
-    "protocol": "anthropic",
-    "suggestedModels": [
-      "gpt-5.6-sol"
-    ],
-    "aliases": [
-      "chatgpt",
-      "openai",
-      "gpt"
-    ],
-    "iconColor": "#000000",
-    "websiteUrl": "https://openai.com/chatgpt/pricing"
-  },
-  {
     "id": "nvidia",
     "name": "Nvidia",
     "group": "thirdparty",
@@ -4870,43 +4853,11 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
 export const LOCAL_GATEWAY_PRESETS: readonly LocalGatewayPreset[] = [
   {
     id: 'magpie',
-    name: 'Magpie (:3425)',
+    name: 'Magpie',
     base: 'http://127.0.0.1:3425/v1',
     protocol: 'responses',
     authStyle: 'bearer',
-    note: '在 Magpie 的「允许调用 magpie 的网页」中添加本站，再读取模型。',
-  },
-  {
-    id: 'cc-switch-responses',
-    name: 'CC-Switch Codex / Responses (:15721)',
-    base: 'http://127.0.0.1:15721/v1',
-    protocol: 'responses',
-    authStyle: 'bearer',
-    note: '连接本机 CC-Switch Codex / Responses 路由；若开启 VPN TUN 模式请绕过 127.0.0.1。',
-  },
-  {
-    id: 'cc-switch-chat',
-    name: 'CC-Switch OpenAI Chat (:15721)',
-    base: 'http://127.0.0.1:15721/v1',
-    protocol: 'chat',
-    authStyle: 'bearer',
-    note: '连接本机 CC-Switch OpenAI Chat 兼容代理；未设置本机密钥时可留空。',
-  },
-  {
-    id: 'cc-switch-anthropic',
-    name: 'CC-Switch Claude / Anthropic (:15721)',
-    base: 'http://127.0.0.1:15721/v1',
-    protocol: 'anthropic',
-    authStyle: 'x-api-key',
-    note: '连接本机 CC-Switch Claude / Anthropic 代理；若未开放模型列表可直接手填模型 ID。',
-  },
-  {
-    id: 'custom-local',
-    name: '自定义本机网关 (Ollama / LM Studio / vLLM)',
-    base: 'http://127.0.0.1:11434/v1',
-    protocol: 'chat',
-    authStyle: 'none',
-    note: '仅允许本机回环地址（127.0.0.1 / localhost / [::1]），支持 Ollama (:11434)、LM Studio (:1234)、llama.cpp / vLLM。',
+    note: '在 Magpie 的「允许调用 magpie 的网页」中添加本站域名，再读取模型。',
   },
 ];
 

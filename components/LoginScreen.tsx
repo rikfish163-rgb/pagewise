@@ -12,6 +12,7 @@ import EmailLoginForm from './EmailLoginForm';
 import EmailPasswordForm from './EmailPasswordForm';
 import LanguageSwitcher from './LanguageSwitcher';
 import { useLocale } from './LocaleProvider';
+import PagewiseLogo from './PagewiseLogo';
 
 const loginMethods = [
   { method: 'google', label: 'Google', logo: '/auth/google.png' },
@@ -139,7 +140,7 @@ export default function LoginScreen({ account, ready, localPreview = false, mode
         <div className={styles.atelierScrim} />
         <div className={styles.atelierOverlay}>
           <div className={styles.atelierWordmark}>
-            <span className={styles.brandMark}><BookOpen size={16} aria-hidden="true" /></span>
+            <span className={styles.brandMark}><PagewiseLogo size={18} /></span>
             <span>{t('页边')}{locale === 'zh-CN' && <span className={styles.brandEnglish}>Pagewise</span>}</span>
           </div>
           <div className={styles.atelierCaption}>
@@ -157,7 +158,7 @@ export default function LoginScreen({ account, ready, localPreview = false, mode
         <AmbientDustCanvas seed={108} count={36} />
         <header className={styles.header}>
           <Link className={styles.brand} href="/" prefetch={false} aria-label={t('页边首页')}>
-            <span className={styles.brandMark}><BookOpen size={18} aria-hidden="true" /></span>
+            <span className={styles.brandMark}><PagewiseLogo size={18} /></span>
             <span>{t('页边')}<span className={styles.brandEnglish}>Pagewise</span></span>
           </Link>
           <nav className={styles.nav} aria-label={t('页边导航')}>

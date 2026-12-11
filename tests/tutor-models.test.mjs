@@ -38,7 +38,7 @@ test('PPIO discovery supplies presets for failed and unusable upstream responses
  for (const send of senders) {
   const result = await discoverTutorModels('fixture', send, ppio);
   assert.equal(result.status, 'ready');
-  assert.equal(result.message, '已载入本站 PPIO 预设模型列表。');
+  assert.equal(result.message, '已载入本站站点模型预设列表。');
   assert.equal(result.models[0].id, ppio.defaultModel);
   assert.equal(result.models[0].label, 'Qwen3 VL Plus');
   assert.equal(result.models.length, 10);

@@ -148,10 +148,10 @@ test('curated provider presets & local gateway presets cover all major global, C
   assert.equal(findPresetForBase('https://api.z.ai/api/coding/paas/v4')?.id, 'glm');
   assert.equal(findPresetForBase('https://api.minimax.io/anthropic/v1')?.id, 'minimax');
 
-  // Local gateway presets
+  // Local gateway presets (Magpie only)
   assert.deepEqual(
     LOCAL_GATEWAY_PRESETS.map((p) => p.id),
-    ['magpie', 'cc-switch-responses', 'cc-switch-chat', 'cc-switch-anthropic', 'custom-local'],
+    ['magpie'],
   );
   for (const local of LOCAL_GATEWAY_PRESETS) {
     assert.doesNotThrow(() => normalizeLocalBase(local.base));
@@ -643,9 +643,10 @@ test('LocalGateway enforces loopback-only, supports responses/chat/anthropic pro
     assert.equal(typeof GatewayExports[name], 'function');
   }
 
-  // SSR render smoke tests for LocalGateway & PersonalApiEditor presets
+  // SSR render smoke tests for LocalGateway (Magpie only) & PersonalApiEditor presets
   const localHtml = renderToStaticMarkup(React.createElement(LocalGateway, { connection: null, change() {} }));
-  assert.ok(localHtml.includes('CC-Switch Codex / Responses (:15721)'));
+  assert.ok(localHtml.includes('Magpie'));
+  assert.ok(!localHtml.includes('CC-Switch'));
   assert.ok(localHtml.includes('Anthropic Messages'));
   assert.ok(localHtml.includes('手填模型 ID'));
 

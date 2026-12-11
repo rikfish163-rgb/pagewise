@@ -183,6 +183,9 @@ html { scroll-padding-top: calc(var(--masthead-h, 52px) + 12px); }
   --error: #B82946;
   --info: #245B94;
   --ring: var(--accent);
+  --pw-leaf-start: #d87a43;
+  --pw-leaf-mid: #c56232;
+  --pw-leaf-end: #9b4420;
 }
 
 :root[data-theme="dark"] {
@@ -233,6 +236,9 @@ html { scroll-padding-top: calc(var(--masthead-h, 52px) + 12px); }
   --warning: #F2C36B;
   --error: #F28DA6;
   --info: #87BCF0;
+  --pw-leaf-start: #f2b47c;
+  --pw-leaf-mid: #e08d4f;
+  --pw-leaf-end: #b96432;
 }
 body {
   font-weight: 400;
@@ -434,10 +440,32 @@ dialog::backdrop {
 .workspace button:active:not(:disabled) {
   transform: scale(0.982);
 }
+
+/* Pagewise falling-leaf emblem physics */
+.pw-leaf-logo {
+  display: inline-block;
+  flex-shrink: 0;
+  overflow: visible;
+  transition: transform 220ms var(--ease-out);
+}
+.pw-leaf-logo .pw-leaf-sway {
+  transform-box: fill-box;
+  transform-origin: 34% 72%;
+}
+.pw-leaf-logo.is-animated .pw-leaf-sway {
+  animation: pw-leaf-breeze 2.8s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+@keyframes pw-leaf-breeze {
+  0%, 100% { transform: rotate(-6deg) translateY(0.5px); }
+  50% { transform: rotate(6.5deg) translateY(-1.25px); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .modal-backdrop,
   .modal-backdrop > .dialog,
   dialog[open],
   dialog::backdrop { animation: none !important; }
   .workspace button:active:not(:disabled) { transform: none !important; }
+  .pw-leaf-logo,
+  .pw-leaf-logo.is-animated .pw-leaf-sway { animation: none !important; transition: none !important; }
 }

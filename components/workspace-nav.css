@@ -52,7 +52,8 @@
   font-weight: 600;
   letter-spacing: -.02em;
 }
-.bar-wordmark svg { color: var(--accent-ink); }
+.bar-wordmark svg { color: var(--pw-leaf-start, var(--accent-ink)); transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1); }
+.bar-wordmark:hover .pw-leaf-logo { transform: rotate(-7deg) scale(1.06); }
 .workspace-bar .source-trigger > span {
   min-width: 0;
   max-width: 14ch;

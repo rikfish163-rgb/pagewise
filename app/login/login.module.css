@@ -188,8 +188,8 @@
   font-weight: 650;
   letter-spacing: -0.03em;
 }
-.brandMark { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 7px; background: var(--primary-fill); color: var(--accent-foreground); }
-.brandMark svg { width: 15px; height: 15px; }
+.brandMark { display: grid; place-items: center; width: 28px; height: 28px; border: 1px solid var(--line-strong); border-radius: 8px; background: color-mix(in srgb, var(--elevated) 86%, transparent); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.14), 0 1px 2px rgb(0 0 0 / 0.08); }
+.brandMark svg { width: 17px; height: 17px; }
 .brandEnglish { margin-left: 7px; color: var(--ink-secondary); font-size: 13px; font-weight: 500; }
 :global(html[lang="en"]) .brandEnglish { display: none; }
 
@@ -211,6 +211,16 @@
   width: min(100%, 400px);
   padding: 0;
   background: transparent;
+  animation: authCardSettle 320ms var(--ease-state) both;
+}
+
+@keyframes authCardSettle {
+  from { opacity: 0.01; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .authCard { animation: none !important; }
 }
 
 .welcome { margin-bottom: 24px; text-align: left; }

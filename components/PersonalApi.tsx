@@ -14,22 +14,14 @@ import {
   type ProviderEndpointVariant,
   type ProviderPreset,
 } from '../lib/provider-presets';
-import {
-  parseCcSwitchConfig,
-  type CcSwitchImportResult,
-  type ImportedLocalGateway,
-} from '../lib/cc-switch-import';
+import { getProviderIconSvg } from './provider-icons';
 import {
   Plug,
   Plus,
   Check,
   Trash2,
-  Upload,
-  FileCode2,
-  ShieldCheck,
-  Server,
-  AlertTriangle,
   Search,
+  SlidersHorizontal,
 } from 'lucide-react';
 
 type Protocol = 'chat' | 'responses' | 'anthropic' | 'gemini';
@@ -54,7 +46,7 @@ export type VaultResponse = {
 
 type ProbeResult = { protocol: Protocol; ok: boolean; message: string };
 type TestResult = ProbeResult & { label: string };
-type DialogTab = 'default' | 'personal' | 'magpie' | 'import';
+type DialogTab = 'default' | 'personal' | 'magpie';
 
 const protocols: { id: Protocol; label: string }[] = [
   { id: 'chat', label: 'OpenAI 兼容' },
@@ -69,60 +61,53 @@ const authStyles: { id: AuthStyle; label: string }[] = [
   { id: 'x-api-key', label: 'x-api-key' },
 ];
 
-const MAX_IMPORT_FILE_BYTES = 512 * 1024;
+function initialsFor(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  const chars = words.map((word) => Array.from(word)[0]).filter(Boolean).join('');
+  return Array.from(chars || name.trim()).slice(0, 2).join('').toUpperCase() || 'AI';
+}
 
-type ProviderMonogram = { glyph: string; bg: string; fg: string };
+function ProviderBrandIcon({
+  presetId,
+  base,
+  name,
+  preset,
+  compact = false,
+}: {
+  presetId?: string;
+  base?: string;
+  name?: string;
+  preset?: ProviderPreset;
+  compact?: boolean;
+}) {
+  const resolved =
+    preset ??
+    (presetId ? PROVIDER_PRESETS.find((item) => item.id === presetId) : undefined) ??
+    (base ? findPresetForBase(base) : undefined);
+  const id = resolved?.id ?? presetId;
+  const cls = compact ? 'preset-icon-box is-compact' : 'preset-icon-box';
 
-const PROVIDER_MONOGRAMS: Record<string, ProviderMonogram> = {
-  openai: { glyph: 'OA', bg: 'linear-gradient(135deg, #10a37f, #0d7a5f)', fg: '#ffffff' },
-  anthropic: { glyph: 'CL', bg: 'linear-gradient(135deg, #d97757, #b45335)', fg: '#ffffff' },
-  gemini: { glyph: 'GM', bg: 'linear-gradient(135deg, #4285f4, #8b5cf6)', fg: '#ffffff' },
-  xai: { glyph: 'xA', bg: 'linear-gradient(135deg, #18181b, #3f3f46)', fg: '#ffffff' },
-  'github-copilot': { glyph: 'GH', bg: 'linear-gradient(135deg, #24292f, #4c566a)', fg: '#ffffff' },
-  mistral: { glyph: 'MS', bg: 'linear-gradient(135deg, #f97316, #ea580c)', fg: '#ffffff' },
-  groq: { glyph: 'GQ', bg: 'linear-gradient(135deg, #f55036, #c8331c)', fg: '#ffffff' },
-  nvidia: { glyph: 'NV', bg: 'linear-gradient(135deg, #76b900, #4e7d00)', fg: '#ffffff' },
-  'azure-openai': { glyph: 'AZ', bg: 'linear-gradient(135deg, #0078d4, #005a9e)', fg: '#ffffff' },
-  bedrock: { glyph: 'AW', bg: 'linear-gradient(135deg, #ff9900, #d97706)', fg: '#111827' },
-  deepseek: { glyph: 'DS', bg: 'linear-gradient(135deg, #3b66f5, #2346c4)', fg: '#ffffff' },
-  kimi: { glyph: 'KM', bg: 'linear-gradient(135deg, #1c1e26, #3c4257)', fg: '#ffffff' },
-  qwen: { glyph: 'QW', bg: 'linear-gradient(135deg, #6366f1, #4f46e5)', fg: '#ffffff' },
-  glm: { glyph: 'GL', bg: 'linear-gradient(135deg, #2563eb, #1d4ed8)', fg: '#ffffff' },
-  doubao: { glyph: 'DB', bg: 'linear-gradient(135deg, #0ea5e9, #0284c7)', fg: '#ffffff' },
-  minimax: { glyph: 'MM', bg: 'linear-gradient(135deg, #e11d48, #be123c)', fg: '#ffffff' },
-  qianfan: { glyph: 'QF', bg: 'linear-gradient(135deg, #2932e1, #1d4ed8)', fg: '#ffffff' },
-  tencent: { glyph: 'HY', bg: 'linear-gradient(135deg, #0052d9, #003cab)', fg: '#ffffff' },
-  stepfun: { glyph: 'ST', bg: 'linear-gradient(135deg, #0891b2, #0e7490)', fg: '#ffffff' },
-  mimo: { glyph: 'MI', bg: 'linear-gradient(135deg, #ff6900, #e05a00)', fg: '#ffffff' },
-  astron: { glyph: 'XF', bg: 'linear-gradient(135deg, #0284c7, #0369a1)', fg: '#ffffff' },
-  modelscope: { glyph: 'MD', bg: 'linear-gradient(135deg, #7c3aed, #6d28d9)', fg: '#ffffff' },
-  openrouter: { glyph: 'OR', bg: 'linear-gradient(135deg, #334155, #1e293b)', fg: '#ffffff' },
-  ppio: { glyph: 'PP', bg: 'linear-gradient(135deg, #0d9488, #0f766e)', fg: '#ffffff' },
-  siliconflow: { glyph: 'SF', bg: 'linear-gradient(135deg, #7c3aed, #5b21b6)', fg: '#ffffff' },
-  aihubmix: { glyph: 'AH', bg: 'linear-gradient(135deg, #db2777, #9d174d)', fg: '#ffffff' },
-  fireworks: { glyph: 'FW', bg: 'linear-gradient(135deg, #ea580c, #b91c1c)', fg: '#ffffff' },
-  deepinfra: { glyph: 'DI', bg: 'linear-gradient(135deg, #4338ca, #312e81)', fg: '#ffffff' },
-  custom: { glyph: 'API', bg: 'linear-gradient(135deg, #57534e, #3f3c38)', fg: '#ffffff' },
-  magpie: { glyph: 'MG', bg: 'linear-gradient(135deg, #d97706, #92400e)', fg: '#ffffff' },
-  'cc-switch-responses': { glyph: 'CC', bg: 'linear-gradient(135deg, #059669, #047857)', fg: '#ffffff' },
-  'cc-switch-chat': { glyph: 'CC', bg: 'linear-gradient(135deg, #059669, #047857)', fg: '#ffffff' },
-  'cc-switch-anthropic': { glyph: 'CC', bg: 'linear-gradient(135deg, #059669, #047857)', fg: '#ffffff' },
-  'custom-local': { glyph: 'GW', bg: 'linear-gradient(135deg, #475569, #334155)', fg: '#ffffff' },
-};
-
-function monogramFor(id?: string, base?: string, preset?: ProviderPreset): ProviderMonogram {
-  if (id && PROVIDER_MONOGRAMS[id]) return PROVIDER_MONOGRAMS[id];
-  const resolved = preset ?? (id ? PROVIDER_PRESETS.find((item) => item.id === id) : undefined) ?? (base ? findPresetForBase(base) : undefined);
-  if (resolved && PROVIDER_MONOGRAMS[resolved.id]) return PROVIDER_MONOGRAMS[resolved.id];
-  if (resolved) {
-    const ascii = resolved.name.replace(/[^A-Za-z0-9]/g, '');
-    const glyph = ascii.length >= 2 ? ascii.slice(0, 2).toUpperCase() : resolved.name.trim().slice(0, 1).toUpperCase() || 'AI';
-    const bg = resolved.iconColor && /^#[0-9a-fA-F]{3,8}$/.test(resolved.iconColor)
-      ? resolved.iconColor
-      : 'linear-gradient(135deg, #475569, #334155)';
-    return { glyph, bg, fg: '#ffffff' };
+  if (id === 'custom') {
+    return (
+      <span className={cls} aria-hidden="true">
+        <SlidersHorizontal size={compact ? 14 : 16} strokeWidth={1.6} />
+      </span>
+    );
   }
-  return PROVIDER_MONOGRAMS.custom;
+  const svg = getProviderIconSvg(id);
+  if (svg) {
+    return (
+      <span className={cls} aria-hidden="true">
+        <span className="preset-icon-svg" dangerouslySetInnerHTML={{ __html: svg }} />
+      </span>
+    );
+  }
+  const label = resolved?.name || name || (base ? hostOf(base) : 'AI');
+  return (
+    <span className={`${cls} is-fallback`} aria-hidden="true">
+      {initialsFor(label)}
+    </span>
+  );
 }
 
 async function request<T>(path: string, method = 'POST', body?: object, signal?: AbortSignal): Promise<T> {
@@ -189,6 +174,7 @@ export function PersonalApiEditor({
   }, [profile]);
 
   const [presetId, setPresetId] = useState<string>(detectedPreset?.id ?? '');
+  const [pickerOpen, setPickerOpen] = useState<boolean>(!profile);
   const [presetFilter, setPresetFilter] = useState<VendorFilter>('all');
   const [presetQuery, setPresetQuery] = useState('');
   const [name, setName] = useState(profile?.name || '');
@@ -278,11 +264,12 @@ export function PersonalApiEditor({
   function applyPreset(preset: ProviderPreset) {
     clearReveal();
     setPresetId(preset.id);
+    setPickerOpen(false);
     if (preset.id === 'custom') {
       if (!base) setBase('');
       setAuthStyle('default');
       invalidate();
-      baseInput.current?.focus();
+      requestAnimationFrame(() => baseInput.current?.focus());
       return;
     }
     const prevPresetName = activePreset?.name;
@@ -553,88 +540,126 @@ export function PersonalApiEditor({
       }}
     >
       <div className="preset-gallery" role="group" aria-label={t('快速选择服务商预设')}>
-        <div className="preset-gallery-head">
-          <span>{t('预设供应商')}</span>
-          <div className="preset-filter" role="group" aria-label={t('预设分类')}>
-            {vendorFilters.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                aria-pressed={presetFilter === item.id}
-                onClick={() => setPresetFilter(item.id)}
-              >
-                {t(item.label)}
-                <small className="preset-filter-count">{item.count}</small>
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="preset-search-wrap">
-          <Search size={14} className="preset-search-icon" aria-hidden="true" />
-          <label className="sr-only" htmlFor="personal-preset-search">
-            {t('搜索预设供应商')}
-          </label>
-          <input
-            id="personal-preset-search"
-            type="search"
-            className="preset-search-input"
-            value={presetQuery}
-            disabled={editorBusy}
-            placeholder={t('搜索名称或网址，例如 kimi、智谱、openrouter')}
-            onChange={(event) => setPresetQuery(event.target.value)}
-          />
-          {presetQuery && (
+        {!pickerOpen ? (
+          <div className="preset-selected-bar">
+            <ProviderBrandIcon
+              presetId={presetId || (base ? undefined : 'custom')}
+              base={base}
+              name={name}
+              preset={activePreset}
+            />
+            <div className="preset-selected-copy">
+              <strong>{activePreset ? t(activePreset.name) : name || t('自定义配置')}</strong>
+              <span>{base ? hostOf(base) : t('手动填写任意 HTTPS 地址')}</span>
+            </div>
             <button
               type="button"
-              className="preset-search-clear"
-              aria-label={t('清除搜索')}
-              onClick={() => setPresetQuery('')}
+              className="preset-change-btn"
+              disabled={editorBusy}
+              onClick={() => setPickerOpen(true)}
             >
-              ×
+              {t('更换供应商')}
             </button>
-          )}
-        </div>
-        {shownPresets.length > 0 ? (
-          <div className="preset-grid">
-            {shownPresets.map((preset) => {
-              const mono = monogramFor(preset.id, preset.base, preset);
-              return (
-                <button
-                  key={preset.id}
-                  type="button"
-                  className="preset-tile"
-                  aria-pressed={presetId === preset.id}
-                  disabled={editorBusy}
-                  onClick={() => applyPreset(preset)}
-                >
-                  <span className="preset-monogram" style={{ background: mono.bg, color: mono.fg }} aria-hidden="true">
-                    {mono.glyph}
-                  </span>
-                  <span className="preset-tile-name">{t(preset.name)}</span>
-                  {Boolean(preset.oauthSupport) ? (
-                    <small className="preset-tile-badge is-oauth">OAuth</small>
-                  ) : preset.variants && preset.variants.length > 1 ? (
-                    <small className="preset-tile-badge">{preset.variants.length}</small>
-                  ) : null}
-                </button>
-              );
-            })}
           </div>
         ) : (
-          <div className="preset-empty">
-            <span>{t('没有匹配的预设供应商，可改用自定义配置手动填写。')}</span>
-            <button
-              type="button"
-              className="personal-link"
-              disabled={editorBusy}
-              onClick={() => {
-                setPresetQuery('');
-                setPresetFilter('all');
-                if (customPreset) applyPreset(customPreset);
-              }}
-            >
-              {t('用自定义配置添加')}
-            </button>
+          <div className="preset-picker">
+            <div className="preset-search-wrap">
+              <Search size={14} className="preset-search-icon" aria-hidden="true" />
+              <label className="sr-only" htmlFor="personal-preset-search">
+                {t('搜索预设供应商')}
+              </label>
+              <input
+                id="personal-preset-search"
+                type="search"
+                className="preset-search-input"
+                value={presetQuery}
+                disabled={editorBusy}
+                placeholder={t('搜索名称或网址，例如 kimi、智谱、openrouter')}
+                onChange={(event) => setPresetQuery(event.target.value)}
+              />
+              {presetQuery && (
+                <button
+                  type="button"
+                  className="preset-search-clear"
+                  aria-label={t('清除搜索')}
+                  onClick={() => setPresetQuery('')}
+                >
+                  ×
+                </button>
+              )}
+              {(activePreset || base) && (
+                <button
+                  type="button"
+                  className="preset-collapse-btn"
+                  disabled={editorBusy}
+                  onClick={() => setPickerOpen(false)}
+                >
+                  {t('收起')}
+                </button>
+              )}
+            </div>
+            <div className="preset-picker-body">
+              <div className="preset-nav" role="group" aria-label={t('预设分类')}>
+                {vendorFilters.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-pressed={presetFilter === item.id}
+                    onClick={() => setPresetFilter(item.id)}
+                  >
+                    {t(item.label)}
+                    <small className="preset-filter-count">{item.count}</small>
+                  </button>
+                ))}
+              </div>
+              <div className="preset-list-pane">
+                {shownPresets.length > 0 ? (
+                  <div className="preset-grid">
+                    {shownPresets.map((preset) => (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        className="preset-tile"
+                        aria-pressed={presetId === preset.id}
+                        disabled={editorBusy}
+                        onClick={() => applyPreset(preset)}
+                      >
+                        <ProviderBrandIcon presetId={preset.id} base={preset.base} name={preset.name} preset={preset} />
+                        <span className="preset-tile-body">
+                          <span className="preset-tile-head">
+                            <span className="preset-tile-name">{t(preset.name)}</span>
+                            {Boolean(preset.oauthSupport) ? (
+                              <small className="preset-tile-badge is-oauth">OAuth</small>
+                            ) : preset.variants && preset.variants.length > 1 ? (
+                              <small className="preset-tile-badge">{preset.variants.length}</small>
+                            ) : null}
+                          </span>
+                          <span className="preset-tile-domain">
+                            {preset.id === 'custom' ? t('手动填写任意 HTTPS 地址') : hostOf(preset.base)}
+                          </span>
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="preset-empty">
+                    <span>{t('没有匹配的预设供应商，可改用自定义配置手动填写。')}</span>
+                    <button
+                      type="button"
+                      className="personal-link"
+                      disabled={editorBusy}
+                      onClick={() => {
+                        setPresetQuery('');
+                        setPresetFilter('all');
+                        if (customPreset) applyPreset(customPreset);
+                      }}
+                    >
+                      {t('用自定义配置添加')}
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
         )}
 
@@ -1106,334 +1131,6 @@ export function PersonalApiEditor({
   );
 }
 
-function CcSwitchImportPanel({
-  activeRevision,
-  onImported,
-  onApplyLocalGateway,
-  onBusyChange,
-}: {
-  activeRevision?: string;
-  onImported: (vault: VaultResponse) => void;
-  onApplyLocalGateway: (gateway: Gateway) => void;
-  onBusyChange: (busy: boolean) => void;
-}) {
-  const { t } = useLocale();
-  const [rawText, setRawText] = useState('');
-  const [fileName, setFileName] = useState('');
-  const [deselectedIds, setDeselectedIds] = useState<string[]>([]);
-  const [activateFirst, setActivateFirst] = useState(true);
-  const [importing, setImporting] = useState(false);
-  const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
-  const fileInput = useRef<HTMLInputElement>(null);
-
-  const parsed: CcSwitchImportResult = useMemo(() => parseCcSwitchConfig(rawText), [rawText]);
-  const hasParsedEntries =
-    parsed.remoteProfiles.length > 0 || parsed.localGateways.length > 0 || parsed.skipped.length > 0;
-  const selectedIds = useMemo(
-    () => parsed.remoteProfiles.map((item) => item.id).filter((id) => !deselectedIds.includes(id)),
-    [parsed.remoteProfiles, deselectedIds],
-  );
-
-  async function onFileSelected(file: File | undefined) {
-    if (!file) return;
-    setError('');
-    setNotice('');
-    if (file.size > MAX_IMPORT_FILE_BYTES) {
-      setError('文件大小超过 512 KiB 限制，请仅导出提供商配置或分段粘贴。');
-      return;
-    }
-    try {
-      const text = await file.text();
-      setFileName(file.name);
-      setRawText(text);
-      setDeselectedIds([]);
-    } catch {
-      setError('无法读取所选文件，请重试。');
-    }
-  }
-
-  function toggleRemote(id: string) {
-    setDeselectedIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
-  }
-
-  async function submitImport() {
-    const chosen = parsed.remoteProfiles.filter((item) => selectedIds.includes(item.id));
-    if (!chosen.length) {
-      setError('请先勾选至少一个云端配置。');
-      return;
-    }
-    setImporting(true);
-    onBusyChange(true);
-    setError('');
-    setNotice('');
-    try {
-      const payload = {
-        activateFirst,
-        ...(activeRevision ? { revision: activeRevision } : {}),
-        profiles: chosen.map((item) => ({
-          id: item.id,
-          name: item.name,
-          base: item.base,
-          key: item.key,
-          protocol: item.protocol,
-          authStyle: item.authStyle,
-          model: item.model,
-          models: item.models,
-          ...(item.presetId ? { presetId: item.presetId } : {}),
-        })),
-      };
-      const data = await request<VaultResponse>('/import', 'POST', payload);
-      setNotice(`已导入 ${data.importedCount ?? chosen.length} 个云端配置（未消耗测试费用）。`);
-      onImported(data);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : '导入失败，请检查配置内容。');
-    } finally {
-      setImporting(false);
-      onBusyChange(false);
-    }
-  }
-
-  function applyLocal(item: ImportedLocalGateway) {
-    onApplyLocalGateway({
-      base: item.base,
-      key: item.key,
-      model: item.model,
-      models: [item.model],
-      protocol: item.protocol,
-      authStyle: item.authStyle,
-      preset:
-        item.base.includes(':3425')
-          ? 'magpie'
-          : item.protocol === 'anthropic'
-            ? 'cc-switch-anthropic'
-            : item.protocol === 'chat'
-              ? 'cc-switch-chat'
-              : 'cc-switch-responses',
-      name: item.name,
-    });
-  }
-
-  return (
-    <section id="personal-panel-import" role="tabpanel" aria-labelledby="personal-tab-import" className="cc-import-panel">
-      <div className="cc-import-intro">
-        <div className="cc-import-badges">
-          <span><FileCode2 size={13} aria-hidden="true" /> CC-Switch .sql / config.json</span>
-          <span>Claude settings.json</span>
-          <span>Codex auth.json + config.toml</span>
-          <span>ccswitch://</span>
-        </div>
-        <p className="personal-hint">
-          {t('本地解析配置文件，自动区分公网云端 API 与本机回环代理（127.0.0.1 / localhost 绝不上传至云端）。批量导入不会自动触发费用测试。')}
-        </p>
-      </div>
-
-      <div className="cc-import-input-bar">
-        <input
-          ref={fileInput}
-          type="file"
-          accept=".json,.sql,.toml,.txt"
-          className="sr-only"
-          id="cc-import-file"
-          onChange={(event) => void onFileSelected(event.target.files?.[0])}
-        />
-        <button
-          type="button"
-          className="cc-upload-btn"
-          disabled={importing}
-          onClick={() => fileInput.current?.click()}
-        >
-          <Upload size={15} aria-hidden="true" />
-          <span>{fileName ? t('更换文件（{0}）', { 0: fileName }) : t('上传配置文件 (.json / .sql / .toml)')}</span>
-        </button>
-        {rawText && (
-          <button
-            type="button"
-            className="personal-link"
-            disabled={importing}
-            onClick={() => {
-              setRawText('');
-              setFileName('');
-              setDeselectedIds([]);
-              setError('');
-              setNotice('');
-            }}
-          >
-            {t('清空')}
-          </button>
-        )}
-      </div>
-
-      <label className="sr-only" htmlFor="cc-import-textarea">
-        {t('粘贴 CC-Switch 或 CLI 配置内容')}
-      </label>
-      <textarea
-        id="cc-import-textarea"
-        className={`cc-import-textarea${hasParsedEntries ? ' is-compact' : ''}`}
-        rows={hasParsedEntries ? 2 : 5}
-        spellCheck={false}
-        disabled={importing}
-        value={rawText}
-        onChange={(event) => {
-          setRawText(event.target.value);
-          setDeselectedIds([]);
-          setError('');
-          setNotice('');
-        }}
-        placeholder={t('直接粘贴 CC-Switch JSON / SQL 备份、~/.claude/settings.json、Codex config.toml 或 ccswitch://v1/import?... 链接…')}
-      />
-
-      {parsed.remoteProfiles.length > 0 && (
-        <div className="cc-preview-group">
-          <div className="cc-preview-head">
-            <h3>
-              <ShieldCheck size={15} aria-hidden="true" />
-              {t('可导入至云端配置库（{0}）', { 0: parsed.remoteProfiles.length })}
-            </h3>
-            <label className="cc-activate-toggle">
-              <input
-                type="checkbox"
-                checked={activateFirst}
-                onChange={(event) => setActivateFirst(event.target.checked)}
-              />
-              <span>{t('导入后启用首个配置')}</span>
-            </label>
-          </div>
-          <ul className="cc-preview-list">
-            {parsed.remoteProfiles.map((item) => {
-              const checked = selectedIds.includes(item.id);
-              const mono = monogramFor(item.presetId, item.base);
-              return (
-                <li key={item.id} className={checked ? 'is-selected' : ''}>
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      disabled={importing}
-                      onChange={() => toggleRemote(item.id)}
-                    />
-                    <span className="preset-monogram cc-row-monogram" style={{ background: mono.bg, color: mono.fg }} aria-hidden="true">
-                      {mono.glyph}
-                    </span>
-                    <div className="cc-preview-body">
-                      <div className="cc-preview-top">
-                        <strong>{item.name}</strong>
-                        <span className="cc-tag">{item.protocol}</span>
-                        {item.authStyle !== 'default' && <span className="cc-tag">{item.authStyle}</span>}
-                        <span className="cc-tag is-muted">{item.sourceFormat}</span>
-                      </div>
-                      <div className="cc-preview-meta">
-                        <code>{item.base}</code>
-                        <span>·</span>
-                        <code>{item.maskedKey}</code>
-                        <span>·</span>
-                        <code>{item.model}</code>
-                      </div>
-                    </div>
-                  </label>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      )}
-
-      {parsed.localGateways.length > 0 && (
-        <div className="cc-preview-group">
-          <div className="cc-preview-head">
-            <h3>
-              <Server size={15} aria-hidden="true" />
-              {t('检测到本机回环网关（仅限本机直连，不上传云端）')}
-            </h3>
-          </div>
-          <ul className="cc-preview-list">
-            {parsed.localGateways.map((item) => {
-              const localKey = item.base.includes(':3425')
-                ? 'magpie'
-                : item.base.includes(':15721')
-                  ? 'cc-switch-responses'
-                  : 'custom-local';
-              const mono = monogramFor(localKey);
-              return (
-                <li key={item.id} className="cc-local-row">
-                  <span className="preset-monogram cc-row-monogram" style={{ background: mono.bg, color: mono.fg }} aria-hidden="true">
-                    {mono.glyph}
-                  </span>
-                  <div className="cc-preview-body">
-                    <div className="cc-preview-top">
-                      <strong>{item.name}</strong>
-                      <span className="cc-tag">{item.protocol}</span>
-                      <span className="cc-tag is-muted">{item.authStyle}</span>
-                    </div>
-                    <div className="cc-preview-meta">
-                      <code>{item.base}</code>
-                      <span>·</span>
-                      <code>{item.model}</code>
-                    </div>
-                  </div>
-                  <button type="button" className="personal-primary cc-local-apply" onClick={() => applyLocal(item)}>
-                    {t('应用到本机网关')}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      )}
-
-      {parsed.skipped.length > 0 && (
-        <div className="cc-preview-group is-skipped">
-          <div className="cc-preview-head">
-            <h3>
-              <AlertTriangle size={15} aria-hidden="true" />
-              {t('已跳过（{0}）', { 0: parsed.skipped.length })}
-            </h3>
-          </div>
-          <ul className="cc-skipped-list">
-            {parsed.skipped.map((item, idx) => (
-              <li key={`${item.name}-${idx}`}>
-                <strong>{item.name}</strong>
-                <span>{t(item.reason)}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      {error && (
-        <p className="personal-error cc-import-msg" role="alert">
-          {t(error)}
-        </p>
-      )}
-      {notice && (
-        <p className="local-status-ok cc-import-msg" role="status">
-          <Check size={15} aria-hidden="true" />
-          <span>{t(notice)}</span>
-        </p>
-      )}
-
-      <footer className="personal-footer">
-        <div className="personal-save-note">
-          <strong>{t('零费用批量导入')}</strong>
-          <p>{t('导入前展示掩码密钥核对，保存后不会自动发起计费测试；需要看图时可随时单独实测。')}</p>
-        </div>
-        <div className="personal-footer-actions">
-          <button
-            type="button"
-            className="personal-primary"
-            disabled={importing || selectedIds.length === 0}
-            onClick={() => void submitImport()}
-          >
-            {importing
-              ? t('正在导入…')
-              : t('导入选中的 {0} 个云端配置', { 0: selectedIds.length })}
-          </button>
-        </div>
-      </footer>
-    </section>
-  );
-}
-
 export default function PersonalApi({
   active,
   onChange,
@@ -1549,7 +1246,7 @@ export default function PersonalApi({
     : profiles.find((item) => item.id === editingId) ?? saved;
 
   const activeSourceLabel = gatewayActive
-    ? connection?.name || (connection?.preset?.startsWith('cc-switch') ? 'CC-Switch' : 'Magpie')
+    ? connection?.name || 'Magpie'
     : active
       ? active.name || hostOf(active.base)
       : '';
@@ -1557,8 +1254,7 @@ export default function PersonalApi({
   const tabs: { id: DialogTab; label: string }[] = [
     { id: 'default', label: '站点默认' },
     { id: 'personal', label: '云端 API / 订阅' },
-    { id: 'magpie', label: '本地网关 (Magpie / CC-Switch)' },
-    { id: 'import', label: '导入 CC-Switch 配置' },
+    { id: 'magpie', label: '本地网关' },
   ];
 
   return (
@@ -1665,20 +1361,6 @@ export default function PersonalApi({
                   close();
                 }}
               />
-            ) : tab === 'import' ? (
-              <CcSwitchImportPanel
-                activeRevision={saved?.revision}
-                onBusyChange={setBusy}
-                onImported={(vault) => {
-                  syncVault(vault, true);
-                  setTab('personal');
-                }}
-                onApplyLocalGateway={(gateway) => {
-                  onGateway(gateway);
-                  onApplyGateway?.(gateway);
-                  close();
-                }}
-              />
             ) : tab === 'default' ? (
               <section
                 id="personal-panel-default"
@@ -1732,7 +1414,6 @@ export default function PersonalApi({
                           {profiles.map((item) => {
                             const isActive = item.id === activeProfileId;
                             const isEditing = !creatingNew && item.id === editingId;
-                            const mono = monogramFor(item.presetId, item.base);
                             return (
                               <div
                                 key={item.id}
@@ -1747,9 +1428,7 @@ export default function PersonalApi({
                                     setEditingId(item.id);
                                   }}
                                 >
-                                  <span className="preset-monogram vault-monogram" style={{ background: mono.bg, color: mono.fg }} aria-hidden="true">
-                                    {mono.glyph}
-                                  </span>
+                                  <ProviderBrandIcon presetId={item.presetId} base={item.base} name={item.name} compact />
                                   <div className="vault-card-copy">
                                     <div className="vault-card-title">
                                       {isActive && <i className="vault-dot" aria-hidden="true" />}

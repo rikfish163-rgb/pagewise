@@ -377,7 +377,9 @@ test('NoteSaveDialog opens directly with 4 style buttons when AI organize is ena
   assert.match(disabledHtml, /方差衡量的是模型预测对训练数据扰动的敏感程度/);
 });
 
-test('AppearanceDialog exposes AI note organization toggle and routing controls alongside appearance settings', () => {
+test('AppearanceDialog exposes AI note organization toggle enabled by default and shows 站点模型 in routing hint', () => {
+  assert.equal(DEFAULT_NOTE_AI_SETTINGS.enabled, true);
+  assert.equal(DEFAULT_NOTE_AI_SETTINGS.modelMode, 'auto');
   const html = renderLocalized(
     React.createElement(AppearanceDialog, {
       onClose() {},
@@ -385,10 +387,13 @@ test('AppearanceDialog exposes AI note organization toggle and routing controls 
         { id: 'deepseek/deepseek-v4.1-flash', label: 'DeepSeek V4.1 Flash' },
         { id: 'qwen/qwen4-max', label: 'Qwen4 Max' },
       ],
-      noteAiSourceLabel: '站点模型 · PPIO',
+      noteAiSourceLabel: '站点模型',
     }),
   );
   assert.match(html, /AI 整理笔记/);
+  assert.match(html, /type="checkbox"[^>]*aria-label="AI 整理笔记"[^>]*checked=""|checked=""[^>]*aria-label="AI 整理笔记"/);
+  assert.match(html, /在「站点模型」中/);
+  assert.doesNotMatch(html, /PPIO/);
   assert.match(html, /智能路由/);
   assert.match(html, /手动指定模型/);
   assert.match(html, /name="note-ai-model-mode"/);

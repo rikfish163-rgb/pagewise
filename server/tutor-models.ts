@@ -20,7 +20,7 @@ export async function discoverTutorModels(
     if (cached) compatDiscoveryCache.delete(cacheKey);
   }
   const onDiscoveryFailure = (message: string): TutorModelDiscovery => customBase
-    ? { status: 'ready', models: buildCompatFallbackModels(defaultId), message: '已载入本站 PPIO 预设模型列表。' }
+    ? { status: 'ready', models: buildCompatFallbackModels(defaultId), message: '已载入本站站点模型预设列表。' }
     : unavailable(message);
   const endpoint = customBase ? `${customBase}/models` : 'https://api.openai.com/v1/models';
   try {

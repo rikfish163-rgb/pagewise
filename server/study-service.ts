@@ -445,10 +445,14 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
         return json({learningContext:projectLearningContext(candidates,preferred),catalog});
       }
       if(path.length===3&&path[2]==='local-answer'&&request.method==='POST'){
-        const {question,answer,previous,sourcePage,excerpt,memoryKeys,sources:rawSources}=await request.json() as {question:string;answer:string;previous:number;sourcePage?:number;excerpt?:string;memoryKeys?:string[];sources?:unknown};
-        const history=JSON.parse(thread.messages);
+        const {question,answer,previous,sourcePage,excerpt,memoryKeys,sources:rawSources,replaceFromIndex}=await request.json() as {question:string;answer:string;previous:number;sourcePage?:number;excerpt?:string;memoryKeys?:string[];sources?:unknown;replaceFromIndex?:unknown};
+        const rawHistory=JSON.parse(thread.messages) as Message[];
+        const hasReplace=replaceFromIndex!==undefined;
+        if(hasReplace&&(typeof replaceFromIndex!=='number'||!Number.isSafeInteger(replaceFromIndex)||replaceFromIndex<0))return json({error:'重发位置无效。'},400);
+        if(hasReplace&&(replaceFromIndex as number)>rawHistory.length)return json({error:'讨论已更新，请刷新'},409);
+        const history=hasReplace?rawHistory.slice(0,replaceFromIndex as number):rawHistory;
         if(typeof question!=='string'||typeof answer!=='string'||!answer.trim()||!question.trim()||answer.length>100000||question.length>4000)return json({error:'问答长度无效'},400);
-        if(previous!==history.length)return json({error:'讨论已更新，请刷新'},409);
+        if(!hasReplace&&previous!==history.length)return json({error:'讨论已更新，请刷新'},409);
         const sources=sanitizeMessageSources(rawSources??[],thread.doc_id);
         if(!sources)return json({error:'回答的引用来源无效，请重新选择页面。'},400);
         let memorySources:MemorySourceRef[]|undefined;
@@ -467,8 +471,10 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
         return (result.meta?.changes??(result as unknown as {changes:number}).changes)?json({answer,refs:[],memorySources,...(sources.length?{sources}:{}),creditsCharged:0}):json({error:'讨论已更新，请刷新'},409);
       }
       if(path.length===3&&path[2]==='ask'&&request.method==='POST') {
-        const v=await request.json() as {requestId?:unknown;maxCredits?:unknown;sourcePage?:number;omitPrimaryImage?:boolean; omitPrimaryText?:boolean; context?:string; attachment?:string; source?:unknown; revision?:unknown; question?:unknown; model?:unknown; reasoningEffort?:unknown; speed?:unknown; sources?:unknown};const question=typeof v.question==='string'?v.question.trim():'';
+        const v=await request.json() as {requestId?:unknown;maxCredits?:unknown;sourcePage?:number;omitPrimaryImage?:boolean; omitPrimaryText?:boolean; context?:string; attachment?:string; source?:unknown; revision?:unknown; question?:unknown; model?:unknown; reasoningEffort?:unknown; speed?:unknown; sources?:unknown; replaceFromIndex?:unknown};const question=typeof v.question==='string'?v.question.trim():'';
         if(!question||question.length>4000)return json({error:'问题不能为空，且不超过 4000 字。'},400);
+        const hasReplace=v.replaceFromIndex!==undefined;
+        if(hasReplace&&(typeof v.replaceFromIndex!=='number'||!Number.isSafeInteger(v.replaceFromIndex)||v.replaceFromIndex<0))return json({error:'重发位置无效。'},400);
         const sources=sanitizeMessageSources(v.sources??[],thread.doc_id);
         if(!sources)return json({error:'本轮引用来源无效，请重新选择页面后再提问。'},400);
         if(v.context!==undefined&&(typeof v.context!=='string'||v.context.length>40000))return json({error:'引用过长，请减少页数。'},400);
@@ -485,7 +491,7 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
         const requestId=typeof v.requestId==='string'?v.requestId:'';
         if(!personal){
           // Append evidence only when present so pre-source request fingerprints still replay.
-          const parts=[thread.id,question,v.context??null,v.attachment??null,v.omitPrimaryImage??false,v.omitPrimaryText??false,v.sourcePage??null,settings,...(sources.length?[sources]:[])];
+          const parts=[thread.id,question,v.context??null,v.attachment??null,v.omitPrimaryImage??false,v.omitPrimaryText??false,v.sourcePage??null,settings,...(sources.length?[sources]:[]),...(hasReplace?[v.replaceFromIndex]:[])];
           const opened=await openSiteOperation(db,owner,requestId,parts,v.maxCredits,'answer');
           if(opened.reply)return opened.reply;
           operation=opened.operation;
@@ -496,8 +502,10 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
             const rejected=await holdForOperation(db,owner,operation,v.maxCredits,sitePricing.answerCap);
             if(rejected)return rejected;
           }
-          const history:Message[]=JSON.parse(thread.messages);
-          if(!personal&&history.at(-1)?.role==='user'&&history.at(-1)?.requestId===requestId)history.pop();
+          const rawHistory:Message[]=JSON.parse(thread.messages);
+          if(hasReplace&&(v.replaceFromIndex as number)>rawHistory.length)return json({error:'讨论记录已变更，请刷新后重试。'},409);
+          const history:Message[]=hasReplace?rawHistory.slice(0,v.replaceFromIndex as number):rawHistory;
+          if(!hasReplace&&!personal&&history.at(-1)?.role==='user'&&history.at(-1)?.requestId===requestId)history.pop();
           const updated=[...history,{...questionMessage(question,v.sourcePage,v.context??(v.omitPrimaryText?'':thread.selection_text)),...(!personal?{requestId}:{})}];
           const pending=JSON.stringify(updated);
           const saved=await db.prepare('UPDATE threads SET messages=? WHERE id=? AND owner=? AND messages=?').bind(pending,thread.id,owner,thread.messages).run();

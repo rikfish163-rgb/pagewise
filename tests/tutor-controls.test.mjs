@@ -52,15 +52,16 @@ test('the PPIO fallback shows the site choice and only compatible reasoning and 
  assert.doesNotMatch(html, /GPT-5\.4 mini|value="(none|max|fast|ultrafast)"/);
 });
 
-test('the active site label prefers discovery names, then catalog labels, then short model IDs', () => {
+test('the active site label always uses Site models and prefers discovery names, then catalog labels, then short model IDs', () => {
  const model = 'qwen/qwen3-vl-plus';
  const [preset] = buildCompatFallbackModels(model);
- assert.equal(resolveActiveSourceLabel(null, null, 'en', 'PPIO'), 'PPIO');
+ assert.equal(resolveActiveSourceLabel(null, null, 'zh-CN', 'PPIO'), '站点模型');
+ assert.equal(resolveActiveSourceLabel(null, null, 'en', 'PPIO'), 'Site models');
  assert.equal(resolveActiveSourceLabel(null, null, 'en'), 'Site models');
- assert.equal(resolveActiveModelLabel(null, null, undefined, model, 'en', 'PPIO', [{...preset, label: 'Provider display name'}]), 'PPIO · Provider display name');
- assert.equal(resolveActiveModelLabel(null, null, undefined, model, 'en', 'PPIO'), 'PPIO · Qwen3 VL Plus');
+ assert.equal(resolveActiveModelLabel(null, null, undefined, model, 'en', 'PPIO', [{...preset, label: 'Provider display name'}]), 'Site models · Provider display name');
+ assert.equal(resolveActiveModelLabel(null, null, undefined, model, 'en', 'PPIO'), 'Site models · Qwen3 VL Plus');
  assert.equal(resolveActiveModelLabel(null, null, undefined, 'gpt-5.4-mini', 'en'), 'Site models · GPT-5.4 mini');
- assert.equal(resolveActiveModelLabel(null, null, undefined, 'example/my-model', 'en', 'PPIO'), 'PPIO · my-model');
+ assert.equal(resolveActiveModelLabel(null, null, undefined, 'example/my-model', 'en', 'PPIO'), 'Site models · my-model');
  assert.equal(resolveActiveModelLabel({model:'local-model'}, null, undefined, model, 'en', 'PPIO'), 'Magpie · local-model');
 });
 

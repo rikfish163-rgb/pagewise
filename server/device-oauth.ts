@@ -20,7 +20,7 @@ const XAI_HEADERS = { 'User-Agent': 'pagewise-xai-oauth' };
 const KIMI_CLIENT = '17e5f671-d194-4dfb-9706-5516cb48c098';
 const CODEX_AUTH = 'https://auth.openai.com';
 const CODEX_CLIENT = 'app_EMoamEEZ73f0CkXaXp7hrann';
-const CODEX_HEADERS = { 'User-Agent': 'pagewise-codex-oauth' };
+const CODEX_HEADERS = { Accept: 'application/json', 'User-Agent': 'codex-cli/0.114.0' };
 const QWEN_AUTH = 'https://chat.qwen.ai/api/v1/oauth2';
 const QWEN_CLIENT = 'f0304373b74a44d2b584a3fb70ca9e56';
 const UPSTREAM_TIMEOUT_MS = 15_000;
@@ -175,8 +175,16 @@ function postJson(send: Send, url: string, body: object) {
   });
 }
 
+class UpstreamStatusError extends Error {
+  status: number;
+  constructor(status: number) {
+    super(`OAuth request failed (${status})`);
+    this.status = status;
+  }
+}
+
 async function successJson(response: Response): Promise<JsonObject> {
-  if (!response.ok) throw new Error('OAuth request failed');
+  if (!response.ok) throw new UpstreamStatusError(response.status);
   return object(await response.json());
 }
 
@@ -285,7 +293,15 @@ export async function startDeviceOAuth({
       interval: seconds(data.interval) ?? 5,
       meta,
     };
-  } catch {
+  } catch (error) {
+    if (error instanceof UpstreamStatusError) {
+      if (selected === 'openai_codex' && error.status === 403) {
+        return json({
+          error: 'OpenAI 拦截了当前云端节点的设备码请求（HTTP 403，Cloudflare 防护限制）。请改用 OpenAI API Key，或在「本地网关」通过 Magpie 接入。',
+        }, 502);
+      }
+      return json({ error: `无法从服务商获取授权码（HTTP ${error.status}），请稍后重试。` }, 502);
+    }
     return json({ error: '无法从服务商获取授权码，请稍后重试。' }, 502);
   }
 

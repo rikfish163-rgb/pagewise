@@ -44,7 +44,7 @@ export default function PersonalApiTrigger(props: {
   }
 
   const activeSourceLabel = props.gatewayActive
-    ? props.connection?.name || (props.connection?.preset?.startsWith('cc-switch') ? 'CC-Switch' : 'Magpie')
+    ? props.connection?.name || 'Magpie'
     : props.active
       ? props.active.name || hostOf(props.active.base)
       : '';

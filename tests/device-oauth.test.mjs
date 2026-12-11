@@ -141,7 +141,7 @@ const providers = [
     startUrl: 'https://auth.openai.com/api/accounts/deviceauth/usercode',
     pollUrl: 'https://auth.openai.com/api/accounts/deviceauth/token',
     verificationUri: 'https://auth.openai.com/codex/device',
-    clientId: 'app_EMoamEEZ73f0CkXaXp7hrann', userAgent: 'pagewise-codex-oauth',
+    clientId: 'app_EMoamEEZ73f0CkXaXp7hrann', userAgent: 'codex-cli/0.114.0',
   },
   {
     provider: 'qwen',

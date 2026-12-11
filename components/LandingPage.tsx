@@ -23,6 +23,7 @@ import AmbientDustCanvas from './AmbientDustCanvas';
 import LanguageSwitcher from './LanguageSwitcher';
 import { useLocale } from './LocaleProvider';
 import MotionProvider from './MotionProvider';
+import PagewiseLogo from './PagewiseLogo';
 import PointerSpotlight from './PointerSpotlight';
 import styles from './landing-page.module.css';
 
@@ -146,7 +147,7 @@ function LandingPageContent() {
       <header className={styles.header} data-scrolled={scrolled ? 'true' : 'false'}>
         <div className={styles.headerInner}>
           <Link className={styles.brand} href="/" prefetch={false} aria-label={t('页边首页')}>
-            <span className={styles.brandMark} aria-hidden="true" />
+            <span className={styles.brandMark} aria-hidden="true"><PagewiseLogo size={18} /></span>
             <span>{t('页边')}{locale === 'zh-CN' && <span className={styles.brandEnglish}>Pagewise</span>}</span>
           </Link>
           <nav className={styles.nav} aria-label={t('页边导航')}>
@@ -288,7 +289,7 @@ function LandingPageContent() {
                     <div className={styles.marginBody}>
                       <p className={styles.previewQuestion}>{copy('为什么采样频率至少要翻倍？', 'Why sample at least twice as fast?')}</p>
                       <div className={styles.explanation}>
-                        <span className={styles.answerLabel}><span className={styles.brandMark} />Pagewise</span>
+                        <span className={styles.answerLabel}><PagewiseLogo size={16} />Pagewise</span>
                         <p><strong>{copy('采样会复制频谱。', 'Sampling repeats the spectrum. ')}</strong>{copy('相邻副本相隔一个采样频率。', 'The copies are spaced by the sampling rate.')}</p>
                         <p>{copy('间隔太小，副本就会重叠，高频会被误读为低频。这就是混叠。', 'When the copies overlap, high frequencies appear as lower ones. That’s aliasing.')}</p>
                       </div>
