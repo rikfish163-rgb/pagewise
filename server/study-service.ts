@@ -9,7 +9,8 @@ import {handleNoteIntelligence} from './study-note-graph.ts';
 import {handleNotes} from './study-notes.ts';
 import {handleProviderSettings,selectedPersonalModel} from './provider-settings.ts';
 import type {probeVision} from './vision-probe.ts';
-import { askPersonal, type probePersonal, checkRuntimeEndpoint, loadProfile, PersonalError, type PersonalProfile } from './personal-api.ts';
+import { askPersonal, type probePersonal, checkRuntimeEndpoint, loadActiveProfile, PersonalError, type PersonalProfile } from './personal-api.ts';
+import {ensureFreshOAuthProfile,OAuthRefreshError,type OAuthRefreshEnv} from './oauth-refresh.ts';
 import { VaultDecryptionError } from './vault-crypto.ts';
 import { resolveTutorSettings, type TutorModelDiscovery, type TutorProcessing, type TutorSettings } from '../lib/tutor-models.ts';
 import type { TutorInput, TutorAnswer } from './tutor.ts';
@@ -18,7 +19,7 @@ import {sanitizeMessageSources} from '../lib/workspace-sources.ts';
 import type {MessageSource} from '../lib/workspace-model.ts';
 
 type Message = { requestId?:string; role: string; content: string; processing?:TutorProcessing; createdAt?:number; page?:number; excerpt?:string; memorySources?:MemorySourceRef[]; sources?:MessageSource[] };
-type Context = { diagnose?:typeof probePersonal; probe?:typeof probeVision; db:D1Database|undefined; bucket:R2Bucket|undefined; owner:string; displayName?:string|null; key?:string; baseUrl?:string; defaultModel?:string; siteModelPause?:string; siteUsagePricing?:boolean; vaultSecrets?:readonly string[]; answer:(input:TutorInput)=>Promise<string|TutorAnswer>; models?:(key:string)=>Promise<TutorModelDiscovery> };
+type Context = { diagnose?:typeof probePersonal; probe?:typeof probeVision; db:D1Database|undefined; bucket:R2Bucket|undefined; owner:string; displayName?:string|null; key?:string; baseUrl?:string; defaultModel?:string; siteModelPause?:string; siteUsagePricing?:boolean; vaultSecrets?:readonly string[]; oauthEnv?:OAuthRefreshEnv; answer:(input:TutorInput)=>Promise<string|TutorAnswer>; models?:(key:string)=>Promise<TutorModelDiscovery> };
 type Doc = {id:string; owner:string; name:string; kind:string; course:string; object_key:string};
 type Thread = {mastered?:string;id:string; created:number; owner:string; doc_id:string; page:number; selection_text:string|null; image:string|null; rect:string|null; messages:string; refs:string};
 const json=(data:unknown,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
@@ -138,9 +139,12 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
   async function personalFor(source:unknown,revision:unknown,model:unknown){
     if(source===undefined)return null;
     if(source!=='personal')throw new PersonalError('模型来源无效。');
-    const profile=await loadProfile(bucket,owner,ctx.vaultSecrets);
+    const profile=await loadActiveProfile(bucket,owner,ctx.vaultSecrets);
     if(!profile||profile.revision!==revision)throw new PersonalError('自带 API 配置已变更，请重新打开模型来源。',409);
-    const selected=selectedPersonalModel(profile,model);
+    const selected=await ensureFreshOAuthProfile({
+      profile:selectedPersonalModel(profile,model),profileId:profile.id,bucket,owner,
+      vaultSecrets:ctx.vaultSecrets,oauthEnv:ctx.oauthEnv,
+    });
     checkRuntimeEndpoint(selected,request.url);
     return selected;
   }
@@ -189,7 +193,7 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
       });
     }
     if(path[0]==='notes')return await handleNotes(request,path,db,owner);
-    if(path[0]==='personal-api')return await handleProviderSettings(request,path,{bucket,owner,probe:ctx.probe,diagnose:ctx.diagnose,vaultSecrets:ctx.vaultSecrets});
+    if(path[0]==='personal-api')return await handleProviderSettings(request,path,{bucket,owner,probe:ctx.probe,diagnose:ctx.diagnose,vaultSecrets:ctx.vaultSecrets,oauthEnv:ctx.oauthEnv});
     if(path[0]==='memory') {
       const payload=request.method==='POST' ? await request.json() as {
         course?:string; threadId?:string; token?:string; requestId?:unknown; maxCredits?:unknown; output?:string; topic?:string; mastered?:boolean;
@@ -556,6 +560,7 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
     }
     return json({error:'找不到这个操作。'},404);
   } catch(error) {
+    if(error instanceof OAuthRefreshError)return json({error:error.message},error.status);
     if(error instanceof PersonalError)return json({error:error.message},error.status===409?409:400);
     if(error instanceof VaultDecryptionError)return json({error:error.message},500);
     if(error instanceof SyntaxError||error instanceof TypeError)return json({error:'请求内容无效。'},400);

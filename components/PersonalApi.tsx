@@ -1,6 +1,7 @@
 'use client';
 
 import { useLocale } from './LocaleProvider';
+import ProviderOAuthPanel from './ProviderOAuthPanel';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { PersonalProfile } from '../server/personal-api';
 import './personal-api.css';
@@ -29,8 +30,6 @@ import {
   Server,
   AlertTriangle,
   Search,
-  KeyRound,
-  Sparkles,
 } from 'lucide-react';
 
 type Protocol = 'chat' | 'responses' | 'anthropic' | 'gemini';
@@ -42,6 +41,7 @@ export type PublicProfile = Omit<PersonalProfile, 'key' | 'protocol' | 'models' 
   authStyle?: AuthStyle;
   presetId?: string;
   authType?: 'api_key' | 'oauth';
+  oauthProvider?: string;
   accountLabel?: string;
 };
 export type PublicStoredProfile = PublicProfile & { id: string };
@@ -155,6 +155,12 @@ function hostOf(base: string): string {
   }
 }
 
+export function matchesProviderFilter(item: ProviderPreset, filter: VendorFilter) {
+  if (filter === 'all') return true;
+  if (filter === 'login') return item.group === 'login' || Boolean(item.oauthSupport);
+  return item.group === filter;
+}
+
 export function PersonalApiEditor({
   profile,
   profileId,
@@ -200,6 +206,8 @@ export function PersonalApiEditor({
   const [revealing, setRevealing] = useState(false);
   const [onlySelected, filterSelected] = useState(false);
   const [busy, setBusy] = useState('');
+  const [oauthBusy, setOAuthBusy] = useState(false);
+  const editorBusy = Boolean(busy) || oauthBusy;
   const [error, setError] = useState('');
   const [results, setResults] = useState<TestResult[]>([]);
   const [confirmBulk, setConfirmBulk] = useState(false);
@@ -493,36 +501,16 @@ export function PersonalApiEditor({
     });
   }
 
-  async function startOpenRouterOAuthFlow() {
-    await run('正在跳转至 OpenRouter 授权…', async (signal) => {
-      const response = await fetch('/api/study/provider-oauth/openrouter', {
-        method: 'POST',
-        cache: 'no-store',
-        signal,
-      });
-      const data = (await response.json()) as { authorizeUrl?: string; error?: string };
-      if (!response.ok || !data.authorizeUrl) {
-        throw Error(data.error || '无法启动 OpenRouter 授权，请稍后重试。');
-      }
-      window.location.assign(data.authorizeUrl);
-    });
-  }
-
   const shown = onlySelected ? available.filter((id) => selected.includes(id)) : available;
   const nonCustomPresets = useMemo(() => PROVIDER_PRESETS.filter((item) => item.id !== 'custom'), []);
   const customPreset = useMemo(() => PROVIDER_PRESETS.find((item) => item.id === 'custom'), []);
-  const matchesFilter = (item: ProviderPreset, filter: VendorFilter) => {
-    if (filter === 'all') return true;
-    if (filter === 'login') return item.group === 'login' || Boolean(item.oauthSupport);
-    return item.group === filter;
-  };
   const searchedPresets = useMemo(() => {
     const trimmed = presetQuery.trim();
     if (!trimmed) return nonCustomPresets;
     return nonCustomPresets.filter((item) => matchesProviderQuery(item, trimmed));
   }, [nonCustomPresets, presetQuery]);
   const shownPresets = useMemo(() => {
-    const filtered = searchedPresets.filter((item) => matchesFilter(item, presetFilter));
+    const filtered = searchedPresets.filter((item) => matchesProviderFilter(item, presetFilter));
     if (presetFilter === 'all' && !presetQuery.trim() && customPreset) {
       return [customPreset, ...filtered];
     }
@@ -532,10 +520,10 @@ export function PersonalApiEditor({
   const vendorFilters: { id: VendorFilter; label: string; count: number }[] = useMemo(
     () => [
       { id: 'all', label: '全部', count: searchedPresets.length },
-      { id: 'login', label: '账号登录', count: searchedPresets.filter((item) => matchesFilter(item, 'login')).length },
-      { id: 'vendor', label: '模型厂商', count: searchedPresets.filter((item) => matchesFilter(item, 'vendor')).length },
-      { id: 'thirdparty', label: '第三方平台', count: searchedPresets.filter((item) => matchesFilter(item, 'thirdparty')).length },
-      { id: 'cloud', label: '云服务商', count: searchedPresets.filter((item) => matchesFilter(item, 'cloud')).length },
+      { id: 'login', label: '账号登录', count: searchedPresets.filter((item) => matchesProviderFilter(item, 'login')).length },
+      { id: 'vendor', label: '模型厂商', count: searchedPresets.filter((item) => matchesProviderFilter(item, 'vendor')).length },
+      { id: 'thirdparty', label: '第三方平台', count: searchedPresets.filter((item) => matchesProviderFilter(item, 'thirdparty')).length },
+      { id: 'cloud', label: '云服务商', count: searchedPresets.filter((item) => matchesProviderFilter(item, 'cloud')).length },
     ],
     [searchedPresets],
   );
@@ -546,6 +534,7 @@ export function PersonalApiEditor({
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
+        if (editorBusy) return;
         if (unchanged && saved) {
           clearReveal();
           onSave(saved);
@@ -590,7 +579,7 @@ export function PersonalApiEditor({
             type="search"
             className="preset-search-input"
             value={presetQuery}
-            disabled={!!busy}
+            disabled={editorBusy}
             placeholder={t('搜索名称或网址，例如 kimi、智谱、openrouter')}
             onChange={(event) => setPresetQuery(event.target.value)}
           />
@@ -615,14 +604,14 @@ export function PersonalApiEditor({
                   type="button"
                   className="preset-tile"
                   aria-pressed={presetId === preset.id}
-                  disabled={!!busy}
+                  disabled={editorBusy}
                   onClick={() => applyPreset(preset)}
                 >
                   <span className="preset-monogram" style={{ background: mono.bg, color: mono.fg }} aria-hidden="true">
                     {mono.glyph}
                   </span>
                   <span className="preset-tile-name">{t(preset.name)}</span>
-                  {preset.oauthSupport === 'openrouter_pkce' ? (
+                  {Boolean(preset.oauthSupport) ? (
                     <small className="preset-tile-badge is-oauth">OAuth</small>
                   ) : preset.variants && preset.variants.length > 1 ? (
                     <small className="preset-tile-badge">{preset.variants.length}</small>
@@ -637,6 +626,7 @@ export function PersonalApiEditor({
             <button
               type="button"
               className="personal-link"
+              disabled={editorBusy}
               onClick={() => {
                 setPresetQuery('');
                 setPresetFilter('all');
@@ -648,40 +638,21 @@ export function PersonalApiEditor({
           </div>
         )}
 
-        {activePreset?.oauthSupport === 'openrouter_pkce' && (
-          <div className="provider-oauth-card">
-            <div className="provider-oauth-copy">
-              <strong>
-                <Sparkles size={14} aria-hidden="true" />
-                {t('OpenRouter 一键 OAuth 授权')}
-              </strong>
-              <p>{t('无需手动复制密钥，授权后由页边加密托管并自动启用。')}</p>
-            </div>
-            <button
-              type="button"
-              className="personal-primary provider-oauth-btn"
-              disabled={!!busy}
-              onClick={() => void startOpenRouterOAuthFlow()}
-            >
-              <KeyRound size={14} aria-hidden="true" />
-              <span>
-                {isOAuthSaved && saved?.presetId === 'openrouter'
-                  ? t('重新授权 OpenRouter 账号')
-                  : t('一键授权 OpenRouter 账号')}
-              </span>
-            </button>
-          </div>
-        )}
-
-        {activePreset?.oauthSupport && activePreset.oauthSupport !== 'openrouter_pkce' && (
-          <div className="provider-oauth-planned" role="note">
-            <span className="cc-tag is-muted">{t('OAuth 即将支持')}</span>
-            <span>{t(activePreset.oauthNote || '原生设备码 OAuth 登录即将上线，当前支持 API Key 接入。')}</span>
-          </div>
+        {activePreset?.oauthSupport && (
+          <ProviderOAuthPanel
+            preset={activePreset}
+            isConnectedOAuth={isOAuthSaved && (saved?.presetId ?? detectedPreset?.id) === activePreset.id}
+            disabled={Boolean(busy)}
+            onBusyChange={(value) => {
+              setOAuthBusy(value);
+              onBusyChange(value);
+            }}
+            onConnected={onSave}
+          />
         )}
       </div>
 
-      <fieldset className="personal-fields" disabled={!!busy}>
+      <fieldset className="personal-fields" disabled={editorBusy}>
         <div className="personal-row">
           <label htmlFor="personal-name">{t('名称')}</label>
           <div>
@@ -1021,7 +992,7 @@ export function PersonalApiEditor({
                 <p>{t(result.message)}</p>
               </div>
               {result.ok && protocol !== result.protocol && (
-                <button type="button" disabled={!!busy} onClick={() => setProtocol(result.protocol)}>
+                <button type="button" disabled={editorBusy} onClick={() => setProtocol(result.protocol)}>
                   {t('使用此协议')}
                 </button>
               )}
@@ -1046,7 +1017,7 @@ export function PersonalApiEditor({
                     : t('未通过或尚未实测')}
                 </small>
               </span>
-              <button type="button" disabled={!!busy} onClick={() => void vision(id)}>
+              <button type="button" disabled={editorBusy} onClick={() => void vision(id)}>
                 {t('重测图片')}
               </button>
             </div>
@@ -1098,26 +1069,26 @@ export function PersonalApiEditor({
             <button
               type="button"
               className="personal-remove"
-              disabled={!!busy}
+              disabled={editorBusy}
               onClick={() => setConfirmRemove((value) => !value)}
             >
               {t('移除配置')}
             </button>
           )}
-          <button type="submit" className="personal-primary" disabled={!!busy || !selected.length}>
+          <button type="submit" className="personal-primary" disabled={editorBusy || !selected.length}>
             {unchanged ? t('使用已保存配置') : t('保存并使用')}
           </button>
         </div>
         {confirmRemove && (
           <div className="personal-confirm">
             <p>{t('移除此账户保存的地址和密钥，并切回站点默认；已有讨论保留。')}</p>
-            <button type="button" disabled={!!busy} onClick={() => setConfirmRemove(false)}>
+            <button type="button" disabled={editorBusy} onClick={() => setConfirmRemove(false)}>
               {t('取消')}
             </button>
             <button
               type="button"
               className="personal-danger"
-              disabled={!!busy}
+              disabled={editorBusy}
               onClick={() =>
                 void run('正在移除配置…', async (signal) => {
                   const endpoint = profileId ? `/profiles/${encodeURIComponent(profileId)}` : '';

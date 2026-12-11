@@ -74,16 +74,20 @@ export class PersonalError extends Error {
 const validModel=(id:unknown):id is string=>typeof id==='string'&&/^[-\w./:@+]{1,180}$/.test(id);
 const validPresetId=(id:unknown):id is string=>typeof id==='string'&&/^[-\w]{1,40}$/.test(id.trim());
 const validAuthStyle=(style:unknown):style is AuthStyle=>typeof style==='string'&&(AUTH_STYLES as readonly string[]).includes(style);
+const isCopilotHost=(host:string)=>host.endsWith('.githubcopilot.com')||host.startsWith('copilot-api.');
+const isCodex=(p:PersonalProfile)=>new URL(p.base).hostname==='chatgpt.com'||
+ (p.authType==='oauth'&&p.oauth?.provider==='openai_codex');
 
 /** Add a default version only at the origin root; retain explicit proxy/version paths. */
 function normalizedBase(base:string,protocol:PersonalProtocol):string {
  const u=new URL(base);
  let path=u.pathname.replace(/\/+$/,'').replace(/\/(?:chat\/completions|responses|messages|models)$/,'');
- if(!path)path=protocol==='gemini'?'/v1beta':'/v1';
+ if(!path&&!isCopilotHost(u.hostname))path=u.hostname==='chatgpt.com'?'/backend-api/codex':protocol==='gemini'?'/v1beta':'/v1';
  u.pathname=path;
  return u.href.replace(/\/+$/,'');
 }
-const requestBase=(p:PersonalProfile)=>p.endpointVersion===2?normalizedBase(p.base,p.protocol):p.base.replace(/\/+$/,'');
+const requestBase=(p:PersonalProfile)=>p.endpointVersion===2||isCodex(p)||isCopilotHost(new URL(p.base).hostname)
+ ?normalizedBase(p.base,p.protocol):p.base.replace(/\/+$/,'');
 
 export function profileFrom(v:Record<string,unknown>):PersonalProfile {
  let u:URL;try{u=new URL(String(v.base));}catch{throw new PersonalError('请输入完整的 HTTPS Base URL。');}
@@ -226,10 +230,14 @@ export async function loadVault(bucket:R2Bucket,owner:string,vaultSecrets?:reado
  return normalizeVault(raw);
 }
 
-export async function loadProfile(bucket:R2Bucket,owner:string,vaultSecrets?:readonly string[]):Promise<PersonalProfile|null>{
+export async function loadActiveProfile(bucket:R2Bucket,owner:string,vaultSecrets?:readonly string[]):Promise<StoredPersonalProfile|null>{
  const vault=await loadVault(bucket,owner,vaultSecrets);
  if(!vault)return null;
- const active=vault.profiles.find(p=>p.id===vault.activeProfileId)??vault.profiles[0];
+ return vault.profiles.find(p=>p.id===vault.activeProfileId)??vault.profiles[0]??null;
+}
+
+export async function loadProfile(bucket:R2Bucket,owner:string,vaultSecrets?:readonly string[]):Promise<PersonalProfile|null>{
+ const active=await loadActiveProfile(bucket,owner,vaultSecrets);
  return active?profileFieldsOnly(active):null;
 }
 
@@ -243,10 +251,54 @@ type Reply={
  content?:TextBlock[];stop_reason?:string;
  candidates?:{finishReason?:string;content?:{parts?:{text?:string;thought?:boolean}[]}}[];
 };
+
+export const copilotEditorHeaders={
+ 'Editor-Version':'vscode/1.110.1',
+ 'Editor-Plugin-Version':'copilot-chat/0.38.2',
+ 'User-Agent':'GitHubCopilotChat/0.38.2',
+};
+
+export function kimiClientHeaders(deviceId:string):Record<string,string> {
+ // Match cc-switch's identity fields using the Workers runtime's host information.
+ const hostname=(process.env.COMPUTERNAME??process.env.HOSTNAME??'').replace(/[^\x20-\x7e]/g,'').slice(0,128);
+ return {
+  Accept:'application/json',
+  'User-Agent':'cc-switch/4.0.52',
+  'X-Msh-Platform':'kimi_code_cli',
+  'X-Msh-Version':'4.0.52',
+  'X-Msh-Device-Id':deviceId,
+  'X-Msh-Device-Name':hostname||'Unknown',
+  'X-Msh-Device-Model':process.platform+' '+(process.arch==='x64'?'x86_64':process.arch==='arm64'?'aarch64':process.arch),
+  'X-Msh-Os-Version':process.platform,
+ };
+}
+
 // Native Messages API and Gemini REST shapes, documented by their providers:
 // https://platform.claude.com/docs/en/api/messages/create?version=2023-06-01
 // https://ai.google.dev/api/generate-content
 function authorization(p:PersonalProfile):Record<string,string> {
+ const bearer={Authorization:'Bearer '+p.key};
+ const oauth=p.authType==='oauth'?p.oauth:undefined;
+ if(isCodex(p))return {
+  ...bearer,originator:'codex_cli_rs',version:'0.169.0',Accept:'text/event-stream',
+  ...(oauth?.accountId?{'ChatGPT-Account-Id':oauth.accountId}:{}),
+ };
+ if(oauth?.provider==='github_copilot')return {
+  ...bearer,...copilotEditorHeaders,
+  'Copilot-Integration-Id':'vscode-chat','X-GitHub-Api-Version':'2025-10-01',
+  'Openai-Intent':'conversation-agent','X-Initiator':'user','X-Interaction-Type':'conversation-agent',
+ };
+ if(oauth?.provider==='google_gemini')return bearer;
+ if(oauth?.provider==='anthropic_claude')return {
+  ...bearer,'anthropic-version':'2023-06-01','anthropic-beta':'oauth-2025-04-20',
+ };
+ if(oauth?.provider==='kimi')return {
+  ...bearer,...kimiClientHeaders(oauth.deviceId??p.revision),
+  ...(p.protocol==='anthropic'?{'anthropic-version':'2023-06-01'}:{}),
+ };
+ if(oauth?.provider==='xai'||oauth?.provider==='qwen')return {
+  ...bearer,...(p.protocol==='anthropic'?{'anthropic-version':'2023-06-01'}:{}),
+ };
  if(p.protocol==='gemini')return {'x-goog-api-key':p.key};
  if(p.protocol==='anthropic') {
   // AnyRouter documents ANTHROPIC_AUTH_TOKEN, i.e. the Claude Code Bearer flow.
@@ -255,7 +307,7 @@ function authorization(p:PersonalProfile):Record<string,string> {
   return {'anthropic-version':'2023-06-01',...(useBearer?{Authorization:'Bearer '+p.key}:{'x-api-key':p.key})};
  }
  if(p.authStyle==='x-api-key')return {'x-api-key':p.key};
- return {Authorization:'Bearer '+p.key};
+ return bearer;
 }
 async function providerRequest(p:PersonalProfile,url:string,init:RequestInit,send:typeof fetch,verify:typeof assertPublicProvider,timeoutMs?:number):Promise<Response> {
  try{await verify(new URL(p.base).hostname);}catch{throw new PersonalError('无法确认该域名指向公网服务，请检查 Base URL。');}
@@ -277,15 +329,22 @@ export async function askPersonal(p:PersonalProfile,q:Question,send:typeof fetch
  const image=q.image?.match(/^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/);
  if(q.image&&(!image||q.image.length>3_000_000))throw new PersonalError('图片选区数据无效，请重新框选。');
  const base=requestBase(p);
+ const codex=isCodex(p);
+ const protocol=codex?'responses':p.protocol;
  let body:object;let endpoint:string;
- if(p.protocol==='chat'||p.protocol==='responses') {
-  const chat=p.protocol==='chat';
+ if(protocol==='chat'||protocol==='responses') {
+  const chat=protocol==='chat';
   const content=q.image?[{type:chat?'text':'input_text',text},chat?{type:'image_url',image_url:{url:q.image}}:{type:'input_image',image_url:q.image}]:text;
   const turns=[...history,{role:'user',content}];
   const chatBudget=q.modelTask
    ? {[new URL(p.base).hostname==='api.openai.com'?'max_completion_tokens':'max_tokens']:q.modelTask.tokenBudget}
    : {};
-  body=chat?{model:p.model,...chatBudget,messages:[{role:'system',content:instructions},...turns]}:{model:p.model,instructions,store:false,...(q.modelTask?{max_output_tokens:q.modelTask.tokenBudget}:{}),input:turns};
+  if(chat)body={model:p.model,...chatBudget,messages:[{role:'system',content:instructions},...turns]};
+  else if(codex)body={
+   model:p.model,instructions,input:turns,store:false,stream:true,
+   tools:[],parallel_tool_calls:true,include:['reasoning.encrypted_content'],
+  };
+  else body={model:p.model,instructions,store:false,...(q.modelTask?{max_output_tokens:q.modelTask.tokenBudget}:{}),input:turns};
   endpoint=base+(chat?'/chat/completions':'/responses');
  } else if(p.protocol==='anthropic') {
   const content:object[]=[{type:'text',text}];
@@ -298,23 +357,56 @@ export async function askPersonal(p:PersonalProfile,q:Question,send:typeof fetch
  } else throw new PersonalError('请选择支持的接口格式。');
  const res=await providerRequest(p,endpoint,{method:'POST',body:JSON.stringify(body)},send,verify,q.modelTask?.timeoutMs??options.timeoutMs);
  if(!res.ok)throw statusError(res.status);
- const data=await boundedJson<Reply>(res);
  let answer:unknown;let complete:boolean;
- try {
- if(p.protocol==='chat') {answer=data.choices?.[0]?.message?.content;complete=!['length','content_filter','tool_calls'].includes(data.choices?.[0]?.finish_reason??'');}
- else if(p.protocol==='responses') {answer=data.output?.filter(i=>i.type==='message').flatMap(i=>(i.content??[]).filter(c=>c.type==='output_text').map(c=>c.text??'')).join('\n');complete=data.status==='completed';}
- else if(p.protocol==='anthropic') {answer=data.content?.filter(c=>c.type==='text').map(c=>c.text??'').join('\n');complete=data.stop_reason==='end_turn'||data.stop_reason==='stop_sequence';}
- else {answer=data.candidates?.[0]?.content?.parts?.filter(c=>!c.thought).map(c=>c.text??'').join('\n');complete=data.candidates?.[0]?.finishReason==='STOP';}
- } catch {throw new PersonalError('服务商响应与所选接口格式不符，请检查协议配置。');}
+ if(codex&&res.headers.get('content-type')?.split(';')[0].trim().toLowerCase()==='text/event-stream') {
+  ({answer,complete}=await codexStream(res));
+ } else {
+  const data=await boundedJson<Reply>(res);
+  try {
+   if(protocol==='chat') {answer=data.choices?.[0]?.message?.content;complete=!['length','content_filter','tool_calls'].includes(data.choices?.[0]?.finish_reason??'');}
+   else if(protocol==='responses') {answer=responseText(data);complete=data.status==='completed';}
+   else if(protocol==='anthropic') {answer=data.content?.filter(c=>c.type==='text').map(c=>c.text??'').join('\n');complete=data.stop_reason==='end_turn'||data.stop_reason==='stop_sequence';}
+   else {answer=data.candidates?.[0]?.content?.parts?.filter(c=>!c.thought).map(c=>c.text??'').join('\n');complete=data.candidates?.[0]?.finishReason==='STOP';}
+  } catch {throw new PersonalError('服务商响应与所选接口格式不符，请检查协议配置。');}
+ }
  if(typeof answer!=='string'||!answer.trim()||answer.length>100000||!complete)throw new PersonalError('未收到完整讲解。请检查接口格式或缩小选区。');
  return answer.trim();
 }
 
-async function boundedJson<T>(res:Response):Promise<T>{
+const responseText=(data:Reply)=>data.output?.filter(i=>i.type==='message').flatMap(i=>
+ (i.content??[]).filter(c=>c.type==='output_text').map(c=>c.text??'')).join('\n');
+
+async function codexStream(res:Response):Promise<{answer:string|undefined;complete:boolean}> {
+ const stream=(await boundedText(res)).replace(/\r\n?/g,'\n');
+ const deltas:string[]=[];
+ try {
+  for(const frame of stream.split('\n\n')) {
+   const lines=frame.split('\n');
+   const data=lines.filter(line=>line.startsWith('data:')).map(line=>line.slice(5).replace(/^ /,'')).join('\n');
+   if(!data)continue;
+   if(data==='[DONE]')return {answer:deltas.join(''),complete:true};
+   const event=JSON.parse(data) as {type?:string;delta?:string;response?:Reply};
+   const type=event.type??lines.find(line=>line.startsWith('event:'))?.slice(6).trim();
+   if(type==='response.output_text.delta'&&typeof event.delta==='string')deltas.push(event.delta);
+   else if(type==='response.completed') {
+    const text=event.response&&responseText(event.response);
+    return {answer:text?.trim()?text:deltas.join(''),complete:!event.response?.status||event.response.status==='completed'};
+   } else if(type==='response.failed'||type==='response.incomplete'||type==='error')break;
+  }
+ } catch {throw new PersonalError('服务商未返回有效的 Codex 响应流。');}
+ return {answer:undefined,complete:false};
+}
+
+async function boundedText(res:Response):Promise<string>{
  const reader=res.body?.getReader();if(!reader)throw new PersonalError('服务商返回空响应。');
  const chunks:Uint8Array[]=[];let size=0;
  while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>2_000_000){await reader.cancel();throw new PersonalError('服务商回复过大。');}chunks.push(value);}
- try{const value:unknown=JSON.parse(await new Blob(chunks as BlobPart[]).text());if(!value||typeof value!=='object'||Array.isArray(value))throw Error();return value as T;}
+ return new Blob(chunks as BlobPart[]).text();
+}
+
+async function boundedJson<T>(res:Response):Promise<T>{
+ const text=await boundedText(res);
+ try{const value:unknown=JSON.parse(text);if(!value||typeof value!=='object'||Array.isArray(value))throw Error();return value as T;}
  catch{throw new PersonalError('服务商未返回有效 JSON，请检查 Base URL 和接口格式。');}
 }
 
@@ -358,7 +450,7 @@ export async function probePersonal(p:PersonalProfile,kind:'connect'|'model'|'pr
   }
  }
  if(kind!=='model'&&kind!=='protocol')throw new PersonalError('请选择有效的检测类型。');
- const protocols=kind==='protocol'?PERSONAL_PROTOCOLS:[p.protocol];const results:PersonalProbe['results']=[];
+ const protocols=isCodex(p)?['responses' as const]:kind==='protocol'?PERSONAL_PROTOCOLS:[p.protocol];const results:PersonalProbe['results']=[];
  async function probe(protocol:PersonalProtocol):Promise<PersonalProbe['results'][number]> {
   const marker='PW-'+crypto.randomUUID().slice(0,8);
   const question:Question={question:`请原样输出 ${marker}，不要附加其他内容。`,history:[],memories:[]};

@@ -525,44 +525,58 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
  useEffect(()=>{
    if(typeof window==='undefined')return;
    const url=new URL(window.location.href);
-   if(url.searchParams.get('provider_oauth')!=='openrouter')return;
+   const provider=url.searchParams.get('provider_oauth');
+   if(provider!=='openrouter'&&provider!=='google_gemini')return;
+   const google=provider==='google_gemini';
    const status=url.searchParams.get('status');
    const reason=url.searchParams.get('reason');
-   url.searchParams.delete('provider_oauth');
-   url.searchParams.delete('status');
-   url.searchParams.delete('reason');
-   const clean=url.pathname+(url.searchParams.size?`?${url.searchParams.toString()}`:'')+url.hash;
-   window.history.replaceState(window.history.state,'',clean);
-   if(status==='connected'){
-     let cancelled=false;
-     let timer:number|undefined;
-     void fetch('/api/study/personal-api',{cache:'no-store'})
-       .then(res=>res.ok?res.json() as Promise<{profile?:PublicProfile|null}>:null)
-       .then(data=>{
-         if(cancelled)return;
-         if(data?.profile){
-           setGatewayActive(false);
-           setPersonal(data.profile);
-         }
-         setProviderNotice('已通过 OpenRouter OAuth 一键接入并启用，当前问答不消耗站内积分。');
-         timer=window.setTimeout(()=>setProviderNotice(''),8000);
-       })
-       .catch(()=>{
-         if(!cancelled)setProviderNotice('已通过 OpenRouter OAuth 一键接入并启用，当前问答不消耗站内积分。');
-       });
-     return ()=>{
-       cancelled=true;
-       if(timer!==undefined)window.clearTimeout(timer);
-     };
-   }
-   const errorByReason:Record<string,string>={
-     unauthenticated:'请先登录页边账号后再授权 OpenRouter。',
-     invalid_state:'OpenRouter 授权状态已失效或过期，请重新发起授权。',
-     exchange_failed:'OpenRouter 授权回调未能换取有效密钥，请重试或改用手动 API Key。',
-     invalid_key:'OpenRouter 授权回调未能换取有效密钥，请重试或改用手动 API Key。',
-     vault_full:'云端配置库已满（最多 20 个），请先删除不需要的配置后重试。',
+   const controller=new AbortController();
+   let noticeTimer:number|undefined;
+   const returnTimer=window.setTimeout(async()=>{
+     url.searchParams.delete('provider_oauth');
+     url.searchParams.delete('status');
+     url.searchParams.delete('reason');
+     window.history.replaceState(window.history.state,'',url.pathname+url.search+url.hash);
+
+     const failure=google
+       ? 'Google Gemini 授权未完成，请稍后重试。'
+       : 'OpenRouter 授权未完成，请稍后重试。';
+     if(status==='connected'){
+       try {
+         const response=await fetch('/api/study/personal-api',{cache:'no-store',signal:controller.signal});
+         const data=response.ok?await response.json() as {profile?:PublicProfile|null}:null;
+         if(controller.signal.aborted)return;
+         if(!data?.profile)throw new Error();
+         setGatewayActive(false);
+         setPersonal(data.profile);
+         setProviderNotice(google
+           ? '已通过 Google Gemini OAuth 接入并启用，当前问答不消耗站内积分。'
+           : '已通过 OpenRouter OAuth 一键接入并启用，当前问答不消耗站内积分。');
+         noticeTimer=window.setTimeout(()=>setProviderNotice(''),8000);
+       } catch {
+         if(!controller.signal.aborted)setError(google
+           ? 'Google Gemini 已授权，暂时无法加载配置。请打开模型来源重试。'
+           : 'OpenRouter 已授权，暂时无法加载配置。请打开模型来源重试。');
+       }
+       return;
+     }
+     const exchangeFailed=google
+       ? 'Google Gemini 授权回调未能换取有效令牌，请重试。'
+       : 'OpenRouter 授权回调未能换取有效密钥，请重试或改用手动 API Key。';
+     const errorByReason=new Map([
+       ['unauthenticated',google ? '请先登录页边账号后再授权 Google Gemini。' : '请先登录页边账号后再授权 OpenRouter。'],
+       ['invalid_state',google ? 'Google Gemini 授权状态已失效或过期，请重新发起授权。' : 'OpenRouter 授权状态已失效或过期，请重新发起授权。'],
+       ['exchange_failed',exchangeFailed],
+       ['invalid_key',exchangeFailed],
+       ['vault_full','云端配置库已满（最多 20 个），请先删除不需要的配置后重试。'],
+     ]);
+     setError(errorByReason.get(reason??'')??failure);
+   },0);
+   return ()=>{
+     window.clearTimeout(returnTimer);
+     if(noticeTimer!==undefined)window.clearTimeout(noticeTimer);
+     controller.abort();
    };
-   setError((reason&&errorByReason[reason])||'OpenRouter 授权未完成，请稍后重试。');
  },[]);
  const [quote,setQuote]=useState<{threadId:string;answerIndex:number;page:number;text:string}|null>(null);
  const [threadSearch,setThreadSearch]=useState('');const [citationNotice,setCitationNotice]=useState('');

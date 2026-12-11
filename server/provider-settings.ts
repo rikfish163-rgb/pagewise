@@ -13,10 +13,11 @@ import {
  type StoredPersonalProfile,
  type PersonalProfileVault,
 } from './personal-api.ts';
+import {ensureFreshOAuthProfile,type OAuthRefreshEnv} from './oauth-refresh.ts';
 import {probeVision} from './vision-probe.ts';
 import {decodeVaultBytes,encodeVaultBytes,VaultDecryptionError} from './vault-crypto.ts';
 
-type Dependencies={bucket:R2Bucket;owner:string;probe?:typeof probeVision;diagnose?:typeof probePersonal;vaultSecrets?:readonly string[]};
+type Dependencies={bucket:R2Bucket;owner:string;probe?:typeof probeVision;diagnose?:typeof probePersonal;vaultSecrets?:readonly string[];oauthEnv?:OAuthRefreshEnv};
 const reply=(value:unknown,status=200)=>Response.json(value,{status,headers:{'Cache-Control':'private, no-store'}});
 const conflict=()=>reply({error:'配置已更新，请重新打开模型来源。'},409);
 const verified=(p:PersonalProfile)=>p.visionModels??(p.vision?[p.model]:[]);
@@ -39,16 +40,18 @@ export async function handleProviderSettings(request:Request,path:string[],ctx:D
   return reply({profile:null,profiles:[],activeProfileId:null});
  }
 
- const object=await ctx.bucket.get(key);
- let vault:PersonalProfileVault|null=null;
- if(object){
-  try {
-   const decoded=await decodeVaultBytes(await object.arrayBuffer(),ctx.vaultSecrets);
-   vault=normalizeVault(decoded.raw);
-  } catch(error) {
-   if(error instanceof VaultDecryptionError)return reply({error:error.message},500);
-   throw error;
-  }
+ const readVault=async ()=>{
+  const object=await ctx.bucket.get(key);
+  const vault=object?normalizeVault((await decodeVaultBytes(await object.arrayBuffer(),ctx.vaultSecrets)).raw):null;
+  return {object,vault};
+ };
+ let object:R2ObjectBody|null;
+ let vault:PersonalProfileVault|null;
+ try {
+  ({object,vault}=await readVault());
+ } catch(error) {
+  if(error instanceof VaultDecryptionError)return reply({error:error.message},500);
+  throw error;
  }
  const active=activeOf(vault);
 
@@ -62,6 +65,18 @@ export async function handleProviderSettings(request:Request,path:string[],ctx:D
    object?{onlyIf:{etagMatches:object.etag}}:{onlyIf:{etagDoesNotMatch:'*'}},
   );
   return updated?reply({...publicVault(nextVault),...(extra??{})}):conflict();
+ };
+
+ const refreshStored=async (profile:StoredPersonalProfile,willWrite:boolean):Promise<StoredPersonalProfile>=>{
+  const refreshed=await ensureFreshOAuthProfile({...ctx,profile,profileId:profile.id});
+  if(refreshed===profile)return profile;
+  if(!willWrite)return {...refreshed,id:profile.id};
+  // Refresh may have written a new ETag. Use the current vault for the settings write.
+  const latest=await readVault();
+  const stored=latest.vault?.profiles.find(p=>p.id===profile.id);
+  if(!stored||stored.revision!==profile.revision)throw new PersonalError('配置已更新，请重新打开模型来源。',409);
+  ({object,vault}=latest);
+  return stored;
  };
 
  // DELETE /api/study/personal-api/profiles/:id
@@ -130,7 +145,7 @@ export async function handleProviderSettings(request:Request,path:string[],ctx:D
  if((action==='vision'||action==='reveal')&&!targetProfile)return reply({error:'尚未配置自带 API。'},404);
 
  const creatingNew=action===''&&v.createNew===true;
- const editing=creatingNew?null:targetProfile;
+ let editing=creatingNew?null:targetProfile;
  const expectedRevision=creatingNew?active?.revision:editing?.revision;
  if(v.revision!==undefined&&v.revision!==expectedRevision)return conflict();
 
@@ -141,20 +156,30 @@ export async function handleProviderSettings(request:Request,path:string[],ctx:D
 
  if(action==='vision'&&vault&&targetProfile) {
   if(v.revision!==targetProfile.revision)return conflict();
-  const target=selectedPersonalModel(targetProfile,v.model);
+  const {model}=selectedPersonalModel(targetProfile,v.model);
+  const stored=await refreshStored(targetProfile,true);
+  const target=selectedPersonalModel(stored,model);
   checkRuntimeEndpoint(target,request.url);
   const ok=await (ctx.probe??probeVision)(target);
-  const set=new Set(verified(targetProfile));
+  const set=new Set(verified(stored));
   if(ok)set.add(target.model);else set.delete(target.model);
-  const updatedProfile:StoredPersonalProfile={...targetProfile,vision:set.has(targetProfile.model),visionModels:[...set]};
-  const nextProfiles=vault.profiles.map(item=>item.id===targetProfile.id?updatedProfile:item);
-  return writeVault(buildVault(nextProfiles,vault.activeProfileId));
+  const updatedProfile:StoredPersonalProfile={...stored,vision:set.has(stored.model),visionModels:[...set]};
+  const currentVault=vault!;
+  const nextProfiles=currentVault.profiles.map(item=>item.id===stored.id?updatedProfile:item);
+  return writeVault(buildVault(nextProfiles,currentVault.activeProfileId));
  }
 
  const reuse=v.key===undefined||v.key===null||v.key==='';
  if(reuse&&(!editing||v.revision!==editing.revision))throw new PersonalError('请输入当前服务商的 API Key。');
- const p=profileFrom({...v,model:action==='models'||(action==='probe'&&v.kind==='connect'&&!v.model)?'list':v.model,key:reuse?editing!.key:v.key});
+ if(reuse&&editing?.authType==='oauth')editing=await refreshStored(editing,action==='');
+ const copilotBase=reuse&&editing?.authType==='oauth'&&editing.oauth?.provider==='github_copilot'?editing.base:undefined;
+ const p=profileFrom({...v,base:copilotBase??v.base,model:action==='models'||(action==='probe'&&v.kind==='connect'&&!v.model)?'list':v.model,key:reuse?editing!.key:v.key});
  if(reuse&&p.base!==editing!.base)throw new PersonalError('Base URL 已改变，请为新地址重新输入 API Key。');
+ if(reuse&&editing?.authType==='oauth') {
+  p.authType='oauth';
+  p.oauth=editing.oauth;
+  p.accountLabel=editing.accountLabel;
+ }
  // An edit of a v8 endpoint must not silently add a version prefix to its URLs.
  if(editing&&!editing.endpointVersion&&v.revision===editing.revision&&p.base===editing.base&&p.protocol===editing.protocol)delete p.endpointVersion;
  checkRuntimeEndpoint(p,request.url);
@@ -170,10 +195,7 @@ export async function handleProviderSettings(request:Request,path:string[],ctx:D
 
  const existingProfiles=[...(vault?.profiles??[])];
  const id=editing?editing.id:existingProfiles.length?crypto.randomUUID().slice(0,12):'default';
- const preservedOAuth=reuse&&editing?.authType==='oauth'
-  ? {authType:'oauth' as const,...(editing.accountLabel?{accountLabel:editing.accountLabel}:{})}
-  : {};
- const stored:StoredPersonalProfile={...p,...preservedOAuth,visionModels:[...set],id};
+ const stored:StoredPersonalProfile={...p,visionModels:[...set],id};
  if(p.endpointVersion===undefined)delete stored.endpointVersion;
 
  let nextProfiles:StoredPersonalProfile[];
