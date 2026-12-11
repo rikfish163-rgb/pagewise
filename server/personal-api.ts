@@ -2,9 +2,11 @@ import {projectMemoryInstruction} from './memory-retrieval.ts';
 import {assertPublicProvider} from './public-provider.ts';
 import type { TutorInput } from './tutor.ts';
 import {DEV_ALLOWED_PROVIDER_HOSTS,type AuthStyle} from '../lib/provider-presets.ts';
+import {decodeVaultBytes} from './vault-crypto.ts';
 
 export const PERSONAL_PROTOCOLS=['chat','responses','anthropic','gemini'] as const;
 export type PersonalProtocol=typeof PERSONAL_PROTOCOLS[number];
+export type PersonalAuthType='api_key'|'oauth';
 const AUTH_STYLES=['default','bearer','x-api-key'] as const;
 export const MAX_VAULT_PROFILES=20;
 
@@ -21,16 +23,20 @@ export type PersonalProfile={
  key:string;
  authStyle?:AuthStyle;
  presetId?:string;
+ authType?:PersonalAuthType;
+ accountLabel?:string;
 };
 
 export type StoredPersonalProfile=PersonalProfile&{
  id:string;
  presetId?:string;
  authStyle?:AuthStyle;
+ authType?:PersonalAuthType;
+ accountLabel?:string;
 };
 
 export type PersonalProfileVault=PersonalProfile&{
- schemaVersion:2;
+ schemaVersion:3;
  activeProfileId:string;
  profiles:StoredPersonalProfile[];
 };
@@ -96,6 +102,8 @@ export function publicProfile(p:PersonalProfile){
   revision:p.revision,
   ...(p.authStyle&&p.authStyle!=='default'?{authStyle:p.authStyle}:{}),
   ...(p.presetId?{presetId:p.presetId}:{}),
+  ...(p.authType==='oauth'?{authType:'oauth' as const}:{}),
+  ...(p.accountLabel?{accountLabel:p.accountLabel}:{}),
  };
 }
 
@@ -104,6 +112,7 @@ export function publicStoredProfile(p:StoredPersonalProfile){
 }
 
 function profileFieldsOnly(p:PersonalProfile):PersonalProfile {
+ const accountLabel=typeof p.accountLabel==='string'&&p.accountLabel.trim()?p.accountLabel.trim().slice(0,80):undefined;
  const out:PersonalProfile={
   base:p.base,
   name:p.name,
@@ -117,6 +126,8 @@ function profileFieldsOnly(p:PersonalProfile):PersonalProfile {
   key:p.key,
   ...(p.authStyle&&p.authStyle!=='default'?{authStyle:p.authStyle}:{}),
   ...(p.presetId?{presetId:p.presetId}:{}),
+  ...(p.authType==='oauth'?{authType:'oauth' as const}:{}),
+  ...(accountLabel?{accountLabel}:{}),
  };
  return out;
 }
@@ -127,7 +138,7 @@ export function buildVault(profiles:StoredPersonalProfile[],activeProfileId:stri
  if(!active)throw new PersonalError('配置列表为空。');
  return {
   ...profileFieldsOnly(active),
-  schemaVersion:2,
+  schemaVersion:3,
   activeProfileId:active.id,
   profiles:cleanProfiles,
  };
@@ -166,14 +177,15 @@ export function publicVault(vault:PersonalProfileVault|null) {
 
 export const profilePath=(owner:string)=>'personal-api/'+encodeURIComponent(owner)+'.json';
 
-export async function loadVault(bucket:R2Bucket,owner:string):Promise<PersonalProfileVault|null>{
+export async function loadVault(bucket:R2Bucket,owner:string,vaultSecrets?:readonly string[]):Promise<PersonalProfileVault|null>{
  const object=await bucket.get(profilePath(owner));
  if(!object)return null;
- return normalizeVault(JSON.parse(new TextDecoder().decode(await object.arrayBuffer())));
+ const {raw}=await decodeVaultBytes(await object.arrayBuffer(),vaultSecrets);
+ return normalizeVault(raw);
 }
 
-export async function loadProfile(bucket:R2Bucket,owner:string):Promise<PersonalProfile|null>{
- const vault=await loadVault(bucket,owner);
+export async function loadProfile(bucket:R2Bucket,owner:string,vaultSecrets?:readonly string[]):Promise<PersonalProfile|null>{
+ const vault=await loadVault(bucket,owner,vaultSecrets);
  if(!vault)return null;
  const active=vault.profiles.find(p=>p.id===vault.activeProfileId)??vault.profiles[0];
  return active?profileFieldsOnly(active):null;

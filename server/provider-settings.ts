@@ -14,8 +14,9 @@ import {
  type PersonalProfileVault,
 } from './personal-api.ts';
 import {probeVision} from './vision-probe.ts';
+import {decodeVaultBytes,encodeVaultBytes,VaultDecryptionError} from './vault-crypto.ts';
 
-type Dependencies={bucket:R2Bucket;owner:string;probe?:typeof probeVision;diagnose?:typeof probePersonal};
+type Dependencies={bucket:R2Bucket;owner:string;probe?:typeof probeVision;diagnose?:typeof probePersonal;vaultSecrets?:readonly string[]};
 const reply=(value:unknown,status=200)=>Response.json(value,{status,headers:{'Cache-Control':'private, no-store'}});
 const conflict=()=>reply({error:'配置已更新，请重新打开模型来源。'},409);
 const verified=(p:PersonalProfile)=>p.visionModels??(p.vision?[p.model]:[]);
@@ -39,15 +40,25 @@ export async function handleProviderSettings(request:Request,path:string[],ctx:D
  }
 
  const object=await ctx.bucket.get(key);
- const vault=object?normalizeVault(JSON.parse(new TextDecoder().decode(await object.arrayBuffer()))):null;
+ let vault:PersonalProfileVault|null=null;
+ if(object){
+  try {
+   const decoded=await decodeVaultBytes(await object.arrayBuffer(),ctx.vaultSecrets);
+   vault=normalizeVault(decoded.raw);
+  } catch(error) {
+   if(error instanceof VaultDecryptionError)return reply({error:error.message},500);
+   throw error;
+  }
+ }
  const active=activeOf(vault);
 
  if(!action&&request.method==='GET')return reply(publicVault(vault));
 
  const writeVault=async(nextVault:PersonalProfileVault,extra?:Record<string,unknown>)=>{
+  const encoded=await encodeVaultBytes(nextVault,ctx.vaultSecrets);
   const updated=await ctx.bucket.put(
    key,
-   new TextEncoder().encode(JSON.stringify(nextVault)),
+   encoded,
    object?{onlyIf:{etagMatches:object.etag}}:{onlyIf:{etagDoesNotMatch:'*'}},
   );
   return updated?reply({...publicVault(nextVault),...(extra??{})}):conflict();
@@ -124,6 +135,7 @@ export async function handleProviderSettings(request:Request,path:string[],ctx:D
  if(v.revision!==undefined&&v.revision!==expectedRevision)return conflict();
 
  if(action==='reveal'&&targetProfile) {
+  if(targetProfile.authType==='oauth')return reply({error:'OAuth 授权凭据由系统托管，不支持明文查看。'},403);
   return v.revision===targetProfile.revision?reply({key:targetProfile.key}):conflict();
  }
 
@@ -158,7 +170,10 @@ export async function handleProviderSettings(request:Request,path:string[],ctx:D
 
  const existingProfiles=[...(vault?.profiles??[])];
  const id=editing?editing.id:existingProfiles.length?crypto.randomUUID().slice(0,12):'default';
- const stored:StoredPersonalProfile={...p,visionModels:[...set],id};
+ const preservedOAuth=reuse&&editing?.authType==='oauth'
+  ? {authType:'oauth' as const,...(editing.accountLabel?{accountLabel:editing.accountLabel}:{})}
+  : {};
+ const stored:StoredPersonalProfile={...p,...preservedOAuth,visionModels:[...set],id};
  if(p.endpointVersion===undefined)delete stored.endpointVersion;
 
  let nextProfiles:StoredPersonalProfile[];

@@ -3,6 +3,7 @@ import { getSiteAccount } from '@/app/site-account';
 import { handleStudy, sameOriginWrite } from '@/server/study-service';
 import { answerSelectionWithMetadata, projectKey } from '@/server/tutor';
 import { discoverTutorModels } from '@/server/tutor-models';
+import { vaultSecretsFromEnv } from '@/server/vault-crypto';
 
 export const dynamic='force-dynamic';
 async function handle(request:Request,context:{params:Promise<{path:string[]}>}) {
@@ -22,6 +23,7 @@ async function handle(request:Request,context:{params:Promise<{path:string[]}>})
     key:projectKey(bindings),
     baseUrl,
     defaultModel,
+    vaultSecrets:vaultSecretsFromEnv(bindings),
     answer:answerSelectionWithMetadata,
     models:(key)=>discoverTutorModels(key,fetch,{baseUrl,defaultModel}),
   });

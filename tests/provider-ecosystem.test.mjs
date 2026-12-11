@@ -445,7 +445,7 @@ test('multi-profile R2 vault supports backward-compat upgrade, CRUD, zero-token 
   assert.equal(loadedLegacy.revision, 'legacy-rev-1');
 
   const vaultLegacy = await loadVault(bucket, owner);
-  assert.equal(vaultLegacy.schemaVersion, 2);
+  assert.equal(vaultLegacy.schemaVersion, 3);
   assert.equal(vaultLegacy.profiles.length, 1);
   assert.equal(vaultLegacy.activeProfileId, 'default');
   assert.ok(!JSON.stringify(publicVault(vaultLegacy)).includes('sk-legacy-secret-1111'));
@@ -479,7 +479,7 @@ test('multi-profile R2 vault supports backward-compat upgrade, CRUD, zero-token 
 
   // Top-level R2 JSON mirrors active profile for backward compatibility
   const rawStored = JSON.parse(new TextDecoder().decode(bucket.store.get(profilePath(owner)).bytes));
-  assert.equal(rawStored.schemaVersion, 2);
+  assert.equal(rawStored.schemaVersion, 3);
   assert.equal(rawStored.base, 'https://api.deepseek.com/v1');
   assert.equal(rawStored.model, 'deepseek-chat');
 
@@ -655,7 +655,11 @@ test('LocalGateway enforces loopback-only, supports responses/chat/anthropic pro
   assert.ok(editorHtml.includes('Kimi / Moonshot'));
   assert.ok(editorHtml.includes('通义千问 / DashScope'));
   assert.ok(editorHtml.includes('智谱 GLM'));
-  assert.ok(editorHtml.includes('国模 Coding Plan'));
+  assert.ok(editorHtml.includes('国际一线'));
+  assert.ok(editorHtml.includes('国内主流'));
+  assert.ok(editorHtml.includes('聚合网关'));
+  assert.ok(editorHtml.includes('支持 OAuth'));
+  assert.ok(editorHtml.includes('一键 OAuth'));
 });
 
 test('CC-Switch importer normalizes hyphenated openai-responses / anthropic-messages / openai-chat for both remote and local gateways', () => {

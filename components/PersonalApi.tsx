@@ -8,6 +8,7 @@ import { LocalGateway, type Gateway } from './LocalGateway';
 import {
   PROVIDER_PRESETS,
   findPresetForBase,
+  matchesProviderQuery,
   type AuthStyle,
   type ProviderEndpointVariant,
   type ProviderPreset,
@@ -27,15 +28,21 @@ import {
   ShieldCheck,
   Server,
   AlertTriangle,
+  Search,
+  KeyRound,
+  Sparkles,
 } from 'lucide-react';
 
 type Protocol = 'chat' | 'responses' | 'anthropic' | 'gemini';
+type VendorFilter = 'all' | 'global' | 'china' | 'aggregator' | 'oauth';
 export type PublicProfile = Omit<PersonalProfile, 'key' | 'protocol' | 'models' | 'visionModels'> & {
   protocol: Protocol;
   models?: string[];
   visionModels?: string[];
   authStyle?: AuthStyle;
   presetId?: string;
+  authType?: 'api_key' | 'oauth';
+  accountLabel?: string;
 };
 export type PublicStoredProfile = PublicProfile & { id: string };
 export type VaultResponse = {
@@ -70,14 +77,31 @@ const PROVIDER_MONOGRAMS: Record<string, ProviderMonogram> = {
   openai: { glyph: 'OA', bg: 'linear-gradient(135deg, #10a37f, #0d7a5f)', fg: '#ffffff' },
   anthropic: { glyph: 'CL', bg: 'linear-gradient(135deg, #d97757, #b45335)', fg: '#ffffff' },
   gemini: { glyph: 'GM', bg: 'linear-gradient(135deg, #4285f4, #8b5cf6)', fg: '#ffffff' },
+  xai: { glyph: 'xA', bg: 'linear-gradient(135deg, #18181b, #3f3f46)', fg: '#ffffff' },
+  'github-copilot': { glyph: 'GH', bg: 'linear-gradient(135deg, #24292f, #4c566a)', fg: '#ffffff' },
+  mistral: { glyph: 'MS', bg: 'linear-gradient(135deg, #f97316, #ea580c)', fg: '#ffffff' },
+  groq: { glyph: 'GQ', bg: 'linear-gradient(135deg, #f55036, #c8331c)', fg: '#ffffff' },
+  nvidia: { glyph: 'NV', bg: 'linear-gradient(135deg, #76b900, #4e7d00)', fg: '#ffffff' },
+  'azure-openai': { glyph: 'AZ', bg: 'linear-gradient(135deg, #0078d4, #005a9e)', fg: '#ffffff' },
+  bedrock: { glyph: 'AW', bg: 'linear-gradient(135deg, #ff9900, #d97706)', fg: '#111827' },
   deepseek: { glyph: 'DS', bg: 'linear-gradient(135deg, #3b66f5, #2346c4)', fg: '#ffffff' },
   kimi: { glyph: 'KM', bg: 'linear-gradient(135deg, #1c1e26, #3c4257)', fg: '#ffffff' },
   qwen: { glyph: 'QW', bg: 'linear-gradient(135deg, #6366f1, #4f46e5)', fg: '#ffffff' },
   glm: { glyph: 'GL', bg: 'linear-gradient(135deg, #2563eb, #1d4ed8)', fg: '#ffffff' },
   doubao: { glyph: 'DB', bg: 'linear-gradient(135deg, #0ea5e9, #0284c7)', fg: '#ffffff' },
   minimax: { glyph: 'MM', bg: 'linear-gradient(135deg, #e11d48, #be123c)', fg: '#ffffff' },
-  siliconflow: { glyph: 'SF', bg: 'linear-gradient(135deg, #7c3aed, #5b21b6)', fg: '#ffffff' },
+  qianfan: { glyph: 'QF', bg: 'linear-gradient(135deg, #2932e1, #1d4ed8)', fg: '#ffffff' },
+  tencent: { glyph: 'HY', bg: 'linear-gradient(135deg, #0052d9, #003cab)', fg: '#ffffff' },
+  stepfun: { glyph: 'ST', bg: 'linear-gradient(135deg, #0891b2, #0e7490)', fg: '#ffffff' },
+  mimo: { glyph: 'MI', bg: 'linear-gradient(135deg, #ff6900, #e05a00)', fg: '#ffffff' },
+  astron: { glyph: 'XF', bg: 'linear-gradient(135deg, #0284c7, #0369a1)', fg: '#ffffff' },
+  modelscope: { glyph: 'MD', bg: 'linear-gradient(135deg, #7c3aed, #6d28d9)', fg: '#ffffff' },
   openrouter: { glyph: 'OR', bg: 'linear-gradient(135deg, #334155, #1e293b)', fg: '#ffffff' },
+  ppio: { glyph: 'PP', bg: 'linear-gradient(135deg, #0d9488, #0f766e)', fg: '#ffffff' },
+  siliconflow: { glyph: 'SF', bg: 'linear-gradient(135deg, #7c3aed, #5b21b6)', fg: '#ffffff' },
+  aihubmix: { glyph: 'AH', bg: 'linear-gradient(135deg, #db2777, #9d174d)', fg: '#ffffff' },
+  fireworks: { glyph: 'FW', bg: 'linear-gradient(135deg, #ea580c, #b91c1c)', fg: '#ffffff' },
+  deepinfra: { glyph: 'DI', bg: 'linear-gradient(135deg, #4338ca, #312e81)', fg: '#ffffff' },
   custom: { glyph: 'API', bg: 'linear-gradient(135deg, #57534e, #3f3c38)', fg: '#ffffff' },
   magpie: { glyph: 'MG', bg: 'linear-gradient(135deg, #d97706, #92400e)', fg: '#ffffff' },
   'cc-switch-responses': { glyph: 'CC', bg: 'linear-gradient(135deg, #059669, #047857)', fg: '#ffffff' },
@@ -153,7 +177,8 @@ export function PersonalApiEditor({
   }, [profile]);
 
   const [presetId, setPresetId] = useState<string>(detectedPreset?.id ?? '');
-  const [presetFilter, setPresetFilter] = useState<'all' | 'coding'>('all');
+  const [presetFilter, setPresetFilter] = useState<VendorFilter>('all');
+  const [presetQuery, setPresetQuery] = useState('');
   const [name, setName] = useState(profile?.name || '');
   const [base, setBase] = useState(profile?.base || '');
   const [key, setKey] = useState('');
@@ -203,6 +228,7 @@ export function PersonalApiEditor({
   }, [activePreset, base, protocol]);
 
   const canReuseKey = !createNew && !!saved && base.trim().replace(/\/+$/, '') === saved.base.replace(/\/+$/, '');
+  const isOAuthSaved = !createNew && saved?.authType === 'oauth';
   const unchanged =
     !createNew &&
     !!saved &&
@@ -461,17 +487,39 @@ export function PersonalApiEditor({
     });
   }
 
+  async function startOpenRouterOAuthFlow() {
+    await run('正在跳转至 OpenRouter 授权…', async (signal) => {
+      const response = await fetch('/api/study/provider-oauth/openrouter', {
+        method: 'POST',
+        cache: 'no-store',
+        signal,
+      });
+      const data = (await response.json()) as { authorizeUrl?: string; error?: string };
+      if (!response.ok || !data.authorizeUrl) {
+        throw Error(data.error || '无法启动 OpenRouter 授权，请稍后重试。');
+      }
+      window.location.assign(data.authorizeUrl);
+    });
+  }
+
   const shown = onlySelected ? available.filter((id) => selected.includes(id)) : available;
-  const shownPresets = useMemo(
-    () =>
-      presetFilter === 'coding'
-        ? PROVIDER_PRESETS.filter(
-            (item) => item.group === 'china' || item.badge === 'Coding Plan' || item.badge === 'Token Plan',
-          )
-        : PROVIDER_PRESETS,
-    [presetFilter],
-  );
+  const shownPresets = useMemo(() => {
+    const trimmed = presetQuery.trim();
+    if (trimmed) {
+      return PROVIDER_PRESETS.filter((item) => matchesProviderQuery(item, trimmed));
+    }
+    if (presetFilter === 'all') return PROVIDER_PRESETS;
+    if (presetFilter === 'oauth') return PROVIDER_PRESETS.filter((item) => Boolean(item.oauthSupport));
+    return PROVIDER_PRESETS.filter((item) => item.group === presetFilter);
+  }, [presetFilter, presetQuery]);
   const presetNote = activeVariant?.note || activePreset?.note;
+  const vendorFilters: { id: VendorFilter; label: string }[] = [
+    { id: 'all', label: '全部' },
+    { id: 'global', label: '国际一线' },
+    { id: 'china', label: '国内主流' },
+    { id: 'aggregator', label: '聚合网关' },
+    { id: 'oauth', label: '支持 OAuth' },
+  ];
 
   return (
     <form
@@ -498,45 +546,121 @@ export function PersonalApiEditor({
     >
       <div className="preset-gallery" role="group" aria-label={t('快速选择服务商预设')}>
         <div className="preset-gallery-head">
-          <span>{t('一键选择主流服务商与订阅套餐')}</span>
+          <span>{t('按厂商选择服务商、订阅套餐或 OAuth 账号')}</span>
           <div className="preset-filter" role="group" aria-label={t('筛选服务商预设')}>
-            <button
-              type="button"
-              aria-pressed={presetFilter === 'all'}
-              onClick={() => setPresetFilter('all')}
-            >
-              {t('全部')}
-            </button>
-            <button
-              type="button"
-              aria-pressed={presetFilter === 'coding'}
-              onClick={() => setPresetFilter('coding')}
-            >
-              {t('国模 Coding Plan')}
-            </button>
+            {vendorFilters.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                aria-pressed={!presetQuery.trim() && presetFilter === item.id}
+                onClick={() => {
+                  setPresetQuery('');
+                  setPresetFilter(item.id);
+                }}
+              >
+                {t(item.label)}
+              </button>
+            ))}
           </div>
         </div>
-        <div className="preset-grid">
-          {shownPresets.map((preset) => {
-            const mono = monogramFor(preset.id);
-            return (
-              <button
-                key={preset.id}
-                type="button"
-                className="preset-tile"
-                aria-pressed={presetId === preset.id}
-                disabled={!!busy}
-                onClick={() => applyPreset(preset)}
-              >
-                <span className="preset-monogram" style={{ background: mono.bg, color: mono.fg }} aria-hidden="true">
-                  {mono.glyph}
-                </span>
-                <span className="preset-tile-name">{t(preset.name)}</span>
-                {preset.badge && <small className="preset-tile-badge">{t(preset.badge)}</small>}
-              </button>
-            );
-          })}
+        <div className="preset-search-wrap">
+          <Search size={14} className="preset-search-icon" aria-hidden="true" />
+          <label className="sr-only" htmlFor="personal-preset-search">
+            {t('搜索模型服务商')}
+          </label>
+          <input
+            id="personal-preset-search"
+            type="search"
+            className="preset-search-input"
+            value={presetQuery}
+            disabled={!!busy}
+            placeholder={t('搜索厂商、别名或套餐（如 DeepSeek、百炼、OAuth）…')}
+            onChange={(event) => setPresetQuery(event.target.value)}
+          />
+          {presetQuery && (
+            <button
+              type="button"
+              className="preset-search-clear"
+              aria-label={t('清除搜索')}
+              onClick={() => setPresetQuery('')}
+            >
+              ×
+            </button>
+          )}
         </div>
+        {shownPresets.length > 0 ? (
+          <div className="preset-grid">
+            {shownPresets.map((preset) => {
+              const mono = monogramFor(preset.id);
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  className="preset-tile"
+                  aria-pressed={presetId === preset.id}
+                  disabled={!!busy}
+                  onClick={() => applyPreset(preset)}
+                >
+                  <span className="preset-monogram" style={{ background: mono.bg, color: mono.fg }} aria-hidden="true">
+                    {mono.glyph}
+                  </span>
+                  <span className="preset-tile-name">{t(preset.name)}</span>
+                  {preset.badge && (
+                    <small className={`preset-tile-badge${preset.oauthSupport === 'openrouter_pkce' ? ' is-oauth' : ''}`}>
+                      {t(preset.badge)}
+                    </small>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="preset-empty">
+            <span>{t('没有找到匹配的服务商，试试输入英文缩写或切换分组。')}</span>
+            <button
+              type="button"
+              className="personal-link"
+              onClick={() => {
+                setPresetQuery('');
+                setPresetFilter('all');
+              }}
+            >
+              {t('重置筛选')}
+            </button>
+          </div>
+        )}
+
+        {activePreset?.oauthSupport === 'openrouter_pkce' && (
+          <div className="provider-oauth-card">
+            <div className="provider-oauth-copy">
+              <strong>
+                <Sparkles size={14} aria-hidden="true" />
+                {t('OpenRouter 一键 OAuth 授权')}
+              </strong>
+              <p>{t('无需手动复制密钥，授权后由页边加密托管并自动启用。')}</p>
+            </div>
+            <button
+              type="button"
+              className="personal-primary provider-oauth-btn"
+              disabled={!!busy}
+              onClick={() => void startOpenRouterOAuthFlow()}
+            >
+              <KeyRound size={14} aria-hidden="true" />
+              <span>
+                {isOAuthSaved && saved?.presetId === 'openrouter'
+                  ? t('重新授权 OpenRouter 账号')
+                  : t('一键授权 OpenRouter 账号')}
+              </span>
+            </button>
+          </div>
+        )}
+
+        {activePreset?.oauthSupport === 'planned_device_code' && (
+          <div className="provider-oauth-planned" role="note">
+            <span className="cc-tag is-muted">{t('OAuth 即将支持')}</span>
+            <span>{t(activePreset.oauthNote || '原生设备码 OAuth 登录即将上线，当前支持 API Key 接入。')}</span>
+          </div>
+        )}
       </div>
 
       <fieldset className="personal-fields" disabled={!!busy}>
@@ -653,21 +777,29 @@ export function PersonalApiEditor({
                 autoComplete="new-password"
                 spellCheck={false}
                 value={key}
-                placeholder={canReuseKey ? t('已保存 · 留空沿用此地址的密钥') : t('粘贴服务商提供的密钥')}
+                placeholder={
+                  canReuseKey
+                    ? isOAuthSaved
+                      ? t('已通过 OAuth 授权托管 · 留空继续使用，或粘贴新 Key 切换为手动密钥')
+                      : t('已保存 · 留空沿用此地址的密钥')
+                    : t('粘贴服务商提供的密钥')
+                }
                 onChange={(event) => {
                   clearReveal();
                   setKey(event.target.value);
                   invalidate();
                 }}
               />
-              <button
-                type="button"
-                aria-label={visible || savedKey || revealing ? t('隐藏密钥') : t('显示密钥')}
-                aria-pressed={!!(visible || savedKey || revealing)}
-                onClick={() => void toggleSecret()}
-              >
-                <Eye visible={!!(visible || savedKey)} />
-              </button>
+              {!(isOAuthSaved && !key) && (
+                <button
+                  type="button"
+                  aria-label={visible || savedKey || revealing ? t('隐藏密钥') : t('显示密钥')}
+                  aria-pressed={!!(visible || savedKey || revealing)}
+                  onClick={() => void toggleSecret()}
+                >
+                  <Eye visible={!!(visible || savedKey)} />
+                </button>
+              )}
             </div>
             {savedKey && (
               <div className="personal-revealed">
@@ -681,7 +813,9 @@ export function PersonalApiEditor({
               </p>
             )}
             <p className="personal-hint">
-              {t('按当前账户隔离保存。眼睛可查看本次输入；留空时查看此地址已保存的密钥。')}
+              {isOAuthSaved && canReuseKey
+                ? t('当前凭据由 OAuth 加密托管，不支持明文查看；留空即可沿用，输入新密钥将切换为手动 API Key。')
+                : t('按当前账户隔离保存。眼睛可查看本次输入；留空时查看此地址已保存的密钥。')}
             </p>
           </div>
         </div>
@@ -1612,12 +1746,13 @@ export default function PersonalApi({
                                     <div className="vault-card-title">
                                       {isActive && <i className="vault-dot" aria-hidden="true" />}
                                       <strong>{item.name || hostOf(item.base)}</strong>
+                                      {item.authType === 'oauth' && <span className="cc-tag is-oauth">OAuth</span>}
                                       <span className="cc-tag">{item.protocol}</span>
                                     </div>
                                     <div className="vault-card-meta">
                                       <span>{item.model}</span>
                                       <span>·</span>
-                                      <span>{hostOf(item.base)}</span>
+                                      <span>{item.accountLabel || hostOf(item.base)}</span>
                                     </div>
                                   </div>
                                 </button>

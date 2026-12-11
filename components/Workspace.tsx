@@ -489,6 +489,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
  }
  const [personal,setPersonal]=useState<PublicProfile|null>(null);
  const [personalChoice,choosePersonal]=useState({revision:'',model:''});
+ const [providerNotice,setProviderNotice]=useState('');
  const personalModel=personal&&personalChoice.revision===personal.revision&&(personal.models??[personal.model]).includes(personalChoice.model)?personalChoice.model:personal?.model;
  const personalVision=!!(personal&&personalModel&&(personal.visionModels??(personal.vision?[personal.model]:[])).includes(personalModel));
  const fallbackModels=useMemo(()=>siteProviderName ? buildCompatFallbackModels(defaultSiteModel) : undefined,[siteProviderName,defaultSiteModel]);
@@ -521,6 +522,48 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
  const [cropPending,setCropPending]=useState(false);
  const [tab,setTab]=useState<'discussions'|'memory'|'note'>('discussions'),[upload,setUpload]=useState(false),[uploading,setUploading]=useState(false),[course,setCourse]=useState('信号与系统'),[file,setFile]=useState<File|null>(null),[error,setError]=useState(''),[library,setLibrary]=useState(false),[mobilePanel,setMobilePanel]=useState(false);
  const [remove,setRemove]=useState<{kind:'doc'|'thread';id:string;name:string}|null>(null),[deleting,setDeleting]=useState(false);
+ useEffect(()=>{
+   if(typeof window==='undefined')return;
+   const url=new URL(window.location.href);
+   if(url.searchParams.get('provider_oauth')!=='openrouter')return;
+   const status=url.searchParams.get('status');
+   const reason=url.searchParams.get('reason');
+   url.searchParams.delete('provider_oauth');
+   url.searchParams.delete('status');
+   url.searchParams.delete('reason');
+   const clean=url.pathname+(url.searchParams.size?`?${url.searchParams.toString()}`:'')+url.hash;
+   window.history.replaceState(window.history.state,'',clean);
+   if(status==='connected'){
+     let cancelled=false;
+     let timer:number|undefined;
+     void fetch('/api/study/personal-api',{cache:'no-store'})
+       .then(res=>res.ok?res.json() as Promise<{profile?:PublicProfile|null}>:null)
+       .then(data=>{
+         if(cancelled)return;
+         if(data?.profile){
+           setGatewayActive(false);
+           setPersonal(data.profile);
+         }
+         setProviderNotice('已通过 OpenRouter OAuth 一键接入并启用，当前问答不消耗站内积分。');
+         timer=window.setTimeout(()=>setProviderNotice(''),8000);
+       })
+       .catch(()=>{
+         if(!cancelled)setProviderNotice('已通过 OpenRouter OAuth 一键接入并启用，当前问答不消耗站内积分。');
+       });
+     return ()=>{
+       cancelled=true;
+       if(timer!==undefined)window.clearTimeout(timer);
+     };
+   }
+   const errorByReason:Record<string,string>={
+     unauthenticated:'请先登录页边账号后再授权 OpenRouter。',
+     invalid_state:'OpenRouter 授权状态已失效或过期，请重新发起授权。',
+     exchange_failed:'OpenRouter 授权回调未能换取有效密钥，请重试或改用手动 API Key。',
+     invalid_key:'OpenRouter 授权回调未能换取有效密钥，请重试或改用手动 API Key。',
+     vault_full:'云端配置库已满（最多 20 个），请先删除不需要的配置后重试。',
+   };
+   setError((reason&&errorByReason[reason])||'OpenRouter 授权未完成，请稍后重试。');
+ },[]);
  const [quote,setQuote]=useState<{threadId:string;answerIndex:number;page:number;text:string}|null>(null);
  const [threadSearch,setThreadSearch]=useState('');const [citationNotice,setCitationNotice]=useState('');
  const [practiceDrafts,setPracticeDrafts]=useState<Record<string,boolean>>({});
@@ -2228,6 +2271,20 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
    </form>}
  </dialog>
  <AnimatePresence initial={false}>
+   {providerNotice&&!error&&!upload&&(
+     <div className="global-error global-notice" key="global-notice" role="status" aria-live="polite">
+       <m.div
+         className="global-error-inner global-notice-inner"
+         initial={reducedMotion ? false : { opacity: 0, y: 8, scale: 0.98 }}
+         animate={{ opacity: 1, y: 0, scale: 1 }}
+         exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.98 }}
+         transition={resolveMotionTransition(SPRING_SNAPPY, reducedMotion)}
+       >
+         <span>{t(providerNotice)}</span>
+         <button type="button" className="icon-button" aria-label={t("关闭提示")} onClick={()=>setProviderNotice('')}><Icon name="close" size={15}/></button>
+       </m.div>
+     </div>
+   )}
    {error&&!upload&&(
      <div className="global-error" key="global-error" role="alert" aria-live="polite">
        <m.div

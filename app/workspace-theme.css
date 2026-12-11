@@ -367,6 +367,10 @@
   flex: 1;
   min-width: 0;
 }
+.workspace .global-notice-inner {
+  border-color: color-mix(in srgb, var(--success) 55%, var(--line));
+  color: var(--success);
+}
 
 @media (max-width: 410px) {
   .workspace .desk .margin-header { padding-inline: 8px; }
