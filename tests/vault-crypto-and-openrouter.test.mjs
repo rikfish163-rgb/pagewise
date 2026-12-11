@@ -402,10 +402,10 @@ test('OpenRouter Web OAuth PKCE runs end-to-end, encrypts key in R2 Vault v3, pr
   assert.match(expiredRes.headers.get('Location'), /status=error&reason=invalid_state/);
 });
 
-test('28-vendor provider catalog covers global, china, aggregator, custom groups and supports alias/pinyin search', () => {
-  assert.ok(PROVIDER_PRESETS.length >= 28);
+test('full cc-switch aligned provider catalog covers login, vendor, thirdparty, cloud, custom groups and supports alias/domain search', () => {
+  assert.ok(PROVIDER_PRESETS.length >= 100);
   const groups = new Set(PROVIDER_PRESETS.map((p) => p.group));
-  assert.deepEqual([...groups].sort(), ['aggregator', 'china', 'custom', 'global']);
+  assert.deepEqual([...groups].sort(), ['cloud', 'custom', 'login', 'thirdparty', 'vendor']);
 
   const search = (q) => PROVIDER_PRESETS.filter((p) => matchesProviderQuery(p, q)).map((p) => p.id);
   assert.ok(search('ds').includes('deepseek'));
@@ -415,5 +415,9 @@ test('28-vendor provider catalog covers global, china, aggregator, custom groups
   assert.ok(search('or').includes('openrouter'));
   assert.ok(search('gh').includes('github-copilot'));
   assert.ok(search('ppio').includes('ppio'));
+  assert.ok(search('packycode').includes('packycode'));
+  assert.ok(search('aihubmix').includes('aihubmix'));
+  assert.ok(search('dmxapi').includes('dmxapi'));
+  assert.ok(search('cloudflare').includes('cloudflare-ai-gateway'));
   assert.ok(search('newapi').includes('custom'));
 });

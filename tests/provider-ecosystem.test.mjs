@@ -655,11 +655,11 @@ test('LocalGateway enforces loopback-only, supports responses/chat/anthropic pro
   assert.ok(editorHtml.includes('Kimi / Moonshot'));
   assert.ok(editorHtml.includes('通义千问 / DashScope'));
   assert.ok(editorHtml.includes('智谱 GLM'));
-  assert.ok(editorHtml.includes('国际一线'));
-  assert.ok(editorHtml.includes('国内主流'));
-  assert.ok(editorHtml.includes('聚合网关'));
-  assert.ok(editorHtml.includes('支持 OAuth'));
-  assert.ok(editorHtml.includes('一键 OAuth'));
+  assert.ok(editorHtml.includes('账号登录'));
+  assert.ok(editorHtml.includes('模型厂商'));
+  assert.ok(editorHtml.includes('第三方平台'));
+  assert.ok(editorHtml.includes('云服务商'));
+  assert.ok(editorHtml.includes('自定义配置'));
 });
 
 test('CC-Switch importer normalizes hyphenated openai-responses / anthropic-messages / openai-chat for both remote and local gateways', () => {

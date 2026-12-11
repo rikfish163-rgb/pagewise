@@ -384,6 +384,14 @@
   font-weight: 600;
   box-shadow: var(--shadow-1);
 }
+.preset-filter-count {
+  margin-left: 4px;
+  font: 500 10.5px/1 var(--font-code);
+  opacity: 0.65;
+}
+.preset-variants-select {
+  margin-bottom: 8px;
+}
 .preset-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));

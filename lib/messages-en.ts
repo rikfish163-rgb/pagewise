@@ -1693,5 +1693,16 @@ export const englishMessages: Readonly<Record<string, string>> = {
   "讯飞星辰 Astron": "iFlytek Astron",
   "魔搭 ModelScope": "ModelScope",
   "PPIO 派欧云": "PPIO Cloud",
-  "自定义 HTTPS / NewAPI / 中转": "Custom HTTPS / NewAPI / Relay"
+  "自定义 HTTPS / NewAPI / 中转": "Custom HTTPS / NewAPI / Relay",
+  "预设供应商": "Provider Presets",
+  "预设分类": "Preset Categories",
+  "账号登录": "Account Login",
+  "模型厂商": "Model Vendors",
+  "第三方平台": "Third-Party",
+  "云服务商": "Cloud Providers",
+  "自定义配置": "Custom",
+  "搜索预设供应商": "Search provider presets",
+  "搜索名称或网址，例如 kimi、智谱、openrouter": "Search name or domain, e.g. kimi, zhipu, openrouter",
+  "没有匹配的预设供应商，可改用自定义配置手动填写。": "No matching provider presets. Use Custom to enter URL and API Key manually.",
+  "用自定义配置添加": "Add with Custom"
 };

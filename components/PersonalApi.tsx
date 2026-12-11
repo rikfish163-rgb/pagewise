@@ -34,7 +34,7 @@ import {
 } from 'lucide-react';
 
 type Protocol = 'chat' | 'responses' | 'anthropic' | 'gemini';
-type VendorFilter = 'all' | 'global' | 'china' | 'aggregator' | 'oauth';
+type VendorFilter = 'all' | 'login' | 'vendor' | 'thirdparty' | 'cloud';
 export type PublicProfile = Omit<PersonalProfile, 'key' | 'protocol' | 'models' | 'visionModels'> & {
   protocol: Protocol;
   models?: string[];
@@ -110,11 +110,17 @@ const PROVIDER_MONOGRAMS: Record<string, ProviderMonogram> = {
   'custom-local': { glyph: 'GW', bg: 'linear-gradient(135deg, #475569, #334155)', fg: '#ffffff' },
 };
 
-function monogramFor(id?: string, base?: string): ProviderMonogram {
+function monogramFor(id?: string, base?: string, preset?: ProviderPreset): ProviderMonogram {
   if (id && PROVIDER_MONOGRAMS[id]) return PROVIDER_MONOGRAMS[id];
-  if (base) {
-    const matched = findPresetForBase(base);
-    if (matched && PROVIDER_MONOGRAMS[matched.id]) return PROVIDER_MONOGRAMS[matched.id];
+  const resolved = preset ?? (id ? PROVIDER_PRESETS.find((item) => item.id === id) : undefined) ?? (base ? findPresetForBase(base) : undefined);
+  if (resolved && PROVIDER_MONOGRAMS[resolved.id]) return PROVIDER_MONOGRAMS[resolved.id];
+  if (resolved) {
+    const ascii = resolved.name.replace(/[^A-Za-z0-9]/g, '');
+    const glyph = ascii.length >= 2 ? ascii.slice(0, 2).toUpperCase() : resolved.name.trim().slice(0, 1).toUpperCase() || 'AI';
+    const bg = resolved.iconColor && /^#[0-9a-fA-F]{3,8}$/.test(resolved.iconColor)
+      ? resolved.iconColor
+      : 'linear-gradient(135deg, #475569, #334155)';
+    return { glyph, bg, fg: '#ffffff' };
   }
   return PROVIDER_MONOGRAMS.custom;
 }
@@ -503,23 +509,36 @@ export function PersonalApiEditor({
   }
 
   const shown = onlySelected ? available.filter((id) => selected.includes(id)) : available;
-  const shownPresets = useMemo(() => {
+  const nonCustomPresets = useMemo(() => PROVIDER_PRESETS.filter((item) => item.id !== 'custom'), []);
+  const customPreset = useMemo(() => PROVIDER_PRESETS.find((item) => item.id === 'custom'), []);
+  const matchesFilter = (item: ProviderPreset, filter: VendorFilter) => {
+    if (filter === 'all') return true;
+    if (filter === 'login') return item.group === 'login' || Boolean(item.oauthSupport);
+    return item.group === filter;
+  };
+  const searchedPresets = useMemo(() => {
     const trimmed = presetQuery.trim();
-    if (trimmed) {
-      return PROVIDER_PRESETS.filter((item) => matchesProviderQuery(item, trimmed));
+    if (!trimmed) return nonCustomPresets;
+    return nonCustomPresets.filter((item) => matchesProviderQuery(item, trimmed));
+  }, [nonCustomPresets, presetQuery]);
+  const shownPresets = useMemo(() => {
+    const filtered = searchedPresets.filter((item) => matchesFilter(item, presetFilter));
+    if (presetFilter === 'all' && !presetQuery.trim() && customPreset) {
+      return [customPreset, ...filtered];
     }
-    if (presetFilter === 'all') return PROVIDER_PRESETS;
-    if (presetFilter === 'oauth') return PROVIDER_PRESETS.filter((item) => Boolean(item.oauthSupport));
-    return PROVIDER_PRESETS.filter((item) => item.group === presetFilter);
-  }, [presetFilter, presetQuery]);
+    return filtered;
+  }, [customPreset, presetFilter, presetQuery, searchedPresets]);
   const presetNote = activeVariant?.note || activePreset?.note;
-  const vendorFilters: { id: VendorFilter; label: string }[] = [
-    { id: 'all', label: '全部' },
-    { id: 'global', label: '国际一线' },
-    { id: 'china', label: '国内主流' },
-    { id: 'aggregator', label: '聚合网关' },
-    { id: 'oauth', label: '支持 OAuth' },
-  ];
+  const vendorFilters: { id: VendorFilter; label: string; count: number }[] = useMemo(
+    () => [
+      { id: 'all', label: '全部', count: searchedPresets.length },
+      { id: 'login', label: '账号登录', count: searchedPresets.filter((item) => matchesFilter(item, 'login')).length },
+      { id: 'vendor', label: '模型厂商', count: searchedPresets.filter((item) => matchesFilter(item, 'vendor')).length },
+      { id: 'thirdparty', label: '第三方平台', count: searchedPresets.filter((item) => matchesFilter(item, 'thirdparty')).length },
+      { id: 'cloud', label: '云服务商', count: searchedPresets.filter((item) => matchesFilter(item, 'cloud')).length },
+    ],
+    [searchedPresets],
+  );
 
   return (
     <form
@@ -546,19 +565,17 @@ export function PersonalApiEditor({
     >
       <div className="preset-gallery" role="group" aria-label={t('快速选择服务商预设')}>
         <div className="preset-gallery-head">
-          <span>{t('按厂商选择服务商、订阅套餐或 OAuth 账号')}</span>
-          <div className="preset-filter" role="group" aria-label={t('筛选服务商预设')}>
+          <span>{t('预设供应商')}</span>
+          <div className="preset-filter" role="group" aria-label={t('预设分类')}>
             {vendorFilters.map((item) => (
               <button
                 key={item.id}
                 type="button"
-                aria-pressed={!presetQuery.trim() && presetFilter === item.id}
-                onClick={() => {
-                  setPresetQuery('');
-                  setPresetFilter(item.id);
-                }}
+                aria-pressed={presetFilter === item.id}
+                onClick={() => setPresetFilter(item.id)}
               >
                 {t(item.label)}
+                <small className="preset-filter-count">{item.count}</small>
               </button>
             ))}
           </div>
@@ -566,7 +583,7 @@ export function PersonalApiEditor({
         <div className="preset-search-wrap">
           <Search size={14} className="preset-search-icon" aria-hidden="true" />
           <label className="sr-only" htmlFor="personal-preset-search">
-            {t('搜索模型服务商')}
+            {t('搜索预设供应商')}
           </label>
           <input
             id="personal-preset-search"
@@ -574,7 +591,7 @@ export function PersonalApiEditor({
             className="preset-search-input"
             value={presetQuery}
             disabled={!!busy}
-            placeholder={t('搜索厂商、别名或套餐（如 DeepSeek、百炼、OAuth）…')}
+            placeholder={t('搜索名称或网址，例如 kimi、智谱、openrouter')}
             onChange={(event) => setPresetQuery(event.target.value)}
           />
           {presetQuery && (
@@ -591,7 +608,7 @@ export function PersonalApiEditor({
         {shownPresets.length > 0 ? (
           <div className="preset-grid">
             {shownPresets.map((preset) => {
-              const mono = monogramFor(preset.id);
+              const mono = monogramFor(preset.id, preset.base, preset);
               return (
                 <button
                   key={preset.id}
@@ -605,27 +622,28 @@ export function PersonalApiEditor({
                     {mono.glyph}
                   </span>
                   <span className="preset-tile-name">{t(preset.name)}</span>
-                  {preset.badge && (
-                    <small className={`preset-tile-badge${preset.oauthSupport === 'openrouter_pkce' ? ' is-oauth' : ''}`}>
-                      {t(preset.badge)}
-                    </small>
-                  )}
+                  {preset.oauthSupport === 'openrouter_pkce' ? (
+                    <small className="preset-tile-badge is-oauth">OAuth</small>
+                  ) : preset.variants && preset.variants.length > 1 ? (
+                    <small className="preset-tile-badge">{preset.variants.length}</small>
+                  ) : null}
                 </button>
               );
             })}
           </div>
         ) : (
           <div className="preset-empty">
-            <span>{t('没有找到匹配的服务商，试试输入英文缩写或切换分组。')}</span>
+            <span>{t('没有匹配的预设供应商，可改用自定义配置手动填写。')}</span>
             <button
               type="button"
               className="personal-link"
               onClick={() => {
                 setPresetQuery('');
                 setPresetFilter('all');
+                if (customPreset) applyPreset(customPreset);
               }}
             >
-              {t('重置筛选')}
+              {t('用自定义配置添加')}
             </button>
           </div>
         )}
@@ -708,18 +726,37 @@ export function PersonalApiEditor({
           <label htmlFor="personal-base">Base URL</label>
           <div>
             {activePreset?.variants && activePreset.variants.length > 1 && (
-              <div className="preset-variants" role="group" aria-label={t('切换套餐与线路')}>
-                {activePreset.variants.map((variant) => (
-                  <button
-                    key={variant.id}
-                    type="button"
-                    aria-pressed={activeVariant?.id === variant.id}
-                    onClick={() => applyVariant(variant)}
+              activePreset.variants.length > 6 ? (
+                <div className="preset-variants-select">
+                  <select
+                    aria-label={t('切换套餐与线路')}
+                    value={activeVariant?.id ?? ''}
+                    onChange={(event) => {
+                      const picked = activePreset.variants?.find((variant) => variant.id === event.target.value);
+                      if (picked) applyVariant(picked);
+                    }}
                   >
-                    {t(variant.label)}
-                  </button>
-                ))}
-              </div>
+                    {activePreset.variants.map((variant) => (
+                      <option key={variant.id} value={variant.id}>
+                        {t(variant.label)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : (
+                <div className="preset-variants" role="group" aria-label={t('切换套餐与线路')}>
+                  {activePreset.variants.map((variant) => (
+                    <button
+                      key={variant.id}
+                      type="button"
+                      aria-pressed={activeVariant?.id === variant.id}
+                      onClick={() => applyVariant(variant)}
+                    >
+                      {t(variant.label)}
+                    </button>
+                  ))}
+                </div>
+              )
             )}
             <input
               ref={baseInput}
