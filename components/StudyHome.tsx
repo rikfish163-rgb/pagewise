@@ -235,15 +235,29 @@ function StudyHomeContent({ accountKey = '', docs, savedProjects = [], onCreateP
   const { resolved } = useTheme();
   const reduced = Boolean(useReducedMotion());
   const surfaceTransition = resolveMotionTransition(SPRING_GENTLE, reduced);
+  const hasUploadedDoc = docs.some(doc => doc.kind === 'pdf' || doc.kind === 'pptx');
   const samplePreference = 'pagewise:hide-sample:' + accountKey;
   const [sampleDismissed, setSampleDismissed] = useState(false);
   const storedSampleHidden = useSyncExternalStore(onChange => {
     window.addEventListener('storage', onChange);
-    return () => window.removeEventListener('storage', onChange);
+    window.addEventListener('pagewise:hide-sample', onChange);
+    return () => {
+      window.removeEventListener('storage', onChange);
+      window.removeEventListener('pagewise:hide-sample', onChange);
+    };
   }, () => {
     try { return localStorage.getItem(samplePreference) === '1'; } catch { return false; }
   }, () => false);
-  const sampleHidden = sampleDismissed || storedSampleHidden;
+  useEffect(() => {
+    if (!hasUploadedDoc) return;
+    try {
+      if (localStorage.getItem(samplePreference) !== '1') {
+        localStorage.setItem(samplePreference, '1');
+        window.dispatchEvent(new Event('pagewise:hide-sample'));
+      }
+    } catch { /* Ignore storage errors. */ }
+  }, [hasUploadedDoc, samplePreference]);
+  const sampleHidden = sampleDismissed || storedSampleHidden || hasUploadedDoc;
   const importButton = useRef<HTMLButtonElement>(null);
   const canHoistImportRef = useRef(false);
   const restoreImportFocusRef = useRef(false);
@@ -829,7 +843,7 @@ function StudyHomeContent({ accountKey = '', docs, savedProjects = [], onCreateP
     );
   }
 
-  const showSampleCard = Boolean(onSample && !sampleHidden && !hasSavedSample);
+  const showSampleCard = Boolean(onSample && !sampleHidden);
   const canHoistImport = !loading && surface === 'library' && visible.length > 0;
   const hoistCompactImport = canHoistImport && isWideDesktop;
   useEffect(() => {
@@ -857,11 +871,14 @@ function StudyHomeContent({ accountKey = '', docs, savedProjects = [], onCreateP
         <button type="button" className="sh-example" onClick={onSample}>
           {/* eslint-disable-next-line @next/next/no-img-element -- Pre-sized preview of the actual lecture. */}
           <img src="/lesson-cover.webp" width={756} height={519} alt="" loading={visible.length?'lazy':'eager'}/>
-          <span className="sh-example-caption"><strong>{t("采样与混叠")}</strong><span>{t("打开示例讲义")}</span></span>
+          <span className="sh-example-caption"><strong>{t("打开示例讲义")}</strong></span>
         </button>
         <button type="button" className="sh-example-dismiss" aria-label={t('不再提示示例讲义')} onClick={() => {
           setSampleDismissed(true);
-          try { localStorage.setItem(samplePreference, '1'); } catch { /* Keep the choice for this visit. */ }
+          try {
+            localStorage.setItem(samplePreference, '1');
+            window.dispatchEvent(new Event('pagewise:hide-sample'));
+          } catch { /* Keep the choice for this visit. */ }
           importButton.current?.focus();
         }}>{t('不再提示')}</button>
       </div>}

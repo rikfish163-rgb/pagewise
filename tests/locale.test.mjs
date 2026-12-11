@@ -69,9 +69,7 @@ test('home navigation switches language while saved document and project names r
   assert.match(english, /All projects/);
   assert.match(english, /Notebook/);
   assert.match(english, /Import materials/);
-  assert.match(english, /src="\/lesson-cover\.webp"/);
-  assert.match(english, /Open sample document/);
-  assert.match(english, /aria-label="Don’t show the sample document again"/);
+  assert.doesNotMatch(english, /class="sh-example-card"/);
   assert.doesNotMatch(english, /class="sh-resume"/);
   assert.match(english, /傅里叶变换/);
   assert.match(english, /信号与系统/);
@@ -79,12 +77,23 @@ test('home navigation switches language while saved document and project names r
   const chinese = render(React.createElement(StudyHome, props), 'zh-CN');
   assert.match(chinese, /全部项目/);
   assert.match(chinese, /导入资料/);
-  assert.match(chinese, /aria-label="不再提示示例讲义"/);
-  const withSavedSample = render(React.createElement(StudyHome, {
+  assert.doesNotMatch(chinese, /class="sh-example-card"/);
+  const withUploadedPptx = render(React.createElement(StudyHome, {
     ...props,
-    docs: [{ id: 'doc-sample', name: '采样与混叠.pdf', kind: 'pdf', course: '信号与系统', visited: 2 }],
+    docs: [{ id: 'doc-ppt', name: 'slides.pptx', kind: 'pptx', course: '信号与系统', visited: 2 }],
   }), 'zh-CN');
-  assert.doesNotMatch(withSavedSample, /class="sh-example-card"/);
+  assert.doesNotMatch(withUploadedPptx, /class="sh-example-card"/);
+  const emptyEnglish = render(React.createElement(StudyHome, { ...props, docs: [] }));
+  assert.match(emptyEnglish, /class="sh-example-card"/);
+  assert.match(emptyEnglish, /src="\/lesson-cover\.webp"/);
+  assert.match(emptyEnglish, /Open sample document/);
+  assert.doesNotMatch(emptyEnglish, /Sampling and aliasing/);
+  assert.match(emptyEnglish, /aria-label="Don’t show the sample document again"/);
+  const emptyChinese = render(React.createElement(StudyHome, { ...props, docs: [] }), 'zh-CN');
+  assert.match(emptyChinese, /class="sh-example-card"/);
+  assert.match(emptyChinese, /打开示例讲义/);
+  assert.doesNotMatch(emptyChinese, /采样与混叠/);
+  assert.match(emptyChinese, /aria-label="不再提示示例讲义"/);
 });
 
 test('the shelf marks the open document and groups recent visits in descending order', () => {

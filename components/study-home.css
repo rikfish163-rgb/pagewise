@@ -576,7 +576,7 @@
   font-size: 12px;
   flex-wrap: wrap;
 }
-.study-home .sh-example:hover .sh-example-caption > span { color: var(--accent-ink); text-decoration: underline; }
+.study-home .sh-example:hover .sh-example-caption > :is(strong, span) { color: var(--accent-ink); text-decoration: underline; }
 .study-home .sh-intake.is-compact { gap: 8px 12px; }
 .study-home .is-compact .sh-example-card {
   display: inline-flex;
