@@ -56,6 +56,7 @@ export type Props = {
   localFile?: File;
   kind: 'pdf'|'pptx';
   page: number;
+  canAppendToCurrent?: boolean;
   onSelect: (s:ReaderSelection,action?:'ask'|'add'|'save')=>void;
   onCrop: (s:ReaderSelection)=>boolean | void;
   onCropPreset?: (presetId: MultimodalPresetId, selection: CropPresetSelection) => void;
@@ -133,7 +134,7 @@ function pageBoxes(reader: HTMLDivElement, pages: HTMLDivElement): PageBox[] {
 }
 
 export default function Reader({
-  documentId,navigation,lookup:lookupRef,url,localFile,kind,page,onPage,onSelect,onCrop,onCropPreset,onCropStart,onCropState,onDismiss,onReady,focusRect,focusPage,annotations=[],onOpenAnnotation,
+  documentId,navigation,lookup:lookupRef,url,localFile,kind,page,canAppendToCurrent=false,onPage,onSelect,onCrop,onCropPreset,onCropStart,onCropState,onDismiss,onReady,focusRect,focusPage,annotations=[],onOpenAnnotation,
   highlights=[],focusHighlightId=null,onCreateHighlight,onUpdateHighlight,onDeleteHighlight,onAskHighlight,onSaveHighlightToNote,onOpenHighlightThread,onOpenHighlightNote,
 }: Props) {
   const { t, locale } = useLocale();
@@ -1203,9 +1204,9 @@ export default function Reader({
           : <span className="reader-selection-page-pill" title={selectionAction.source.text}>{t("第 {0} 页", { 0: selectionAction.source.page })}<kbd className="reader-selection-kbd" aria-hidden="true">1–5</kbd></span>}
       </div>}
       <div className="reader-selection-tier-actions">
-        <button type="button" className="reader-selection-primary" onClick={()=>{setHoveredHighlightColor(null);finishSelection('ask');}}>{t("提问")}</button>
-        <button type="button" onClick={()=>{setHoveredHighlightColor(null);finishSelection('add');}}>{t("加入上下文")}</button>
-        <button type="button" onClick={()=>{setHoveredHighlightColor(null);finishSelection('save');}}>{t("存入笔记")}</button>
+        <button type="button" className="reader-selection-primary" title={t("围绕这段内容新建一个问题")} onClick={()=>{setHoveredHighlightColor(null);finishSelection('ask');}}>{t("提问")}</button>
+        {canAppendToCurrent&&<button type="button" title={t("作为补充引用加入右侧当前问题")} onClick={()=>{setHoveredHighlightColor(null);finishSelection('add');}}>{t("加入当前问题")}</button>}
+        <button type="button" title={t("将这段内容存入笔记")} onClick={()=>{setHoveredHighlightColor(null);finishSelection('save');}}>{t("存入笔记")}</button>
         <button type="button" className="reader-selection-close" aria-label={t("取消选区操作")} title={t("取消")} onClick={()=>{setHoveredHighlightColor(null);finishSelection();}}><X size={14}/></button>
       </div>
     </div>}
