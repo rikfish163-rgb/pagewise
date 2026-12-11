@@ -295,6 +295,19 @@
   gap: 8px;
 }
 
+.hl-inspector-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.hl-inspector-title svg {
+  color: var(--muted);
+}
+
 .hl-inspector-meta {
   display: inline-flex;
   margin-inline-start: auto;

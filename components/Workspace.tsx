@@ -9,7 +9,18 @@ import { SpringLayoutGroup, SpringUnderline } from './SpringPill';
 import { resolveMotionTransition, SPRING_GENTLE, SPRING_SNAPPY } from '../lib/motion-tokens';
 import type {NoteAiRequestParams, NotebookSurfaceMode, NotebookView} from './Notebook';
 import {currentNoteSource, noteNumber, noteSaveSources, type NotebookInsert, type NotebookInsertResult, type NoteSaveChoice, type NoteSaveIntent, type NoteSource, type NoteSourceInput, type StudyNote} from '@/lib/notebook-model';
-import {makeNoteSynthesisTask, parseNoteSynthesisOutput, type NoteSynthesisInput, type SynthesizedNoteDraft} from '@/lib/note-synthesis';
+import {makeNoteSynthesisTask, parseNoteSynthesisOutput, type NoteSynthesisInput, type NoteSynthesisStyle, type SynthesizedNoteDraft} from '@/lib/note-synthesis';
+import {
+  buildGatewayFingerprint,
+  buildGatewayModels,
+  buildNoteAiRouteKey,
+  resolveNoteAiRoute,
+  resolveSiteNoteTutorSettings,
+  useNoteAiSettings,
+  type NoteAiAttempt,
+  type NoteAiModelOption,
+  type NoteAiSourceKind,
+} from '@/lib/note-ai-settings';
 import {highlightBounds, type HighlightCreateInput, type HighlightUpdateInput, type StudyHighlight} from '@/lib/highlights-model';
 import type {NoteSaveReceipt} from './NoteSaveDialog';
 import Shelf from './Shelf';
@@ -27,7 +38,7 @@ import { TutorControls, useTutorSettings } from './TutorControls';
 import StudyHome from './StudyHome';
 import {readProgress,recentReader} from './reading-progress';
 import { chargeLimit, creditNumber, useStudyCredits } from './useStudyCredits';
-import {BookOpen, CircleUserRound, MessageSquareText, Moon, Network, NotebookPen, Palette, Paperclip, PencilLine, Search, Sun, Zap} from 'lucide-react';
+import {BookOpen, CircleUserRound, MessageSquareText, Moon, Network, NotebookPen, Paperclip, PencilLine, Search, SlidersHorizontal, Sun, Zap} from 'lucide-react';
 import { useTheme } from './ThemeProvider';
 import { CommandPalette, ShortcutHelpDialog } from './CommandPalette';
 import ExportGuideDialog from './ExportGuideDialog';
@@ -288,7 +299,10 @@ export function AnswerSources({sources,legacy,onLocate}:{sources:DraftCitation[]
 }
 const paths: Record<string,string> = { book:'M3 4h6c2 0 3 1 3 2v15c0-2-1-3-3-3H3z M21 4h-6c-2 0-3 1-3 2v15c0-2 1-3 3-3h6z', plus:'M12 5v14M5 12h14', close:'m6 6 12 12M18 6 6 18', send:'m5 12 7-7 7 7M12 5v15', file:'M14 3H5v18h14V8zM14 3v6h5M8 13h8M8 17h5', trash:'M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7', chevron:'m9 5 7 7-7 7', chat:'M4 4h16v13H9l-5 4zM8 9h8M8 13h5', lock:'M6 10h12v11H6zM8 10V7a4 4 0 0 1 8 0v3', menu:'M4 6h16M4 12h16M4 18h16', back:'m14 5-7 7 7 7', arrow:'M5 12h14m-6-6 6 6-6 6', upload:'M12 16V3m-5 5 5-5 5 5M4 15v6h16v-6' };
 function Icon({name,size=18}:{name:string;size?:number}) { return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]||paths.file}/></svg>; }
-class QuoteChangedError extends Error {}
+class QuoteChangedError extends Error {
+  override name = 'QuoteChangedError';
+  readonly code = 'quote_changed' as const;
+}
 async function request<T>(url:string, init?:RequestInit):Promise<T> {
  const res=await fetch(`/api/study${url}`,init); const data=await res.json().catch(()=>({error:'服务暂时无法响应，请稍后重试。'})) as {error?:string|{message?:string};message?:string;code?:string};
  if(res.status===401)throw new Error('请先登录，以保存讲义和讨论。');
@@ -1645,27 +1659,78 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
    }
    return [...map.values()];
  },[memory.views,openProject]);
- const runLocalNoteAiTask=useMemo(
-   ()=>(gateway?(task:ModelTask)=>localModelTask(gateway,task):undefined),
-   [gateway],
- );
- const getNoteAiRequestParams=useCallback(async():Promise<NoteAiRequestParams|null>=>{
+ const [noteAiSettings]=useNoteAiSettings();
+ const noteAiSourceKind:NoteAiSourceKind=gateway?'local':personal?'personal':'site';
+ const noteAiModels=useMemo<NoteAiModelOption[]>(()=>{
+   if(gateway)return buildGatewayModels(gateway);
    if(personal){
-     return {source:'personal',revision:personal.revision,model:personalModel};
+     const seen=new Set<string>();
+     const ids=[...(personal.models??[]),personal.model];
+     const list:NoteAiModelOption[]=[];
+     for(const rawId of ids){
+       const id=rawId?.trim();
+       if(!id||seen.has(id))continue;
+       seen.add(id);
+       list.push({id,label:id});
+     }
+     return list;
    }
-   const fresh=await refreshQuote();
-   const limit=chargeLimit(fresh??credits.account,'memoryCap');
-   if(limit<=0){
-     throw new Error('当前可用积分不足，请切换模型或使用零成本结构化整理。');
+   return availability.models.map(item=>({id:item.id,label:item.label,deprecated:item.deprecated}));
+ },[gateway,personal,availability.models]);
+ const noteAiFallbackModel=gateway?gateway.model:personal?personalModel:settings.model;
+ const gatewayFingerprint=useMemo(()=>buildGatewayFingerprint(gateway),[gateway]);
+ const resolveNoteAiRouteFor=useCallback((style:NoteSynthesisStyle,rawLength:number)=>{
+   const resolved=resolveNoteAiRoute({
+     style,
+     rawLength,
+     sourceKind:noteAiSourceKind,
+     models:noteAiModels,
+     fallbackModel:noteAiFallbackModel,
+     settings:noteAiSettings,
+   });
+   const routeKey=buildNoteAiRouteKey({
+     sourceKind:noteAiSourceKind,
+     settings:noteAiSettings,
+     resolvedModel:resolved.model,
+     personalRevision:personal?.revision,
+     gatewayFingerprint,
+   });
+   return {...resolved,routeKey};
+ },[noteAiSourceKind,noteAiModels,noteAiFallbackModel,noteAiSettings,personal?.revision,gatewayFingerprint]);
+ const runLocalNoteAiTask=useMemo(
+   ()=>(gateway
+     ?(task:ModelTask,style:NoteSynthesisStyle='structured',rawLength=0)=>{
+       const routed=resolveNoteAiRouteFor(style,rawLength);
+       return localModelTask({...gateway,model:routed.model??gateway.model},task);
+     }
+     :undefined),
+   [gateway,resolveNoteAiRouteFor],
+ );
+ const getNoteAiRequestParams=useCallback(async(options?:{style?:NoteSynthesisStyle;rawLength?:number;attempt?:NoteAiAttempt}):Promise<NoteAiRequestParams|null>=>{
+   const routed=resolveNoteAiRouteFor(options?.style??'structured',options?.rawLength??0);
+   if(personal){
+     return {source:'personal',revision:personal.revision,model:routed.model??personalModel};
    }
+   let limit=options?.attempt?.maxCredits;
+   if(limit===undefined){
+     const fresh=await refreshQuote();
+     limit=chargeLimit(fresh??credits.account,'memoryCap');
+     if(limit<=0){
+       throw new Error('当前可用积分不足，请切换模型或关闭 AI 整理后以原文保存。');
+     }
+     if(options?.attempt){
+       options.attempt.maxCredits=limit;
+     }
+   }
+   const siteTutor=resolveSiteNoteTutorSettings(routed.model,settings,availability.models);
    return {
-     model:settings.model,
-     reasoningEffort:settings.reasoningEffort,
-     speed:settings.speed,
+     model:siteTutor.model,
+     reasoningEffort:siteTutor.reasoningEffort,
+     ...(siteTutor.speed?{speed:siteTutor.speed}:{}),
      maxCredits:limit,
    };
- },[personal,personalModel,refreshQuote,credits.account,settings]);
- async function runNoteSaveSynthesis(input:NoteSynthesisInput):Promise<SynthesizedNoteDraft>{
+ },[resolveNoteAiRouteFor,personal,personalModel,refreshQuote,credits.account,settings,availability.models]);
+ async function runNoteSaveSynthesis(input:NoteSynthesisInput,options:{attempt:NoteAiAttempt}):Promise<SynthesizedNoteDraft>{
    const sourceDocId=input.docId==='sample'?await ensureSample():input.docId;
    const docHl=(sourceDocId?highlightsByDoc[sourceDocId]:undefined)??[];
    const projCards=memory.views[input.project]?.cards??allTopicCards;
@@ -1681,14 +1746,17 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
      }:{}),
      ...(weaknesses.length?{weaknesses}:{}),
    };
+   const style=enrichedInput.style??'structured';
+   const rawLength=(enrichedInput.rawText??'').length;
    if(gateway){
-     const raw=await localModelTask(gateway,makeNoteSynthesisTask(enrichedInput));
+     const routed=resolveNoteAiRouteFor(style,rawLength);
+     const raw=await localModelTask({...gateway,model:routed.model??gateway.model},makeNoteSynthesisTask(enrichedInput));
      return parseNoteSynthesisOutput(raw,enrichedInput);
    }
-   const aiParams=await getNoteAiRequestParams();
+   const aiParams=await getNoteAiRequestParams({style,rawLength,attempt:options.attempt});
    const res=await request<{draft:SynthesizedNoteDraft}>('/notes/synthesize',json({
      ...enrichedInput,
-     requestId:crypto.randomUUID(),
+     requestId:options.attempt.requestId,
      ...(aiParams??{}),
    }));
    if(!freeQuestion)void refreshQuote();
@@ -1934,17 +2002,23 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
        aria-label={resolvedTheme === 'dark' ? t('切换为浅色模式') : t('切换为深色模式')} onClick={toggleThemeQuick}>
        {resolvedTheme === 'dark' ? <Sun size={18} aria-hidden="true" /> : <Moon size={18} aria-hidden="true" />}
      </button>
-     <button type="button" className="bar-control bar-appearance" aria-haspopup="dialog" title={t('外观')} aria-label={t('外观')} onMouseEnter={()=>{void loadAppearanceDialog();}} onClick={()=>setAppearanceOpen(true)}>
-       <Palette size={17} aria-hidden="true"/>
-       <span className="bar-appearance-label">{t('外观')}</span>
-       {locale==='en'&&<span className="bar-appearance-compact">{t('样式')}</span>}
+     <button type="button" className="bar-control bar-appearance" aria-haspopup="dialog" title={t('偏好设置')} aria-label={t('偏好设置')} onMouseEnter={()=>{void loadAppearanceDialog();}} onClick={()=>setAppearanceOpen(true)}>
+       <SlidersHorizontal size={17} aria-hidden="true"/>
+       <span className="bar-appearance-label">{t('设置')}</span>
+       {locale==='en'&&<span className="bar-appearance-compact">{t('设置')}</span>}
      </button>
      <button type="button" className="bar-control bar-icon" aria-haspopup="dialog" title={t('我的账户与学习积分')}
        aria-label={t('我的账户与学习积分')} onMouseEnter={()=>{void loadStudyAccount();}} onClick={()=>setAccount(true)}><CircleUserRound size={20} aria-hidden="true"/></button>
    </div>
  </header>
  {account&&<Suspense fallback={null}><StudyAccount showAdmin={showAdmin} onOpenAppearance={()=>setAppearanceOpen(true)} onClose={()=>{setAccount(false);void credits.refresh();}}/></Suspense>}
- {appearanceOpen&&<Suspense fallback={null}><AppearanceDialog onClose={()=>setAppearanceOpen(false)}/></Suspense>}
+ {appearanceOpen&&<Suspense fallback={null}><AppearanceDialog
+   noteAiModels={noteAiModels}
+   noteAiSourceLabel={sourceLabel}
+   noteAiFallbackModel={noteAiFallbackModel}
+   restoreFocusOnClose={!saveIntent}
+   onClose={()=>setAppearanceOpen(false)}
+ /></Suspense>}
  <div className="home-surface" hidden={!home} onScroll={event=>{event.currentTarget.dataset.scrolled=String(event.currentTarget.scrollTop>8);}}>{libraryLoaded?<StudyHome key={accountKey} accountKey={accountKey} active={home} backgroundPaused={account||appearanceOpen||upload||!!remove||!!previewImage} docs={docs} savedProjects={savedProjects} onCreateProject={async name=>{
    const created=await request<{name:string}>('/projects',json({name}));
    setSavedProjects(values=>[...new Set([...values,created.name])]);
@@ -2171,7 +2245,21 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
    )}
  </AnimatePresence>
  {upload&&<div className="modal-backdrop"><section className="dialog" role="dialog" aria-modal="true" aria-labelledby="upload-title"><button className="dialog-close icon-button" aria-label={t("关闭导入")} disabled={uploading} onClick={()=>setUpload(false)}><Icon name="close"/></button><span className="dialog-kicker">{t("我的资料库")}</span><h2 id="upload-title">{t("把讲义放到页边")}</h2><p>{t("PDF 或 PowerPoint，按课程收好。")}</p><form onSubmit={uploadFile}><label htmlFor="course">{t("归入项目")}</label><input list="import-projects" id="course" autoFocus maxLength={100} required value={course} onChange={e=>setCourse(e.target.value)} placeholder={t("选择已有项目或输入新项目名")}/><datalist id="import-projects">{[...new Set([...docs.map(d=>d.course),...savedProjects])].map(name=><option key={name} value={name}/>)}</datalist><label className="file-drop" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();if(e.dataTransfer.files[0])dropped(e.dataTransfer.files[0])}} htmlFor="file-upload"><Icon name="upload" size={26}/><strong>{file?file.name:t("选择一份讲义")}</strong><span>{t("支持 .pdf、.pptx · 最多 20 MiB")}</span><input id="file-upload" type="file" accept=".pdf,.pptx,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation" onChange={e=>{const f=e.target.files?.[0]||null;if(f&&f.size>20*1024*1024){setError('文件超过 20 MiB，请选择较小的文件。');setFile(null);}else{setError('');setFile(f);if(f)prewarmReaderEngine(f.name);}}}/></label>{error&&<p className="form-error" role="alert">{t(error)}{error.includes('登录')&&<a href="/login">{t(" 登录")}</a>}</p>}<button className="primary-button" disabled={!file||!course.trim()||uploading}>{uploading?t("正在导入…"):t("导入并开始阅读")}</button><small className="upload-privacy"><Icon name="lock" size={12}/>{t("资料与讨论保存在你的账户下")}</small></form></section></div>}
- {saveIntent&&<Suspense fallback={null}><NoteSaveDialog intent={saveIntent} notes={notes} busy={saveBusy} receipt={saveReceipt} onConfirm={choice=>void confirmNoteSave(choice)} onClose={closeNoteSave} onRunNoteAiTask={runLocalNoteAiTask} onAiSynthesize={runNoteSaveSynthesis} modelLabel={activeModelLabel}/></Suspense>}
+ {saveIntent&&<Suspense fallback={null}><NoteSaveDialog
+   intent={saveIntent}
+   notes={notes}
+   busy={saveBusy}
+   receipt={saveReceipt}
+   suspended={appearanceOpen}
+   noteAiSettings={noteAiSettings}
+   noteAiRouteForStyle={resolveNoteAiRouteFor}
+   onOpenNoteAiSettings={()=>{void loadAppearanceDialog();setAppearanceOpen(true);}}
+   onConfirm={choice=>void confirmNoteSave(choice)}
+   onClose={closeNoteSave}
+   onRunNoteAiTask={runLocalNoteAiTask}
+   onAiSynthesize={runNoteSaveSynthesis}
+   modelLabel={activeModelLabel}
+ /></Suspense>}
  <dialog ref={draftDeleteDialog} className="dialog draft-delete-dialog" role="alertdialog"
    aria-labelledby="draft-delete-title" aria-describedby="draft-delete-name draft-delete-detail" onClose={()=>setDraftToDelete(null)}>
    {draftToDelete&&<>

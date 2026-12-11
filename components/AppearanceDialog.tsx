@@ -1,8 +1,12 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
-import { Check, Leaf, Monitor, Moon, Sun, X } from 'lucide-react';
+import { useEffect, useId, useRef } from 'react';
+import { Check, Leaf, Monitor, Moon, Sparkles, Sun, X } from 'lucide-react';
 import { backgroundLabels, type BackgroundPreset } from '../lib/appearance';
+import {
+  useNoteAiSettings,
+  type NoteAiModelOption,
+} from '../lib/note-ai-settings';
 import { useLocale } from './LocaleProvider';
 import { useTheme } from './ThemeProvider';
 import LanguageSwitcher from './LanguageSwitcher';
@@ -20,20 +24,40 @@ const canvasOptions: ReadonlyArray<{ value: BackgroundPreset; note: string }> = 
   { value: 'black', note: 'OLED 纯黑底色' },
 ];
 
-export default function AppearanceDialog({ onClose }: { onClose: () => void }) {
+export type AppearanceDialogProps = {
+  onClose: () => void;
+  noteAiModels?: readonly NoteAiModelOption[];
+  noteAiSourceLabel?: string;
+  noteAiFallbackModel?: string;
+  restoreFocusOnClose?: boolean;
+};
+
+export default function AppearanceDialog({
+  onClose,
+  noteAiModels = [],
+  noteAiSourceLabel,
+  noteAiFallbackModel,
+  restoreFocusOnClose = true,
+}: AppearanceDialogProps) {
   const { t } = useLocale();
   const { resolved, setAppearance, resetAppearance, theme, setTheme } = useTheme();
+  const [noteAi, setNoteAi] = useNoteAiSettings();
   const dialog = useRef<HTMLDialogElement>(null);
+  const modelSelectId = useId();
 
   useEffect(() => {
     const element = dialog.current;
-    const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const trigger = restoreFocusOnClose && document.activeElement instanceof HTMLElement ? document.activeElement : null;
     element?.showModal();
     return () => {
       element?.close();
       if (trigger?.isConnected) trigger.focus({ preventScroll: true });
     };
-  }, []);
+  }, [restoreFocusOnClose]);
+
+  const manualModelMatched = Boolean(noteAi.model && noteAiModels.some(item => item.id === noteAi.model));
+  const selectedManualModel = noteAi.model ?? noteAiFallbackModel ?? noteAiModels[0]?.id ?? '';
+  const sourceCaption = noteAiSourceLabel || t('当前模型来源');
 
   return (
     <dialog
@@ -54,13 +78,13 @@ export default function AppearanceDialog({ onClose }: { onClose: () => void }) {
     >
       <header className="appearance-head">
         <div>
-          <h2 id="appearance-title">{t('外观设置')}</h2>
-          <p className="appearance-subtitle">{t('选择明暗主题、画布底色与界面语言')}</p>
+          <h2 id="appearance-title">{t('偏好设置')}</h2>
+          <p className="appearance-subtitle">{t('管理 AI 整理笔记、明暗主题与画布外观')}</p>
         </div>
         <button
           className="appearance-close"
           type="button"
-          aria-label={t('关闭外观设置')}
+          aria-label={t('关闭偏好设置')}
           onClick={onClose}
         >
           <X size={18} />
@@ -68,6 +92,93 @@ export default function AppearanceDialog({ onClose }: { onClose: () => void }) {
       </header>
 
       <div className="appearance-content">
+        <section className="appearance-note-ai" aria-label={t('AI 整理笔记设置')}>
+          <div className="appearance-toggle-row is-embedded">
+            <div className="appearance-toggle-copy">
+              <span className="appearance-toggle-title">
+                <Sparkles size={14} aria-hidden="true" />
+                <strong>{t('AI 整理笔记')}</strong>
+              </span>
+              <p>
+                {noteAi.enabled
+                  ? t('开启后，存入笔记直接展示 4 种整理风格并调用模型整理。')
+                  : t('关闭后，存入笔记默认直接原文加入，不显示 4 种风格按钮。')}
+              </p>
+            </div>
+            <label className="appearance-switch">
+              <input
+                type="checkbox"
+                checked={noteAi.enabled}
+                aria-label={t('AI 整理笔记')}
+                onChange={event => setNoteAi({ enabled: event.currentTarget.checked })}
+              />
+              <span className="appearance-switch__track" aria-hidden="true" />
+            </label>
+          </div>
+
+          {noteAi.enabled && (
+            <div className="note-ai-route-box">
+              <div className="note-ai-route-modes" role="radiogroup" aria-label={t('整理模型选择方式')}>
+                <label>
+                  <input
+                    type="radio"
+                    name="note-ai-model-mode"
+                    value="auto"
+                    checked={noteAi.modelMode === 'auto'}
+                    onChange={() => setNoteAi({ modelMode: 'auto' })}
+                  />
+                  <span>{t('智能路由')}</span>
+                </label>
+                <label>
+                  <input
+                    type="radio"
+                    name="note-ai-model-mode"
+                    value="manual"
+                    checked={noteAi.modelMode === 'manual'}
+                    disabled={noteAiModels.length === 0 && !selectedManualModel}
+                    onChange={() => {
+                      const nextModel = selectedManualModel || noteAiModels[0]?.id;
+                      if (nextModel) setNoteAi({ modelMode: 'manual', model: nextModel });
+                    }}
+                  />
+                  <span>{t('手动指定模型')}</span>
+                </label>
+              </div>
+
+              {noteAi.modelMode === 'auto' ? (
+                <p className="note-ai-route-hint">
+                  {t('未指定模型时，按风格与内容长度在「{0}」中自动选择轻量或深度模型。', { 0: sourceCaption })}
+                </p>
+              ) : (
+                <div className="note-ai-manual-picker">
+                  <label htmlFor={modelSelectId}>{t('笔记整理模型（{0}）', { 0: sourceCaption })}</label>
+                  <select
+                    id={modelSelectId}
+                    aria-label={t('笔记整理模型')}
+                    value={selectedManualModel}
+                    disabled={noteAiModels.length === 0}
+                    onChange={event => setNoteAi({ modelMode: 'manual', model: event.currentTarget.value })}
+                  >
+                    {!manualModelMatched && noteAi.model && (
+                      <option value={noteAi.model}>{noteAi.model} ({t('非当前来源')})</option>
+                    )}
+                    {noteAiModels.map(item => (
+                      <option key={item.id} value={item.id}>
+                        {item.label}
+                      </option>
+                    ))}
+                  </select>
+                  {noteAiModels.length > 0 && !manualModelMatched && noteAi.model && (
+                    <p className="note-ai-route-warn" role="status">
+                      {t('已指定模型不在「{0}」可用列表中，本次整理将自动回退智能路由。', { 0: sourceCaption })}
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+
         <fieldset className="appearance-field">
           <legend>{t('外观主题')}</legend>
           <div className="theme-choices">

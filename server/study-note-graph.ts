@@ -479,11 +479,26 @@ async function handleSynthesize(request: Request, ctx: NoteIntelligenceContext):
 
   let operation: SiteOperation | undefined;
   if (!personal) {
+    // Fingerprint the stable client-submitted request payload (including documentName)
+    // rather than DB-hydrated state so retries stay idempotent even if underlying records change.
+    const submittedFingerprint = [
+      typeof payload.project === 'string' ? payload.project.trim() : null,
+      typeof payload.docId === 'string' ? payload.docId.trim() : null,
+      typeof payload.threadId === 'string' ? payload.threadId.trim() : null,
+      typeof payload.style === 'string' ? payload.style.trim() : 'structured',
+      typeof payload.documentName === 'string' ? payload.documentName.trim() : null,
+      typeof payload.titleHint === 'string' ? payload.titleHint.trim() : null,
+      typeof payload.rawText === 'string' ? payload.rawText : null,
+      payload.messages ?? null,
+      payload.highlights ?? null,
+      payload.weaknesses ?? null,
+      payload.sources ?? null,
+    ];
     const opened = await openSiteOperation(
       ctx.db,
       ctx.owner,
       payload.requestId,
-      ['note_synthesize', synthInput.project, synthInput.docId ?? null, synthInput.threadId ?? null, synthInput.style ?? 'structured', settings],
+      ['note_synthesize', submittedFingerprint, settings],
       payload.maxCredits,
       'index',
     );

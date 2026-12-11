@@ -1126,7 +1126,75 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-top: 9px;
+  margin-top: 0;
+}
+.nsd-refine-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+}
+.nsd-refine-settings-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font: 500 12px/1 var(--font-sans);
+  cursor: pointer;
+}
+.nsd-refine-settings-btn:hover:not(:disabled) {
+  background: var(--wash);
+  color: var(--ink);
+}
+.nsd-refine-error-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+}
+.nsd-refine-error-row .nsd-refine-error {
+  margin: 0;
+}
+.nsd-refine-fallback-btn {
+  min-height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  background: var(--paper);
+  color: var(--ink);
+  font: 500 12px/1 var(--font-sans);
+  cursor: pointer;
+}
+.nsd-refine-fallback-btn:hover:not(:disabled) {
+  background: var(--wash);
+}
+.nsd-raw-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 4px 24px 0;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12px;
+}
+@media (max-width: 560px) {
+  .nsd-raw-banner {
+    margin-inline: 16px;
+  }
 }
 .nsd-refine-styles button {
   min-height: 28px;

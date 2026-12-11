@@ -3,10 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { BookOpen, BookmarkPlus, MessageSquare, StickyNote, Trash2, X } from 'lucide-react';
 import {
-  HIGHLIGHT_COLORS,
-  HIGHLIGHT_COLOR_LABELS,
   highlightBounds,
-  type HighlightColor,
   type HighlightUpdateInput,
   type StudyHighlight,
 } from '../lib/highlights-model';
@@ -71,7 +68,7 @@ export function PageHighlightLayer({
               ? highlight.annotation
               : highlight.quote
                 ? highlight.quote.slice(0, 40)
-                : t(HIGHLIGHT_COLOR_LABELS[highlight.color]);
+                : t('页边批注');
             return (
               <button
                 key={`tab-${highlight.id}`}
@@ -80,7 +77,7 @@ export function PageHighlightLayer({
                 data-color={highlight.color}
                 data-active={isActive ? 'true' : undefined}
                 data-noted={hasMeta ? 'true' : undefined}
-                aria-label={t('查看高亮：{0}', { 0: label })}
+                aria-label={t('查看批注：{0}', { 0: label })}
                 title={label}
                 style={{
                   left: `${Math.min(98.5, (tail[0] + tail[2]) * 100)}%`,
@@ -107,7 +104,7 @@ export function PageHighlightLayer({
             if (!rect) return null;
             const isActive = activeHighlightId === highlight.id;
             const isFocus = focusHighlightId === highlight.id;
-            const badgeText = highlight.annotation?.trim() || t(HIGHLIGHT_COLOR_LABELS[highlight.color]);
+            const badgeText = highlight.annotation?.trim() || t('区域批注');
             return (
               <div
                 key={`area-${highlight.id}`}
@@ -127,7 +124,7 @@ export function PageHighlightLayer({
                   type="button"
                   className="reader-hl-area-badge"
                   data-color={highlight.color}
-                  aria-label={t('查看区域高亮：{0}', { 0: badgeText })}
+                  aria-label={t('查看区域批注：{0}', { 0: badgeText })}
                   title={badgeText}
                   onPointerDown={event => event.stopPropagation()}
                   onClick={event => {
@@ -150,6 +147,9 @@ export function PageHighlightLayer({
 export type HighlightInspectorProps = {
   highlight: StudyHighlight;
   scrollRef: React.RefObject<HTMLDivElement | null>;
+  autoFocusNote?: boolean;
+  onAutoFocusConsumed?: () => void;
+  onAutoFocusCancel?: () => void;
   onClose: () => void;
   onUpdate?: (id: string, patch: HighlightUpdateInput) => Promise<StudyHighlight | null> | void;
   onDelete?: (id: string) => Promise<void> | void;
@@ -166,6 +166,9 @@ function normalizeDraftAnnotation(value: string): string | null {
 export function HighlightInspector({
   highlight,
   scrollRef,
+  autoFocusNote = false,
+  onAutoFocusConsumed,
+  onAutoFocusCancel,
   onClose,
   onUpdate,
   onDelete,
@@ -178,10 +181,9 @@ export function HighlightInspector({
   const popoverRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-  // Keyed by highlight.id at the call site: local draft & color stay authoritative
+  // Keyed by highlight.id at the call site: local draft stays authoritative
   // while open so an older network response can never wipe newer user input.
   const [noteDraft, setNoteDraft] = useState(highlight.annotation ?? '');
-  const [selectedColor, setSelectedColor] = useState<HighlightColor>(highlight.color);
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [deleting, setDeleting] = useState(false);
 
@@ -196,18 +198,31 @@ export function HighlightInspector({
   const highlightIdRef = useRef(highlight.id);
   const latestDraftRef = useRef(highlight.annotation ?? '');
   const committedAnnotationRef = useRef(highlight.annotation ?? '');
-  const selectedColorRef = useRef<HighlightColor>(highlight.color);
-  const committedColorRef = useRef<HighlightColor>(highlight.color);
   const mutationSeqRef = useRef(0);
   const mutationChainRef = useRef<Promise<void>>(Promise.resolve());
   const debounceTimerRef = useRef<number | null>(null);
   const deletingRef = useRef(false);
   const mountedRef = useRef(true);
   const onUpdateRef = useRef(onUpdate);
+  const onAutoFocusConsumedRef = useRef(onAutoFocusConsumed);
 
   useEffect(() => {
     onUpdateRef.current = onUpdate;
-  }, [onUpdate]);
+    onAutoFocusConsumedRef.current = onAutoFocusConsumed;
+  }, [onUpdate, onAutoFocusConsumed]);
+
+  useEffect(() => {
+    if (!autoFocusNote) return;
+    const frame = window.requestAnimationFrame(() => {
+      const el = textareaRef.current;
+      if (!el) return;
+      el.focus({ preventScroll: true });
+      const end = el.value.length;
+      el.setSelectionRange(end, end);
+      onAutoFocusConsumedRef.current?.();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [autoFocusNote]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -220,11 +235,9 @@ export function HighlightInspector({
       }
       if (deletingRef.current || !onUpdateRef.current) return;
       const dirtyNote = latestDraftRef.current !== committedAnnotationRef.current;
-      const dirtyColor = selectedColorRef.current !== committedColorRef.current;
-      if (dirtyNote || dirtyColor) {
+      if (dirtyNote) {
         const patch: HighlightUpdateInput = {
-          ...(dirtyColor ? { color: selectedColorRef.current } : {}),
-          ...(dirtyNote ? { annotation: normalizeDraftAnnotation(latestDraftRef.current) } : {}),
+          annotation: normalizeDraftAnnotation(latestDraftRef.current),
         };
         mutationChainRef.current = mutationChainRef.current.then(async () => {
           if (deletingRef.current || !onUpdateRef.current) return;
@@ -239,45 +252,36 @@ export function HighlightInspector({
   }, []);
 
   /**
-   * Enqueue a serialized mutation for this highlight. Never fires concurrent PATCHes:
-   * if both color and annotation have unsaved local changes, merges them into a single
-   * atomic `PATCH { color, annotation }` so neither can overwrite the other.
+   * Enqueue a serialized mutation for this annotation so concurrent PATCHes never race.
    */
-  const enqueueSync = useCallback((forcedColor?: HighlightColor) => {
+  const enqueueSync = useCallback(() => {
     if (!onUpdateRef.current || deletingRef.current) return;
     if (debounceTimerRef.current !== null) {
       window.clearTimeout(debounceTimerRef.current);
       debounceTimerRef.current = null;
-    }
-    if (forcedColor) {
-      selectedColorRef.current = forcedColor;
     }
     const seq = ++mutationSeqRef.current;
     const targetId = highlightIdRef.current;
 
     mutationChainRef.current = mutationChainRef.current.then(async () => {
       if (deletingRef.current || !onUpdateRef.current) return;
-      const desiredColor = selectedColorRef.current;
       const desiredNote = latestDraftRef.current;
-      const dirtyColor = desiredColor !== committedColorRef.current;
-      const dirtyNote = desiredNote !== committedAnnotationRef.current;
-      if (!dirtyColor && !dirtyNote) return;
+      if (desiredNote === committedAnnotationRef.current) return;
 
       const patch: HighlightUpdateInput = {
-        ...(dirtyColor ? { color: desiredColor } : {}),
-        ...(dirtyNote ? { annotation: normalizeDraftAnnotation(desiredNote) } : {}),
+        annotation: normalizeDraftAnnotation(desiredNote),
       };
 
       if (mountedRef.current) setSaveState('saving');
       try {
-        await onUpdateRef.current(targetId, patch);
-        if (dirtyColor) committedColorRef.current = desiredColor;
-        if (dirtyNote) committedAnnotationRef.current = desiredNote;
+        const result = await onUpdateRef.current(targetId, patch);
+        if (result === null) {
+          if (mountedRef.current) setSaveState('error');
+          return;
+        }
+        committedAnnotationRef.current = desiredNote;
         if (mountedRef.current) {
-          const allSynced =
-            latestDraftRef.current === committedAnnotationRef.current &&
-            selectedColorRef.current === committedColorRef.current;
-          if (allSynced && seq === mutationSeqRef.current) {
+          if (latestDraftRef.current === committedAnnotationRef.current && seq === mutationSeqRef.current) {
             setSaveState('saved');
           }
         }
@@ -305,22 +309,10 @@ export function HighlightInspector({
       window.clearTimeout(debounceTimerRef.current);
       debounceTimerRef.current = null;
     }
-    if (
-      latestDraftRef.current !== committedAnnotationRef.current ||
-      selectedColorRef.current !== committedColorRef.current
-    ) {
+    if (latestDraftRef.current !== committedAnnotationRef.current) {
       enqueueSync();
     }
   }, [enqueueSync]);
-
-  function handleColorSwitch(color: HighlightColor) {
-    if (!onUpdate || deletingRef.current) return;
-    const hasDirtyNote = latestDraftRef.current !== committedAnnotationRef.current;
-    if (color === selectedColorRef.current && !hasDirtyNote) return;
-    setSelectedColor(color);
-    // Merges any dirty annotation + new color into a single PATCH!
-    enqueueSync(color);
-  }
 
   async function handleDelete() {
     if (!onDelete || deletingRef.current) return;
@@ -343,12 +335,11 @@ export function HighlightInspector({
     }
   }
 
-  // Build snapshot carrying the latest unsaved local annotation/color when launching AI/Note actions.
+  // Build snapshot carrying the latest unsaved local annotation when launching AI/Note actions.
   function currentHighlightSnapshot(): StudyHighlight {
     const normalized = normalizeDraftAnnotation(latestDraftRef.current);
     return {
       ...highlight,
-      color: selectedColorRef.current,
       ...(normalized !== null ? { annotation: normalized } : { annotation: undefined }),
     };
   }
@@ -436,22 +427,9 @@ export function HighlightInspector({
       onPointerDown={event => event.stopPropagation()}
     >
       <div className="hl-inspector-header">
-        <div className="hl-color-swatches" role="group" aria-label={t('切换高亮颜色')}>
-          {HIGHLIGHT_COLORS.map(color => (
-            <button
-              key={color}
-              type="button"
-              className="hl-dot"
-              data-color={color}
-              data-hl-color-btn="true"
-              aria-pressed={selectedColor === color}
-              aria-label={t('切换为{0}', { 0: t(HIGHLIGHT_COLOR_LABELS[color]) })}
-              title={t(HIGHLIGHT_COLOR_LABELS[color])}
-              disabled={!onUpdate}
-              onMouseDown={event => event.preventDefault()}
-              onClick={() => handleColorSwitch(color)}
-            />
-          ))}
+        <div className="hl-inspector-title">
+          <StickyNote size={14} aria-hidden="true" />
+          <span>{t('页边批注')}</span>
         </div>
         <div className="hl-inspector-meta">
           <span className="hl-inspector-page">{t('第 {0} 页', { 0: highlight.page })}</span>
@@ -459,8 +437,8 @@ export function HighlightInspector({
             <button
               type="button"
               className="hl-inspector-icon-btn is-danger"
-              aria-label={t('删除高亮')}
-              title={t('删除高亮')}
+              aria-label={t('删除批注')}
+              title={t('删除批注')}
               disabled={deleting}
               onClick={() => void handleDelete()}
             >
@@ -470,7 +448,7 @@ export function HighlightInspector({
           <button
             type="button"
             className="hl-inspector-icon-btn"
-            aria-label={t('关闭高亮面板')}
+            aria-label={t('关闭批注面板')}
             title={t('关闭')}
             onClick={() => {
               flushNow();
@@ -483,7 +461,7 @@ export function HighlightInspector({
       </div>
 
       {highlight.quote && (
-        <blockquote className="hl-inspector-quote" data-color={selectedColor}>
+        <blockquote className="hl-inspector-quote" data-color={highlight.color}>
           {highlight.quote}
         </blockquote>
       )}
@@ -499,13 +477,8 @@ export function HighlightInspector({
             maxLength={4000}
             value={noteDraft}
             onChange={event => handleNoteChange(event.target.value)}
-            onBlur={event => {
-              // If focus moves to a color dot inside this inspector, let handleColorSwitch merge
-              // color + dirty annotation into one atomic PATCH instead of double-firing.
-              const nextTarget = event.relatedTarget;
-              if (nextTarget instanceof Element && nextTarget.getAttribute('data-hl-color-btn') === 'true') {
-                return;
-              }
+            onBlur={() => {
+              onAutoFocusCancel?.();
               flushNow();
             }}
             onKeyDown={event => {

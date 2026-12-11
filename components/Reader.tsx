@@ -2,7 +2,7 @@
 
 import { useLocale } from './LocaleProvider';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { AlignLeft, BookOpen, ChevronLeft, ChevronRight, Eye, EyeOff, Highlighter, ListTree, MessageSquare, Scan, Search, StickyNote, TextSelect, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { AlignLeft, BookOpen, ChevronLeft, ChevronRight, Eye, EyeOff, ListTree, MessageSquare, Scan, Search, StickyNote, TextSelect, X, ZoomIn, ZoomOut } from 'lucide-react';
 import {
   buildFallbackPageOutline,
   extractPdfOutline,
@@ -15,11 +15,13 @@ import { MULTIMODAL_CROP_PRESETS, type MultimodalPresetId } from '../lib/multimo
 import { isEditableEventTarget } from '../lib/shortcuts-model';
 import './reader-enhancements.css';
 import {
-  HIGHLIGHT_COLORS,
-  HIGHLIGHT_COLOR_LABELS,
+  consumeHighlightAutoFocusToken,
+  createHighlightAutoFocusToken,
+  createHighlightMutationCoordinator,
   highlightBounds,
   hitTestHighlights,
-  type HighlightColor,
+  resolveHighlightAutoFocusToken,
+  type HighlightAutoFocusToken,
   type HighlightCreateInput,
   type HighlightUpdateInput,
   type NormalizedRect,
@@ -151,14 +153,13 @@ export default function Reader({
   const [pageRatio,setPageRatio]=useState(kind==='pdf'?1/Math.SQRT2:16/9);
   const [showHighlights,setShowHighlights]=useState(true);
   const [activeHighlightState,setActiveHighlightState]=useState<{docId:string;id:string}|null>(null);
+  const [autoFocusToken,setAutoFocusToken]=useState<HighlightAutoFocusToken|null>(null);
   const [optimisticHighlight,setOptimisticHighlight]=useState<StudyHighlight|null>(null);
-  const [lastHighlightColor,setLastHighlightColor]=useState<HighlightColor>('amber');
   const [highlightScope,setHighlightScope]=useState<'page'|'doc'>('page');
-  const [highlightColorFilter,setHighlightColorFilter]=useState<HighlightColor|'all'>('all');
-  const [hoveredHighlightColor,setHoveredHighlightColor]=useState<HighlightColor|null>(null);
   const [focusPulseState,setFocusPulseState]=useState<{docId:string;id:string}|null>(null);
   const highlightPatchQueues=useRef(new Map<string, Promise<unknown>>());
   const highlightPatchSeqs=useRef(new Map<string, number>());
+  const highlightCoordinator=useRef(createHighlightMutationCoordinator());
   const highlightsMenu=useRef<HTMLDetailsElement>(null);
   const toolsMenu=useRef<HTMLDetailsElement>(null);
   useEffect(()=>{
@@ -482,15 +483,10 @@ export default function Reader({
     [activeHighlightId, mergedHighlights],
   );
 
-  const filteredHighlights = useMemo(() => {
-    const base = highlightScope === 'page' ? currentPageHighlights : mergedHighlights;
-    return highlightColorFilter === 'all' ? base : base.filter(h => h.color === highlightColorFilter);
-  }, [highlightScope, currentPageHighlights, mergedHighlights, highlightColorFilter]);
-
-  const pageHighlightColors = useMemo(() => {
-    const source = currentPageHighlights.length > 0 ? currentPageHighlights : mergedHighlights;
-    return HIGHLIGHT_COLORS.filter(c => source.some(h => h.color === c));
-  }, [currentPageHighlights, mergedHighlights]);
+  const filteredHighlights = useMemo(
+    () => (highlightScope === 'page' ? currentPageHighlights : mergedHighlights),
+    [highlightScope, currentPageHighlights, mergedHighlights],
+  );
 
   const navStateRef = useRef({ current, count, goToPage });
   useEffect(() => {
@@ -532,7 +528,7 @@ export default function Reader({
     else scroll.current?.focus({preventScroll:true});
   }
 
-  async function createTextHighlight(color: HighlightColor) {
+  async function createTextAnnotation() {
     if (!selectionAction || !onCreateHighlight) return;
     const { page: selPage, text: quote, rects, rect, prefix, suffix } = selectionAction.source;
     const finalRects: NormalizedRect[] = rects?.length ? rects : (rect?.length === 4 ? [rect as NormalizedRect] : []);
@@ -544,7 +540,7 @@ export default function Reader({
       docId: documentId,
       page: selPage,
       kind: 'text',
-      color,
+      color: 'amber',
       quote,
       ...(prefix ? { prefix } : {}),
       ...(suffix ? { suffix } : {}),
@@ -555,7 +551,7 @@ export default function Reader({
       docId: documentId,
       page: selPage,
       kind: 'text',
-      color,
+      color: 'amber',
       quote,
       ...(prefix ? { prefix } : {}),
       ...(suffix ? { suffix } : {}),
@@ -563,24 +559,23 @@ export default function Reader({
       createdAt: now,
       updatedAt: now,
     };
-    setLastHighlightColor(color);
     setShowHighlights(true);
     setSelectionAction(null);
     const selected = window.getSelection();
     if (selected && scroll.current?.contains(selected.anchorNode)) selected.removeAllRanges();
     setOptimisticHighlight(optimistic);
+    setAutoFocusToken(createHighlightAutoFocusToken(id));
+    const createPromise = Promise.resolve(onCreateHighlight(input)).then(saved => saved ?? null, () => null);
+    highlightCoordinator.current.registerCreate(id, createPromise);
     setActiveHighlightId(id);
-    try {
-      const saved = await onCreateHighlight(input);
-      if (saved) {
-        setOptimisticHighlight(saved);
-        setActiveHighlightId(saved.id);
-      } else if (saved === null) {
-        setOptimisticHighlight(null);
-        setActiveHighlightState(prev => (prev?.id === id ? null : prev));
-      }
-    } catch {
-      setOptimisticHighlight(null);
+    const saved = await createPromise;
+    if (saved) {
+      setOptimisticHighlight(prev => (prev && prev.id === id ? { ...saved, annotation: prev.annotation ?? saved.annotation } : saved));
+      setAutoFocusToken(prev => resolveHighlightAutoFocusToken(prev, id, saved.id));
+      setActiveHighlightState(prev => (prev && prev.docId === documentId && prev.id === id ? { docId: documentId, id: saved.id } : prev));
+    } else {
+      setOptimisticHighlight(prev => (prev && prev.id === id ? null : prev));
+      setAutoFocusToken(prev => resolveHighlightAutoFocusToken(prev, id, null));
       setActiveHighlightState(prev => (prev?.id === id ? null : prev));
     }
   }
@@ -595,7 +590,7 @@ export default function Reader({
       docId: documentId,
       page: targetPage,
       kind: 'area',
-      color: lastHighlightColor,
+      color: 'amber',
       rects: [normRect],
     };
     const optimistic: StudyHighlight = {
@@ -603,7 +598,7 @@ export default function Reader({
       docId: documentId,
       page: targetPage,
       kind: 'area',
-      color: lastHighlightColor,
+      color: 'amber',
       rects: [normRect],
       createdAt: now,
       updatedAt: now,
@@ -611,18 +606,18 @@ export default function Reader({
     setShowHighlights(true);
     setCropFeedback(null);
     setOptimisticHighlight(optimistic);
+    setAutoFocusToken(createHighlightAutoFocusToken(id));
+    const createPromise = Promise.resolve(onCreateHighlight(input)).then(saved => saved ?? null, () => null);
+    highlightCoordinator.current.registerCreate(id, createPromise);
     setActiveHighlightId(id);
-    try {
-      const saved = await onCreateHighlight(input);
-      if (saved) {
-        setOptimisticHighlight(saved);
-        setActiveHighlightId(saved.id);
-      } else if (saved === null) {
-        setOptimisticHighlight(null);
-        setActiveHighlightState(prev => (prev?.id === id ? null : prev));
-      }
-    } catch {
-      setOptimisticHighlight(null);
+    const saved = await createPromise;
+    if (saved) {
+      setOptimisticHighlight(prev => (prev && prev.id === id ? { ...saved, annotation: prev.annotation ?? saved.annotation } : saved));
+      setAutoFocusToken(prev => resolveHighlightAutoFocusToken(prev, id, saved.id));
+      setActiveHighlightState(prev => (prev && prev.docId === documentId && prev.id === id ? { docId: documentId, id: saved.id } : prev));
+    } else {
+      setOptimisticHighlight(prev => (prev && prev.id === id ? null : prev));
+      setAutoFocusToken(prev => resolveHighlightAutoFocusToken(prev, id, null));
       setActiveHighlightState(prev => (prev?.id === id ? null : prev));
     }
   }
@@ -655,9 +650,11 @@ export default function Reader({
     if (!onUpdateHighlight) return Promise.resolve(null);
     const prevChain = highlightPatchQueues.current.get(id) ?? Promise.resolve();
     const nextTask = prevChain.catch(() => {}).then(async () => {
-      const updated = await onUpdateHighlight(id, patch);
+      const targetId = await highlightCoordinator.current.resolveTargetId(id);
+      if (!targetId) return null;
+      const updated = await onUpdateHighlight(targetId, patch);
       if (updated && highlightPatchSeqs.current.get(id) === seq) {
-        setOptimisticHighlight(prev => (prev && prev.id === id ? updated : prev));
+        setOptimisticHighlight(prev => (prev && (prev.id === id || prev.id === targetId) ? updated : prev));
       }
       return updated ?? null;
     });
@@ -665,11 +662,15 @@ export default function Reader({
     return nextTask;
   }, [onUpdateHighlight]);
 
-  const handleDeleteHighlight = useCallback(async (id: string) => {
+  async function handleDeleteHighlight(id: string) {
     setOptimisticHighlight(prev => (prev && prev.id === id ? null : prev));
+    setAutoFocusToken(prev => (prev?.targetId === id ? null : prev));
     setActiveHighlightState(prev => (prev?.id === id ? null : prev));
-    if (onDeleteHighlight) await onDeleteHighlight(id);
-  }, [onDeleteHighlight]);
+    if (!onDeleteHighlight) return;
+    const targetId = await highlightCoordinator.current.resolveTargetId(id);
+    if (!targetId) return;
+    await onDeleteHighlight(targetId);
+  }
 
   const handleAskHighlight = useCallback((highlight: StudyHighlight) => {
     if (onAskHighlight) {
@@ -693,29 +694,12 @@ export default function Reader({
     }
   }, [onSaveHighlightToNote, onSelect]);
 
-  // Keyboard shortcuts 1..5 trigger highlight colors while text selection popover is active.
-  useEffect(() => {
-    if (!selectionAction || !onCreateHighlight) return;
-    if (!(selectionAction.source.rects?.length || selectionAction.source.rect?.length === 4)) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
-      const target = event.target;
-      if (target instanceof HTMLElement && (target.isContentEditable || target.closest('input,textarea,select'))) return;
-      const index = Number(event.key) - 1;
-      if (Number.isInteger(index) && index >= 0 && index < HIGHLIGHT_COLORS.length) {
-        event.preventDefault();
-        void createTextHighlight(HIGHLIGHT_COLORS[index]);
-      }
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  });
-
   useEffect(()=>{
     function dismiss(e:KeyboardEvent) {
       if(e.key!=='Escape'||e.defaultPrevented||e.isComposing||document.querySelector('dialog[open], [aria-modal="true"]')) return;
       if (activeHighlightId) {
         e.preventDefault();
+        setAutoFocusToken(null);
         setActiveHighlightId(null);
         return;
       }
@@ -1103,34 +1087,28 @@ export default function Reader({
             </div>
           </details>
           {mergedHighlights.length>0&&<details ref={highlightsMenu} className="reader-highlights-menu">
-            <summary aria-label={t("页面高亮列表")} title={t("页面高亮列表")}>
-              <Highlighter size={15} aria-hidden="true"/>
-              <span>{currentPageHighlights.length>0?t("本页高亮 · {0}", { 0: currentPageHighlights.length }):t("文档高亮 · {0}", { 0: mergedHighlights.length })}</span>
-              {pageHighlightColors.length>0&&<span className="reader-hl-summary-dots" aria-hidden="true">{pageHighlightColors.map(color=><span key={color} className="hl-list-dot" data-color={color}/>)}</span>}
+            <summary aria-label={t("页面批注列表")} title={t("页面批注列表")}>
+              <StickyNote size={15} aria-hidden="true"/>
+              <span>{currentPageHighlights.length>0?t("本页批注 · {0}", { 0: currentPageHighlights.length }):t("全篇批注 · {0}", { 0: mergedHighlights.length })}</span>
             </summary>
             <div className="reader-highlights-popover">
               <div className="reader-hl-popover-bar">
-                <div className="reader-hl-scope" role="group" aria-label={t("高亮范围")}>
+                <div className="reader-hl-scope" role="group" aria-label={t("批注范围")}>
                   <button type="button" aria-pressed={highlightScope==='page'} onClick={()=>setHighlightScope('page')}>{t("本页 ({0})", { 0: currentPageHighlights.length })}</button>
                   <button type="button" aria-pressed={highlightScope==='doc'} onClick={()=>setHighlightScope('doc')}>{t("全篇 ({0})", { 0: mergedHighlights.length })}</button>
                 </div>
                 <button type="button" className="reader-hl-visibility" aria-pressed={showHighlights} onClick={()=>setShowHighlights(v=>!v)}>
                   {showHighlights?<Eye size={14}/>:<EyeOff size={14}/>}
-                  <span>{showHighlights?t("隐藏高亮"):t("显示高亮")}</span>
+                  <span>{showHighlights?t("隐藏批注"):t("显示批注")}</span>
                 </button>
-              </div>
-              <div className="reader-hl-filter-row" role="group" aria-label={t("按颜色筛选高亮")}>
-                <button type="button" className="reader-hl-filter-all" aria-pressed={highlightColorFilter==='all'} onClick={()=>setHighlightColorFilter('all')}>{t("全部")}</button>
-                {HIGHLIGHT_COLORS.map(color=><button key={color} type="button" className="hl-dot" data-color={color} aria-pressed={highlightColorFilter===color} title={t(HIGHLIGHT_COLOR_LABELS[color])} aria-label={t("筛选{0}", { 0: t(HIGHLIGHT_COLOR_LABELS[color]) })} onClick={()=>setHighlightColorFilter(prev=>prev===color?'all':color)}/>)}
-                {highlightColorFilter!=='all'&&<span className="reader-hl-filter-tag" data-color={highlightColorFilter}>{t(HIGHLIGHT_COLOR_LABELS[highlightColorFilter])}</span>}
               </div>
               <div className="reader-hl-list">
                 {filteredHighlights.length===0
-                  ? <p className="reader-hl-empty">{t("当前筛选下暂无高亮")}</p>
+                  ? <p className="reader-hl-empty">{t("当前页面暂无批注")}</p>
                   : filteredHighlights.map(item=><button type="button" key={item.id} className="reader-hl-list-item" onClick={()=>jumpToHighlight(item)}>
                     <span className="hl-list-dot" data-color={item.color} aria-hidden="true"/>
                     <span className="reader-hl-list-body">
-                      <span className="reader-hl-list-quote">{item.quote?.trim()||item.annotation?.trim()||t("区域高亮")}</span>
+                      <span className="reader-hl-list-quote">{item.quote?.trim()||item.annotation?.trim()||t("区域批注")}</span>
                       {item.annotation?.trim()&&<span className="reader-hl-list-note"><StickyNote size={11} aria-hidden="true"/><span>{item.annotation.trim()}</span></span>}
                     </span>
                     <span className="reader-hl-list-page">P{item.page}</span>
@@ -1138,7 +1116,7 @@ export default function Reader({
               </div>
             </div>
           </details>}
-          {annotations.some(item=>item.page===current)&&<details className="reader-annotation-list"><summary>{t("本页批注 · {0}", { 0: annotations.filter(item=>item.page===current).length })}</summary><div>{annotations.filter(item=>item.page===current).map(item=><button type="button" key={item.id} onClick={()=>onOpenAnnotation?.(item.id,item.page)}>{item.label}</button>)}</div></details>}
+          {annotations.some(item=>item.page===current)&&<details className="reader-annotation-list"><summary>{t("本页讨论 · {0}", { 0: annotations.filter(item=>item.page===current).length })}</summary><div>{annotations.filter(item=>item.page===current).map(item=><button type="button" key={item.id} onClick={()=>onOpenAnnotation?.(item.id,item.page)}>{item.label}</button>)}</div></details>}
           <div className="reader-mode"><button aria-pressed={mode==='text'} aria-label={t("选文字")} title={t("选文字")} onClick={exitCropMode}><TextSelect size={16}/><span>{t("选文字")}</span></button>
           <button aria-pressed={mode==='crop'} aria-label={t("框选图片")} title={t("框选图片")} onClick={toggleCropMode}><Scan size={16}/><span>{t("框选图片")}</span></button>
           </div>
@@ -1184,37 +1162,22 @@ export default function Reader({
         onInspectHighlight={h=>setActiveHighlightId(h.id)}/></div>)}</div>}
     </div>
     {selectionAction&&<div ref={selectionTools} className="reader-selection-actions" role="group" aria-label={t("选区操作")}>
-      {onCreateHighlight&&(selectionAction.source.rects?.length||selectionAction.source.rect?.length===4)&&<div className="reader-selection-tier-colors" onMouseLeave={()=>setHoveredHighlightColor(null)}>
-        <div className="hl-color-swatches" role="group" aria-label={t("高亮颜色")}>
-          {HIGHLIGHT_COLORS.map((color,idx)=><button
-            key={color}
-            type="button"
-            className="hl-dot"
-            data-color={color}
-            aria-label={t("高亮为{0}", { 0: t(HIGHLIGHT_COLOR_LABELS[color]) })}
-            title={`${t(HIGHLIGHT_COLOR_LABELS[color])} (${idx+1})`}
-            onMouseEnter={()=>setHoveredHighlightColor(color)}
-            onFocus={()=>setHoveredHighlightColor(color)}
-            onBlur={()=>setHoveredHighlightColor(prev=>prev===color?null:prev)}
-            onClick={()=>{setHoveredHighlightColor(null);void createTextHighlight(color);}}
-          />)}
-        </div>
-        {hoveredHighlightColor
-          ? <span className="reader-selection-color-hint" data-color={hoveredHighlightColor}>{t(HIGHLIGHT_COLOR_LABELS[hoveredHighlightColor])} · {HIGHLIGHT_COLORS.indexOf(hoveredHighlightColor)+1}</span>
-          : <span className="reader-selection-page-pill" title={selectionAction.source.text}>{t("第 {0} 页", { 0: selectionAction.source.page })}<kbd className="reader-selection-kbd" aria-hidden="true">1–5</kbd></span>}
-      </div>}
       <div className="reader-selection-tier-actions">
-        <button type="button" className="reader-selection-primary" title={t("围绕这段内容新建一个问题")} onClick={()=>{setHoveredHighlightColor(null);finishSelection('ask');}}>{t("提问")}</button>
-        {canAppendToCurrent&&<button type="button" title={t("作为补充引用加入右侧当前问题")} onClick={()=>{setHoveredHighlightColor(null);finishSelection('add');}}>{t("加入当前问题")}</button>}
-        <button type="button" title={t("将这段内容存入笔记")} onClick={()=>{setHoveredHighlightColor(null);finishSelection('save');}}>{t("存入笔记")}</button>
-        <button type="button" className="reader-selection-close" aria-label={t("取消选区操作")} title={t("取消")} onClick={()=>{setHoveredHighlightColor(null);finishSelection();}}><X size={14}/></button>
+        <button type="button" className="reader-selection-primary" title={t("围绕这段内容新建一个问题")} onClick={()=>{finishSelection('ask');}}>{t("提问")}</button>
+        {canAppendToCurrent&&<button type="button" title={t("作为补充引用加入右侧当前问题")} onClick={()=>{finishSelection('add');}}>{t("加入当前问题")}</button>}
+        {onCreateHighlight&&(selectionAction.source.rects?.length||selectionAction.source.rect?.length===4)&&<button type="button" title={t("在这段文字旁写一句小批注")} onClick={()=>{void createTextAnnotation();}}>{t("批注")}</button>}
+        <button type="button" title={t("将这段内容存入笔记")} onClick={()=>{finishSelection('save');}}>{t("存入笔记")}</button>
+        <button type="button" className="reader-selection-close" aria-label={t("取消选区操作")} title={t("取消")} onClick={()=>{finishSelection();}}><X size={14}/></button>
       </div>
     </div>}
     {activeHighlight&&!selectionAction&&<HighlightInspector
       key={activeHighlight.id}
       highlight={activeHighlight}
       scrollRef={scroll}
-      onClose={()=>setActiveHighlightId(null)}
+      autoFocusNote={Boolean(autoFocusToken && autoFocusToken.targetId === activeHighlight.id)}
+      onAutoFocusConsumed={()=>setAutoFocusToken(prev=>consumeHighlightAutoFocusToken(prev, activeHighlight.id))}
+      onAutoFocusCancel={()=>setAutoFocusToken(null)}
+      onClose={()=>{setAutoFocusToken(null);setActiveHighlightId(null);}}
       onUpdate={onUpdateHighlight?handleUpdateHighlight:undefined}
       onDelete={onDeleteHighlight?handleDeleteHighlight:undefined}
       onAsk={handleAskHighlight}
@@ -1241,7 +1204,7 @@ export default function Reader({
       ? t("文字阅读来自 PDF 文本层，查看原文图像可回到版式与图表。")
       : mode==='crop'
         ? <><span className="reader-hint-pointer">{t("拖动框选图表，按 Esc 取消选区。")}</span><span className="reader-hint-touch">{t("拖动框选图表。")}</span></>
-        : <><span className="reader-hint-pointer">{t("划选文字开始讨论，按 Esc 取消选区。")}</span><span className="reader-hint-touch">{t("长按划选文字开始讨论或高亮。")}</span></>
+        : <><span className="reader-hint-pointer">{t("划选文字开始讨论或批注，按 Esc 取消选区。")}</span><span className="reader-hint-touch">{t("长按划选文字开始讨论或批注。")}</span></>
     }{kind==='pptx'?t(" PPTX 为静态预览，复杂版式建议使用 PDF。"):''}</p>
   </section>;
 }
@@ -1629,7 +1592,7 @@ function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,defaultRatio,o
                 {t(preset.shortLabel)}
               </button>
             ))}
-            {onHighlightArea&&feedback.rect.length===4&&<button type="button" className="reader-crop-cmd" onClick={()=>onHighlightArea(feedback.page,feedback.rect)}><Highlighter size={12} aria-hidden="true"/>{t("标为页面高亮")}</button>}
+            {onHighlightArea&&feedback.rect.length===4&&<button type="button" className="reader-crop-cmd" onClick={()=>onHighlightArea(feedback.page,feedback.rect)}><StickyNote size={12} aria-hidden="true"/>{t("写页面批注")}</button>}
             {onExitCropMode && <button type="button" className="reader-crop-cmd" onClick={() => { onDismissFeedback?.(); onExitCropMode(); }}><TextSelect size={12} aria-hidden="true" />{t("回到选文字")}</button>}
           </div>
         </div>}

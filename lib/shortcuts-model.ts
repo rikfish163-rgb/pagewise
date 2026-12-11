@@ -12,7 +12,6 @@ export const STUDY_SHORTCUTS: readonly ShortcutDefinition[] = [
   { id: 'shortcut-help', category: 'global', keys: ['?'], label: '查看快捷键速查表' },
   { id: 'esc-close', category: 'global', keys: ['Esc'], label: '关闭弹窗或取消当前选区' },
   { id: 'reader-prev-next', category: 'reader', keys: ['←', '→'], label: '上一页 / 下一页' },
-  { id: 'reader-highlight-colors', category: 'reader', keys: ['1–5'], label: '划选文字后一键标色高亮' },
   { id: 'reader-crop', category: 'reader', keys: ['C'], label: '切换「选文字 / 框选图片」模式' },
   { id: 'reader-outline', category: 'reader', keys: ['O'], label: '打开 / 收起文档章节大纲' },
   { id: 'reader-focus-ask', category: 'reader', keys: ['/'], label: '聚焦页边提问输入框' },

@@ -3,8 +3,8 @@
 .appearance-sheet {
   position: fixed;
   inset: 0;
-  width: min(440px, calc(100vw - 24px));
-  max-height: min(620px, calc(100dvh - 32px));
+  width: min(468px, calc(100vw - 24px));
+  max-height: min(720px, calc(100dvh - 32px));
   margin: auto;
   padding: 0;
   border: 1px solid var(--line-strong);
@@ -217,6 +217,108 @@
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--surface);
+}
+.appearance-note-ai {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.appearance-toggle-row.is-embedded {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.note-ai-route-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.note-ai-route-modes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--wash);
+}
+.note-ai-route-modes label {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink-secondary);
+  cursor: pointer;
+  transition: background-color 150ms var(--ease-state), color 150ms var(--ease-state);
+}
+.note-ai-route-modes input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.note-ai-route-modes label:hover {
+  color: var(--ink);
+}
+.note-ai-route-modes label:has(input:checked) {
+  background: var(--elevated);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.1), 0 0 0 1px var(--line);
+}
+.note-ai-route-modes label:has(input:disabled) {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.note-ai-route-modes label:has(input:focus-visible) {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.note-ai-route-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.note-ai-manual-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.note-ai-manual-picker label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.note-ai-manual-picker select {
+  width: 100%;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--ink);
+  font: 500 13px var(--font-sans);
+}
+.note-ai-manual-picker select:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.note-ai-route-warn {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--warning, #b45309);
 }
 .appearance-toggle-copy {
   display: flex;

@@ -400,7 +400,7 @@ test('Workspace renders cleanly under direct renderToStaticMarkup SSR', () => {
     { background: 'white', motion: 'off' },
   );
   assert.match(enHtml, /class="workspace"/);
-  assert.match(enHtml, /Appearance/);
+  assert.match(enHtml, /Settings/);
 });
 
 test('Phase 1 motion & atmosphere pilots render cleanly under Node SSR with LazyMotion strict', () => {

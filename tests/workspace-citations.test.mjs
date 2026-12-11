@@ -63,7 +63,13 @@ test('a failed or capped add shows an accessible status instead of silence',()=>
 test('an excerpt preview shows clean readable text while the saved body retains its source link',()=>{
  const text='[查看第 3 页原文](https://example.test/?page=3)\n\n> 采样点';
  const intent={kind:'selection',title:'采样讲义',text,previewText:'采样点',sources:[{project:'信号',docId:'book',page:3}]};
- const html=renderToStaticMarkup(React.createElement(NoteSaveDialog,{intent,notes:[],onClose(){},onConfirm(){}}));
+ const html=renderToStaticMarkup(React.createElement(NoteSaveDialog,{
+   intent,
+   notes:[],
+   noteAiSettings:{enabled:false,modelMode:'auto'},
+   onClose(){},
+   onConfirm(){},
+ }));
  assert.match(html,/<div class="nsd-preview">采样点<\/div>/);
  assert.doesNotMatch(html,/example\.test/);
  assert.equal(intent.text,text);

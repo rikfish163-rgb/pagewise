@@ -125,3 +125,77 @@ export function hitTestHighlights(
   }
   return best;
 }
+
+export type HighlightAutoFocusToken = {
+  targetId: string;
+  awaitingPersisted: boolean;
+  focusedOptimistic?: boolean;
+};
+
+export function createHighlightAutoFocusToken(optimisticId: string): HighlightAutoFocusToken {
+  return { targetId: optimisticId, awaitingPersisted: true, focusedOptimistic: false };
+}
+
+export function resolveHighlightAutoFocusToken(
+  token: HighlightAutoFocusToken | null,
+  optimisticId: string,
+  savedId: string | null,
+): HighlightAutoFocusToken | null {
+  if (!token || token.targetId !== optimisticId) return token;
+  if (!savedId) return null;
+  if (savedId === optimisticId) {
+    return token.focusedOptimistic ? null : { targetId: savedId, awaitingPersisted: false, focusedOptimistic: false };
+  }
+  return { targetId: savedId, awaitingPersisted: false, focusedOptimistic: false };
+}
+
+export function consumeHighlightAutoFocusToken(
+  token: HighlightAutoFocusToken | null,
+  activeId: string,
+): HighlightAutoFocusToken | null {
+  if (!token || token.targetId !== activeId) return token;
+  return token.awaitingPersisted ? { ...token, focusedOptimistic: true } : null;
+}
+
+/**
+ * Serializes highlight PATCH/DELETE mutations behind an in-flight POST create
+ * for the optimistic ID, resolving any optimistic -> persisted ID alias so early
+ * autosaves never hit 404 or drop typed annotations.
+ */
+export type HighlightMutationCoordinator = {
+  registerCreate: (optimisticId: string, promise: Promise<StudyHighlight | null>) => void;
+  resolveTargetId: (id: string) => Promise<string | null>;
+};
+
+export function createHighlightMutationCoordinator(): HighlightMutationCoordinator {
+  const pendingCreates = new Map<string, Promise<StudyHighlight | null>>();
+  const idAliases = new Map<string, string>();
+
+  return {
+    registerCreate(optimisticId, promise) {
+      const tracked = promise.then(
+        saved => {
+          pendingCreates.delete(optimisticId);
+          if (saved && saved.id !== optimisticId) {
+            idAliases.set(optimisticId, saved.id);
+          }
+          return saved ?? null;
+        },
+        () => {
+          pendingCreates.delete(optimisticId);
+          return null;
+        },
+      );
+      pendingCreates.set(optimisticId, tracked);
+    },
+    async resolveTargetId(id) {
+      const pending = pendingCreates.get(id);
+      if (pending) {
+        const saved = await pending;
+        if (!saved) return null;
+        return saved.id;
+      }
+      return idAliases.get(id) ?? id;
+    },
+  };
+}

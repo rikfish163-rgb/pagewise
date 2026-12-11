@@ -78,8 +78,8 @@ export type NotebookProps = {
   onExportGuide?: (project?: string) => void;
   topicCards?: TopicCard[];
   modelLabel?: string;
-  onRunNoteAiTask?: (task: ModelTask) => Promise<string>;
-  getNoteAiRequestParams?: () => Promise<NoteAiRequestParams | null> | NoteAiRequestParams | null;
+  onRunNoteAiTask?: (task: ModelTask, style?: NoteSynthesisStyle, rawLength?: number) => Promise<string>;
+  getNoteAiRequestParams?: (options?: { style?: NoteSynthesisStyle; rawLength?: number }) => Promise<NoteAiRequestParams | null> | NoteAiRequestParams | null;
 };
 type Store = Record<string, NoteEntry>;
 class NoteApiError extends Error {
@@ -645,10 +645,10 @@ export default function Notebook({
       if (mode === 'deterministic') {
         draft = synthesizeNoteDeterministic(synthInput);
       } else if (onRunNoteAiTask) {
-        const raw = await onRunNoteAiTask(makeNoteSynthesisTask(synthInput));
+        const raw = await onRunNoteAiTask(makeNoteSynthesisTask(synthInput), synthInput.style, (synthInput.rawText ?? '').length);
         draft = parseNoteSynthesisOutput(raw, synthInput);
       } else {
-        const aiParams = (await getNoteAiRequestParams?.()) ?? {};
+        const aiParams = (await getNoteAiRequestParams?.({ style: synthInput.style, rawLength: (synthInput.rawText ?? '').length })) ?? {};
         const res = await noteRequest<{ draft: SynthesizedNoteDraft }>('/synthesize', {
           project: synthInput.project,
           docId: synthInput.docId,
