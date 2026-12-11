@@ -118,9 +118,12 @@ export function CommandPalette({
       // eslint-disable-next-line react-hooks/set-state-in-effect -- Reset query & cursor each time the modal opens.
       setQuery('');
       setActiveIndex(0);
-      if (listRef.current) listRef.current.scrollTop = 0;
       if (!dialog.open) dialog.showModal();
-      requestAnimationFrame(() => inputRef.current?.focus());
+      if (listRef.current) listRef.current.scrollTop = 0;
+      requestAnimationFrame(() => {
+        if (listRef.current) listRef.current.scrollTop = 0;
+        inputRef.current?.focus();
+      });
     } else if (dialog.open) {
       dialog.close();
     }
