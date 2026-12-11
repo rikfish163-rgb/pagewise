@@ -95,6 +95,7 @@
   background: transparent;
   transition: background-color 150ms var(--ease-state), color 150ms var(--ease-state);
   min-height: 42px;
+  scroll-margin-block: 6px;
 }
 .cmd-dialog .cmd-item:hover,
 .cmd-dialog .cmd-item.is-active {

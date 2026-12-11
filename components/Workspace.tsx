@@ -2,7 +2,11 @@
 
 import { useLocale } from './LocaleProvider';
 import { translate, type Locale } from '../lib/i18n';
-import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, m, useReducedMotion } from 'motion/react';
+import MotionProvider from './MotionProvider';
+import { SpringLayoutGroup, SpringUnderline } from './SpringPill';
+import { resolveMotionTransition, SPRING_GENTLE, SPRING_SNAPPY } from '../lib/motion-tokens';
 import type {NoteAiRequestParams, NotebookSurfaceMode, NotebookView} from './Notebook';
 import {currentNoteSource, noteNumber, noteSaveSources, type NotebookInsert, type NotebookInsertResult, type NoteSaveChoice, type NoteSaveIntent, type NoteSource, type NoteSourceInput, type StudyNote} from '@/lib/notebook-model';
 import {makeNoteSynthesisTask, parseNoteSynthesisOutput, type NoteSynthesisInput, type SynthesizedNoteDraft} from '@/lib/note-synthesis';
@@ -294,10 +298,12 @@ async function request<T>(url:string, init?:RequestInit):Promise<T> {
 const json=(body:unknown)=>({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
 type WorkspaceProps = {showAdmin?:boolean;accountKey?:string;siteProviderName?:string;defaultSiteModel?:string};
 export default function Workspace(props:WorkspaceProps){
- return <AccountWorkspace key={props.accountKey} {...props}/>;
+ return <MotionProvider><AccountWorkspace key={props.accountKey} {...props}/></MotionProvider>;
 }
 function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaultSiteModel}:WorkspaceProps){
   const { t, locale } = useLocale();
+  const panelTabsGroupId = useId();
+  const reducedMotion = Boolean(useReducedMotion());
   const { resolvedTheme, setTheme } = useTheme();
   const toggleThemeQuick = useCallback(() => {
     setTheme(resolvedTheme === 'dark' ? 'light' : 'dark');
@@ -1967,13 +1973,23 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
        <p className="document-meta">
          <span title={doc.course}>{doc.course}</span>
          <span>{doc.kind.toUpperCase()}</span>
-         {uploadSync&&(uploadSync.tempId===doc.id||uploadSync.realId===doc.id)&&(
-           <span className={`document-sync-pill is-${uploadSync.status}`} role="status">
-             {uploadSync.status==='uploading'&&<><span>{t("同步云端 {0}%",{0:uploadSync.progress})}</span><i style={{width:`${uploadSync.progress}%`}}/></>}
-             {uploadSync.status==='done'&&<span>{t("已同步云端")}</span>}
-             {uploadSync.status==='error'&&<><span>{t("云端同步失败")}</span><button type="button" onClick={()=>{void startCloudUpload(uploadSync.tempId,uploadSync.file,uploadSync.course,uploadSync.kind,uploadSync.bytes).catch(()=>{});}}>{t("重试")}</button></>}
-           </span>
-         )}
+         <AnimatePresence initial={false}>
+           {uploadSync&&(uploadSync.tempId===doc.id||uploadSync.realId===doc.id)&&(
+             <m.span
+               key="document-sync-pill"
+               className={`document-sync-pill is-${uploadSync.status}`}
+               role="status"
+               initial={reducedMotion ? false : { opacity: 0, x: 4 }}
+               animate={{ opacity: 1, x: 0 }}
+               exit={reducedMotion ? { opacity: 0 } : { opacity: 0, x: 4 }}
+               transition={resolveMotionTransition(SPRING_SNAPPY, reducedMotion)}
+             >
+               {uploadSync.status==='uploading'&&<><span>{t("同步云端 {0}%",{0:uploadSync.progress})}</span><i style={{width:`${uploadSync.progress}%`}}/></>}
+               {uploadSync.status==='done'&&<span>{t("已同步云端")}</span>}
+               {uploadSync.status==='error'&&<><span>{t("云端同步失败")}</span><button type="button" onClick={()=>{void startCloudUpload(uploadSync.tempId,uploadSync.file,uploadSync.course,uploadSync.kind,uploadSync.bytes).catch(()=>{});}}>{t("重试")}</button></>}
+             </m.span>
+           )}
+         </AnimatePresence>
        </p>
      </div>
      <button ref={discussionTrigger} type="button" className="discussion-launch" aria-controls="discussion-panel" aria-expanded={mobilePanel} onClick={openDiscussion}>
@@ -1989,14 +2005,25 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
    aria-label={t("页边讨论")} data-empty-question={showPagePrompts}
    className={`margin-panel ${mobilePanel?'is-open':''}`} onKeyDown={discussionKeys}>
    <div className="margin-header">
-     <div className="panel-tabs" role="group" aria-label={t("阅读侧栏")}>
-       <button className={tab==='discussions'?'active':''} aria-pressed={tab==='discussions'} onClick={()=>setTab('discussions')}>{t("页边讨论")}{items.length>0&&<span>{items.length}</span>}</button>
-       <button className={tab==='memory'?'active':''} aria-pressed={tab==='memory'} onMouseEnter={()=>{void loadProjectMemory();}} onClick={()=>{setMemoryProject(doc.course);setTab('memory')}}>{t("项目记忆")}</button>
-       <button className={tab==='note'?'active':''} aria-pressed={tab==='note'} onMouseEnter={()=>{void loadNotebook();}} onClick={()=>openMarginNotes(undefined,false)}>{t("笔记本")}</button>
-     </div>
+     <SpringLayoutGroup id={panelTabsGroupId}>
+       <div className="panel-tabs" role="group" aria-label={t("阅读侧栏")}>
+         <button className={tab==='discussions'?'active':''} aria-pressed={tab==='discussions'} onClick={()=>setTab('discussions')}>
+           {t("页边讨论")}{items.length>0&&<span>{items.length}</span>}
+           {tab==='discussions'&&<SpringUnderline layoutId={`${panelTabsGroupId}-underline`} className="panel-tab-indicator" />}
+         </button>
+         <button className={tab==='memory'?'active':''} aria-pressed={tab==='memory'} onMouseEnter={()=>{void loadProjectMemory();}} onClick={()=>{setMemoryProject(doc.course);setTab('memory')}}>
+           {t("项目记忆")}
+           {tab==='memory'&&<SpringUnderline layoutId={`${panelTabsGroupId}-underline`} className="panel-tab-indicator" />}
+         </button>
+         <button className={tab==='note'?'active':''} aria-pressed={tab==='note'} onMouseEnter={()=>{void loadNotebook();}} onClick={()=>openMarginNotes(undefined,false)}>
+           {t("笔记本")}
+           {tab==='note'&&<SpringUnderline layoutId={`${panelTabsGroupId}-underline`} className="panel-tab-indicator" />}
+         </button>
+       </div>
+     </SpringLayoutGroup>
      <button ref={panelClose} className="reader-return-button" type="button" aria-label={t("返回第 {0} 页",{0:page})} onClick={closeDiscussion}><BookOpen size={15} aria-hidden="true"/><span className="reader-return-full">{t("返回讲义")}</span><span className="reader-return-short" aria-hidden="true">{t("阅读")}</span></button>
    </div>
-   <div className="note-panel-slot" ref={setNotePanelHost} hidden={tab!=='note'}/>{tab==='note'?null:tab==='memory'?<Suspense fallback={<p className="nl-loading" role="status">{t("正在载入项目记忆…")}</p>}><ProjectMemory key={openProject} course={openProject} courses={projects} changeCourse={setMemoryProject}
+   <div className="note-panel-slot" ref={setNotePanelHost} hidden={tab!=='note'}/>{tab==='note'?null:<m.div key={tab} className="margin-panel-stage" initial={reducedMotion ? false : { opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={resolveMotionTransition(SPRING_GENTLE, reducedMotion)}>{tab==='memory'?<Suspense fallback={<p className="nl-loading" role="status">{t("正在载入项目记忆…")}</p>}><ProjectMemory key={openProject} course={openProject} courses={projects} changeCourse={setMemoryProject}
    automatic={memory.automatic} toggleAutomatic={memory.toggleAutomatic} canAnalyze={memoryReady}
    site={!freeQuestion} priceLabel={memoryPriceLabel} automaticPriceLabel={t(automaticPriceLabel)}
    canEnableAutomatic={memoryReady} retryQuote={!freeQuestion&&credits.error?refreshQuote:undefined}
@@ -2105,7 +2132,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
    const form=event.currentTarget.form;
    const send=form?.querySelector<HTMLButtonElement>('button[type="submit"]');
    if(send&&!send.disabled)form?.requestSubmit(send);
- }} value={question} onChange={e=>setQuestion(e.target.value)} placeholder={thread.messages.length?t("继续追问，或换一种角度…"):t("你想弄懂什么？")} rows={2}/><div className="composer-actions">{gateway?<MagpieModelPicker gateway={gateway} choose={model=>setConnection({...gateway,model})}/>:personal&&personalModel?<PersonalModelPicker profile={personal} model={personalModel} choose={model=>choosePersonal({model,revision:personal.revision})} image={!!primaryImage||citations.some(c=>!!c.image)}/>:<TutorControls value={settings} onChange={changeSettings} availability={availability}/>}<button title={t("发送问题")} className="send-button" disabled={!question.trim()||!!materialPlan.error||currentPending||needsDraftImages||cropPending||!!attachmentReads[active]||!ready||(creditBlocked&&!(replayQuestion&&failedAsk?.sent))} aria-describedby="question-price" aria-label={t("发送问题")} type="submit"><Icon name="send" size={17}/></button></div></form></>}
+ }} value={question} onChange={e=>setQuestion(e.target.value)} placeholder={thread.messages.length?t("继续追问，或换一种角度…"):t("你想弄懂什么？")} rows={2}/><div className="composer-actions">{gateway?<MagpieModelPicker gateway={gateway} choose={model=>setConnection({...gateway,model})}/>:personal&&personalModel?<PersonalModelPicker profile={personal} model={personalModel} choose={model=>choosePersonal({model,revision:personal.revision})} image={!!primaryImage||citations.some(c=>!!c.image)}/>:<TutorControls value={settings} onChange={changeSettings} availability={availability}/>}<button title={t("发送问题")} className="send-button" disabled={!question.trim()||!!materialPlan.error||currentPending||needsDraftImages||cropPending||!!attachmentReads[active]||!ready||(creditBlocked&&!(replayQuestion&&failedAsk?.sent))} aria-describedby="question-price" aria-label={t("发送问题")} type="submit"><Icon name="send" size={17}/></button></div></form></>}</m.div>}
  </aside></div>
  <dialog className="move-document-dialog" ref={moveDialog} aria-labelledby="move-document-title"
    onCancel={event=>{if(moving)event.preventDefault();}} onClose={()=>setMovingDoc(null)}>
@@ -2125,7 +2152,23 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
      </div>
    </form>}
  </dialog>
- {error&&!upload&&<div className="global-error" role="alert">{t(error)}{error.includes('登录')&&<a href="/login">{t("登录")}</a>}<button className="icon-button" aria-label={t("关闭提示")} onClick={()=>setError('')}><Icon name="close" size={15}/></button></div>}
+ <AnimatePresence initial={false}>
+   {error&&!upload&&(
+     <div className="global-error" key="global-error" role="alert" aria-live="polite">
+       <m.div
+         className="global-error-inner"
+         initial={reducedMotion ? false : { opacity: 0, y: 8, scale: 0.98 }}
+         animate={{ opacity: 1, y: 0, scale: 1 }}
+         exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.98 }}
+         transition={resolveMotionTransition(SPRING_SNAPPY, reducedMotion)}
+       >
+         <span>{t(error)}</span>
+         {error.includes('登录')&&<a href="/login">{t("登录")}</a>}
+         <button type="button" className="icon-button" aria-label={t("关闭提示")} onClick={()=>setError('')}><Icon name="close" size={15}/></button>
+       </m.div>
+     </div>
+   )}
+ </AnimatePresence>
  {upload&&<div className="modal-backdrop"><section className="dialog" role="dialog" aria-modal="true" aria-labelledby="upload-title"><button className="dialog-close icon-button" aria-label={t("关闭导入")} disabled={uploading} onClick={()=>setUpload(false)}><Icon name="close"/></button><span className="dialog-kicker">{t("我的资料库")}</span><h2 id="upload-title">{t("把讲义放到页边")}</h2><p>{t("PDF 或 PowerPoint，按课程收好。")}</p><form onSubmit={uploadFile}><label htmlFor="course">{t("归入项目")}</label><input list="import-projects" id="course" autoFocus maxLength={100} required value={course} onChange={e=>setCourse(e.target.value)} placeholder={t("选择已有项目或输入新项目名")}/><datalist id="import-projects">{[...new Set([...docs.map(d=>d.course),...savedProjects])].map(name=><option key={name} value={name}/>)}</datalist><label className="file-drop" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();if(e.dataTransfer.files[0])dropped(e.dataTransfer.files[0])}} htmlFor="file-upload"><Icon name="upload" size={26}/><strong>{file?file.name:t("选择一份讲义")}</strong><span>{t("支持 .pdf、.pptx · 最多 20 MiB")}</span><input id="file-upload" type="file" accept=".pdf,.pptx,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation" onChange={e=>{const f=e.target.files?.[0]||null;if(f&&f.size>20*1024*1024){setError('文件超过 20 MiB，请选择较小的文件。');setFile(null);}else{setError('');setFile(f);if(f)prewarmReaderEngine(f.name);}}}/></label>{error&&<p className="form-error" role="alert">{t(error)}{error.includes('登录')&&<a href="/login">{t(" 登录")}</a>}</p>}<button className="primary-button" disabled={!file||!course.trim()||uploading}>{uploading?t("正在导入…"):t("导入并开始阅读")}</button><small className="upload-privacy"><Icon name="lock" size={12}/>{t("资料与讨论保存在你的账户下")}</small></form></section></div>}
  {saveIntent&&<Suspense fallback={null}><NoteSaveDialog intent={saveIntent} notes={notes} busy={saveBusy} receipt={saveReceipt} onConfirm={choice=>void confirmNoteSave(choice)} onClose={closeNoteSave} onRunNoteAiTask={runLocalNoteAiTask} onAiSynthesize={runNoteSaveSynthesis} modelLabel={activeModelLabel}/></Suspense>}
  <dialog ref={draftDeleteDialog} className="dialog draft-delete-dialog" role="alertdialog"

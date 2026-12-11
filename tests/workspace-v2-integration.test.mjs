@@ -20,8 +20,10 @@ register();
 
 const { default: LocaleProvider } = await import('../components/LocaleProvider.tsx');
 const { default: ThemeProvider } = await import('../components/ThemeProvider.tsx');
-const { default: StudyHome, prioritizeReviewEntries } = await import('../components/StudyHome.tsx');
+const { default: StudyHome, StudyResumeCard, prioritizeReviewEntries } = await import('../components/StudyHome.tsx');
+const { default: AmbientDustCanvas } = await import('../components/AmbientDustCanvas.tsx');
 const {
+  default: Workspace,
   resolveActiveSourceLabel,
   resolveActiveModelLabel,
   buildHighlightNoteText,
@@ -379,4 +381,72 @@ test('lib/messages-en.ts contains zero duplicate property keys', () => {
   }
   visit(sf);
   assert.deepEqual(duplicates, []);
+});
+
+test('Workspace renders cleanly under direct renderToStaticMarkup SSR', () => {
+  const zhHtml = render(
+    React.createElement(Workspace, { accountKey: 'ssr-test-user', showAdmin: false }),
+    'zh-CN',
+    { background: 'paper', motion: 'on' },
+  );
+  assert.match(zhHtml, /class="workspace"/);
+  assert.match(zhHtml, /class="masthead [^"]*is-home/);
+  assert.match(zhHtml, /class="home-surface"/);
+  assert.match(zhHtml, /class="desk"/);
+
+  const enHtml = render(
+    React.createElement(Workspace, { accountKey: 'ssr-test-user', showAdmin: false }),
+    'en',
+    { background: 'white', motion: 'off' },
+  );
+  assert.match(enHtml, /class="workspace"/);
+  assert.match(enHtml, /Appearance/);
+});
+
+test('Phase 1 motion & atmosphere pilots render cleanly under Node SSR with LazyMotion strict', () => {
+  const now = Date.now();
+  const doc = { id: 'doc-pilot', name: '采样与混叠.pdf', kind: 'pdf', course: '信号与系统', visited: now };
+  const studyHtml = render(
+    React.createElement(StudyHome, {
+      docs: [doc],
+      active: true,
+      backgroundPaused: false,
+      onCreateProject: async (n) => n,
+      onManageProject: async () => {},
+      onMoveDoc() {},
+      onPinDoc() {},
+      onRemoveDoc() {},
+      onOpenDoc() {},
+      onImport() {},
+    }),
+    'zh-CN',
+    { background: 'paper', motion: 'on' },
+  );
+
+  // Pilot 1: shared spring pill renders active pill inside pressed .sh-views button immediately in SSR
+  assert.match(studyHtml, /class="sh-views"/);
+  assert.match(studyHtml, /aria-pressed="true"[^>]*><span[^>]*class="sh-view-pill"[^>]*><\/span><span class="sh-view-label">/);
+  assert.match(studyHtml, /<span[^>]*aria-hidden="true"[^>]*class="sh-view-pill"|<span[^>]*class="sh-view-pill"[^>]*aria-hidden="true"/);
+  assert.equal((studyHtml.match(/class="sh-view-pill"/g) ?? []).length, 1);
+
+  // Pilot 3: StudyResumeCard mounts PointerSpotlight layer alongside foreground body & CTA
+  const resumeHtml = render(
+    React.createElement(StudyResumeCard, {
+      doc,
+      page: 4,
+      showCourse: true,
+      onWarm() {},
+      onOpen() {},
+    }),
+    'zh-CN',
+    { background: 'paper', motion: 'on' },
+  );
+  assert.match(resumeHtml, /class="sh-resume"/);
+  assert.match(resumeHtml, /<span class="spotlight-layer" aria-hidden="true"><\/span>/);
+  assert.match(resumeHtml, /class="sh-resume-body"/);
+  assert.match(resumeHtml, /class="sh-resume-button"/);
+
+  // Pilot 2: AmbientDustCanvas renders bounded decorative canvas cleanly in SSR
+  const dustHtml = renderToStaticMarkup(React.createElement(AmbientDustCanvas, { seed: 42, count: 44 }));
+  assert.match(dustHtml, /<canvas[^>]*class="ambient-dust-canvas"[^>]*aria-hidden="true"[^>]*data-dust-state="idle"/);
 });

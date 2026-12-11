@@ -105,8 +105,11 @@ export function CommandPalette({
   const { t, locale } = useLocale();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
+  const [keyboardNavSeq, setKeyboardNavSeq] = useState(0);
+  const lastScrolledSeqRef = useRef(0);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -115,6 +118,7 @@ export function CommandPalette({
       // eslint-disable-next-line react-hooks/set-state-in-effect -- Reset query & cursor each time the modal opens.
       setQuery('');
       setActiveIndex(0);
+      if (listRef.current) listRef.current.scrollTop = 0;
       if (!dialog.open) dialog.showModal();
       requestAnimationFrame(() => inputRef.current?.focus());
     } else if (dialog.open) {
@@ -278,6 +282,17 @@ export function CommandPalette({
 
   const clampedIndex = entries.length > 0 ? Math.min(activeIndex, entries.length - 1) : 0;
 
+  useEffect(() => {
+    if (!open) {
+      lastScrolledSeqRef.current = keyboardNavSeq;
+      return;
+    }
+    if (keyboardNavSeq === 0 || keyboardNavSeq === lastScrolledSeqRef.current) return;
+    lastScrolledSeqRef.current = keyboardNavSeq;
+    const activeEl = listRef.current?.querySelector<HTMLElement>('.cmd-item.is-active');
+    activeEl?.scrollIntoView?.({ block: 'nearest' });
+  }, [open, clampedIndex, keyboardNavSeq]);
+
   const grouped = useMemo(() => {
     const map = new Map<string, Array<{ entry: CommandPaletteEntry; index: number }>>();
     entries.forEach((entry, index) => {
@@ -311,15 +326,21 @@ export function CommandPalette({
                   : t('搜索资料、笔记、问答或执行命令…')
             }
             aria-label={t('输入搜索关键词或命令')}
-            onChange={e => { setQuery(e.target.value); setActiveIndex(0); }}
+            onChange={e => {
+              setQuery(e.target.value);
+              setActiveIndex(0);
+              if (listRef.current) listRef.current.scrollTop = 0;
+            }}
             onKeyDown={e => {
-              if (e.nativeEvent.isComposing) return;
+              if (e.nativeEvent.isComposing || e.key === 'Process') return;
               if (e.key === 'ArrowDown') {
                 e.preventDefault();
-                setActiveIndex(prev => (entries.length ? (prev + 1) % entries.length : 0));
+                setActiveIndex(entries.length ? (clampedIndex + 1) % entries.length : 0);
+                setKeyboardNavSeq(seq => seq + 1);
               } else if (e.key === 'ArrowUp') {
                 e.preventDefault();
-                setActiveIndex(prev => (entries.length ? (prev - 1 + entries.length) % entries.length : 0));
+                setActiveIndex(entries.length ? (clampedIndex - 1 + entries.length) % entries.length : 0);
+                setKeyboardNavSeq(seq => seq + 1);
               } else if (e.key === 'Enter' && entries[clampedIndex]) {
                 e.preventDefault();
                 entries[clampedIndex].run();
@@ -334,7 +355,7 @@ export function CommandPalette({
           </button>
         </div>
 
-        <div className="cmd-list" role="listbox" aria-label={t('匹配结果与命令')}>
+        <div ref={listRef} className="cmd-list" role="listbox" aria-label={t('匹配结果与命令')}>
           {grouped.length === 0 ? (
             <p className="cmd-empty" role="status">{t('没有找到匹配的命令、讲义或笔记。')}</p>
           ) : grouped.map(([groupTitle, items]) => (

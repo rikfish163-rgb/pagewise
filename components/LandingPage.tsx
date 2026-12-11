@@ -15,10 +15,15 @@ import {
   Paperclip,
   ScanLine,
 } from 'lucide-react';
+import { m, useReducedMotion, useScroll, useSpring } from 'motion/react';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
+import { INSTANT_TRANSITION, SPRING_GENTLE, resolveMotionTransition } from '../lib/motion-tokens';
+import AmbientDustCanvas from './AmbientDustCanvas';
 import LanguageSwitcher from './LanguageSwitcher';
 import { useLocale } from './LocaleProvider';
+import MotionProvider from './MotionProvider';
+import PointerSpotlight from './PointerSpotlight';
 import styles from './landing-page.module.css';
 
 // The sample stems and continuous signal share the same coordinates.
@@ -26,13 +31,41 @@ const signalY = (x: number) => 72 - 38 * Math.sin((x - 20) * Math.PI / 68);
 const waveform = Array.from({ length: 273 }, (_, i) => `${i === 0 ? 'M' : 'L'}${i + 20} ${signalY(i + 20).toFixed(2)}`).join(' ');
 const samples = Array.from({ length: 17 }, (_, i) => 20 + i * 17);
 
-export default function LandingPage() {
+function ScrollProgressHairline({ visible }: { visible: boolean }) {
+  const { scrollYProgress } = useScroll();
+  const scaleX = useSpring(scrollYProgress, {
+    stiffness: 300,
+    damping: 34,
+    restDelta: 0.001,
+  });
+
+  return (
+    <m.span
+      className={styles.scrollProgress}
+      aria-hidden="true"
+      data-visible={visible ? 'true' : 'false'}
+      style={{ scaleX, transformOrigin: '0% 50%' }}
+    />
+  );
+}
+
+function LandingPageContent() {
   const { locale, t } = useLocale();
   const copy = (zh: string, en: string) => (locale === 'en' ? en : zh);
+  const reduced = Boolean(useReducedMotion());
   const [scrolled, setScrolled] = useState(false);
   const [heroVideoReady, setHeroVideoReady] = useState(false);
   const [allowMotion, setAllowMotion] = useState(false);
   const heroRef = useRef<HTMLElement>(null);
+  const gallerySpring = resolveMotionTransition(SPRING_GENTLE, reduced);
+  const sectionLiftProps = reduced
+    ? { initial: false as const, animate: { y: 0 }, transition: INSTANT_TRANSITION }
+    : {
+        initial: { y: 12 },
+        whileInView: { y: 0 },
+        viewport: { once: true, amount: 0.15 },
+        transition: SPRING_GENTLE,
+      };
 
   useEffect(() => {
     const media = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -125,6 +158,7 @@ export default function LandingPage() {
             <a className={styles.navCta} href="/login?mode=register">{copy('注册', 'Sign up')}</a>
           </nav>
         </div>
+        {allowMotion && !reduced && <ScrollProgressHairline visible={scrolled} />}
       </header>
 
       <main className={styles.main}>
@@ -174,28 +208,40 @@ export default function LandingPage() {
         </section>
 
         <section className={styles.editorialBand} aria-labelledby="editorial-margin-title">
-          <div className={styles.editorialGrid}>
-            <figure className={styles.artFrame}>
+          <m.div className={styles.editorialGrid} {...sectionLiftProps}>
+            <m.figure
+              className={styles.artFrame}
+              whileHover={reduced ? undefined : { y: -3 }}
+              whileTap={reduced ? undefined : { scale: 0.995 }}
+              transition={gallerySpring}
+            >
               {/* eslint-disable-next-line @next/next/no-img-element -- Pre-sized editorial WebP */}
               <img src="/art/editorial-macro.webp" width={1600} height={900} alt="" />
-            </figure>
+            </m.figure>
             <div className={styles.editorialCopy}>
               <h2 id="editorial-margin-title">{copy('在原文旁追问，而不是离开页面。', 'Ask beside the page, never away from it.')}</h2>
               <p>{copy('翻看复杂的推导与波形图时，不必来回切换聊天窗口。直接划选一段定义或框选一张图表，讨论就留在这一页的页边。', 'Complex proofs and diagrams lose meaning once copied out of context. Select a passage or crop a figure directly on the sheet and keep the answer anchored to that exact page.')}</p>
               <a className={styles.editorialLink} href="#preview">{copy('查看阅读工作区', 'Inspect the reading workspace')}</a>
             </div>
-          </div>
+          </m.div>
         </section>
 
         <section id="preview" className={styles.showcaseBand} aria-labelledby="showcase-title">
-          <div className={styles.showcaseInner}>
+          <m.div className={styles.showcaseInner} {...sectionLiftProps}>
             <div className={styles.showcaseHeading}>
               <h2 id="showcase-title">{copy('一面讲义，一面思考。', 'The source on the left. Understanding on the right.')}</h2>
               <p>{copy('从第 1 页的采样图发起页边讨论，再把解释存成可回到原页的笔记。', 'Start from a figure on page 1, discuss it in the margin, and save the explanation as a note linked to the exact source.')}</p>
             </div>
 
             <figure className={styles.previewWrap}>
-              <div className={styles.previewCard} aria-hidden="true">
+              <m.div
+                className={styles.previewCard}
+                aria-hidden="true"
+                whileHover={reduced ? undefined : { y: -2 }}
+                whileTap={reduced ? undefined : { scale: 0.997 }}
+                transition={gallerySpring}
+              >
+                <PointerSpotlight />
                 <div className={styles.previewBar}>
                   <span className={styles.windowDots}><i /><i /><i /></span>
                   <span className={styles.previewDoc}><FileText size={13} /><span>{copy('采样与混叠 · 第 04 讲.pdf', 'Sampling & aliasing · Lecture 04.pdf')}</span></span>
@@ -262,23 +308,28 @@ export default function LandingPage() {
                     </div>
                   </div>
                 </div>
-              </div>
+              </m.div>
             </figure>
-          </div>
+          </m.div>
         </section>
 
         <section className={styles.editorialBand} aria-labelledby="editorial-network-title">
-          <div className={`${styles.editorialGrid} ${styles.editorialReversed}`}>
+          <m.div className={`${styles.editorialGrid} ${styles.editorialReversed}`} {...sectionLiftProps}>
             <div className={styles.editorialCopy}>
               <h2 id="editorial-network-title">{copy('把散落各页的理解，折射成知识网络。', 'Refract scattered pages into one connected network.')}</h2>
               <p>{copy('一门课的概念从不只出现在一页讲义里。页边按课程自动汇总卡点、串联笔记关联，并用主动回忆闪卡帮你把薄弱概念真正读透。', 'Key ideas rarely live on a single slide. Pagewise links notes across lectures, tracks recurring misconceptions by course, and surfaces active-recall cards before exams.')}</p>
               <a className={styles.editorialLink} href="/login?mode=register">{copy('建立你的第一门课', 'Create your first course')}</a>
             </div>
-            <figure className={styles.artFrame}>
+            <m.figure
+              className={styles.artFrame}
+              whileHover={reduced ? undefined : { y: -3 }}
+              whileTap={reduced ? undefined : { scale: 0.995 }}
+              transition={gallerySpring}
+            >
               {/* eslint-disable-next-line @next/next/no-img-element -- Pre-sized editorial WebP */}
               <img src="/art/editorial-prisms.webp" width={1600} height={900} alt="" />
-            </figure>
-          </div>
+            </m.figure>
+          </m.div>
         </section>
 
         <div className={styles.structuredBand}>
@@ -306,6 +357,7 @@ export default function LandingPage() {
             <div className={styles.features}>
               {features.map(({ icon: Icon, title, text }) => (
                 <article className={styles.featureCard} key={title}>
+                  <PointerSpotlight />
                   <div className={styles.featureTitleRow}>
                     <Icon size={16} strokeWidth={1.75} aria-hidden="true" className={styles.inlineIcon} />
                     <h3>{title}</h3>
@@ -317,6 +369,7 @@ export default function LandingPage() {
           </section>
 
           <section className={styles.closing} aria-labelledby="closing-title">
+            <AmbientDustCanvas seed={42} count={44} />
             <div className={styles.closingContent}>
               <h2 id="closing-title">{copy('从下一页开始。', 'Start with the next page.')}</h2>
               <p className={styles.closingSub}>{copy('导入你的第一份讲义，在原文旁建立持久的理解。', 'Bring your first lecture and build understanding right beside the page.')}</p>
@@ -343,5 +396,13 @@ export default function LandingPage() {
         </div>
       </footer>
     </div>
+  );
+}
+
+export default function LandingPage() {
+  return (
+    <MotionProvider>
+      <LandingPageContent />
+    </MotionProvider>
   );
 }

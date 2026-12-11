@@ -95,6 +95,7 @@
 .workspace .library {
   border-right-color: var(--line);
   background: var(--surface);
+  overscroll-behavior: contain;
 }
 
 .workspace .desk > .library.is-open {
@@ -315,20 +316,33 @@
 .workspace .desk .panel-tabs > button:hover,
 .workspace .desk .panel-tabs > button.active { color: var(--ink); }
 .workspace .desk .panel-tabs > button.active { font-weight: 650; }
-.workspace .desk .panel-tabs > button.active::after {
-  content: "";
+.workspace .desk .panel-tabs > button:active:not(:disabled) { transform: none; }
+.workspace .desk .panel-tabs > button > .panel-tab-indicator {
   position: absolute;
   inset-inline: 4px;
   bottom: -1px;
   height: 2px;
+  padding: 0;
   border-radius: 2px 2px 0 0;
   background: var(--ink);
+  pointer-events: none;
 }
-.workspace .panel-tabs > button > span {
+.workspace .panel-tabs > button > span:not(.panel-tab-indicator) {
   color: var(--muted);
   font-size: 11px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
+}
+.workspace .desk .margin-panel > .margin-panel-stage {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.workspace .desk .margin-panel > .margin-panel-stage > .memory-list {
+  flex: 1;
+  min-height: 0;
 }
 
 @media (min-width: 960px) {
@@ -346,7 +360,7 @@
   .workspace .desk .margin-panel.is-open .reader-return-button { gap: 4px; padding-inline: 6px; }
 }
 
-.workspace .conversation { padding: 16px; }
+.workspace .conversation { padding: 16px; overscroll-behavior: contain; }
 
 .workspace .message {
   margin-top: 24px;
@@ -958,7 +972,8 @@
 .workspace .composer-actions .send-button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .workspace .composer-actions .send-button:disabled { opacity: .42; }
 
-.margin-panel[data-empty-question=true] > .conversation { display: none; }
+.margin-panel[data-empty-question=true] > .conversation,
+.margin-panel[data-empty-question=true] > .margin-panel-stage > .conversation { display: none; }
 .workspace .margin-panel .discussion-empty {
   display: flex;
   flex: 0 0 auto;
@@ -1077,7 +1092,8 @@
 
 .workspace { min-height: 0; }
 @media (max-width: 959px) and (max-height: 650px) {
-  .workspace .desk .margin-panel.is-open > :not(.conversation):not(.note-panel-slot) { flex-shrink: 0; }
+  .workspace .desk .margin-panel.is-open > :not(.conversation):not(.note-panel-slot):not(.margin-panel-stage),
+  .workspace .desk .margin-panel.is-open > .margin-panel-stage > :not(.conversation) { flex-shrink: 0; }
   .workspace .desk .margin-panel.is-open .conversation { flex: 1 0 100px; min-height: 100px; overflow-y: auto; }
   .workspace .desk .margin-panel.is-open .discussion-empty { flex: 0 0 auto; margin: 8px 12px; padding: 14px 16px; gap: 6px; }
   .workspace .discussion-empty > svg,

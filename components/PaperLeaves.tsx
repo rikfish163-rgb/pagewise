@@ -361,6 +361,18 @@ interface FallingLeafParticle {
   seed: number;
 }
 
+function isPaperBackdrop(): boolean {
+  return (document.documentElement.dataset.background ?? 'paper') === 'paper';
+}
+
+function readStoredLeafPref(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
 export default function PaperLeaves({active,paused}:{active:boolean;paused:boolean}) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const activity = useRef({active,paused});
@@ -369,21 +381,6 @@ export default function PaperLeaves({active,paused}:{active:boolean;paused:boole
     activity.current={active,paused};
     syncPlayback.current?.();
   },[active,paused]);
-
-  useEffect(() => {
-    try {
-      document.documentElement.dataset.backgroundMotion =
-        localStorage.getItem('pagewise:background-motion') === 'off' ? 'off' : 'on';
-      const storedCount = localStorage.getItem('pagewise:leaf-count');
-      const storedSize = localStorage.getItem('pagewise:leaf-size');
-      document.documentElement.dataset.leafCount = String(
-        storedCount != null ? clampLeafCount(storedCount) : DEFAULT_LEAF_COUNT
-      );
-      document.documentElement.dataset.leafSize = String(
-        storedSize != null ? clampLeafSize(storedSize) : DEFAULT_LEAF_SIZE
-      );
-    } catch {}
-  }, []);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -402,24 +399,10 @@ export default function PaperLeaves({active,paused}:{active:boolean;paused:boole
     let motionOff =
       document.documentElement.dataset.backgroundMotion === 'off' || reducedMotionQuery.matches;
     let targetCount = clampLeafCount(
-      document.documentElement.dataset.leafCount ??
-        (() => {
-          try {
-            return localStorage.getItem('pagewise:leaf-count');
-          } catch {
-            return null;
-          }
-        })()
+      document.documentElement.dataset.leafCount ?? readStoredLeafPref('pagewise:leaf-count')
     );
     let avgLeafSize = clampLeafSize(
-      document.documentElement.dataset.leafSize ??
-        (() => {
-          try {
-            return localStorage.getItem('pagewise:leaf-size');
-          } catch {
-            return null;
-          }
-        })()
+      document.documentElement.dataset.leafSize ?? readStoredLeafPref('pagewise:leaf-size')
     );
 
     const spriteDefs: { kind: LeafKind; paletteIdx: number; seed: number }[] = [
@@ -657,13 +640,23 @@ export default function PaperLeaves({active,paused}:{active:boolean;paused:boole
     let canvasBounds: DOMRect;
     let dirtyLayout = true;
     let modalOpen = !!document.querySelector('dialog[open]');
+    const clearCanvas = () => {
+      if (width > 0 && height > 0) {
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, width, height);
+      } else if (canvas.width > 0 && canvas.height > 0) {
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+      }
+    };
     function allowDrawing(){
-      return !disposed&&activity.current.active&&!activity.current.paused&&!modalOpen&&wideScreen.matches&&!motionOff&&document.visibilityState==='visible';
+      return !disposed&&activity.current.active&&!activity.current.paused&&!modalOpen&&wideScreen.matches&&!motionOff&&isPaperBackdrop()&&document.visibilityState==='visible';
     }
     function refreshPlayback(){
       if(!allowDrawing()){
         window.cancelAnimationFrame(rafId);
         rafId=0;
+        clearCanvas();
         return;
       }
       if(rafId)return;
@@ -698,7 +691,10 @@ export default function PaperLeaves({active,paused}:{active:boolean;paused:boole
 
     function renderFrame(now:number){
       rafId=0;
-      if(!allowDrawing()||!canvas||!ctx)return;
+      if(!allowDrawing()||!canvas||!ctx){
+        clearCanvas();
+        return;
+      }
       rafId = window.requestAnimationFrame(renderFrame);
       if(dirtyLayout)measureBackground();
 
@@ -880,8 +876,12 @@ export default function PaperLeaves({active,paused}:{active:boolean;paused:boole
       motionOff =
         document.documentElement.dataset.backgroundMotion === 'off' ||
         reducedMotionQuery.matches;
-      const nextCount = clampLeafCount(document.documentElement.dataset.leafCount);
-      const nextSize = clampLeafSize(document.documentElement.dataset.leafSize);
+      const nextCount = clampLeafCount(
+        document.documentElement.dataset.leafCount ?? readStoredLeafPref('pagewise:leaf-count')
+      );
+      const nextSize = clampLeafSize(
+        document.documentElement.dataset.leafSize ?? readStoredLeafPref('pagewise:leaf-size')
+      );
       targetSize = nextSize;
       if (nextCount !== targetCount) {
         targetCount = nextCount;
@@ -897,6 +897,7 @@ export default function PaperLeaves({active,paused}:{active:boolean;paused:boole
       attributes: true,
       attributeFilter: [
         'data-theme',
+        'data-background',
         'data-background-motion',
         'data-leaf-count',
         'data-leaf-size',
@@ -911,6 +912,7 @@ export default function PaperLeaves({active,paused}:{active:boolean;paused:boole
     return () => {
       disposed = true;
       window.cancelAnimationFrame(rafId);
+      clearCanvas();
       window.removeEventListener('resize', onResize);
       window.removeEventListener('scroll',invalidateLayout,true);
       document.removeEventListener('visibilitychange',refreshPlayback);

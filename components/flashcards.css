@@ -99,6 +99,8 @@
 }
 
 .fc-filter-group {
+  position: relative;
+  isolation: isolate;
   display: flex;
   flex-wrap: nowrap;
   gap: 4px;
@@ -127,6 +129,23 @@
   white-space: nowrap;
   cursor: pointer;
 }
+.fc-shell button.fc-filter-btn:active:not(:disabled) {
+  transform: none;
+}
+.fc-filter-label {
+  position: relative;
+  z-index: 1;
+}
+.fc-filter-pill {
+  position: absolute;
+  inset-inline: 4px;
+  bottom: 0;
+  z-index: 0;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--ink);
+  pointer-events: none;
+}
 @media (max-width: 640px) {
   .fc-filter-bar {
     flex-direction: column;
@@ -148,15 +167,6 @@
   color: var(--ink);
   box-shadow: none;
   font-weight: 600;
-}
-.fc-shell button.fc-filter-btn[aria-pressed="true"]::after {
-  content: "";
-  position: absolute;
-  inset-inline: 4px;
-  bottom: -1px;
-  height: 2px;
-  border-radius: 2px 2px 0 0;
-  background: var(--ink);
 }
 
 .fc-queue-counter {

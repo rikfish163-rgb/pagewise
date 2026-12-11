@@ -1,7 +1,7 @@
 'use client';
 
 import { useLocale } from './LocaleProvider';
-import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { AlertTriangle, BookOpen, ChevronRight, CircleCheck, Download, FileText, FolderOpen, History, Layers, MessageSquareText, MoreHorizontal, Network, NotebookPen, PencilLine, Plus, Quote, RotateCcw, Search, Target, X } from 'lucide-react';
 import type { Discussion, StudyDoc } from '../lib/workspace-model';
 import type { StudyNote } from '../lib/notebook-model';
@@ -20,8 +20,13 @@ const warmReaderDoc = (doc: StudyDoc) => {
   void import('./ReaderBoundary');
   if (doc.id !== 'sample') prefetchDocumentBytes(`/api/study/docs/${doc.id}/file`);
 };
+import { m, useReducedMotion } from 'motion/react';
 import MarkdownAnswer from './MarkdownAnswer';
 import FlashcardSession from './FlashcardSession';
+import MotionProvider from './MotionProvider';
+import PointerSpotlight from './PointerSpotlight';
+import { SpringLayoutGroup, SpringPill } from './SpringPill';
+import { SPRING_GENTLE, resolveMotionTransition } from '../lib/motion-tokens';
 import type { CourseTopicCard } from '../lib/flashcards-model';
 
 export type StudyHomeProps = {
@@ -175,9 +180,61 @@ function RecallAnswer({answer, sourcePages, onViewPage}: {answer:string; sourceP
   </div>;
 }
 
-export default function StudyHome({ accountKey = '', docs, savedProjects = [], onCreateProject, onManageProject, onMoveDoc, onPinDoc, onRemoveDoc, active, backgroundPaused, threads = [], notes = [], onOpenDoc, onViewSource = onOpenDoc, onOpenNote, onPractice, onDrillWeakness, onMarkTopicMastered, loadMemory, memoryViews, onImport, onSample, onOpenMemory, onOpenNotebook, onOpenNetwork, onExportGuide, surfaceRequest, loading = false, error }: StudyHomeProps) {
+export type StudyResumeCardProps = {
+  doc: StudyDoc;
+  page?: number;
+  showCourse: boolean;
+  onWarm: () => void;
+  onOpen: () => void;
+};
+
+export function StudyResumeCard({ doc, page, showCourse, onWarm, onOpen }: StudyResumeCardProps) {
+  const { t } = useLocale();
+  return (
+    <section className="sh-resume" aria-labelledby="sh-resume-title">
+      <PointerSpotlight />
+      <div className="sh-resume-body">
+        <div className="sh-resume-label">
+          <History size={15} aria-hidden="true" />
+          {t('继续学习')}
+        </div>
+        <h2 id="sh-resume-title">{title(doc)}</h2>
+        <p className="sh-resume-date">
+          {[showCourse && doc.course, t('上次读到第 {0} 页', { 0: page })].filter(Boolean).join(' · ')}
+        </p>
+      </div>
+      <button
+        type="button"
+        className="sh-resume-button"
+        onMouseEnter={onWarm}
+        onFocus={onWarm}
+        onClick={onOpen}
+      >
+        {t('继续阅读')}
+      </button>
+    </section>
+  );
+}
+
+const WIDE_DESKTOP_QUERY = '(min-width: 1024px)';
+
+function subscribeWideDesktop(onStoreChange: () => void) {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return () => {};
+  const media = window.matchMedia(WIDE_DESKTOP_QUERY);
+  media.addEventListener('change', onStoreChange);
+  return () => media.removeEventListener('change', onStoreChange);
+}
+
+function getWideDesktopSnapshot() {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+  return window.matchMedia(WIDE_DESKTOP_QUERY).matches;
+}
+
+function StudyHomeContent({ accountKey = '', docs, savedProjects = [], onCreateProject, onManageProject, onMoveDoc, onPinDoc, onRemoveDoc, active, backgroundPaused, threads = [], notes = [], onOpenDoc, onViewSource = onOpenDoc, onOpenNote, onPractice, onDrillWeakness, onMarkTopicMastered, loadMemory, memoryViews, onImport, onSample, onOpenMemory, onOpenNotebook, onOpenNetwork, onExportGuide, surfaceRequest, loading = false, error }: StudyHomeProps) {
   const { t, locale } = useLocale();
   const { resolved } = useTheme();
+  const reduced = Boolean(useReducedMotion());
+  const surfaceTransition = resolveMotionTransition(SPRING_GENTLE, reduced);
   const samplePreference = 'pagewise:hide-sample:' + accountKey;
   const [sampleDismissed, setSampleDismissed] = useState(false);
   const storedSampleHidden = useSyncExternalStore(onChange => {
@@ -188,17 +245,49 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
   }, () => false);
   const sampleHidden = sampleDismissed || storedSampleHidden;
   const importButton = useRef<HTMLButtonElement>(null);
+  const canHoistImportRef = useRef(false);
+  const restoreImportFocusRef = useRef(false);
+  const subscribeWideDesktopPreservingFocus = useCallback((onStoreChange: () => void) => {
+    return subscribeWideDesktop(() => {
+      if (canHoistImportRef.current && importButton.current && document.activeElement === importButton.current) {
+        restoreImportFocusRef.current = true;
+      }
+      onStoreChange();
+    });
+  }, []);
+  const isWideDesktop = useSyncExternalStore(subscribeWideDesktopPreservingFocus, getWideDesktopSnapshot, () => false);
   const [query, setQuery] = useState('');
   const [project, setProject] = useState<string | null>(null);
   const [surface, setSurface] = useState<'library' | 'review'>('library');
   const [reviewMode, setReviewMode] = useState<'flashcards' | 'list'>('flashcards');
+  const [surfaceSwitched, setSurfaceSwitched] = useState(false);
+  const [reviewModeSwitched, setReviewModeSwitched] = useState(false);
   const [showAllRecent, setShowAllRecent] = useState(false);
   const [lastSurfaceReq, setLastSurfaceReq] = useState(surfaceRequest?.version ?? 0);
   if (surfaceRequest && surfaceRequest.version !== lastSurfaceReq) {
     setLastSurfaceReq(surfaceRequest.version);
+    if (surfaceRequest.surface !== surface) {
+      setSurfaceSwitched(true);
+      setReviewModeSwitched(false);
+    } else if (surfaceRequest.reviewMode && surfaceRequest.reviewMode !== reviewMode) {
+      setReviewModeSwitched(true);
+    }
     setSurface(surfaceRequest.surface);
     if (surfaceRequest.reviewMode) setReviewMode(surfaceRequest.reviewMode);
     if (surfaceRequest.project !== undefined) setProject(surfaceRequest.project);
+  }
+  function selectSurface(next: 'library' | 'review') {
+    if (next !== surface) {
+      setSurfaceSwitched(true);
+      setReviewModeSwitched(false);
+      setSurface(next);
+    }
+  }
+  function selectReviewMode(next: 'flashcards' | 'list') {
+    if (next !== reviewMode) {
+      setReviewModeSwitched(true);
+      setReviewMode(next);
+    }
   }
   const [mobileProjects, setMobileProjects] = useState(false);
   const isMobile = useIsMobile();
@@ -209,6 +298,11 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
   const [reviewSort, setReviewSort] = useState<'weakness' | 'document'>('weakness');
   const [markingTopic, setMarkingTopic] = useState<string | null>(null);
   const searchId = useId();
+  const viewsGroupId = useId();
+  const reviewModeGroupId = useId();
+  const docSortGroupId = useId();
+  const reviewSortGroupId = useId();
+  const navGroupId = useId();
   const searchDialog=useRef<HTMLDialogElement>(null);
   const searchButton=useRef<HTMLButtonElement>(null);
   const searchInput=useRef<HTMLInputElement>(null);
@@ -402,7 +496,7 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
     if(doc)openSearchResult(doc,page,threadId);
   }
   function openSearchHit(result:StudySearchResult){
-    if(result.kind==='project'){setProject(result.title);setSurface('library');searchDialog.current?.close();return;}
+    if(result.kind==='project'){setProject(result.title);selectSurface('library');searchDialog.current?.close();return;}
     const doc=ordered.find(item=>item.id===result.docId);
     if(result.kind==='note'){
       const note=notes.find(item=>item.id===result.noteId);
@@ -499,6 +593,7 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
   }
 
   const weaknessBanner = homeWeaknessSummary && <section className="sh-weakness-banner" aria-label={t("薄弱点诊断")}>
+    <PointerSpotlight />
     <div className="sh-weakness-main">
       <div className="sh-weakness-gauge" aria-hidden="true">
         <svg viewBox="0 0 44 44" width="44" height="44">
@@ -530,18 +625,19 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
       <button type="button" className="sh-weakness-drill" onClick={() => triggerWeaknessDrill(homeWeaknessSummary.topCard)}>
         <Target size={15} aria-hidden="true"/>{t("针对性巩固")}
       </button>
-      {surface !== 'review' && <button type="button" className="sh-memory-link" onClick={() => setSurface('review')}>{t("查看复习")}</button>}
+      {surface !== 'review' && <button type="button" className="sh-memory-link" onClick={() => selectSurface('review')}>{t("查看复习")}</button>}
     </div>
   </section>;
 
-  const resumeCard = recent && <section className="sh-resume" aria-labelledby="sh-resume-title">
-    <div className="sh-resume-body">
-      <div className="sh-resume-label"><History size={15} aria-hidden="true"/>{t("继续学习")}</div>
-      <h2 id="sh-resume-title">{title(recent)}</h2>
-      <p className="sh-resume-date">{[activeProject===null && recent.course, t("上次读到第 {0} 页", {0:checkpoints.get(recent.id)})].filter(Boolean).join(' · ')}</p>
-    </div>
-    <button type="button" className="sh-resume-button" onMouseEnter={()=>warmReaderDoc(recent)} onFocus={()=>warmReaderDoc(recent)} onClick={()=>onOpenDoc(recent)}>{t("继续阅读")}</button>
-  </section>;
+  const resumeCard = recent && (
+    <StudyResumeCard
+      doc={recent}
+      page={checkpoints.get(recent.id)}
+      showCourse={activeProject === null}
+      onWarm={() => warmReaderDoc(recent)}
+      onOpen={() => onOpenDoc(recent)}
+    />
+  );
 
   function renderReviewEntryItem(doc: StudyDoc, entry: ReviewEntry, showDocName: boolean, matched?: { card?: TopicCard; diagnostics?: TopicDiagnostics }) {
     const resolvedMatch = matched ?? matchTopicCardForEntry(entry, cardsByCourse.get(doc.course) ?? []) ?? undefined;
@@ -585,7 +681,7 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
     if(reviewEmpty && !memoryLoading && !memoryError && !preloadError) return <div className="sh-review-empty">
       <h2>{t("还没有可复习的内容")}</h2>
       <p>{t("在讲义里提问，或把选区存入笔记。")}</p>
-      <button type="button" onClick={()=>setSurface('library')}>{t("项目资料")}</button>
+      <button type="button" onClick={()=>selectSurface('library')}>{t("项目资料")}</button>
       {activeProject && onOpenMemory && <button type="button" onClick={()=>onOpenMemory(activeProject)}>{t("复习主题")}</button>}
     </div>;
     return <div className="sh-review">
@@ -594,6 +690,13 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
         <span>{t(memoryError)}</span>
         <button type="button" onClick={() => setMemoryTick(value => value + 1)}>{t('重新读取')}</button>
       </div>}
+      <m.div
+        key={reviewMode}
+        className="sh-review-stage"
+        initial={reduced || !reviewModeSwitched ? false : { opacity: 0, y: 6 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={surfaceTransition}
+      >
       {reviewMode === 'flashcards' ? (
         <FlashcardSession
           key={activeProject ?? '__all__'}
@@ -614,10 +717,20 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
       {reviewDocs.length>0&&<section className="sh-review-docs" aria-labelledby="sh-review-docs-title">
         <div className="sh-document-toolbar">
           <h2 id="sh-review-docs-title">{effectiveReviewSort==='weakness'?t("薄弱优先复习"):t("按资料和页码")}</h2>
-          {hasWeaknessData && <div className="sh-segmented" role="group" aria-label={t("复习排序方式")}>
-            <button type="button" aria-pressed={effectiveReviewSort==='weakness'} onClick={()=>setReviewSort('weakness')}>{t("薄弱优先")}</button>
-            <button type="button" aria-pressed={effectiveReviewSort==='document'} onClick={()=>setReviewSort('document')}>{t("按资料和页码")}</button>
-          </div>}
+          {hasWeaknessData && (
+            <SpringLayoutGroup id={reviewSortGroupId}>
+              <div className="sh-segmented has-spring-pill" role="group" aria-label={t("复习排序方式")}>
+                <button type="button" aria-pressed={effectiveReviewSort==='weakness'} onClick={()=>setReviewSort('weakness')}>
+                  {effectiveReviewSort==='weakness' && <SpringPill layoutId={`${reviewSortGroupId}-pill`} className="sh-segmented-pill" />}
+                  <span className="sh-pill-label">{t("薄弱优先")}</span>
+                </button>
+                <button type="button" aria-pressed={effectiveReviewSort==='document'} onClick={()=>setReviewSort('document')}>
+                  {effectiveReviewSort==='document' && <SpringPill layoutId={`${reviewSortGroupId}-pill`} className="sh-segmented-pill" />}
+                  <span className="sh-pill-label">{t("按资料和页码")}</span>
+                </button>
+              </div>
+            </SpringLayoutGroup>
+          )}
         </div>
         {effectiveReviewSort==='weakness' ? <>
           {prioritizedReview.active.length>0 && <ul className="sh-review-flat">
@@ -678,62 +791,88 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
         })}</ul>
       </section>}
       </>}
+      </m.div>
     </div>;
   }
 
-  const projectNavigation = <>
-      <button type="button" className="sh-nav-item" aria-current={activeProject === null ? 'page' : undefined} onClick={() => {setProject(null);closeProjects();}}><FolderOpen size={18} /><span>{t("全部项目")}</span><small>{projects.length}</small></button>
-      {onOpenNotebook&&<button type="button" className="sh-nav-item" onClick={()=>{closeProjects();onOpenNotebook();}}><NotebookPen size={17}/><span>{t("笔记本")}</span></button>}
-      {onOpenNetwork&&<button type="button" className="sh-nav-item" onClick={()=>{closeProjects();onOpenNetwork(activeProject??undefined);}}><Network size={17} aria-hidden="true"/><span>{t("知识网络")}</span></button>}
-      <div className="sh-project-heading">
-        <span>{t("我的项目")}</span>
-        <button type="button" className="sh-create" onClick={()=>{setName('');setCreateError('');createDialog.current?.showModal();}}><Plus size={15} aria-hidden="true"/>{t("新建项目")}</button>
-      </div>
-      <nav aria-label={t("选择学习项目")}>
-        {projects.map((name,index)=><div className="sh-project-row" key={name}>
-          <button type="button" className="sh-nav-item" aria-current={activeProject===name?'page':undefined} onClick={()=>{setProject(name);closeProjects();}}>
-            <span className="sh-project-dot" data-tone={index%4}/><span>{name||t("未分类项目")}</span><small>{docs.filter(doc=>doc.course===name).length}</small>
-          </button>
-          {name&&<details className="sh-project-menu" name="study-project-actions">
-            <summary aria-label={t("管理项目 {0}", { 0: name })}><MoreHorizontal size={17} aria-hidden="true"/></summary>
-            <div className="sh-project-actions">
-              <button type="button" onClick={event=>openManage('rename',name,event)}>{t("重命名")}</button>
-              <button type="button" onClick={event=>openManage('delete',name,event)}>{t("删除")}</button>
-            </div>
-          </details>}
-        </div>)}
-      </nav>
-  </>;
+  function renderProjectNavigation(scope: 'desktop-projects' | 'mobile-projects') {
+    const groupId = `${navGroupId}-${scope}`;
+    const pillLayoutId = `${groupId}-pill`;
+    return (
+      <SpringLayoutGroup id={groupId}>
+        <button type="button" className="sh-nav-item" aria-current={activeProject === null ? 'page' : undefined} onClick={() => {setProject(null);closeProjects();}}>
+          {activeProject === null && <SpringPill layoutId={pillLayoutId} className="sh-nav-pill" />}
+          <FolderOpen size={18} /><span>{t("全部项目")}</span><small>{projects.length}</small>
+        </button>
+        {onOpenNotebook&&<button type="button" className="sh-nav-item" onClick={()=>{closeProjects();onOpenNotebook();}}><NotebookPen size={17}/><span>{t("笔记本")}</span></button>}
+        {onOpenNetwork&&<button type="button" className="sh-nav-item" onClick={()=>{closeProjects();onOpenNetwork(activeProject??undefined);}}><Network size={17} aria-hidden="true"/><span>{t("知识网络")}</span></button>}
+        <div className="sh-project-heading">
+          <span>{t("我的项目")}</span>
+          <button type="button" className="sh-create" onClick={()=>{setName('');setCreateError('');createDialog.current?.showModal();}}><Plus size={15} aria-hidden="true"/>{t("新建项目")}</button>
+        </div>
+        <nav aria-label={t("选择学习项目")}>
+          {projects.map((projectName,index)=><div className="sh-project-row" key={projectName}>
+            <button type="button" className="sh-nav-item" aria-current={activeProject===projectName?'page':undefined} onClick={()=>{setProject(projectName);closeProjects();}}>
+              {activeProject===projectName && <SpringPill layoutId={pillLayoutId} className="sh-nav-pill" />}
+              <span className="sh-project-dot" data-tone={index%4}/><span>{projectName||t("未分类项目")}</span><small>{docs.filter(doc=>doc.course===projectName).length}</small>
+            </button>
+            {projectName&&<details className="sh-project-menu" name="study-project-actions">
+              <summary aria-label={t("管理项目 {0}", { 0: projectName })}><MoreHorizontal size={17} aria-hidden="true"/></summary>
+              <div className="sh-project-actions">
+                <button type="button" onClick={event=>openManage('rename',projectName,event)}>{t("重命名")}</button>
+                <button type="button" onClick={event=>openManage('delete',projectName,event)}>{t("删除")}</button>
+              </div>
+            </details>}
+          </div>)}
+        </nav>
+      </SpringLayoutGroup>
+    );
+  }
 
-  const intake = <section className={`sh-intake ${visible.length ? 'is-compact' : 'is-empty'}`} aria-label={t("添加课程资料")}>
-    {!visible.length && <figure className="sh-empty-art" aria-hidden="true">
-      {/* eslint-disable-next-line @next/next/no-img-element -- Pre-sized gallery still-life vignette */}
-      <img src="/art/study-empty.webp" width={1200} height={900} alt="" loading="eager"/>
-    </figure>}
-    <div className="sh-import">
-      {!visible.length && <h2>{activeProject === null ? t("添加课程资料") : t("这个项目还没有资料")}</h2>}
-      <button type="button" ref={importButton} className="sh-primary" onClick={()=>onImport(activeProject??undefined)}><Plus size={17} aria-hidden="true"/>{t("导入资料")}</button>
-      {!visible.length && <small>{t("支持 .pdf、.pptx · 最多 20 MiB")}</small>}
-    </div>
-    {onSample && !sampleHidden && !hasSavedSample && <div className="sh-example-card">
-      <button type="button" className="sh-example" onClick={onSample}>
-        {/* eslint-disable-next-line @next/next/no-img-element -- Pre-sized preview of the actual lecture. */}
-        <img src="/lesson-cover.webp" width={756} height={519} alt="" loading={visible.length?'lazy':'eager'}/>
-        <span className="sh-example-caption"><strong>{t("采样与混叠")}</strong><span>{t("打开示例讲义")}</span></span>
-      </button>
-      <button type="button" className="sh-example-dismiss" aria-label={t('不再提示示例讲义')} onClick={() => {
-        setSampleDismissed(true);
-        try { localStorage.setItem(samplePreference, '1'); } catch { /* Keep the choice for this visit. */ }
-        importButton.current?.focus();
-      }}>{t('不再提示')}</button>
-    </div>}
-  </section>;
+  const showSampleCard = Boolean(onSample && !sampleHidden && !hasSavedSample);
+  const canHoistImport = !loading && surface === 'library' && visible.length > 0;
+  const hoistCompactImport = canHoistImport && isWideDesktop;
+  useEffect(() => {
+    canHoistImportRef.current = canHoistImport;
+  }, [canHoistImport]);
+  useEffect(() => {
+    if (!restoreImportFocusRef.current) return;
+    restoreImportFocusRef.current = false;
+    importButton.current?.focus({ preventScroll: true });
+  }, [isWideDesktop, hoistCompactImport]);
+
+  const intake = hoistCompactImport && !showSampleCard ? null : (
+    <section className={`sh-intake ${visible.length ? 'is-compact' : 'is-empty'}`} aria-label={t("添加课程资料")}>
+      {!visible.length && <figure className="sh-empty-art" aria-hidden="true">
+        {/* eslint-disable-next-line @next/next/no-img-element -- Pre-sized gallery still-life vignette */}
+        <img src="/art/study-empty.webp" width={1200} height={900} alt="" loading="eager"/>
+      </figure>}
+      {!hoistCompactImport && <div className="sh-import">
+        {!visible.length && <h2>{activeProject === null ? t("添加课程资料") : t("这个项目还没有资料")}</h2>}
+        <button type="button" ref={importButton} className="sh-primary" onClick={()=>onImport(activeProject??undefined)}><Plus size={17} aria-hidden="true"/>{t("导入资料")}</button>
+        {!visible.length && <small>{t("支持 .pdf、.pptx · 最多 20 MiB")}</small>}
+      </div>}
+      {showSampleCard && <div className="sh-example-card">
+        <PointerSpotlight />
+        <button type="button" className="sh-example" onClick={onSample}>
+          {/* eslint-disable-next-line @next/next/no-img-element -- Pre-sized preview of the actual lecture. */}
+          <img src="/lesson-cover.webp" width={756} height={519} alt="" loading={visible.length?'lazy':'eager'}/>
+          <span className="sh-example-caption"><strong>{t("采样与混叠")}</strong><span>{t("打开示例讲义")}</span></span>
+        </button>
+        <button type="button" className="sh-example-dismiss" aria-label={t('不再提示示例讲义')} onClick={() => {
+          setSampleDismissed(true);
+          try { localStorage.setItem(samplePreference, '1'); } catch { /* Keep the choice for this visit. */ }
+          importButton.current?.focus();
+        }}>{t('不再提示')}</button>
+      </div>}
+    </section>
+  );
 
   return <section className="study-home" aria-label={t("学习项目首页")} aria-busy={loading}>
     <PaperLeaves active={active&&activeProject===null&&surface==='library'} paused={backgroundPaused||searching||mobileProjects||resolved.motion==='off'}/>
     {!isMobile && <aside className="sh-sidebar" aria-label={t("项目导航")}>
       <div className="sh-space"><span className="sh-space-icon"><BookOpen size={20}/></span><strong>{t("我的学习空间")}</strong></div>
-      {projectNavigation}
+      {renderProjectNavigation('desktop-projects')}
     </aside>}
     <dialog id="home-projects" ref={projectDialog} className="sh-project-dialog" aria-label={t("项目导航")}
       onClose={()=>{
@@ -743,7 +882,7 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
       onClick={event=>{if(event.target===event.currentTarget)closeProjects();}}>
       <div className="sh-drawer-content">
         <div className="sh-project-drawer-heading"><strong>{t("选择学习项目")}</strong><button ref={projectClose} type="button" aria-label={t("关闭项目目录")} onClick={closeProjects}><X size={18}/></button></div>
-        {isMobile && projectNavigation}
+        {isMobile && mobileProjects && renderProjectNavigation('mobile-projects')}
       </div>
     </dialog>
     <dialog className="sh-create-dialog" ref={createDialog} aria-labelledby={nameId+'-heading'} onCancel={event=>{if(creating)event.preventDefault();}}>
@@ -790,22 +929,37 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
       <header className="sh-header"><h1>{activeProject === null ? t("学习首页") : activeProject || t("未分类项目")}</h1><div className="sh-header-actions">
         <button ref={projectTrigger} type="button" className="sh-project-switch" aria-label={t("选择学习项目")} aria-controls="home-projects" aria-haspopup="dialog" aria-expanded={mobileProjects} onClick={openProjects}><FolderOpen size={16}/>{t("项目")}</button>
         <button ref={searchButton} type="button" className="sh-search-trigger" aria-label={t("搜索资料库")} aria-haspopup="dialog" onClick={()=>{setSearchAll(false);searchDialog.current?.showModal();searchInput.current?.focus();setSearching(true);}}><Search size={17}/><span>{t("搜索")}</span><kbd className="sh-search-shortcut" aria-hidden="true">⌘K</kbd></button>
+        {hoistCompactImport && (
+          <button type="button" ref={importButton} className="sh-primary" onClick={()=>onImport(activeProject??undefined)}><Plus size={17} aria-hidden="true"/>{t("导入资料")}</button>
+        )}
       </div></header>
       <div className="sh-viewbar">
-        <div className="sh-views" role="group" aria-label={t("资料与复习")}>
-          <button type="button" aria-pressed={surface==='library'} onClick={()=>setSurface('library')}><FileText size={16} aria-hidden="true"/>{t("资料")}</button>
-          <button type="button" aria-pressed={surface==='review'} onClick={()=>setSurface('review')}><RotateCcw size={16} aria-hidden="true"/>{t("复习")}</button>
-        </div>
+        <SpringLayoutGroup id={viewsGroupId}>
+          <div className="sh-views" role="group" aria-label={t("资料与复习")}>
+            <button type="button" aria-pressed={surface==='library'} onClick={()=>selectSurface('library')}>
+              {surface==='library' && <SpringPill layoutId={`${viewsGroupId}-pill`} className="sh-view-pill" />}
+              <span className="sh-view-label"><FileText size={16} aria-hidden="true"/>{t("资料")}</span>
+            </button>
+            <button type="button" aria-pressed={surface==='review'} onClick={()=>selectSurface('review')}>
+              {surface==='review' && <SpringPill layoutId={`${viewsGroupId}-pill`} className="sh-view-pill" />}
+              <span className="sh-view-label"><RotateCcw size={16} aria-hidden="true"/>{t("复习")}</span>
+            </button>
+          </div>
+        </SpringLayoutGroup>
         {surface==='review' && !reviewEmpty && (
           <div className="sh-viewbar-actions">
-            <div className="sh-review-mode-tabs" role="group" aria-label={t("复习模式")}>
-              <button type="button" aria-pressed={reviewMode==='flashcards'} onClick={()=>setReviewMode('flashcards')}>
-                <Layers size={14} aria-hidden="true"/>{t("闪卡自测")}
-              </button>
-              <button type="button" aria-pressed={reviewMode==='list'} onClick={()=>setReviewMode('list')}>
-                <FileText size={14} aria-hidden="true"/>{t("复习清单")}
-              </button>
-            </div>
+            <SpringLayoutGroup id={reviewModeGroupId}>
+              <div className="sh-review-mode-tabs" role="group" aria-label={t("复习模式")}>
+                <button type="button" aria-pressed={reviewMode==='flashcards'} onClick={()=>selectReviewMode('flashcards')}>
+                  {reviewMode==='flashcards' && <SpringPill layoutId={`${reviewModeGroupId}-pill`} className="sh-review-mode-pill" />}
+                  <span className="sh-pill-label"><Layers size={14} aria-hidden="true"/>{t("闪卡自测")}</span>
+                </button>
+                <button type="button" aria-pressed={reviewMode==='list'} onClick={()=>selectReviewMode('list')}>
+                  {reviewMode==='list' && <SpringPill layoutId={`${reviewModeGroupId}-pill`} className="sh-review-mode-pill" />}
+                  <span className="sh-pill-label"><FileText size={14} aria-hidden="true"/>{t("复习清单")}</span>
+                </button>
+              </div>
+            </SpringLayoutGroup>
             {onExportGuide && (
               <button type="button" className="sh-memory-link" onClick={()=>onExportGuide(activeProject)}>
                 <Download size={14} aria-hidden="true"/>{t("导出讲义")}
@@ -820,7 +974,15 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
         <button type="button" onClick={() => setFailedPreloads(new Set())}>{t('重试')}</button>
       </div>}
       {loading ? <div className="sh-loading" role="status"><BookOpen size={26} /><p>{t("正在载入你的学习项目…")}</p></div>
-        : surface==='review' ? (!error || !reviewEmpty) && <>
+        : (
+        <m.div
+          key={surface}
+          className="sh-surface-stage"
+          initial={reduced || !surfaceSwitched ? false : { opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={surfaceTransition}
+        >
+        {surface==='review' ? (!error || !reviewEmpty) && <>
         {weaknessBanner}{reviewSurface()}</>
         : !visible.length ? !error && <>{weaknessBanner}{intake}</> : <>
         {(resumeCard || weaknessBanner) && <div className="sh-bento-hero">
@@ -836,10 +998,20 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
                   {showAllRecent ? t("收起最近 5 份") : t("查看全部 ({0})", { 0: ordered.length })}
                 </button>
               )}
-              {activeProject!==null && <div className="sh-segmented" role="group" aria-label={t("文件排序方式")}>
-                <button type="button" aria-pressed={sort==='recent'} onClick={()=>setSort('recent')}>{t("最近活动")}</button>
-                <button type="button" aria-pressed={sort==='name'} onClick={()=>setSort('name')}>{t("文件名称")}</button>
-              </div>}
+              {activeProject!==null && (
+                <SpringLayoutGroup id={docSortGroupId}>
+                  <div className="sh-segmented has-spring-pill" role="group" aria-label={t("文件排序方式")}>
+                    <button type="button" aria-pressed={sort==='recent'} onClick={()=>setSort('recent')}>
+                      {sort==='recent' && <SpringPill layoutId={`${docSortGroupId}-pill`} className="sh-segmented-pill" />}
+                      <span className="sh-pill-label">{t("最近活动")}</span>
+                    </button>
+                    <button type="button" aria-pressed={sort==='name'} onClick={()=>setSort('name')}>
+                      {sort==='name' && <SpringPill layoutId={`${docSortGroupId}-pill`} className="sh-segmented-pill" />}
+                      <span className="sh-pill-label">{t("文件名称")}</span>
+                    </button>
+                  </div>
+                </SpringLayoutGroup>
+              )}
               {intake}
             </div>
           </div>
@@ -884,6 +1056,8 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
           </div>
         </section>
       </>}
+        </m.div>
+      )}
     </div>
     <dialog ref={searchDialog} className="sh-search-dialog" aria-labelledby={searchId+'-title'}
       onCancel={event=>{event.preventDefault();searchDialog.current?.close();}}
@@ -929,4 +1103,12 @@ export default function StudyHome({ accountKey = '', docs, savedProjects = [], o
       </div>
     </dialog>
   </section>;
+}
+
+export default function StudyHome(props: StudyHomeProps) {
+  return (
+    <MotionProvider>
+      <StudyHomeContent {...props} />
+    </MotionProvider>
+  );
 }

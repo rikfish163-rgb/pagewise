@@ -56,13 +56,14 @@
 .workspace .composer:focus-within { border-color: var(--accent); outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
 .workspace .panel-tabs>button { border-radius: 0; padding-inline: 2px; }
 .workspace .panel-tabs>button.active { background: transparent; color: var(--ink); }
-.workspace .panel-tabs>button.active::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 1.5px; background: var(--accent); }
 .workspace .margin-header { gap: 8px; padding-block: 0; }
 .workspace .assistant-message { font-size: 15px; line-height: 1.7; }
 .workspace .conversation { overflow-anchor: none; }
 .workspace .citation-tools { max-height: min(28dvh, 214px); }
-.workspace .margin-panel[data-empty-question=true]>.composer { margin-top: auto; }
-.workspace .margin-panel>.composer { margin-bottom: max(12px,env(safe-area-inset-bottom)); }
+.workspace .margin-panel[data-empty-question=true]>.composer,
+.workspace .margin-panel[data-empty-question=true]>.margin-panel-stage>.composer { margin-top: auto; }
+.workspace .margin-panel>.composer,
+.workspace .margin-panel>.margin-panel-stage>.composer { margin-bottom: max(12px,env(safe-area-inset-bottom)); }
 .workspace .answer-source:hover,.workspace .answer-source:focus-visible,
 .workspace .citation-locate:hover,.workspace .citation-locate:focus-visible { text-decoration: underline; text-underline-offset: 3px; }
 .workspace :is(.question-receipt,.nb-status-saved) { color: var(--success); }
@@ -342,7 +343,30 @@
 .workspace .nb-conflict button { margin: 4px 8px 0 0; text-decoration: underline; text-underline-offset: 3px; }
 .workspace .nb-status-saved svg { color: var(--success); }
 .workspace .danger-button { color: var(--accent-foreground); }
-.workspace .global-error { background: var(--paper); border-color: var(--error); }
+.workspace .global-error {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  pointer-events: none;
+}
+.workspace .global-error-inner {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  width: 100%;
+  padding: 10px 12px 10px 18px;
+  border: 1px solid var(--error);
+  border-radius: 5px;
+  background: var(--paper);
+  color: var(--error);
+  box-shadow: 0 4px 24px rgb(var(--shadow-rgb) / 0.12);
+  pointer-events: auto;
+}
+.workspace .global-error-inner > span {
+  flex: 1;
+  min-width: 0;
+}
 
 @media (max-width: 410px) {
   .workspace .desk .margin-header { padding-inline: 8px; }

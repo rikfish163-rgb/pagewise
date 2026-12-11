@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react';
 import type { SiteAccount } from '../app/site-account';
 import type { PasswordFormMode } from '../lib/password-form';
 import styles from '../app/login/login.module.css';
+import AmbientDustCanvas from './AmbientDustCanvas';
 import EmailLoginForm from './EmailLoginForm';
 import EmailPasswordForm from './EmailPasswordForm';
 import LanguageSwitcher from './LanguageSwitcher';
@@ -153,6 +154,7 @@ export default function LoginScreen({ account, ready, localPreview = false, mode
       </aside>
 
       <div className={styles.authColumn}>
+        <AmbientDustCanvas seed={108} count={36} />
         <header className={styles.header}>
           <Link className={styles.brand} href="/" prefetch={false} aria-label={t('页边首页')}>
             <span className={styles.brandMark}><BookOpen size={18} aria-hidden="true" /></span>

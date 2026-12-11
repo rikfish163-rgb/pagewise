@@ -54,6 +54,8 @@
    transform: none;
 }
 .nl-view-switch {
+  position: relative;
+  isolation: isolate;
   display: inline-flex;
   align-items: center;
   border: 0;
@@ -63,6 +65,7 @@
   border-radius: 10px;
 }
 .nl-view-switch button {
+  position: relative;
   border: 0;
   background: transparent;
   color: var(--muted);
@@ -74,16 +77,39 @@
   border-radius: 7px;
   font: 550 13px/1.4 var(--font-sans);
   gap: 4px;
+  transition: background-color 150ms cubic-bezier(0.25, 1, 0.5, 1), color 150ms cubic-bezier(0.25, 1, 0.5, 1);
 }
-.nl-view-switch button:hover:not(:disabled) {
+.notebook-library .nl-view-switch button:active:not(:disabled),
+.workspace .nl-view-switch button:active:not(:disabled) {
+  transform: none;
+}
+.nl-view-switch button > svg,
+.nl-view-switch button > span:not(.nl-view-pill) {
+  position: relative;
+  z-index: 1;
+}
+.nl-view-pill {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  background: var(--elevated);
+  box-shadow: 0 1px 2px rgb(0 0 0 / .12), 0 0 0 1px var(--line);
+  pointer-events: none;
+}
+.nl-view-switch button:hover:not(:disabled):not([aria-pressed="true"]) {
   transform: none;
   background: color-mix(in srgb, var(--paper) 65%, transparent);
   color: var(--ink);
 }
 .nl-view-switch button[aria-pressed="true"] {
   color: var(--ink);
-  background: var(--elevated);
-  box-shadow: 0 1px 2px rgb(0 0 0 / .12), 0 0 0 1px var(--line);
+  background: transparent;
+  box-shadow: none;
+}
+.nl-view-switch button[aria-pressed="true"]:hover:not(:disabled) {
+  background: transparent;
+  color: var(--ink);
 }
 .nl-view-switch button[aria-pressed="true"] svg {
   color: var(--accent-ink);
@@ -242,7 +268,7 @@
   font-size: 12.5px;
   color: var(--muted);
 }
-.nl-view-switch button[aria-pressed="true"]:hover { background: var(--elevated); }
+.nl-view-switch button[aria-pressed="true"]:hover { background: transparent; }
 .notebook-library :is(button, input, select, summary, a):focus-visible, .nl-dialog :is(button, input, select):focus-visible { outline: 2px solid var(--ring, var(--accent)); outline-offset: 2px; }
 .notebook-library :is(input, textarea)::placeholder, .nl-dialog-input::placeholder { color: var(--muted); opacity: 1; }
 .nl-search input { min-height: 36px; font: 13px/1.45 var(--font-sans); }
@@ -300,7 +326,7 @@
   background-size: 11px;
 }
 .nl-count { color: var(--muted); margin: 16px 4px 8px; font-size: 12px; font-variant-numeric: tabular-nums lining-nums; }
-.nl-note-list { min-height: 0; overflow: auto; scrollbar-width: thin; padding: 4px; scroll-padding-block: 8px; }
+.nl-note-list { min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: 4px; scroll-padding-block: 8px; }
 .nl-note {
  display: block; width: 100%; border: 0; text-align: left; cursor: pointer; margin-block: 2px; padding: 8px 9px; border-radius: 8px; color: var(--ink); transition: background-color 150ms cubic-bezier(0.25, 1, 0.5, 1), border-color 150ms cubic-bezier(0.25, 1, 0.5, 1), color 150ms cubic-bezier(0.25, 1, 0.5, 1), box-shadow 150ms cubic-bezier(0.25, 1, 0.5, 1);
   background: transparent;
@@ -330,7 +356,7 @@
 .nl-clear-filters { border: 0; background: transparent; color: var(--accent-ink); }
 .nl-list-empty button:hover:not(:disabled) { background: var(--wash); }
 .nl-full.nl-mode-document .nl-body { background: var(--paper); }
-.nl-document { min-width: 0; min-height: 0; flex: 1; display: flex; flex-direction: column; overflow-x: hidden; overflow-y: auto; padding: 18px clamp(20px, 4vw, 56px) 12px; background: var(--paper); }
+.nl-document { min-width: 0; min-height: 0; flex: 1; display: flex; flex-direction: column; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding: 18px clamp(20px, 4vw, 56px) 12px; background: var(--paper); }
 .nl-full.nl-mode-document .nl-document {
   max-width: 820px;
   width: 100%;
@@ -389,7 +415,8 @@
 .notebook-library .nb textarea::placeholder, .notebook-library .nb-empty { color: var(--muted); }
 .notebook-library .nb .paper-stage, .notebook-library .nb-dialog .paper-stage { background: var(--wash); }
 .notebook-library .nb-slide, .notebook-library .nb-dialog { border-color: var(--line); }
-.nl-document-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: safe center; overflow: auto; padding: 32px 24px; text-align: center; color: var(--muted); }
+.nl-document-empty { position: relative; isolation: isolate; overflow: hidden; flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: safe center; padding: 32px 24px; text-align: center; color: var(--muted); }
+.nl-document-empty > :not(.ambient-dust-canvas):not(.spotlight-layer) { position: relative; z-index: 1; }
 .nl-empty-art {
   width: min(260px, 100%);
   margin: 0 auto 22px;
@@ -493,10 +520,9 @@
     padding: 4px 6px;
     font-size: 12.5px;
     min-height: 36px;
-    overflow: hidden;
   }
   .nl-view-switch button > svg { flex: none; }
-  .nl-view-switch button > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .nl-view-switch button > span:not(.nl-view-pill) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .notebook-library .nl-view-switch button:focus-visible { outline-offset: -2px; }
   .nl-full .nl-header-nav .nl-synth-trigger {
     flex: 1 1 calc(50% - 4px);

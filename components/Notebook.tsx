@@ -38,6 +38,9 @@ const loadNoteGraph = () => import('./NoteGraphView');
 const NoteGraphView = lazy(loadNoteGraph);
 const NoteLocalGraphDrawer = lazy(() => loadNoteGraph().then((m) => ({ default: m.NoteLocalGraphDrawer })));
 import NotebookEditor from './NotebookEditor';
+import AmbientDustCanvas from './AmbientDustCanvas';
+import PointerSpotlight from './PointerSpotlight';
+import { SpringLayoutGroup, SpringPill } from './SpringPill';
 import './notebook-library.css';
 
 export type NotebookSurfaceMode = 'document' | 'graph' | 'split';
@@ -184,6 +187,7 @@ export default function Notebook({
   const backToList = useRef<HTMLButtonElement>(null);
   const focusAfterSwitch = useRef<'list' | 'editor' | null>(null);
   const sourcesId = useId();
+  const viewSwitchGroupId = useId();
   const [sourcesOpen, setSourcesOpen] = useState(true);
 
   // Knowledge network persisted edges + AI enrich state
@@ -733,6 +737,8 @@ export default function Notebook({
     if (!entry || !note) {
       return full && loaded ? (
         <div className="nl-document-empty">
+          <AmbientDustCanvas seed={216} count={34} paused={!visible || !full} />
+          <PointerSpotlight />
           <figure className="nl-empty-art" aria-hidden="true">
             {/* eslint-disable-next-line @next/next/no-img-element -- Pre-sized gallery empty-state vignette */}
             <img src="/art/study-empty.webp" width={1200} height={900} alt="" loading="lazy"/>
@@ -842,17 +848,22 @@ export default function Notebook({
       <div className="nl-header-brand"><NotebookPen size={21}/><h1>{t("笔记本")}</h1></div>
       {full && (
         <div className="nl-header-nav">
-          <div className="nl-view-switch" role="group" aria-label={t("笔记本视图模式")}>
-            <button type="button" aria-pressed={surfaceMode === 'document'} onClick={() => setSurfaceMode('document')}>
-              <FileText size={14} aria-hidden="true"/><span>{t("文档")}</span>
-            </button>
-            <button type="button" aria-pressed={surfaceMode === 'graph'} onMouseEnter={() => { void loadNoteGraph(); }} onClick={() => setSurfaceMode('graph')}>
-              <Network size={14} aria-hidden="true"/><span>{t("知识网络")}</span>
-            </button>
-            <button type="button" className="nl-split-btn" aria-pressed={surfaceMode === 'split'} onMouseEnter={() => { void loadNoteGraph(); }} onClick={() => setSurfaceMode('split')}>
-              <Columns2 size={14} aria-hidden="true"/><span>{t("分屏")}</span>
-            </button>
-          </div>
+          <SpringLayoutGroup id={viewSwitchGroupId}>
+            <div className="nl-view-switch" role="group" aria-label={t("笔记本视图模式")}>
+              <button type="button" aria-pressed={surfaceMode === 'document'} onClick={() => setSurfaceMode('document')}>
+                {surfaceMode === 'document' && <SpringPill layoutId={`${viewSwitchGroupId}-pill`} className="nl-view-pill" />}
+                <FileText size={14} aria-hidden="true"/><span>{t("文档")}</span>
+              </button>
+              <button type="button" aria-pressed={surfaceMode === 'graph'} onMouseEnter={() => { void loadNoteGraph(); }} onClick={() => setSurfaceMode('graph')}>
+                {surfaceMode === 'graph' && <SpringPill layoutId={`${viewSwitchGroupId}-pill`} className="nl-view-pill" />}
+                <Network size={14} aria-hidden="true"/><span>{t("知识网络")}</span>
+              </button>
+              <button type="button" className="nl-split-btn" aria-pressed={surfaceMode === 'split'} onMouseEnter={() => { void loadNoteGraph(); }} onClick={() => setSurfaceMode('split')}>
+                {surfaceMode === 'split' && <SpringPill layoutId={`${viewSwitchGroupId}-pill`} className="nl-view-pill" />}
+                <Columns2 size={14} aria-hidden="true"/><span>{t("分屏")}</span>
+              </button>
+            </div>
+          </SpringLayoutGroup>
           <button type="button" className="nl-synth-trigger" disabled={!loaded} onClick={openSynthDialog}>
             <FileText size={14} aria-hidden="true"/>{t("提炼笔记")}
           </button>
