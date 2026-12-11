@@ -7,6 +7,29 @@ import {decodeVaultBytes} from './vault-crypto.ts';
 export const PERSONAL_PROTOCOLS=['chat','responses','anthropic','gemini'] as const;
 export type PersonalProtocol=typeof PERSONAL_PROTOCOLS[number];
 export type PersonalAuthType='api_key'|'oauth';
+export type PersonalOAuthProvider=
+ |'openrouter'
+ |'github_copilot'
+ |'xai'
+ |'kimi'
+ |'openai_codex'
+ |'qwen'
+ |'google_gemini'
+ |'anthropic_claude'
+ |'deepseek';
+
+export type PersonalOAuthMeta={
+ provider:PersonalOAuthProvider;
+ refreshToken?:string;
+ expiresAt?:number;
+ tokenEndpoint?:string;
+ accountId?:string;
+ region?:'cn'|'intl';
+ githubDomain?:string;
+ githubToken?:string;
+ deviceId?:string;
+};
+
 const AUTH_STYLES=['default','bearer','x-api-key'] as const;
 export const MAX_VAULT_PROFILES=20;
 
@@ -25,6 +48,7 @@ export type PersonalProfile={
  presetId?:string;
  authType?:PersonalAuthType;
  accountLabel?:string;
+ oauth?:PersonalOAuthMeta;
 };
 
 export type StoredPersonalProfile=PersonalProfile&{
@@ -33,6 +57,7 @@ export type StoredPersonalProfile=PersonalProfile&{
  authStyle?:AuthStyle;
  authType?:PersonalAuthType;
  accountLabel?:string;
+ oauth?:PersonalOAuthMeta;
 };
 
 export type PersonalProfileVault=PersonalProfile&{
@@ -104,6 +129,7 @@ export function publicProfile(p:PersonalProfile){
   ...(p.presetId?{presetId:p.presetId}:{}),
   ...(p.authType==='oauth'?{authType:'oauth' as const}:{}),
   ...(p.accountLabel?{accountLabel:p.accountLabel}:{}),
+  ...(p.oauth?.provider?{oauthProvider:p.oauth.provider}:{}),
  };
 }
 
@@ -111,8 +137,23 @@ export function publicStoredProfile(p:StoredPersonalProfile){
  return {id:p.id,...publicProfile(p)};
 }
 
+function cleanOAuthMeta(meta:PersonalOAuthMeta|undefined):PersonalOAuthMeta|undefined {
+ if(!meta||typeof meta!=='object'||typeof meta.provider!=='string')return undefined;
+ const out:PersonalOAuthMeta={provider:meta.provider};
+ if(typeof meta.refreshToken==='string'&&meta.refreshToken.trim())out.refreshToken=meta.refreshToken.trim();
+ if(typeof meta.expiresAt==='number'&&Number.isFinite(meta.expiresAt))out.expiresAt=meta.expiresAt;
+ if(typeof meta.tokenEndpoint==='string'&&meta.tokenEndpoint.trim())out.tokenEndpoint=meta.tokenEndpoint.trim();
+ if(typeof meta.accountId==='string'&&meta.accountId.trim())out.accountId=meta.accountId.trim().slice(0,120);
+ if(meta.region==='cn'||meta.region==='intl')out.region=meta.region;
+ if(typeof meta.githubDomain==='string'&&meta.githubDomain.trim())out.githubDomain=meta.githubDomain.trim().slice(0,120);
+ if(typeof meta.githubToken==='string'&&meta.githubToken.trim())out.githubToken=meta.githubToken.trim();
+ if(typeof meta.deviceId==='string'&&meta.deviceId.trim())out.deviceId=meta.deviceId.trim().slice(0,120);
+ return out;
+}
+
 function profileFieldsOnly(p:PersonalProfile):PersonalProfile {
  const accountLabel=typeof p.accountLabel==='string'&&p.accountLabel.trim()?p.accountLabel.trim().slice(0,80):undefined;
+ const oauth=p.authType==='oauth'?cleanOAuthMeta(p.oauth):undefined;
  const out:PersonalProfile={
   base:p.base,
   name:p.name,
@@ -128,6 +169,7 @@ function profileFieldsOnly(p:PersonalProfile):PersonalProfile {
   ...(p.presetId?{presetId:p.presetId}:{}),
   ...(p.authType==='oauth'?{authType:'oauth' as const}:{}),
   ...(accountLabel?{accountLabel}:{}),
+  ...(oauth?{oauth}:{}),
  };
  return out;
 }

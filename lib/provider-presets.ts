@@ -3,7 +3,16 @@ import type { PersonalProtocol } from '../server/personal-api.ts';
 export type AuthStyle = 'default' | 'bearer' | 'x-api-key';
 export type ProviderGroup = 'login' | 'vendor' | 'thirdparty' | 'cloud' | 'custom';
 export type ProviderRegion = 'cn' | 'intl';
-export type ProviderOAuthSupport = 'openrouter_pkce' | 'planned_device_code';
+export type ProviderOAuthSupport =
+  | 'openrouter_pkce'
+  | 'github_copilot_device'
+  | 'xai_device'
+  | 'kimi_device'
+  | 'openai_codex_device'
+  | 'qwen_device'
+  | 'google_gemini_pkce'
+  | 'anthropic_claude_paste'
+  | 'deepseek_paste';
 
 export type ProviderEndpointVariant = {
   id: string;
@@ -74,8 +83,8 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     ],
     "iconColor": "#10a37f",
     "websiteUrl": "https://platform.openai.com",
-    "oauthSupport": "planned_device_code",
-    "oauthNote": "ChatGPT / Codex 设备码 OAuth 将在 Phase 3 上线，当前支持 API Key。",
+    "oauthSupport": "openai_codex_device",
+    "oauthNote": "支持 ChatGPT / Codex 官方设备码 OAuth 登录并自动刷新令牌。",
     "variants": [
       {
         "id": "v-0",
@@ -118,7 +127,9 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
       "Claude Official"
     ],
     "iconColor": "#d97757",
-    "websiteUrl": "https://console.anthropic.com"
+    "websiteUrl": "https://console.anthropic.com",
+    "oauthSupport": "anthropic_claude_paste",
+    "oauthNote": "支持 Claude 官方 OAuth PKCE 授权码粘贴登录并自动刷新令牌。"
   },
   {
     "id": "gemini",
@@ -143,6 +154,8 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     ],
     "iconColor": "#4285f4",
     "websiteUrl": "https://aistudio.google.com",
+    "oauthSupport": "google_gemini_pkce",
+    "oauthNote": "支持 Google Gemini 官方 OAuth 一键授权并自动刷新访问令牌。",
     "variants": [
       {
         "id": "v-0",
@@ -185,8 +198,8 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     ],
     "iconColor": "#24292f",
     "websiteUrl": "https://github.com/features/copilot",
-    "oauthSupport": "planned_device_code",
-    "oauthNote": "GitHub Copilot 设备码 OAuth 将在 Phase 2 上线。",
+    "oauthSupport": "github_copilot_device",
+    "oauthNote": "支持 GitHub Copilot 官方设备码 OAuth（含 GitHub Enterprise 域）与会话令牌自动刷新。",
     "variants": [
       {
         "id": "v-0",
@@ -227,8 +240,8 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     ],
     "iconColor": "#18181b",
     "websiteUrl": "https://x.ai",
-    "oauthSupport": "planned_device_code",
-    "oauthNote": "xAI 设备码 OAuth 将在 Phase 2 上线，当前支持 API Key。",
+    "oauthSupport": "xai_device",
+    "oauthNote": "支持 xAI (Grok) 官方设备码 OAuth 登录与访问令牌自动刷新。",
     "variants": [
       {
         "id": "v-0",
@@ -261,6 +274,8 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     ],
     "iconColor": "#3b66f5",
     "websiteUrl": "https://platform.deepseek.com",
+    "oauthSupport": "deepseek_paste",
+    "oauthNote": "支持 DeepSeek 开放平台官方账号 OAuth 回调粘贴登录。",
     "variants": [
       {
         "id": "v-0",
@@ -307,8 +322,8 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     ],
     "iconColor": "#1c1e26",
     "websiteUrl": "https://platform.moonshot.cn",
-    "oauthSupport": "planned_device_code",
-    "oauthNote": "Kimi 国内/海外设备码 OAuth 将在 Phase 2 上线，当前支持 API Key。",
+    "oauthSupport": "kimi_device",
+    "oauthNote": "支持 Kimi 国内站与海外站设备码 OAuth 登录与令牌自动刷新。",
     "variants": [
       {
         "id": "v-0",
@@ -454,6 +469,8 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     ],
     "iconColor": "#6366f1",
     "websiteUrl": "https://bailian.console.aliyun.com",
+    "oauthSupport": "qwen_device",
+    "oauthNote": "支持通义千问 Qwen Code 官方设备码 OAuth 登录与自动刷新。",
     "variants": [
       {
         "id": "v-0",
@@ -4904,6 +4921,8 @@ export const DEV_ALLOWED_PROVIDER_HOSTS: readonly string[] = [
   "alltokens.cc",
   "alltokens.si",
   "anyrouter.top",
+  "chatgpt.com",
+  "portal.qwen.ai",
   "ap-southeast-1.maas.qwencloudapi.com",
   "api-inference.modelscope.cn",
   "api-maas.teleai.com.cn",

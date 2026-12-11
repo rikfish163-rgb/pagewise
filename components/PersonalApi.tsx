@@ -673,7 +673,7 @@ export function PersonalApiEditor({
           </div>
         )}
 
-        {activePreset?.oauthSupport === 'planned_device_code' && (
+        {activePreset?.oauthSupport && activePreset.oauthSupport !== 'openrouter_pkce' && (
           <div className="provider-oauth-planned" role="note">
             <span className="cc-tag is-muted">{t('OAuth 即将支持')}</span>
             <span>{t(activePreset.oauthNote || '原生设备码 OAuth 登录即将上线，当前支持 API Key 接入。')}</span>
