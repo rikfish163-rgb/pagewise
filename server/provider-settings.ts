@@ -13,11 +13,11 @@ import {
  type StoredPersonalProfile,
  type PersonalProfileVault,
 } from './personal-api.ts';
-import {ensureFreshOAuthProfile,type OAuthRefreshEnv} from './oauth-refresh.ts';
+import {ensureFreshOAuthProfile} from './oauth-refresh.ts';
 import {probeVision} from './vision-probe.ts';
 import {decodeVaultBytes,encodeVaultBytes,VaultDecryptionError} from './vault-crypto.ts';
 
-type Dependencies={bucket:R2Bucket;owner:string;probe?:typeof probeVision;diagnose?:typeof probePersonal;vaultSecrets?:readonly string[];oauthEnv?:OAuthRefreshEnv};
+type Dependencies={bucket:R2Bucket;owner:string;probe?:typeof probeVision;diagnose?:typeof probePersonal;vaultSecrets?:readonly string[]};
 const reply=(value:unknown,status=200)=>Response.json(value,{status,headers:{'Cache-Control':'private, no-store'}});
 const conflict=()=>reply({error:'配置已更新，请重新打开模型来源。'},409);
 const verified=(p:PersonalProfile)=>p.visionModels??(p.vision?[p.model]:[]);

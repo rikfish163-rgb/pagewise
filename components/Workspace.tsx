@@ -526,8 +526,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
    if(typeof window==='undefined')return;
    const url=new URL(window.location.href);
    const provider=url.searchParams.get('provider_oauth');
-   if(provider!=='openrouter'&&provider!=='google_gemini')return;
-   const google=provider==='google_gemini';
+   if(provider!=='openrouter')return;
    const status=url.searchParams.get('status');
    const reason=url.searchParams.get('reason');
    const controller=new AbortController();
@@ -538,9 +537,6 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
      url.searchParams.delete('reason');
      window.history.replaceState(window.history.state,'',url.pathname+url.search+url.hash);
 
-     const failure=google
-       ? 'Google Gemini 授权未完成，请稍后重试。'
-       : 'OpenRouter 授权未完成，请稍后重试。';
      if(status==='connected'){
        try {
          const response=await fetch('/api/study/personal-api',{cache:'no-store',signal:controller.signal});
@@ -549,28 +545,22 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
          if(!data?.profile)throw new Error();
          setGatewayActive(false);
          setPersonal(data.profile);
-         setProviderNotice(google
-           ? '已通过 Google Gemini OAuth 接入并启用，当前问答不消耗站内积分。'
-           : '已通过 OpenRouter OAuth 一键接入并启用，当前问答不消耗站内积分。');
+         setProviderNotice('已通过 OpenRouter OAuth 一键接入并启用，当前问答不消耗站内积分。');
          noticeTimer=window.setTimeout(()=>setProviderNotice(''),8000);
        } catch {
-         if(!controller.signal.aborted)setError(google
-           ? 'Google Gemini 已授权，暂时无法加载配置。请打开模型来源重试。'
-           : 'OpenRouter 已授权，暂时无法加载配置。请打开模型来源重试。');
+         if(!controller.signal.aborted)setError('OpenRouter 已授权，暂时无法加载配置。请打开模型来源重试。');
        }
        return;
      }
-     const exchangeFailed=google
-       ? 'Google Gemini 授权回调未能换取有效令牌，请重试。'
-       : 'OpenRouter 授权回调未能换取有效密钥，请重试或改用手动 API Key。';
+     const exchangeFailed='OpenRouter 授权回调未能换取有效密钥，请重试或改用手动 API Key。';
      const errorByReason=new Map([
-       ['unauthenticated',google ? '请先登录页边账号后再授权 Google Gemini。' : '请先登录页边账号后再授权 OpenRouter。'],
-       ['invalid_state',google ? 'Google Gemini 授权状态已失效或过期，请重新发起授权。' : 'OpenRouter 授权状态已失效或过期，请重新发起授权。'],
+       ['unauthenticated','请先登录页边账号后再授权 OpenRouter。'],
+       ['invalid_state','OpenRouter 授权状态已失效或过期，请重新发起授权。'],
        ['exchange_failed',exchangeFailed],
        ['invalid_key',exchangeFailed],
        ['vault_full','云端配置库已满（最多 20 个），请先删除不需要的配置后重试。'],
      ]);
-     setError(errorByReason.get(reason??'')??failure);
+     setError(errorByReason.get(reason??'')??'OpenRouter 授权未完成，请稍后重试。');
    },0);
    return ()=>{
      window.clearTimeout(returnTimer);

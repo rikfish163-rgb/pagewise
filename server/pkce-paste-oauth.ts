@@ -1,6 +1,5 @@
 import { timingSafeEqual } from 'node:crypto';
-import { hashSession, randomToken, readCookie } from './oidc.ts';
-import { resolveProviderOAuthOrigin } from './openrouter-oauth.ts';
+import { hashSession, randomToken } from './oidc.ts';
 import {
   buildVault,
   MAX_VAULT_PROFILES,
@@ -17,8 +16,6 @@ const FLOW_TTL_SECONDS = 600;
 const UPSTREAM_TIMEOUT_MS = 15_000;
 const OPAQUE_TOKEN = /^[A-Za-z0-9_-]{43}$/;
 const VISIBLE_ASCII = /^[!-~]+$/;
-const GOOGLE_CALLBACK_PATH = '/api/study/provider-oauth/google-gemini/callback';
-const GOOGLE_CONFIGURATION_ERROR = '尚未配置 Google Gemini OAuth 客户端密钥，请在 Worker 环境变量中配置 GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET 或 GEMINI_OAUTH_CLIENT_ID。';
 const CLAUDE_CLIENT_ID = '9d1c250a-e61b-44d9-88ed-5944d1962f5e';
 const CLAUDE_REDIRECT_URI = 'https://console.anthropic.com/oauth/code/callback';
 const DEEPSEEK_ORIGIN = 'https://platform.deepseek.com';
@@ -44,21 +41,10 @@ type PasteFlow = {
   redirect_uri: string;
 };
 
-type GoogleStart = {
-  request: Request;
-  db: D1Database;
-  owner: string | null | undefined;
-  clientId?: string;
-  clientSecret?: string;
-  configuredOrigin?: string;
-  now?: number;
-};
-
 type TokenResponse = {
   access_token?: unknown;
   refresh_token?: unknown;
   expires_in?: unknown;
-  id_token?: unknown;
 };
 
 type DeepSeekResponse<T> = { code?: unknown; data?: { biz_data?: T } };
@@ -69,28 +55,6 @@ function reply(data: unknown, status = 200) {
 
 async function pkceChallenge(verifier: string): Promise<string> {
   return Buffer.from(await hashSession(verifier), 'hex').toString('base64url');
-}
-
-function googleCookieName(origin: string) {
-  return origin.startsWith('https:') ? '__Host-pagewise_gemini_oauth' : 'pagewise_gemini_oauth';
-}
-
-function googleCookie(origin: string, token: string, maxAge: number) {
-  const secure = origin.startsWith('https:') ? '; Secure' : '';
-  return `${googleCookieName(origin)}=${token}; Path=/; Max-Age=${maxAge}; HttpOnly${secure}; SameSite=Lax`;
-}
-
-async function ensureTransactionTable(db: D1Database) {
-  await db.prepare(
-    `CREATE TABLE IF NOT EXISTS provider_oauth_transactions (
-      state_hash TEXT PRIMARY KEY,
-      owner TEXT NOT NULL,
-      provider TEXT NOT NULL,
-      code_verifier TEXT NOT NULL,
-      cookie_hash TEXT NOT NULL,
-      expires_at INTEGER NOT NULL
-    )`,
-  ).run();
 }
 
 async function ensurePasteTable(db: D1Database) {
@@ -129,22 +93,12 @@ function credential(value: unknown): string {
   return typeof value === 'string' && VISIBLE_ASCII.test(value) ? value : '';
 }
 
-function tokenMeta(provider: 'google_gemini' | 'anthropic_claude', tokens: TokenResponse, now: number) {
+function tokenMeta(provider: 'anthropic_claude', tokens: TokenResponse, now: number) {
   const refreshToken = credential(tokens.refresh_token);
   const expiresAt = typeof tokens.expires_in === 'number' && tokens.expires_in > 0
     ? now + tokens.expires_in * 1000
     : undefined;
   return { provider, refreshToken: refreshToken || undefined, expiresAt };
-}
-
-function idTokenEmail(token: unknown): string {
-  if (typeof token !== 'string') return '';
-  try {
-    const payload = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8'));
-    return text(payload?.email);
-  } catch {
-    return '';
-  }
 }
 
 function hasVaultSecret(secrets?: readonly string[]) {
@@ -189,134 +143,6 @@ async function saveOAuthProfile(
     if (await bucket.put(key, encoded, { onlyIf })) return vault;
   }
   return 'vault_conflict';
-}
-
-export async function startGoogleGeminiOAuth({
-  request, db, owner, clientId, clientSecret, configuredOrigin, now = Date.now(),
-}: GoogleStart): Promise<Response> {
-  if (!owner) return reply({ error: '请先登录页边账号后再授权 Google Gemini。' }, 401);
-  if (!clientId?.trim() || !clientSecret?.trim()) {
-    return reply({ error: GOOGLE_CONFIGURATION_ERROR }, 503);
-  }
-
-  const origin = resolveProviderOAuthOrigin(request, configuredOrigin);
-  const state = randomToken();
-  const browserToken = randomToken();
-  const verifier = randomToken();
-  const previousCookie = readCookie(request, googleCookieName(origin));
-  const [stateHash, cookieHash, challenge, previousCookieHash] = await Promise.all([
-    hashSession(state),
-    hashSession(browserToken),
-    pkceChallenge(verifier),
-    previousCookie ? hashSession(previousCookie) : null,
-  ]);
-
-  await ensureTransactionTable(db);
-  await db.batch([
-    db.prepare(
-      `DELETE FROM provider_oauth_transactions
-       WHERE provider = 'google_gemini' AND (expires_at <= ? OR (cookie_hash = ? AND owner = ?))`,
-    ).bind(now, previousCookieHash, owner),
-    db.prepare(
-      `INSERT INTO provider_oauth_transactions
-         (state_hash, owner, provider, code_verifier, cookie_hash, expires_at)
-       VALUES (?, ?, 'google_gemini', ?, ?, ?)`,
-    ).bind(stateHash, owner, verifier, cookieHash, now + FLOW_TTL_SECONDS * 1000),
-  ]);
-
-  const authorize = new URL('https://accounts.google.com/o/oauth2/v2/auth');
-  authorize.search = new URLSearchParams({
-    client_id: clientId,
-    redirect_uri: new URL(GOOGLE_CALLBACK_PATH, origin).href,
-    response_type: 'code',
-    scope: 'openid email https://www.googleapis.com/auth/generative-language.retriever',
-    access_type: 'offline',
-    prompt: 'consent select_account',
-    state,
-    code_challenge: challenge,
-    code_challenge_method: 'S256',
-  }).toString();
-  return Response.json({ authorizeUrl: authorize.href }, {
-    headers: { ...PRIVATE_HEADERS, 'Set-Cookie': googleCookie(origin, browserToken, FLOW_TTL_SECONDS) },
-  });
-}
-
-export function redirectGoogleGeminiOAuth(origin: string, status: 'connected' | 'error', reason?: string) {
-  const target = new URL('/', origin);
-  target.searchParams.set('provider_oauth', 'google_gemini');
-  target.searchParams.set('status', status);
-  if (reason) target.searchParams.set('reason', reason);
-  target.hash = '#home';
-  return new Response(null, {
-    status: 302,
-    headers: { ...PRIVATE_HEADERS, Location: target.href, 'Set-Cookie': googleCookie(origin, '', 0) },
-  });
-}
-
-export async function completeGoogleGeminiOAuth({
-  request, db, bucket, owner, clientId, clientSecret, configuredOrigin, vaultSecrets,
-  fetchImpl = fetch, now = Date.now(),
-}: GoogleStart & {
-  bucket: R2Bucket;
-  vaultSecrets?: readonly string[];
-  fetchImpl?: typeof fetch;
-}): Promise<Response> {
-  const origin = resolveProviderOAuthOrigin(request, configuredOrigin);
-  const fail = (reason: string) => redirectGoogleGeminiOAuth(origin, 'error', reason);
-  if (!owner) return fail('unauthenticated');
-  if (!clientId?.trim() || !clientSecret?.trim()) return fail('not_configured');
-  if (!hasVaultSecret(vaultSecrets)) return fail('vault_unconfigured');
-
-  const url = new URL(request.url);
-  const state = url.searchParams.get('state') ?? '';
-  const code = url.searchParams.get('code') ?? '';
-  if (!OPAQUE_TOKEN.test(state) || !VISIBLE_ASCII.test(code)) return fail('missing_params');
-
-  const browserToken = readCookie(request, googleCookieName(origin));
-  if (!browserToken) return fail('invalid_state');
-
-  try {
-    await ensureTransactionTable(db);
-    const [stateHash, cookieHash] = await Promise.all([hashSession(state), hashSession(browserToken)]);
-    const transaction = await db.prepare(
-      `DELETE FROM provider_oauth_transactions
-       WHERE state_hash = ? AND cookie_hash = ? AND owner = ? AND provider = 'google_gemini' AND expires_at > ?
-       RETURNING code_verifier`,
-    ).bind(stateHash, cookieHash, owner, now).first<{ code_verifier: string }>();
-    if (!transaction) return fail('invalid_state');
-
-    const tokens = await upstreamJson<TokenResponse>(fetchImpl, 'https://oauth2.googleapis.com/token', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
-      body: new URLSearchParams({
-        grant_type: 'authorization_code',
-        client_id: clientId,
-        client_secret: clientSecret,
-        redirect_uri: new URL(GOOGLE_CALLBACK_PATH, origin).href,
-        code,
-        code_verifier: transaction.code_verifier,
-      }).toString(),
-    });
-    const key = credential(tokens?.access_token);
-    if (!tokens || !key) return fail('exchange_failed');
-
-    const email = idTokenEmail(tokens.id_token);
-    const saved = await saveOAuthProfile(bucket, owner, {
-      id: 'google-gemini-oauth',
-      presetId: 'gemini',
-      name: 'Google Gemini (OAuth)',
-      base: 'https://generativelanguage.googleapis.com/v1beta',
-      protocol: 'gemini',
-      model: 'gemini-2.5-pro',
-      models: ['gemini-2.5-pro', 'gemini-2.5-flash'],
-      accountLabel: email ? `Google · ${email}` : 'Google Gemini OAuth',
-      oauth: tokenMeta('google_gemini', tokens, now),
-      key,
-    }, vaultSecrets);
-    return typeof saved === 'string' ? fail(saved) : redirectGoogleGeminiOAuth(origin, 'connected');
-  } catch {
-    return fail('server_error');
-  }
 }
 
 async function deepSeekPlatform<T>(send: typeof fetch, path: string, init: RequestInit): Promise<T | undefined> {

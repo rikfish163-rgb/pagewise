@@ -10,7 +10,6 @@ export type ProviderOAuthSupport =
   | 'kimi_device'
   | 'openai_codex_device'
   | 'qwen_device'
-  | 'google_gemini_pkce'
   | 'anthropic_claude_paste'
   | 'deepseek_paste';
 
@@ -153,9 +152,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
       "Google Official"
     ],
     "iconColor": "#4285f4",
-    "websiteUrl": "https://aistudio.google.com",
-    "oauthSupport": "google_gemini_pkce",
-    "oauthNote": "支持 Google Gemini 官方 OAuth 一键授权并自动刷新访问令牌。",
+    "websiteUrl": "https://aistudio.google.com/apikey",
     "variants": [
       {
         "id": "v-0",

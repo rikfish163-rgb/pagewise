@@ -36,12 +36,11 @@ function renderPanel(id, props = {}, locale = 'zh-CN') {
 
 const redirectPresets = [
   ['openrouter', 'OpenRouter'],
-  ['gemini', 'Google Gemini'],
 ];
 const devicePresets = ['github-copilot', 'xai', 'kimi', 'openai', 'qwen'];
 const pastePresets = ['anthropic', 'deepseek'];
 
-test('both web redirect providers offer connection and reauthorization', () => {
+test('OpenRouter web redirect provider offers connection and reauthorization, while Gemini stays API-key only', () => {
   for (const [id, name] of redirectPresets) {
     const html = renderPanel(id);
     assert.ok(html.includes(`${name} 账号授权`), id);
@@ -49,7 +48,8 @@ test('both web redirect providers offer connection and reauthorization', () => {
     assert.match(renderPanel(id, { isConnectedOAuth: true }), /重新授权…/);
     assert.ok(renderPanel(id, {}, 'en').includes(`Connect with ${name}`), id);
   }
-  assert.match(renderPanel('gemini', { disabled: true }), /disabled="">一键授权 Google Gemini 账号/);
+  assert.match(renderPanel('openrouter', { disabled: true }), /disabled="">一键授权 OpenRouter 账号/);
+  assert.equal(renderPanel('gemini'), '');
 });
 
 test('all five device providers offer a code and only Kimi and Copilot show provider options', () => {
@@ -74,7 +74,7 @@ test('Claude and DeepSeek offer the official authorization page and explain wher
   }
 });
 
-test('the editor account-login filter includes all nine OAuth presets and their OAuth badges', () => {
+test('the editor account-login filter includes all eight user-owned OAuth presets and their OAuth badges', () => {
   const editor = renderToStaticMarkup(React.createElement(PersonalApiEditor, {
     profile: null,
     onSave() {},

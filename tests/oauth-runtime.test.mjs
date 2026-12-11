@@ -38,8 +38,8 @@ async function fixture(profile, profiles = [profile], active = profile.id) {
   return {
     bucket,
     read:() => decodeVaultBytes(bytes, vaultSecrets),
-    refresh:(fetchImpl, oauthEnv) => ensureFreshOAuthProfile({
-      profile, profileId:profile.id, bucket, owner, vaultSecrets, fetchImpl, oauthEnv, now,
+    refresh:(fetchImpl) => ensureFreshOAuthProfile({
+      profile, profileId:profile.id, bucket, owner, vaultSecrets, fetchImpl, now,
     }),
   };
 }
@@ -192,7 +192,6 @@ test('enterprise Copilot exchanges on its GitHub host and only uses allowed API 
 
 const anthropicAnswer = {content:[{type:'text',text:'Answer'}],stop_reason:'end_turn'};
 const chatAnswer = {choices:[{message:{content:'Answer'}, finish_reason:'stop'}]};
-const geminiAnswer = {candidates:[{content:{parts:[{text:'Answer'}]}, finishReason:'STOP'}]};
 const vendors = [
   {
     name:'xAI', profile:oauthProfile('xai','https://api.x.ai/v1','responses',{tokenEndpoint:'https://auth.x.ai/oauth2/token'}),
@@ -213,18 +212,6 @@ const vendors = [
     name:'Qwen', profile:oauthProfile('qwen','https://portal.qwen.ai/v1'),
     tokenUrl:'https://chat.qwen.ai/api/v1/oauth2/token', clientId:'f0304373b74a44d2b584a3fb70ca9e56',
     modelUrl:'https://portal.qwen.ai/v1/chat/completions', reply:chatAnswer,
-  },
-  {
-    name:'Gemini', profile:oauthProfile('google_gemini','https://generativelanguage.googleapis.com','gemini'),
-    tokenUrl:'https://oauth2.googleapis.com/token', clientId:'gemini-id', clientSecret:'gemini-secret',
-    oauthEnv:{GEMINI_OAUTH_CLIENT_ID:'gemini-id',GEMINI_OAUTH_CLIENT_SECRET:'gemini-secret',GOOGLE_CLIENT_ID:'other-id',GOOGLE_CLIENT_SECRET:'other-secret'},
-    modelUrl:'https://generativelanguage.googleapis.com/v1beta/models/fixture-model:generateContent', reply:geminiAnswer,
-  },
-  {
-    name:'Gemini with Google bindings', profile:oauthProfile('google_gemini','https://generativelanguage.googleapis.com','gemini'),
-    tokenUrl:'https://oauth2.googleapis.com/token', clientId:'google-id', clientSecret:'google-secret',
-    oauthEnv:{GOOGLE_CLIENT_ID:'google-id',GOOGLE_CLIENT_SECRET:'google-secret'},
-    modelUrl:'https://generativelanguage.googleapis.com/v1beta/models/fixture-model:generateContent', reply:geminiAnswer,
   },
   {
     name:'Claude', profile:oauthProfile('anthropic_claude','https://api.anthropic.com','anthropic'),
@@ -256,13 +243,11 @@ for (const vendor of vendors) {
       const body = vendor.json?JSON.parse(init.body):Object.fromEntries(new URLSearchParams(init.body));
       assert.deepEqual(body, {
         grant_type:'refresh_token', refresh_token:'old-refresh', client_id:vendor.clientId,
-        ...(vendor.clientSecret?{client_secret:vendor.clientSecret}:{}),
       });
       return Response.json({
-        access_token:'new-access', expires_in:'900',
-        ...(profile.oauth.provider==='google_gemini'?{}:{refresh_token:'new-refresh'}),
+        access_token:'new-access', expires_in:'900', refresh_token:'new-refresh',
       });
-    }, vendor.oauthEnv);
+    });
     await askPersonal(refreshed, question, async (url, init) => {
       assert.equal(url, vendor.modelUrl);
       assert.deepEqual(init.headers, {
@@ -273,9 +258,43 @@ for (const vendor of vendors) {
     const {raw, wasEncrypted} = await read();
     assert.equal(wasEncrypted, true);
     assert.equal(raw.oauth.expiresAt, now + 900_000);
-    assert.equal(raw.oauth.refreshToken, profile.oauth.provider==='google_gemini'?'old-refresh':'new-refresh');
+    assert.equal(raw.oauth.refreshToken, 'new-refresh');
   });
 }
+
+test('DeepSeek OAuth sends x-dsh-auth-token without a Bearer header on chat, models, and anthropic requests', async () => {
+  const profile = {
+    ...oauthProfile('deepseek','https://api.deepseek.com/v1','chat',{}),
+    key:'deepseek-dsh-token',
+    oauth:{provider:'deepseek'},
+  };
+  const paths = [];
+  const send = async (url, init) => {
+    paths.push(url);
+    assert.deepEqual(init.headers, {
+      'x-dsh-auth-token':'deepseek-dsh-token',
+      'Content-Type':'application/json',
+    });
+    return init.method === 'GET'
+      ? Response.json({data:[{id:'deepseek-chat'}]})
+      : Response.json(chatAnswer);
+  };
+  assert.equal(await askPersonal(profile, question, send, verify), 'Answer');
+  assert.deepEqual(await personalModels(profile, send, verify), ['deepseek-chat']);
+  assert.deepEqual(paths, [
+    'https://api.deepseek.com/v1/chat/completions',
+    'https://api.deepseek.com/v1/models',
+  ]);
+  assert.equal(await askPersonal({...profile, base:'https://api.deepseek.com/anthropic', protocol:'anthropic'}, question, async (url, init) => {
+    assert.equal(url, 'https://api.deepseek.com/anthropic/messages');
+    assert.deepEqual(init.headers, {
+      'x-dsh-auth-token':'deepseek-dsh-token',
+      'anthropic-version':'2023-06-01',
+      'Content-Type':'application/json',
+    });
+    return Response.json(anthropicAnswer);
+  }, verify), 'Answer');
+});
 
 test('fresh, static, and manual profiles stay unchanged without reading the vault or fetching', async () => {
   const fresh = oauthProfile('qwen','https://portal.qwen.ai/v1','chat',{expiresAt:now + 60_001});
@@ -366,11 +385,11 @@ function settingsRequest(action, fields, ctx) {
 
 for (const action of ['models','probe','vision']) {
   test(`study provider settings refresh the requested OAuth profile before ${action}`, async t => {
-    const profile = oauthProfile('google_gemini','https://generativelanguage.googleapis.com','gemini',{expiresAt:1});
+    const profile = oauthProfile('qwen','https://portal.qwen.ai/v1','chat',{expiresAt:1});
     const active = {...profile,id:'other',key:'other-key'};
     const {bucket, read} = await fixture(profile,[active,profile],active.id);
     const fields = {profileId:profile.id, revision:profile.revision, model:profile.model, base:profile.base, protocol:profile.protocol, kind:'model'};
-    const ctx = {bucket,oauthEnv:{GOOGLE_CLIENT_ID:'route-id',GOOGLE_CLIENT_SECRET:'route-secret'}};
+    const ctx = {bucket};
     let exchanges = 0;
     let checks = 0;
     const fetchStub = t.mock.method(globalThis,'fetch',async (url, init) => {
@@ -378,17 +397,16 @@ for (const action of ['models','probe','vision']) {
       if (endpoint.hostname==='cloudflare-dns.com') {
         return Response.json({Status:0,Answer:endpoint.searchParams.get('type')==='A'?[{type:1,data:'8.8.8.8'}]:[]});
       }
-      if (endpoint.hostname==='oauth2.googleapis.com') {
+      if (endpoint.hostname==='chat.qwen.ai') {
         exchanges++;
-        const fields = new URLSearchParams(init.body);
-        assert.equal(fields.get('client_id'),'route-id');
-        assert.equal(fields.get('client_secret'),'route-secret');
+        const params = new URLSearchParams(init.body);
+        assert.equal(params.get('client_id'),'f0304373b74a44d2b584a3fb70ca9e56');
         return Response.json({access_token:'refreshed-settings-key', refresh_token:'rotated-settings-key', expires_in:600});
       }
       checks++;
-      assert.equal(endpoint.href,'https://generativelanguage.googleapis.com/v1beta/models');
+      assert.equal(endpoint.href,'https://portal.qwen.ai/v1/models');
       assert.equal(init.headers.Authorization,'Bearer refreshed-settings-key');
-      return Response.json({models:[{name:'models/fixture-model',supportedGenerationMethods:['generateContent']}]});
+      return Response.json({data:[{id:'fixture-model'}]});
     });
     const checkProfile = p => {
       checks++;
@@ -419,7 +437,7 @@ for (const action of ['models','probe','vision']) {
     }});
     assert.equal(saved.status,200);
     const savedProfile = (await saved.json()).profile;
-    assert.equal(savedProfile.oauthProvider,'google_gemini');
+    assert.equal(savedProfile.oauthProvider,'qwen');
     assert.equal((await read()).raw.oauth.refreshToken,'rotated-settings-key');
     const manual = await settingsRequest('',{...fields,revision:savedProfile.revision,key:'manual-key'},{
       ...ctx,probe:async p => {assert.equal(p.oauth,undefined);return false;},

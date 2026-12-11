@@ -15,13 +15,12 @@ type Props = {
 };
 
 type OAuthFlow =
-  | { kind: 'redirect'; path: 'openrouter' | 'google-gemini'; label: string }
+  | { kind: 'redirect'; path: 'openrouter'; label: string }
   | { kind: 'device'; provider: 'github_copilot' | 'xai' | 'kimi' | 'openai_codex' | 'qwen' }
   | { kind: 'paste'; provider: 'anthropic_claude' | 'deepseek' };
 
 const flows: Record<ProviderOAuthSupport, OAuthFlow> = {
   openrouter_pkce: { kind: 'redirect', path: 'openrouter', label: '一键授权 OpenRouter 账号' },
-  google_gemini_pkce: { kind: 'redirect', path: 'google-gemini', label: '一键授权 Google Gemini 账号' },
   github_copilot_device: { kind: 'device', provider: 'github_copilot' },
   xai_device: { kind: 'device', provider: 'xai' },
   kimi_device: { kind: 'device', provider: 'kimi' },

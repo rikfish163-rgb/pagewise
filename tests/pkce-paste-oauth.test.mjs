@@ -4,17 +4,13 @@ import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { buildVault, loadVault, MAX_VAULT_PROFILES, profilePath } from '../server/personal-api.ts';
 import {
-  completeGoogleGeminiOAuth,
   completePasteOAuth,
-  startGoogleGeminiOAuth,
   startPasteOAuth,
 } from '../server/pkce-paste-oauth.ts';
 import { encodeVaultBytes } from '../server/vault-crypto.ts';
 
 const NOW = 1_780_000_000_000;
 const OWNER = 'account:alice';
-const ORIGIN = 'https://pagewise.test';
-const CALLBACK = ORIGIN + '/api/study/provider-oauth/google-gemini/callback';
 const VAULT_SECRETS = ['test-vault-secret'];
 const CLAUDE_CLIENT_ID = '9d1c250a-e61b-44d9-88ed-5944d1962f5e';
 const CLAUDE_REDIRECT = 'https://console.anthropic.com/oauth/code/callback';
@@ -105,127 +101,6 @@ function checkPublicResult(result, provider, profileId, ...credentials) {
 function neverFetch() {
   assert.fail('upstream fetch must not run');
 }
-
-test('Google Gemini verifies PKCE, owner, cookie, state, expiry and replay, then encrypts tokens', async (t) => {
-  const context = fixture(t);
-  const config = {
-    db: context.db,
-    owner: OWNER,
-    clientId: 'gemini-client',
-    clientSecret: 'gemini-client-secret',
-    configuredOrigin: ORIGIN,
-    now: NOW,
-  };
-  const request = new Request('http://localhost:3000/api/study/provider-oauth/google-gemini', { method: 'POST' });
-  assert.equal((await startGoogleGeminiOAuth({ ...config, request, owner: '' })).status, 401);
-  const unconfigured = await startGoogleGeminiOAuth({ ...config, request, clientSecret: '' });
-  assert.equal(unconfigured.status, 503);
-  assert.match((await unconfigured.json()).error, /GOOGLE_CLIENT_ID \/ GOOGLE_CLIENT_SECRET/);
-
-  const started = await startGoogleGeminiOAuth({ ...config, request });
-  assert.equal(started.status, 200);
-  assert.equal(started.headers.get('Cache-Control'), 'private, no-store');
-  const setCookie = started.headers.get('Set-Cookie');
-  assert.match(setCookie, /^__Host-pagewise_gemini_oauth=[\w-]+; Path=\/; Max-Age=600; HttpOnly; Secure; SameSite=Lax$/);
-  const cookie = setCookie.split(';')[0];
-  const authorize = new URL((await started.json()).authorizeUrl);
-  assert.equal(authorize.origin + authorize.pathname, 'https://accounts.google.com/o/oauth2/v2/auth');
-  const { state, code_challenge: sentChallenge } = Object.fromEntries(authorize.searchParams);
-  assert.match(state, PKCE_TOKEN);
-  assert.deepEqual(Object.fromEntries(authorize.searchParams), {
-    client_id: config.clientId,
-    redirect_uri: CALLBACK,
-    response_type: 'code',
-    scope: 'openid email https://www.googleapis.com/auth/generative-language.retriever',
-    access_type: 'offline',
-    prompt: 'consent select_account',
-    state,
-    code_challenge: sentChallenge,
-    code_challenge_method: 'S256',
-  });
-  const callback = (browserCookie = cookie, callbackState = state) => new Request(
-    CALLBACK + '?' + new URLSearchParams({ code: 'google-auth-code', state: callbackState }),
-    { headers: { Cookie: browserCookie } },
-  );
-  const complete = (overrides = {}) => completeGoogleGeminiOAuth({
-    ...config,
-    request: callback(),
-    bucket: context.bucket,
-    vaultSecrets: VAULT_SECRETS,
-    fetchImpl: neverFetch,
-    ...overrides,
-  });
-
-  let calls = 0;
-  const blockedFetch = async () => {
-    calls++;
-    return neverFetch();
-  };
-  for (const [overrides, reason] of [
-    [{ owner: null }, 'unauthenticated'],
-    [{ owner: 'account:bob' }, 'invalid_state'],
-    [{ request: callback('') }, 'invalid_state'],
-    [{ request: callback(cookie.replace(/=.+$/, '=' + 'A'.repeat(43))) }, 'invalid_state'],
-    [{ request: callback(cookie + '; ' + cookie) }, 'invalid_state'],
-    [{ request: callback(cookie, 'A'.repeat(43)) }, 'invalid_state'],
-    [{ now: NOW + 600_000 }, 'invalid_state'],
-    [{ vaultSecrets: [] }, 'vault_unconfigured'],
-  ]) {
-    const result = await complete({ ...overrides, fetchImpl: blockedFetch });
-    assert.equal(result.status, 302);
-    assert.equal(result.headers.get('Location'), ORIGIN + '/?provider_oauth=google_gemini&status=error&reason=' + reason + '#home');
-    assert.match(result.headers.get('Set-Cookie'), /^__Host-pagewise_gemini_oauth=;.*Max-Age=0/);
-  }
-  assert.equal(calls, 0);
-
-  const access = 'google-access-token-secret';
-  const refresh = 'google-refresh-token-secret';
-  const email = 'alice@example.com';
-  const idToken = 'e30.' + Buffer.from(JSON.stringify({ email })).toString('base64url') + '.signature';
-  const fetchImpl = async (url, init) => {
-    calls++;
-    assert.equal(url, 'https://oauth2.googleapis.com/token');
-    assert.equal(checkRequest(init, 'POST').get('Content-Type'), 'application/x-www-form-urlencoded');
-    const body = Object.fromEntries(new URLSearchParams(init.body));
-    assert.equal(challenge(body.code_verifier), sentChallenge);
-    assert.deepEqual(body, {
-      code: 'google-auth-code',
-      grant_type: 'authorization_code',
-      client_id: config.clientId,
-      client_secret: config.clientSecret,
-      redirect_uri: CALLBACK,
-      code_verifier: body.code_verifier,
-    });
-    return Response.json({ access_token: access, refresh_token: refresh, id_token: idToken, expires_in: 3600 });
-  };
-
-  const results = await Promise.all([complete({ fetchImpl }), complete({ fetchImpl })]);
-  assert.equal(calls, 1);
-  assert.deepEqual(results.map((response) => response.headers.get('Location')).sort(), [
-    ORIGIN + '/?provider_oauth=google_gemini&status=connected#home',
-    ORIGIN + '/?provider_oauth=google_gemini&status=error&reason=invalid_state#home',
-  ]);
-  for (const response of results) {
-    assert.equal(response.status, 302);
-    assert.match(response.headers.get('Set-Cookie'), /Max-Age=0/);
-  }
-
-  const profile = await storedProfile(context, 'google-gemini-oauth', access, refresh);
-  assert.equal(profile.name, 'Google Gemini (OAuth)');
-  assert.equal(profile.base, 'https://generativelanguage.googleapis.com/v1beta');
-  assert.equal(profile.presetId, 'gemini');
-  assert.equal(profile.protocol, 'gemini');
-  assert.equal(profile.model, 'gemini-2.5-pro');
-  assert.deepEqual(profile.models, ['gemini-2.5-pro', 'gemini-2.5-flash']);
-  assert.equal(profile.accountLabel, 'Google · ' + email);
-  assert.equal(profile.authType, 'oauth');
-  assert.equal(profile.key, access);
-  assert.deepEqual(profile.oauth, { provider: 'google_gemini', refreshToken: refresh, expiresAt: NOW + 3_600_000 });
-
-  const httpStart = await startGoogleGeminiOAuth({ ...config, request, configuredOrigin: undefined });
-  const httpCookie = httpStart.headers.get('Set-Cookie');
-  assert.match(httpCookie, /^pagewise_gemini_oauth=[\w-]+; Path=\/; Max-Age=600; HttpOnly; SameSite=Lax$/);
-});
 
 test('Claude accepts code#state once, validates the owner and state, and encrypts the vault', async (t) => {
   const context = fixture(t);

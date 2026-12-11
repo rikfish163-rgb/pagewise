@@ -4,20 +4,12 @@ import {
 } from './personal-api.ts';
 import {decodeVaultBytes, encodeVaultBytes} from './vault-crypto.ts';
 
-export type OAuthRefreshEnv = {
- GOOGLE_CLIENT_ID?:string;
- GOOGLE_CLIENT_SECRET?:string;
- GEMINI_OAUTH_CLIENT_ID?:string;
- GEMINI_OAUTH_CLIENT_SECRET?:string;
-};
-
 type RefreshOptions = {
  profile:PersonalProfile;
  profileId:string;
  bucket:R2Bucket;
  owner:string;
  vaultSecrets?:readonly string[];
- oauthEnv?:OAuthRefreshEnv;
  fetchImpl?:typeof fetch;
  now?:number;
 };
@@ -83,7 +75,7 @@ async function requestToken(url:string,init:RequestInit,send:typeof fetch,copilo
  return reply;
 }
 
-async function refreshToken(p:PersonalProfile,oauth:PersonalOAuthMeta,credential:string,env:OAuthRefreshEnv|undefined,send:typeof fetch,now:number) {
+async function refreshToken(p:PersonalProfile,oauth:PersonalOAuthMeta,credential:string,send:typeof fetch,now:number) {
  if(oauth.provider==='github_copilot') {
   const domain=githubDomain(oauth);
   const root=domain==='github.com'?'https://api.github.com':`https://${domain}/api/v3`;
@@ -125,15 +117,6 @@ async function refreshToken(p:PersonalProfile,oauth:PersonalOAuthMeta,credential
    url='https://chat.qwen.ai/api/v1/oauth2/token';
    clientId='f0304373b74a44d2b584a3fb70ca9e56';
    break;
-  case 'google_gemini': {
-   url='https://oauth2.googleapis.com/token';
-   const id=env?.GEMINI_OAUTH_CLIENT_ID||env?.GOOGLE_CLIENT_ID;
-   const secret=env?.GEMINI_OAUTH_CLIENT_SECRET||env?.GOOGLE_CLIENT_SECRET;
-   if(!id||!secret)throw new OAuthRefreshError('服务端尚未配置 Gemini OAuth 客户端。',503);
-   clientId=id;
-   fields.client_secret=secret;
-   break;
-  }
   case 'anthropic_claude':
    url='https://console.anthropic.com/v1/oauth/token';
    clientId='9d1c250a-e61b-44d9-88ed-5944d1962f5e';
@@ -162,7 +145,7 @@ function sameCredentials(a:PersonalProfile,b:PersonalProfile):boolean {
 }
 
 export async function ensureFreshOAuthProfile({
- profile,profileId,bucket,owner,vaultSecrets,oauthEnv,fetchImpl=fetch,now=Date.now(),
+ profile,profileId,bucket,owner,vaultSecrets,fetchImpl=fetch,now=Date.now(),
 }:RefreshOptions):Promise<PersonalProfile> {
  const oauth=profile.oauth;
  if(profile.authType!=='oauth'||!oauth||oauth.provider==='openrouter'||oauth.provider==='deepseek'||isFresh(profile,now))return profile;
@@ -192,7 +175,7 @@ export async function ensureFreshOAuthProfile({
 
  let updated:Awaited<ReturnType<typeof refreshToken>>;
  try {
-  updated=await refreshToken(source,snapshot.oauth,credential,oauthEnv,fetchImpl,now);
+  updated=await refreshToken(source,snapshot.oauth,credential,fetchImpl,now);
  } catch(error) {
   if(error instanceof OAuthRefreshError&&error.status===401) {
    // A concurrent request may have already redeemed and saved the rotating token.

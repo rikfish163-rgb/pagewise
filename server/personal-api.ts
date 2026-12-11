@@ -14,7 +14,6 @@ export type PersonalOAuthProvider=
  |'kimi'
  |'openai_codex'
  |'qwen'
- |'google_gemini'
  |'anthropic_claude'
  |'deepseek';
 
@@ -288,7 +287,10 @@ function authorization(p:PersonalProfile):Record<string,string> {
   'Copilot-Integration-Id':'vscode-chat','X-GitHub-Api-Version':'2025-10-01',
   'Openai-Intent':'conversation-agent','X-Initiator':'user','X-Interaction-Type':'conversation-agent',
  };
- if(oauth?.provider==='google_gemini')return bearer;
+ if(oauth?.provider==='deepseek')return {
+  'x-dsh-auth-token':p.key,
+  ...(p.protocol==='anthropic'?{'anthropic-version':'2023-06-01'}:{}),
+ };
  if(oauth?.provider==='anthropic_claude')return {
   ...bearer,'anthropic-version':'2023-06-01','anthropic-beta':'oauth-2025-04-20',
  };

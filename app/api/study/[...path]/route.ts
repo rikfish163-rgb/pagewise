@@ -24,12 +24,6 @@ async function handle(request:Request,context:{params:Promise<{path:string[]}>})
     baseUrl,
     defaultModel,
     vaultSecrets:vaultSecretsFromEnv(bindings),
-    oauthEnv:{
-      GOOGLE_CLIENT_ID:bindings.GOOGLE_CLIENT_ID,
-      GOOGLE_CLIENT_SECRET:bindings.GOOGLE_CLIENT_SECRET,
-      GEMINI_OAUTH_CLIENT_ID:bindings.GEMINI_OAUTH_CLIENT_ID,
-      GEMINI_OAUTH_CLIENT_SECRET:bindings.GEMINI_OAUTH_CLIENT_SECRET,
-    },
     answer:answerSelectionWithMetadata,
     models:(key)=>discoverTutorModels(key,fetch,{baseUrl,defaultModel}),
   });

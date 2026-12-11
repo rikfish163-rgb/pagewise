@@ -7,8 +7,6 @@ declare namespace Cloudflare {
     SITE_DEFAULT_MODEL?: string;
     PROVIDER_VAULT_KEY?: string;
     PROVIDER_VAULT_KEY_PREV?: string;
-    GEMINI_OAUTH_CLIENT_ID?: string;
-    GEMINI_OAUTH_CLIENT_SECRET?: string;
     hts01?: string;
     PAGEWISE_ADMIN_EMAILS?: string;
     GOOGLE_CLIENT_ID?: string;
