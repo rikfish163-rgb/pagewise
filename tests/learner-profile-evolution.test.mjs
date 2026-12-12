@@ -1,0 +1,104 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import { applyMigrations } from './sqlite-migrations.mjs';
+
+function setup() {
+  const sql = new DatabaseSync(':memory:');
+  applyMigrations(sql);
+  const db = {
+    prepare(query) {
+      const statement = sql.prepare(query);
+      return {
+        bind: (...args) => ({
+          first: async () => statement.get(...args) ?? null,
+          all: async () => ({ results: statement.all(...args) }),
+          run: async () => ({ meta: statement.run(...args) }),
+        }),
+      };
+    },
+  };
+  return { sql, db, owner: 'alice', origin: 'https://pw.test' };
+}
+function request(path, body, method = body ? 'POST' : 'GET') {
+  return new Request('https://pw.test/api/study/' + path, { method, body: JSON.stringify(body) });
+}
+import {
+  createLearnerProfileState,
+  distillLearnerProfile,
+  estimateProfileTokens,
+  learnerProfileInstructionText,
+  applyLearnerProfileOverride,
+} from '../lib/learner-profile.ts';
+import { estimateContractTokens } from '../lib/v3-contract.ts';
+import { handleCourseSkills } from '../server/course-skills-service.ts';
+import { handleLearnerProfile, buildDecoupledPromptContext } from '../server/learner-profile-service.ts';
+
+test('162 interactions across three courses overwrite preferences without retaining conversations', () => {
+  let p = createLearnerProfileState('alice');
+  const kinds = [
+    'note_edit',
+    'socratic_accepted',
+    'socratic_skipped',
+    'figure_dwell',
+    'flashcard_easy',
+    'followup_rigor',
+    'flashcard_lapse',
+    'followup_why',
+    'followup_intuition',
+  ];
+  for (let i = 0; i < 162; i++) {
+    p = distillLearnerProfile(
+      p,
+      {
+        kind: kinds[i % 9],
+        course: ['ML', '英语', '化学'][Math.floor(i / 9) % 3],
+        excerpt: 'PRIVATE_LOG',
+        topic: ['符号方向', '遗漏边界', '变量定义', '因果倒置', '单位换算'][i % 5],
+        dwellSeconds: 30,
+        noteStyleHint: 'cornell_qa',
+      },
+      i,
+    );
+    assert.equal(p.interactionCount, i + 1);
+    assert.ok(p.tokenCount <= 480 && p.slots.crossCourseBlindSpots.length <= 4);
+    assert.equal(p.tokenCount, estimateProfileTokens(p));
+    assert.equal(p.tokenCount, estimateContractTokens(learnerProfileInstructionText(p)));
+    assert.doesNotMatch(JSON.stringify(p), /PRIVATE_LOG|skillId|baseDirectives/);
+  }
+  assert.ok(p.slots.proofVsIntuitionWeight > 65);
+  assert.equal(p.slots.stepGranularity, 'micro_steps');
+  assert.equal(p.slots.noteFormattingStyle, 'cornell_qa');
+  p = distillLearnerProfile(p, { kind: 'flashcard_lapse', excerpt: 'PRIVATE_LOG' });
+  assert.doesNotMatch(JSON.stringify(p), /PRIVATE_LOG/);
+  p = applyLearnerProfileOverride(p, {
+    crossCourseBlindSpots: ['甲', '乙', '丙', '丁', '戊'].map((v) => v.repeat(5000)),
+  });
+  assert.ok(p.tokenCount <= 480 && p.directives.length > 0);
+});
+test('independent bindings, preferences, prompts and reset', async () => {
+  const ctx = setup();
+  const course = 'ML';
+  const api = async (path, body, method) => {
+    const handler = path.startsWith('skills') ? handleCourseSkills : handleLearnerProfile;
+    const res = await handler(request(path, body, method), path.split('?')[0].split('/'), ctx);
+    return [res.status, await res.json()];
+  };
+  assert.equal((await api('skills', { course, skillId: 'stem_first_principles' }))[0], 201);
+  await api('skills/feedback', { course, signal: 'mistake_recorded', pattern: 'COURSE_ONLY' });
+  assert.equal((await api('profile/signal', { kind: 'followup_why' }))[1].profile.interactionCount, 1);
+  const before = await buildDecoupledPromptContext(ctx.db, 'alice', course);
+  assert.match(before.skillInstruction, /COURSE_ONLY/);
+  assert.doesNotMatch(before.learnerProfileInstruction, /COURSE_ONLY/);
+  assert.equal(before.profileTokenCount, estimateContractTokens(before.learnerProfileInstruction));
+  assert.equal((await api('profile', { rigorPreference: 250 }, 'PATCH'))[0], 400);
+  await api('profile', { rigorPreference: 91 }, 'PATCH');
+  const other = await buildDecoupledPromptContext(ctx.db, 'alice', 'History');
+  assert.match(other.learnerProfileInstruction, /rigor=91/);
+  assert.equal(other.skillInstruction, '');
+  assert.equal((await api('profile', undefined, 'DELETE'))[1].profile.interactionCount, 0);
+  assert.equal(
+    (await buildDecoupledPromptContext(ctx.db, 'alice', course)).skillInstruction,
+    before.skillInstruction,
+  );
+});

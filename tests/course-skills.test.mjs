@@ -1,0 +1,56 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  recommendCourseSkill,
+  applyCourseSkillFeedback,
+  createCourseSkillState,
+  skillInstructionText,
+  exportSkillAsJson,
+  exportSkillAsMarkdown,
+} from '../lib/course-skills.ts';
+import { estimateContractTokens } from '../lib/v3-contract.ts';
+
+test('recommendations distinguish technical excerpts and exam intent', () => {
+  for (const [sampleText, id] of [
+    ['计算机系统', 'cs_systems_trace'],
+    ['vout=vin*R2/(R1+R2)', 'circuits_hardware_analysis'],
+    ['采样定理', 'stem_waveform_counterexample'],
+    ['data structures', 'cs_systems_trace'],
+    ['∫ x dx = x^2/2 + C', 'stem_first_principles'],
+    ['采样与频谱混叠 Nyquist', 'stem_waveform_counterexample'],
+    ['while (i<n) { a[i++] = 0; }', 'cs_systems_trace'],
+    ['KVL 小信号放大器', 'circuits_hardware_analysis'],
+    ['病理与鉴别诊断', 'humanities_medical_recall'],
+    ['期末考试高频易错冲刺', 'exam_cram_distiller'],
+  ]) {
+    const rec = recommendCourseSkill({ sampleText });
+    assert.equal(rec.skillId, id);
+    assert.ok(rec.confidence > 50 && rec.rationale);
+  }
+  assert.ok(recommendCourseSkill({ sampleText: 'x^2+y^2=z^2' }).confidence > 50);
+});
+
+test('prune and replace, consolidate repeated errors, and export independently', () => {
+  let s = createCourseSkillState('Signals: #1', 'stem_waveform_counterexample');
+  for (let i = 0; i < 85; i++) {
+    s = applyCourseSkillFeedback(
+      s,
+      {
+        signal: ['helpful', 'reask', 'note_adopted', 'unhelpful', 'mistake_recorded'][i % 5],
+        pattern: '边界' + i + '频谱'.repeat(60),
+      },
+      i,
+    );
+    assert.equal(s.tokenCount, estimateContractTokens(skillInstructionText(s)));
+    assert.ok(s.tokenCount <= 420);
+  }
+  assert.ok(s.rules.length && s.rules.length < 10 && s.rules.some((r) => r.pattern.includes('84')));
+  const rule = s.rules.at(-1);
+  s = applyCourseSkillFeedback(s, { signal: 'unhelpful', ruleId: rule.id });
+  assert.ok(s.rules.at(-1).weight < rule.weight);
+  assert.deepEqual(JSON.parse(exportSkillAsJson(s)), s);
+  assert.match(
+    exportSkillAsMarkdown(s),
+    /^---\nname: [a-z-]+\ndescription: .+\n[^]*\n---\n[^]*## Directives[^]*## Mistake rules/,
+  );
+});

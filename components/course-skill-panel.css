@@ -1,0 +1,106 @@
+.pw-skills {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  padding: clamp(12px, 3vw, 20px);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-hero, 16px);
+  background: var(--paper);
+  color: var(--ink);
+  font: 400 13px/1.6 var(--font-sans);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.pw-skills :is(header, form, div) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pw-skills header {
+  justify-content: space-between;
+}
+.pw-skills label {
+  display: grid;
+  gap: 5px;
+}
+.pw-skills :is(article, aside) {
+  padding: 12px;
+  background: var(--wash);
+  border-radius: 12px;
+  min-width: 0;
+}
+.pw-skills :is(small, p) {
+  color: var(--ink-secondary);
+  margin: 0;
+}
+.pw-skills :is(button, select, textarea, input:not([type='range'])) {
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 36px;
+  font: inherit;
+  color: inherit;
+  background-color: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control, 8px);
+  padding: 6px 10px;
+}
+.pw-skills :is(button, summary) {
+  cursor: pointer;
+}
+.pw-skills :is(button, select):disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.pw-skills button:hover:enabled {
+  border-color: var(--accent);
+  box-shadow: var(--shadow-1);
+}
+.pw-skills :focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.pw-skills a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.pw-skills meter {
+  width: 100%;
+  accent-color: var(--accent);
+}
+.pw-skills ul {
+  margin: 0;
+  padding-inline-start: 16px;
+  border-left: 1px solid var(--line);
+  list-style: none;
+}
+.pw-skills li {
+  position: relative;
+  padding: 6px 0;
+}
+.pw-skills li::before {
+  content: '';
+  position: absolute;
+  left: -16px;
+  top: 16px;
+  width: 10px;
+  border-top: 1px solid var(--line);
+}
+.pw-skills form input {
+  flex: 1;
+}
+.pw-skills aside {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}
+.pw-skills footer {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+.pw-skills button.mount {
+  background: var(--primary-fill);
+  color: var(--accent-foreground);
+}

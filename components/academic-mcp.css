@@ -1,0 +1,127 @@
+.pw-academic {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  padding: clamp(12px, 3vw, 20px);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-hero, 16px);
+  background: var(--paper);
+  color: var(--ink);
+  font: 400 13px/1.6 var(--font-sans);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.pw-academic :is(header, form, div) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pw-academic header {
+  justify-content: space-between;
+}
+.pw-academic label {
+  display: grid;
+  gap: 5px;
+}
+.pw-academic :is(article, aside) {
+  padding: 12px;
+  background: var(--wash);
+  border-radius: 12px;
+  min-width: 0;
+}
+.pw-academic :is(small, p) {
+  color: var(--ink-secondary);
+  margin: 0;
+}
+.pw-academic :is(button, select, textarea, input:not([type='range'])) {
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 36px;
+  font: inherit;
+  color: inherit;
+  background-color: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control, 8px);
+  padding: 6px 10px;
+}
+.pw-academic :is(button, summary) {
+  cursor: pointer;
+}
+.pw-academic :is(button, select):disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.pw-academic button:hover:enabled {
+  border-color: var(--accent);
+  box-shadow: var(--shadow-1);
+}
+.pw-academic :focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.pw-academic a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.pw-academic meter {
+  width: 100%;
+  accent-color: var(--accent);
+}
+.pw-academic nav {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  padding: 4px;
+  background: var(--wash);
+  border-radius: 12px;
+}
+.pw-academic nav button {
+  flex: 1 0 auto;
+  background: transparent;
+  border-color: transparent;
+}
+.pw-academic nav button[aria-pressed='true'] {
+  background: var(--paper);
+  box-shadow: var(--shadow-1);
+  font-weight: 600;
+}
+.pw-academic fieldset {
+  display: grid;
+  border: 0;
+  min-width: 0;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+}
+.pw-academic textarea {
+  min-height: 90px;
+  resize: vertical;
+  width: 100%;
+  font-family: monospace;
+}
+.pw-academic input {
+  flex: 1;
+  max-width: 100%;
+}
+.pw-academic article {
+  display: grid;
+  gap: 8px;
+}
+.pw-academic article :is(h4, pre) {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.pw-academic button.primary {
+  background: var(--primary-fill);
+  color: var(--accent-foreground);
+}
+.pw-academic output {
+  color: var(--ink-secondary);
+}
+.pw-academic output:empty {
+  display: none;
+}

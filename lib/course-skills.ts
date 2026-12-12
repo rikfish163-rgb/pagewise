@@ -1,0 +1,450 @@
+import {
+  estimateContractTokens,
+  MAX_SKILL_RULE_TOKENS,
+  type CourseSkillState,
+  type DisciplineFamily,
+  type SkillMistakeRule,
+} from './v3-contract.ts';
+
+export type CourseSkillId =
+  | 'stem_first_principles'
+  | 'stem_waveform_counterexample'
+  | 'cs_systems_trace'
+  | 'circuits_hardware_analysis'
+  | 'humanities_medical_recall'
+  | 'exam_cram_distiller';
+
+export type CourseSkillFeedback = {
+  signal: 'helpful' | 'unhelpful' | 'reask' | 'note_adopted' | 'mistake_recorded';
+  pattern?: string;
+  excerpt?: string;
+  ruleId?: string;
+};
+
+export type CourseSkillRecommendation = {
+  skillId: CourseSkillId;
+  discipline: DisciplineFamily;
+  title: string;
+  confidence: number;
+  rationale: string;
+  scores: Array<{ skillId: CourseSkillId; score: number }>;
+};
+
+type SkillTemplate = Pick<CourseSkillState, 'discipline' | 'title' | 'description' | 'baseDirectives'> & {
+  skillId: CourseSkillId;
+  keywords: string[];
+  markers: string[];
+};
+
+const TEMPLATES: Record<CourseSkillId, SkillTemplate> = {
+  stem_first_principles: {
+    skillId: 'stem_first_principles',
+    discipline: 'stem_derivation',
+    title: '理工公式第一性原理拆解',
+    description: '从定义、假设、量纲和边界条件推导公式，再用信号与系统、机器学习、微积分和线代例子验证。',
+    baseDirectives: [
+      '先写定义与已知量，再说明每一步变形的依据。',
+      '检查量纲、适用条件、初始条件和极限行为。',
+      '同时给出几何或物理直觉，最后用一个反算例验证。',
+    ],
+    keywords: [
+      '微积分',
+      '线性代数',
+      '线代',
+      '机器学习',
+      '梯度',
+      '积分',
+      '导数',
+      '矩阵',
+      '特征值',
+      '信号与系统',
+      '傅里叶',
+      '拉普拉斯',
+      '公式',
+      '定理',
+      'derive',
+      'gradient',
+      'matrix',
+      'calculus',
+      'linear algebra',
+      'machine learning',
+    ],
+    markers: ['∫', '∑', '∂', '∇', 'λ', '∏', '∞'],
+  },
+  stem_waveform_counterexample: {
+    skillId: 'stem_waveform_counterexample',
+    discipline: 'stem_derivation',
+    title: '波形、频谱与边界反例辨析',
+    description: '围绕采样、混叠、收敛域和稳定性，比较波形、频谱、边界与反例，避免只背结论。',
+    baseDirectives: [
+      '先画时域与频域对象，标出采样频率、带宽和边界。',
+      '分别检查严格不等式、等号和欠采样时会发生什么。',
+      '给出一个最小数值反例，并说明结论成立所需假设。',
+    ],
+    keywords: [
+      '采样',
+      '混叠',
+      '奈奎斯特',
+      '频谱',
+      '波形',
+      '收敛域',
+      '稳定性',
+      '带宽',
+      '离散时间',
+      'aliasing',
+      'nyquist',
+      'convergence',
+      'spectrum',
+    ],
+    markers: ['采样定理', 'sin(', 'cos(', '频谱', '波形', 'Hz', 'f_s', 'f_max'],
+  },
+  cs_systems_trace: {
+    skillId: 'cs_systems_trace',
+    discipline: 'cs_systems',
+    title: '计算机系统与算法状态追踪',
+    description: '逐状态追踪算法、内存和并发不变量，覆盖复杂度、边界输入、溢出与竞态。',
+    baseDirectives: [
+      '先列状态、循环不变量和每次迭代的变化。',
+      '分别计算时间、空间复杂度，并检查空、负数、重复和溢出输入。',
+      '并发题标出共享状态、锁顺序、可见性和线性化点。',
+    ],
+    keywords: [
+      '计算机系统',
+      '操作系统',
+      'data structures',
+      'operating systems',
+      'memory',
+      'concurrency',
+      '算法',
+      '数据结构',
+      '复杂度',
+      '并发',
+      '线程',
+      '内存',
+      '锁',
+      '递归',
+      '堆',
+      '栈',
+      '溢出',
+      '竞态',
+      'algorithm',
+      'complexity',
+      'mutex',
+      'thread',
+      'race',
+    ],
+    markers: ['{', '}', '=>', 'while', 'for (', 'nullptr', 'O(', 'mutex', 'volatile'],
+  },
+  circuits_hardware_analysis: {
+    skillId: 'circuits_hardware_analysis',
+    discipline: 'circuits_hardware',
+    title: '电路与硬件等效模型分析',
+    description: '用 KVL/KCL、戴维南等效、小信号模型和时序约束解释电路与数字硬件行为。',
+    baseDirectives: [
+      '先画节点与参考方向，明确 KCL/KVL、电源极性和单位。',
+      '区分直流工作点、小信号增益、负载和频率响应。',
+      '数字时序同时检查 setup、hold、传播延迟与最坏情况。',
+    ],
+    keywords: [
+      '电路',
+      '电阻',
+      '电容',
+      '电感',
+      'KCL',
+      'KVL',
+      '戴维南',
+      '诺顿',
+      '小信号',
+      '放大器',
+      '时序',
+      'setup',
+      'hold',
+      '传播延迟',
+      '晶体管',
+      'circuit',
+    ],
+    markers: ['Ω', 'VCC', 'GND', 'Vin', 'Vout', 'v_out', 'v_in', 'I=', 'R=', 'C=', 'L=', '⊕'],
+  },
+  humanities_medical_recall: {
+    skillId: 'humanities_medical_recall',
+    discipline: 'humanities_medical',
+    title: '文医概念网络与主动回忆',
+    description: '把概念放入机制因果、鉴别诊断或论证网络，用主动回忆和考纲对照建立可迁移结构。',
+    baseDirectives: [
+      '先用自己的话定义，再连接原因、表现、证据和反例。',
+      '医学内容按机制、鉴别诊断、检查和处理优先级组织。',
+      '人文内容区分原文证据、作者立场、历史语境和可争议解释。',
+    ],
+    keywords: [
+      '医学',
+      '病理',
+      '诊断',
+      '鉴别',
+      '症状',
+      '药理',
+      '解剖',
+      '生理',
+      '历史',
+      '哲学',
+      '文学',
+      '论证',
+      '语境',
+      '考纲',
+      'diagnosis',
+      'mechanism',
+    ],
+    markers: ['鉴别诊断', '病因', '证据', '原文', '作者', '症状'],
+  },
+  exam_cram_distiller: {
+    skillId: 'exam_cram_distiller',
+    discipline: 'general_academic',
+    title: '考前考点浓缩与高频易错辨析',
+    description: '把章节压缩成可复习的考点、触发条件、易错对比和最小自测题，保持依据可追溯。',
+    baseDirectives: [
+      '每个考点只保留定义、触发条件、一个例子和一个易错点。',
+      '把相近概念做成两列表格，突出判别信号和边界条件。',
+      '结尾给出由易到难的短题，并要求先回忆再查看答案。',
+    ],
+    keywords: [
+      '考试',
+      '考前',
+      '复习',
+      '重点',
+      '高频',
+      '易错',
+      '冲刺',
+      '期末',
+      '考纲',
+      '题型',
+      'summary',
+      'exam',
+      'review',
+      'cram',
+    ],
+    markers: ['重点', '易错', '高频', '考纲', '题型'],
+  },
+};
+
+export { MAX_SKILL_RULE_TOKENS };
+export type { CourseSkillState };
+export const COURSE_SKILL_TEMPLATES = TEMPLATES;
+export const COURSE_SKILL_IDS = Object.keys(TEMPLATES) as CourseSkillId[];
+
+const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
+const clean = (value: unknown, max = 180) =>
+  typeof value === 'string' ? value.trim().replace(/\s+/g, ' ').slice(0, max) : '';
+
+export function skillInstructionText(
+  state: Pick<CourseSkillState, 'title' | 'description' | 'baseDirectives' | 'rules'>,
+): string {
+  const directives = state.baseDirectives.map((item) => `- ${item}`).join('\n');
+  const rules = state.rules.map((rule) => `- ${rule.pattern}: ${rule.heuristic}`).join('\n');
+  return `Course skill: ${state.title}\n${state.description}\nDirectives:\n${directives}${rules ? `\nMistake rules:\n${rules}` : ''}`;
+}
+
+export function calculateCourseSkillTokenCount(
+  state: Pick<CourseSkillState, 'title' | 'description' | 'baseDirectives' | 'rules'>,
+): number {
+  return estimateContractTokens(skillInstructionText(state));
+}
+
+export function createCourseSkillState(
+  course: string,
+  skillId: CourseSkillId,
+  now = Date.now(),
+  autoRecommended = false,
+): CourseSkillState {
+  const template = TEMPLATES[skillId];
+  const state: CourseSkillState = {
+    course: course.trim(),
+    skillId,
+    discipline: template.discipline,
+    title: template.title,
+    description: template.description,
+    baseDirectives: [...template.baseDirectives],
+    rules: [],
+    tokenCount: 0,
+    tokenBudget: MAX_SKILL_RULE_TOKENS,
+    positiveSignals: 0,
+    negativeSignals: 0,
+    version: 1,
+    autoRecommended,
+    updatedAt: now,
+  };
+  state.tokenCount = calculateCourseSkillTokenCount(state);
+  return state;
+}
+
+function normalizeRule(rule: Partial<SkillMistakeRule>, now: number, fallbackId: string): SkillMistakeRule {
+  return {
+    id: clean(rule.id, 80) || fallbackId,
+    pattern: clean(rule.pattern, 80) || '重复错误',
+    heuristic: clean(rule.heuristic, 220) || '先检查定义、边界条件和反例。',
+    weight: clamp(Number.isFinite(rule.weight) ? Number(rule.weight) : 50, 1, 100),
+    hits: Math.max(0, Math.floor(Number.isFinite(rule.hits) ? Number(rule.hits) : 1)),
+    updatedAt: Number.isFinite(rule.updatedAt) ? Number(rule.updatedAt) : now,
+  };
+}
+
+function ruleUtility(rule: SkillMistakeRule): number {
+  return rule.weight * 0.65 + Math.min(20, rule.hits) * 1.7 + (rule.heuristic.length > 18 ? 5 : 0);
+}
+
+export function pruneCourseSkillRules(state: CourseSkillState): CourseSkillState {
+  const rules = state.rules.map((rule) => normalizeRule(rule, state.updatedAt, rule.id));
+  while (rules.length && calculateCourseSkillTokenCount({ ...state, rules }) > MAX_SKILL_RULE_TOKENS) {
+    const weakest = [...rules].sort((a, b) => ruleUtility(a) - ruleUtility(b) || a.updatedAt - b.updatedAt)[0];
+    rules.splice(rules.indexOf(weakest), 1);
+  }
+  const next = { ...state, rules, tokenCount: calculateCourseSkillTokenCount({ ...state, rules }) };
+  if (next.tokenCount > MAX_SKILL_RULE_TOKENS) throw new RangeError('Skill template exceeds budget');
+  return next;
+}
+
+export function applyCourseSkillFeedback(
+  state: CourseSkillState,
+  feedback: CourseSkillFeedback,
+  now = Date.now(),
+): CourseSkillState {
+  const signal = feedback.signal;
+  const next: CourseSkillState = {
+    ...state,
+    rules: state.rules.map((rule) => ({ ...rule })),
+    version: state.version + 1,
+    updatedAt: now,
+  };
+  const isPositive = signal === 'helpful' || signal === 'note_adopted';
+  if (isPositive) next.positiveSignals += 1;
+  else next.negativeSignals += 1;
+
+  const pattern =
+    clean(feedback.pattern || feedback.excerpt, 80) ||
+    ({
+      helpful: '有效解释',
+      note_adopted: '已采纳的笔记结构',
+      unhelpful: '解释未命中需求',
+      reask: '需要补充步骤',
+      mistake_recorded: '重复错因',
+    }[signal] ??
+      '有效解释');
+  const existing = feedback.ruleId
+    ? next.rules.find((rule) => rule.id === feedback.ruleId)
+    : next.rules.find((rule) => rule.pattern === pattern);
+  if (existing) {
+    existing.hits += 1;
+    existing.updatedAt = now;
+    existing.weight = clamp(
+      existing.weight + (isPositive ? 5 : signal === 'unhelpful' ? -12 : signal === 'reask' ? -2 : 2),
+      1,
+      100,
+    );
+    if (signal === 'reask') existing.heuristic = '补写中间步骤并核对边界，用反例解释失效条件。';
+  } else if (signal !== 'helpful' || feedback.pattern) {
+    next.rules.push(
+      normalizeRule(
+        {
+          id: `mistake-${now}-${next.version}`,
+          pattern,
+          heuristic:
+            signal === 'mistake_recorded'
+              ? next.baseDirectives[1]
+              : signal === 'reask'
+                ? '补写中间步骤并核对边界，用反例解释失效条件。'
+                : isPositive
+                  ? next.baseDirectives[2]
+                  : next.baseDirectives[0],
+          weight: signal === 'mistake_recorded' ? 72 : 58,
+          hits: 1,
+        },
+        now,
+        `mistake-${now}`,
+      ),
+    );
+  }
+  return pruneCourseSkillRules(next);
+}
+
+function scoreTemplate(template: SkillTemplate, text: string): number {
+  const lower = text.toLocaleLowerCase();
+  let score = 0;
+  if (template.skillId === 'circuits_hardware_analysis' && /\b(?:v_?out|v_?in|r\d+|vcc)\b/i.test(text)) score += 5;
+  if (template.skillId === 'stem_first_principles') {
+    const operators = text.match(/[∫∑∂∇^=+*/]|\\(?:frac|int|sum|sqrt)/g)?.length ?? 0;
+    score += Math.min(9, Math.floor((80 * operators) / Math.max(text.length, 32)));
+  }
+  for (const keyword of template.keywords)
+    if (lower.includes(keyword.toLocaleLowerCase())) score += keyword.length > 3 ? 3 : 2;
+  for (const marker of template.markers) if (lower.includes(marker.toLowerCase())) score += 4;
+  return score;
+}
+
+export function recommendCourseSkill(input: {
+  course?: string;
+  documentNames?: string[];
+  sampleText?: string;
+  chapterHeading?: string;
+}): CourseSkillRecommendation {
+  const text = [input.course, ...(input.documentNames ?? []), input.sampleText, input.chapterHeading]
+    .filter(Boolean)
+    .join(' ');
+  const scores = COURSE_SKILL_IDS.map((skillId) => ({
+    skillId,
+    score: scoreTemplate(TEMPLATES[skillId], text),
+  })).sort(
+    (a, b) => b.score - a.score || COURSE_SKILL_IDS.indexOf(a.skillId) - COURSE_SKILL_IDS.indexOf(b.skillId),
+  );
+  const top = scores[0];
+  const second = scores[1]?.score ?? 0;
+  const confidence = top.score
+    ? clamp(Math.round(52 + (top.score - second) * 6 + Math.min(top.score, 16)), 55, 99)
+    : 32;
+  const template = TEMPLATES[top.skillId];
+  const matched = [...new Set([...template.keywords, ...template.markers])]
+    .filter((keyword) => text.toLowerCase().includes(keyword.toLowerCase()))
+    .slice(0, 4);
+  if (!matched.length && top.score)
+    matched.push(top.skillId === 'circuits_hardware_analysis' ? '电路元件标记' : '公式密度');
+  return {
+    skillId: top.skillId,
+    discipline: template.discipline,
+    title: template.title,
+    confidence,
+    rationale: matched.length
+      ? `识别到${matched.join('、')}等信号，优先使用${template.title}。`
+      : `材料信号较弱，先使用通用的${template.title}并在反馈后调整。`,
+    scores,
+  };
+}
+
+export function exportSkillAsJson(state: CourseSkillState): string {
+  return JSON.stringify(
+    { ...state, tokenCount: calculateCourseSkillTokenCount(state), tokenBudget: MAX_SKILL_RULE_TOKENS },
+    null,
+    2,
+  );
+}
+
+export function exportSkillAsMarkdown(state: CourseSkillState): string {
+  const frontmatter = [
+    '---',
+    `name: ${state.skillId.replaceAll('_', '-')}`,
+    `description: ${JSON.stringify(state.description)}`,
+    `course: ${JSON.stringify(state.course)}`,
+    `discipline: ${state.discipline}`,
+    `version: ${state.version}`,
+    `token_budget: ${MAX_SKILL_RULE_TOKENS}`,
+    '---',
+    '',
+  ].join('\n');
+  const directives = state.baseDirectives.map((item) => `- ${item}`).join('\n');
+  const mistakes = state.rules.length
+    ? state.rules
+        .map((rule) => `- **${rule.pattern}** — ${rule.heuristic} (weight ${rule.weight}, hits ${rule.hits})`)
+        .join('\n')
+    : '- 暂无已记录错因。';
+  return `${frontmatter}# ${state.title}\n\n${state.description}\n\n## Directives\n${directives}\n\n## Mistake rules\n${mistakes}\n\n<!-- pagewise-token-count: ${calculateCourseSkillTokenCount(state)} -->\n`;
+}
+
+export function templateForSkill(skillId: string): SkillTemplate | undefined {
+  return Object.hasOwn(TEMPLATES, skillId) ? TEMPLATES[skillId as CourseSkillId] : undefined;
+}
