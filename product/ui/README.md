@@ -1,29 +1,102 @@
-# Pagewise 产品原型图与 UI 设计图
+# Pagewise 实机 UI 展示与原型图集
 
-本目录包含 **Pagewise（页边 AI 学习阅读器）** 的核心界面高保真原型图，覆盖桌面端主工作区、知识网络与闪卡复习界面以及移动端自适应阅读体验。
+本目录完整收录 **Pagewise（页边 AI 学习阅读器）** 的 **15 张全链路实机高清界面截图**（覆盖官网、学习首页、讲义阅读、页边讨论、KaTeX 笔记、知识网络、FSRS 闪卡、课程辅导、学习习惯、公式验算、Obsidian/Notion 同步、每日学习日报、111+ 模型网关、深色 OLED 外观与移动端），以及 **3 张交互架构原型图**。
 
-## 界面总览
+---
 
-| 编号 | 文件 | 涵盖模块 |
+## 一、全链路实机高清 UI 截图（15 张）
+
+### 1. 官网首屏与核心理念展示
+- **核心看点**：暖纸石膏质感视觉、「深入阅读，在页边思考」核心价值主张、中英双语切换与一键开始阅读入口。
+
+![01 官网首屏](./01-landing-hero.png)
+
+### 2. 工作区交互演示（一面讲义，一面思考）
+- **核心看点**：左侧 PDF 采样波形图框选 + 悬浮快捷操作条（推导公式 / 存入笔记），右侧页边 AI 回答与知识网络关联概念。
+
+![02 工作区展示](./02-landing-showcase.png)
+
+### 3. 学习首页（StudyHome）
+- **核心看点**：置顶「今日待复习」闪卡提醒横幅、课程项目分组、最近阅读资料一键续读、顶部专注/课程辅导/学习习惯/工具箱/学习日报全局入口与 `⌘K` 全局搜索。
+
+![03 学习首页](./03-study-home.png)
+
+### 4. PDF 讲义阅读器 + 原文高亮批注 + 页边讨论（深色护眼模式）
+- **核心看点**：33 页硬核矩阵微积分 PDF 实机渲染、原文金色高亮与批注角标、文字/框图双模式切换、「深色护眼页」开关、右侧页边讨论/项目记忆/笔记本三标签协同。
+
+![04 阅读器与页边讨论](./04-reader-margin-qa.png)
+
+### 5. 可溯源 Markdown 笔记本（KaTeX 公式预览态）
+- **核心看点**：原生渲染数学公式（$f: \mathbb{R}^n \to \mathbb{R}^m$、$J_{ij} = \partial f_i / \partial x_j$）、内置「查看第 2 页原文」可点击深链、Obsidian 双向同步批注保留、底部「关联来源」与「在知识网络中查看」入口。
+
+![05 可溯源 Markdown 笔记本](./05-notebook-katex.png)
+
+### 6. 跨讲义知识网络图谱
+- **核心看点**：支持聚类 / 力导向 / 径向 / 清单四种图谱视图、概念前置基础连线、AI 发现关联，以及右侧节点详情卡片与「直达原页」「打开笔记」按钮。
+
+![06 知识网络图谱](./06-knowledge-network.png)
+
+### 7. 艾宾豪斯 × FSRS 主动回忆闪卡（翻面评分态）
+- **核心看点**：顶部今日复习进度条与分类筛选（今日到期/薄弱突破/课堂问答/笔记卡片）、卡片展示来源讲义与页码、翻面后清晰渲染 KaTeX 公式与「回到原文 / 打开笔记」按钮、底部四档动态间隔评分（`1 忘记 10 分钟后 / 2 吃力 12 小时后 / 3 良好 1 天后 / 4 轻松 2 天后`）。
+
+![07 FSRS 闪卡复习](./07-flashcard-review.png)
+
+### 8. 课程辅导方式智能推荐（Course Skill）
+- **核心看点**：根据当前课程讲义自动识别学科特征（微积分、积分、矩阵等），以 **99% 匹配度**推荐「理工公式逐步推导」并支持一键启用或切换其他辅导方式。
+
+![08 课程辅导智能推荐](./08-course-skills.png)
+
+### 9. 我的学习习惯画像（Learner Profile）
+- **核心看点**：跨课程追踪推导严谨度、偏重直觉与举例、启发式反问三大维度，支持自定义讲解细致程度与笔记格式，并实时展示当前讲解风格摘要。
+
+![09 学习习惯画像](./09-learner-profile.png)
+
+### 10. 学术工具箱 · 原地公式验算与可视化反例卡片
+- **核心看点**：输入或划选可疑等式 `(a+b)^2 = a^2 + b^2`，秒级执行数值抽样并返回结构化**「发现反例」**卡片（明确列出变量取值 `a=1, b=-1`、左式 `0` vs 右式 `2`、差值 `-2` 及抽样明细表，同时提示矩阵乘法非交换律边界）。
+
+![10 原地公式验算](./10-formula-verifier.png)
+
+### 11. Obsidian / Notion 笔记双向同步
+- **核心看点**：支持选择本地 Obsidian 文件夹直接同步、导入导出笔记包（`.json` / Markdown），以及按课程向指定 Notion 页面上传、拉取或双向增量同步（完整保留原页回跳深链）。
+
+![11 Obsidian 与 Notion 双向同步](./11-obsidian-notion-sync.png)
+
+### 12. 每日学习日报与原页深链汇总
+- **核心看点**：汇总当日阅读页数、有效专注分钟、已离开（挂机）分钟、新增笔记列表及每条笔记直达原 PDF 页码的蓝色深链；右侧支持配置收件邮箱、时区、Gmail 授权或导出本地 `.eml` 提醒邮件。
+
+![12 每日学习日报](./12-daily-digest.png)
+
+### 13. 模型来源与 111+ 云端模型网关
+- **核心看点**：内置站点默认模型与「我的模型」「加密云同步」三大分区，提供 **111 套主流厂商/第三方平台/云服务商预设**（OpenAI、Anthropic、Google Gemini、DeepSeek、Kimi、通义千问、智谱 GLM、豆包、MiniMax 等）及账号 OAuth 快捷授权。
+
+![13 模型来源与 111+ 预设](./13-model-gateway.png)
+
+### 14. 外观主题与偏好设置（深色 / OLED 纯黑）
+- **核心看点**：支持管理 AI 整理笔记路由策略、跟随系统/浅色/深色外观主题、柔和/纯白/OLED 纯黑三种画布底色、首页飘叶动效开关与中英双语切换。
+
+![14 外观主题与深色设置](./14-appearance-themes.png)
+
+### 15. 移动端自适应讲义阅读器（390 × 844）
+- **核心看点**：窄屏下自动切换全宽讲义舞台，保留顶部讨论角标、页码进度条、页面内黄色高亮批注气泡与底部「长按划选文字开始讨论或批注」轻量化引导。
+
+<p align="center">
+  <img src="./15-mobile-reader.png" alt="15 移动端自适应阅读器" width="340" />
+</p>
+
+---
+
+## 二、交互架构原型图（SVG 矢量原稿）
+
+用于产品早期信息架构评审与核心闭环说明的 3 张高保真矢量原型图，存放于 [`prototypes/`](./prototypes/) 目录：
+
+| 编号 | 原型文件 | 设计重点 |
 |---|---|---|
-| 01 | [`01-reading-workspace-prototype.svg`](./01-reading-workspace-prototype.svg) | 桌面端主工作区：左栏课程与讲义目录 + 中央讲义阅读舞台（图表框选与快捷操作条）+ 右栏页边 AI 讨论与可溯源笔记 |
-| 02 | [`02-knowledge-graph-and-flashcards-prototype.svg`](./02-knowledge-graph-and-flashcards-prototype.svg) | 跨讲义复习视图：左侧知识网络图谱 + 右侧艾宾豪斯 × FSRS 四档间隔复习闪卡 |
-| 03 | [`03-mobile-responsive-prototype.svg`](./03-mobile-responsive-prototype.svg) | 移动端响应式原型：全宽讲义阅读态 + 底部抽屉式页边讨论与一键返回原页 |
+| P1 | [`01-reading-workspace-prototype.svg`](./prototypes/01-reading-workspace-prototype.svg) | 桌面端三栏布局（课程书架 + 讲义舞台图表框选 + 页边问答与存笔记回执） |
+| P2 | [`02-knowledge-graph-and-flashcards-prototype.svg`](./prototypes/02-knowledge-graph-and-flashcards-prototype.svg) | 跨讲义知识图谱节点关联 + 艾宾豪斯 × FSRS 四档间隔复习卡片结构 |
+| P3 | [`03-mobile-responsive-prototype.svg`](./prototypes/03-mobile-responsive-prototype.svg) | 移动端全宽讲义阅读态 ↔ 底部抽屉页边讨论态切换交互 |
 
----
+![原型 P1：桌面端三栏阅读工作区](./prototypes/01-reading-workspace-prototype.svg)
 
-## 01 · 桌面端阅读与页边讨论工作区
+![原型 P2：知识网络图谱与 FSRS 闪卡](./prototypes/02-knowledge-graph-and-flashcards-prototype.svg)
 
-![桌面端阅读与页边讨论工作区原型](./01-reading-workspace-prototype.svg)
-
----
-
-## 02 · 知识网络图谱与 FSRS 闪卡复习
-
-![知识网络图谱与 FSRS 闪卡复习原型](./02-knowledge-graph-and-flashcards-prototype.svg)
-
----
-
-## 03 · 移动端自适应阅读与页边讨论
-
-![移动端自适应阅读与页边讨论原型](./03-mobile-responsive-prototype.svg)
+![原型 P3：移动端全宽阅读与抽屉讨论](./prototypes/03-mobile-responsive-prototype.svg)

@@ -1,6 +1,125 @@
 # Pagewise - 页边 AI 学习阅读器
 
-**Pagewise（页边）** 是一款面向 PDF 与 PPTX 讲义的 AI 学习阅读器。它把提问、记笔记和复习留在讲义页边：选中文字或框选图表、公式即可原地提问，将讲解保存为可跳回原页与历史讨论的 Markdown 笔记，并在同一门课程内通过知识网络、学习卡点回顾与艾宾豪斯 × FSRS 闪卡完成长期复习。
+**深入阅读，在页边思考。**
+
+平时看课件，碰到看不懂的公式或者波形图，经常得截个图，切出去问 AI，问完再切回来接着看。等到考前复习，明明记得这道题之前问过，却怎么也翻不到当时的聊天记录，更想不起来是对着哪一页问的。
+
+**Pagewise（页边）** 是一个能边看讲义、边问 AI、边记笔记的学习阅读器。把 PDF 或 PPTX 放进课程里，划选一段话或框住一张图就能直接在旁边问 AI；好讲解顺手摘进支持公式的 Markdown 笔记，复习时点一下就能跳回当时的那一页，再用知识网络和闪卡慢慢巩固。
+
+👉 **在线直接体验：[https://pagewise.htsjustin.com](https://pagewise.htsjustin.com)**
+
+![Pagewise 官网首页](./product/ui/01-landing-hero.png)
+
+---
+
+## 如何部署 / 开始使用
+
+**无需配置服务器、无需折腾环境，Pagewise 已完成线上部署，打开网页注册就能直接用：**
+
+1. **打开网站**：访问 **[https://pagewise.htsjustin.com](https://pagewise.htsjustin.com)**。
+2. **注册并登录**：点击右上角「注册」或「登录」，支持使用**邮箱注册**，也支持 **Google / GitHub / X** 等账号一键快捷登录。
+3. **导入你的课件**：进入学习首页后点击「导入资料」，上传一份 `.pdf` 或 `.pptx` 讲义（最大 20 MB），按课程项目归类管理；也可以先打开内置示例讲义直接体验。
+4. **开始页边学习**：
+   - 在讲义上直接**划选文字**或**拖拽框选图表/公式**，在页面右侧原地问 AI；
+   - 看到讲清楚的解释，一键**存入笔记**（自动记住出处页码）；
+   - 隔天或考前回到首页，打开**知识网络**和**闪卡复习**按遗忘曲线巩固。
+   - 网站已自带开箱即用的 AI 模型；如果你有自己的 OpenAI / Claude / Gemini / DeepSeek 等云端 API，点击右上角「模型来源」就能随时接入，密钥在浏览器端加密后再同步。
+
+> 💻 **开发者如需查看项目技术栈、实现原理或本地启动代码**，请直接阅读 [`src/README.md`](./src/README.md)。
+
+---
+
+## 实际 UI 与核心功能展示
+
+### 1. 一面讲义，一面思考：划词 / 框图原地问 AI
+
+看高密度课件或论文时，不用再来回切换聊天软件。在原文上直接划选文字或框住一张波形图、一段公式推导，就能带着这一页的上下文直接在旁边提问，还可以一键触发「推导公式」「解读图表」「出一道自测题」「梳理本页」等快捷操作。
+
+![一面讲义一面思考：图表框选与页边讨论](./product/ui/02-landing-showcase.png)
+
+阅读器支持**五色高亮批注**、目录大纲、文字/框图模式切换与**深色护眼页**；同一份讲义上的多段页边讨论彼此独立，翻页也不会打断正在生成的回答。
+
+![PDF 阅读器实机界面：五色批注高亮与深色护眼阅读](./product/ui/04-reader-margin-qa.png)
+
+---
+
+### 2. 学习首页：打开就接着读，待复习一目了然
+
+每次登录进入学习首页，顶部直接提示**今日待复习闪卡数量**，下方按课程项目与最近打开时间整理讲义，记住你上次翻到的页码；按 `⌘K / Ctrl+K` 可同时搜索课程、文件名和曾经问过的问题。
+
+![学习首页实机界面](./product/ui/03-study-home.png)
+
+---
+
+### 3. 可溯源 Markdown 笔记：公式清晰渲染，点一下回到原页
+
+看到真正讲透的解释，顺手摘进笔记本即可。原生支持 **Markdown 编辑与 KaTeX 数学公式渲染**（如 $f: \mathbb{R}^n \to \mathbb{R}^m$、$J_{ij} = \partial f_i / \partial x_j$）。从讲义和页边讨论保存下来的笔记都会自动附带来源讲义与页码——考前复习时点一下「查看第 2 页原文」，立刻跳回当时的那一页和关联讨论。
+
+![可溯源 Markdown 笔记本与 KaTeX 公式渲染预览](./product/ui/05-notebook-katex.png)
+
+---
+
+### 4. 跨讲义知识网络图谱：把零散笔记串成一门课的脉络
+
+一门课有十几份课件也没关系。知识网络会自动把同一门课里跨页、跨讲义的笔记串联起来，支持**聚类、力导向、径向、清单**四种视图与 AI 发现关联；点击任意概念节点即可预览内容，点「直达原页」直接跳回对应 PDF 页码。
+
+![跨讲义知识网络图谱实机界面](./product/ui/06-knowledge-network.png)
+
+---
+
+### 5. 艾宾豪斯 × FSRS 主动回忆闪卡：按遗忘曲线科学巩固
+
+你可以直接把历史问答、笔记和容易卡壳的知识点做成闪卡。系统融合艾宾豪斯遗忘节点与 FSRS 间隔算法，先在脑中回想、翻面对照公式讲解，再按 **「1 忘记 / 2 吃力 / 3 良好 / 4 轻松」** 四档打分动态安排下次复习时间，也可以随时一键「回到原文」或「打开笔记」重新核对。
+
+![艾宾豪斯 × FSRS 主动回忆闪卡实机界面](./product/ui/07-flashcard-review.png)
+
+---
+
+### 6. 课程辅导自适应、学习习惯画像 & 原地公式反例验算
+
+- **课程辅导智能匹配**：自动分析上传的课件内容（例如识别出微积分、矩阵、信号等主题），高置信度推荐对应的学科辅导方式，按不同学科给出更顺手的拆解节奏。
+
+![课程辅导方式智能推荐](./product/ui/08-course-skills.png)
+
+- **我的学习习惯**：推导严谨度、直觉举例比重、启发式反问频率与笔记风格都会随着你的实际使用自动适配，也可以随时拖动滑块微调。
+
+![个性化学习习惯画像](./product/ui/09-learner-profile.png)
+
+- **原地公式验算**：读到拿不准的等式或不等式（如 `(a+b)^2 = a^2 + b^2`），不用切去写代码，直接在工具箱里输入或划选即可自动做数值抽样检验，秒出**可视化反例卡片与抽样明细表**。
+
+![原地公式验算与可视化反例卡片](./product/ui/10-formula-verifier.png)
+
+---
+
+### 7. Obsidian / Notion 双向同步 & 每日学习日报
+
+- **双链笔记双向同步**：可以把带原页回跳链接的笔记同步到本地 **Obsidian** 文件夹或 **Notion** 页面，外部修改后的复习批注也能增量合并回 Pagewise。
+
+![Obsidian 与 Notion 笔记双向同步](./product/ui/11-obsidian-notion-sync.png)
+
+- **每日学习日报**：自动汇总当天的阅读页数、防挂机有效专注时长、新增笔记与明日待复习清单，每条笔记都附带可点击回跳的原页链接，支持导出 `.eml` 邮件提醒或配置自动发送。
+
+![每日学习日报与原页深链汇总](./product/ui/12-daily-digest.png)
+
+---
+
+### 8. 111+ 云端模型自由切换、深色/OLED 外观与移动端适配
+
+- **模型来源与加密云同步**：内置站点模型开箱即用，也支持 OpenAI、Anthropic (Claude)、Google Gemini、DeepSeek、Kimi、通义千问、智谱 GLM、豆包等 **111 套主流模型/平台预设**，个人 API 密钥经浏览器端端到端加密后再云同步。
+
+![模型来源：111 套云端模型预设与加密云同步](./product/ui/13-model-gateway.png)
+
+- **安静护眼的阅读外观**：支持浅色 / 深色 / 跟随系统，提供**柔和、纯白、OLED 纯黑**画布底色及中英双语切换，把注意力留给正在读的这一页。
+
+![外观主题与深色 OLED 偏好设置](./product/ui/14-appearance-themes.png)
+
+- **手机端随时回看**：移动端自动切换为全宽讲义阅读，底部轻触即可翻页、高亮批注或展开页边讨论。
+
+<p align="center">
+  <img src="./product/ui/15-mobile-reader.png" alt="移动端自适应讲义阅读实机界面" width="320" />
+</p>
+
+> 🖼️ 查看全部 **15 张实机高清截图 + 3 张交互原型设计图**，请进入 [`product/ui/README.md`](./product/ui/README.md)。
 
 ---
 
@@ -8,129 +127,25 @@
 
 ```text
 pagewise/
-├── README.md                       # 项目总览与部署说明（本文件）
-├── src/                            # 核心应用源码与工程配置
-│   ├── README.md                   # 技术架构与实现说明
-│   ├── app/                        # Next.js App Router 页面与 API 路由
-│   ├── components/                 # 前端阅读器、页边讨论、笔记、图谱与复习组件
-│   ├── lib/                        # 纯逻辑领域模型、Markdown/KaTeX、FSRS、E2EE 等
-│   ├── server/                     # 服务端业务逻辑、认证、积分、AI 网关与学术 MCP
-│   ├── worker/                     # Cloudflare Workers 入口与安全响应头
-│   ├── db/ & drizzle/              # Drizzle Schema 与 D1 SQLite 迁移脚本（0000–0014）
-│   ├── tests/                      # 基于 node:test + 内存 SQLite 的单元测试套件
-│   ├── public/                     # 静态资源、字体与示例讲义
-│   ├── scripts/                    # PDF.js 资产同步与 Cloudflare Secrets 配置脚本
-│   ├── package.json                # 依赖与构建脚本
-│   └── wrangler.jsonc              # Cloudflare Workers / D1 / R2 部署配置
-└── product/                        # 产品文档与视觉设计产物
-    ├── README.md                   # 完整 PRD（产品需求文档）
-    ├── user-flow.md                # 核心用户流程图（Mermaid + 流程说明）
-    ├── images/                     # 矢量流程图（SVG）
-    └── ui/                         # 产品原型图 / UI 设计图与页面说明
+├── README.md                   # 项目介绍、快速体验与实机 UI/功能展示（本文件）
+├── src/                        # 核心源码与工程实现
+│   ├── README.md               # 技术栈、系统架构与核心功能实现说明
+│   ├── app/                    # 页面路由与服务端 API 路由
+│   ├── components/             # 阅读器、页边讨论、笔记、图谱、闪卡等 UI 组件
+│   ├── lib/                    # 领域模型、Markdown/KaTeX、FSRS、E2EE 等核心逻辑
+│   ├── server/                 # 服务端学习接口、认证、多协议模型网关、学术工具与同步服务
+│   ├── db/ & drizzle/          # 数据库 Schema 与增量迁移脚本
+│   └── tests/                  # 单元测试套件（572 项全量通过）
+└── product/                    # 产品文档与视觉设计产物
+    ├── README.md               # 完整 PRD（产品需求文档）
+    ├── user-flow.md            # 核心用户流程图（Mermaid + 说明）
+    ├── images/                 # 高清矢量用户流程图（SVG）
+    └── ui/                     # 15 张全链路实机 UI 截图 + 3 张交互原型图
 ```
 
----
-
-## 如何部署
-
-### 1. 环境准备
-
-- **Node.js**：`>= 22.13.0`（推荐 Node 22 LTS）
-- **npm**：随 Node 22 附带
-- **Cloudflare 账号**（用于生产部署）：开通 Workers、D1（SQLite）与 R2（对象存储）
-
-### 2. 本地开发与预览
-
-进入 `src/` 目录安装依赖并启动本地服务：
-
-```bash
-cd src
-npm ci
-
-# 应用本地 D1 数据库迁移
-npm run db:migrate:local
-
-# 启动本地开发服务器（默认 http://localhost:5173）
-npm run dev
-```
-
-如需在本地以 Cloudflare Workers 运行时预览构建产物：
-
-```bash
-cd src
-npm run build
-npm run start
-```
-
-如需在本地验证测试与代码规范：
-
-```bash
-cd src
-npm test          # 运行全部单元测试
-npm run lint      # ESLint 静态检查
-```
-
-### 3. Cloudflare 生产部署（手动）
-
-1. **创建 D1 数据库与 R2 存储桶**（若尚未创建）：
-
-   ```bash
-   cd src
-   npx wrangler d1 create pagewise-db
-   npx wrangler r2 bucket create pagewise-bucket
-   ```
-
-   将生成的 `database_id`、`routes` 域名以及 `vars`（`SITE_AUTH_ORIGIN`、`OPENAI_BASE_URL`、`SITE_DEFAULT_MODEL`）更新到 [`src/wrangler.jsonc`](./src/wrangler.jsonc)。
-
-2. **写入生产 Secrets**：
-
-   可交互式运行脚本：
-
-   ```bash
-   cd src
-   ./scripts/setup-cf-secrets.sh
-   ```
-
-   或使用 `npx wrangler secret put <KEY>` 逐项写入，主要密钥如下：
-
-   | Secret 名称 | 用途 | 是否必须 |
-   |---|---|---|
-   | `OPENAI_API_KEY`（或 `hts01`） | 站点默认 AI 模型接口密钥 | 推荐（使用站点默认模型时必须） |
-   | `RESEND_API_KEY` | 邮箱验证码与每日学习日报发信 | 邮箱注册/日报功能必须 |
-   | `AUTH_EMAIL_FROM` | Resend 已验证的发件人邮箱 | 邮箱发信时必须 |
-   | `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY` | Cloudflare Turnstile 人机校验 | 生产登录/注册推荐 |
-   | `PAGEWISE_ADMIN_EMAILS` | 管理员邮箱列表（逗号分隔） | 积分后台管理必须 |
-   | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Google OAuth 登录 | 可选 |
-   | `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | GitHub OAuth 登录 | 可选 |
-   | `X_CLIENT_ID` / `X_CLIENT_SECRET` | X (Twitter) OAuth 登录 | 可选 |
-
-3. **执行远端数据库迁移并部署 Worker**：
-
-   ```bash
-   cd src
-   npm run build
-   npm run db:migrate:remote
-   npx wrangler deploy
-   ```
-
-### 4. GitHub Actions 自动部署（CI/CD）
-
-仓库已内置 [`.github/workflows/deploy.yml`](./.github/workflows/deploy.yml)。在 GitHub 仓库的 **Settings → Secrets and variables → Actions** 中配置以下两项 Secret：
-
-- `CLOUDFLARE_API_TOKEN`（需具备 Workers Scripts、D1、R2 编辑权限）
-- `CLOUDFLARE_ACCOUNT_ID`
-
-配置完成后，每次推送到 `main` 分支（或手动触发 `workflow_dispatch`）时，流水线会自动在 `src/` 目录下执行：
-
-```text
-npm ci → npm test → npm run lint → npm run build → wrangler d1 migrations apply --remote → wrangler deploy
-```
-
----
-
-## 更多文档
-
-- **代码实现与架构说明**：[`src/README.md`](./src/README.md)
-- **产品需求文档（PRD）**：[`product/README.md`](./product/README.md)
-- **核心用户流程图**：[`product/user-flow.md`](./product/user-flow.md)
-- **产品原型与 UI 图**：[`product/ui/README.md`](./product/ui/README.md)
+| 我想了解… | 直达文档 |
+|---|---|
+| 产品怎么用、长什么样 | 本文件 & [`product/ui/README.md`](./product/ui/README.md) |
+| 完整产品需求与设计取舍（PRD） | [`product/README.md`](./product/README.md) |
+| 用户完整学习闭环流程图 | [`product/user-flow.md`](./product/user-flow.md) |
+| 技术栈、系统架构与代码实现细节 | [`src/README.md`](./src/README.md) |
