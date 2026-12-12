@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { sqliteTable, text, integer, index, primaryKey, uniqueIndex, check } from 'drizzle-orm/sqlite-core';
+import { sqliteTable, text, integer, real, index, primaryKey, uniqueIndex, check } from 'drizzle-orm/sqlite-core';
 
 export const documents = sqliteTable('documents', {
   id: text('id').primaryKey(), owner: text('owner').notNull(),
@@ -223,3 +223,197 @@ export const studyNoteEdges = sqliteTable('study_note_edges', {
   check('study_note_edges_origin', sql`${t.origin} IN ('ai','manual')`),
   check('study_note_edges_weight', sql`${t.weight} BETWEEN 1 AND 100`),
 ]);
+
+export const userE2eeVaults = sqliteTable('user_e2ee_vaults', {
+  owner: text('owner').primaryKey(),
+  version: integer('version').notNull().default(1),
+  kdf: text('kdf').notNull().default('PBKDF2-SHA256'),
+  kdfIterations: integer('kdf_iterations').notNull().default(310000),
+  cipher: text('cipher').notNull().default('AES-256-GCM'),
+  salt: text('salt').notNull(),
+  iv: text('iv').notNull(),
+  ciphertext: text('ciphertext').notNull(),
+  keyCheck: text('key_check'),
+  revision: text('revision').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+}, t => [
+  check('user_e2ee_vaults_iterations', sql`${t.kdfIterations} >= 100000`),
+  check('user_e2ee_vaults_cipher', sql`${t.cipher} IN ('AES-256-GCM')`),
+]);
+
+export const gatewayHealthLogs = sqliteTable('gateway_health_logs', {
+  id: text('id').primaryKey(),
+  owner: text('owner').notNull(),
+  profileId: text('profile_id').notNull(),
+  protocol: text('protocol').notNull(),
+  model: text('model').notNull(),
+  ok: integer('ok').notNull(),
+  ttftMs: integer('ttft_ms'),
+  totalMs: integer('total_ms'),
+  statusCode: integer('status_code'),
+  errorSummary: text('error_summary'),
+  circuitState: text('circuit_state').notNull().default('closed'),
+  checkedAt: integer('checked_at').notNull(),
+}, t => [
+  index('gateway_health_logs_owner_profile').on(t.owner, t.profileId, t.checkedAt),
+  check('gateway_health_logs_ok', sql`${t.ok} IN (0, 1)`),
+  check('gateway_health_logs_circuit', sql`${t.circuitState} IN ('closed', 'open', 'half_open')`),
+]);
+
+export const courseSkillBindings = sqliteTable('course_skill_bindings', {
+  owner: text('owner').notNull(),
+  course: text('course').notNull(),
+  skillId: text('skill_id').notNull(),
+  discipline: text('discipline').notNull(),
+  title: text('title').notNull(),
+  rulesJson: text('rules_json').notNull().default('[]'),
+  tokenCount: integer('token_count').notNull().default(0),
+  positiveSignals: integer('positive_signals').notNull().default(0),
+  negativeSignals: integer('negative_signals').notNull().default(0),
+  version: integer('version').notNull().default(1),
+  autoRecommended: integer('auto_recommended').notNull().default(1),
+  updatedAt: integer('updated_at').notNull(),
+}, t => [
+  primaryKey({ columns: [t.owner, t.course] }),
+  index('course_skill_bindings_owner_updated').on(t.owner, t.updatedAt),
+  check('course_skill_bindings_token_cap', sql`${t.tokenCount} BETWEEN 0 AND 420`),
+  check('course_skill_bindings_version', sql`${t.version} >= 1`),
+]);
+
+export const learnerProfiles = sqliteTable('learner_profiles', {
+  owner: text('owner').primaryKey(),
+  slotsJson: text('slots_json').notNull(),
+  directivesJson: text('directives_json').notNull().default('[]'),
+  summary: text('summary').notNull().default(''),
+  tokenCount: integer('token_count').notNull().default(0),
+  interactionCount: integer('interaction_count').notNull().default(0),
+  version: integer('version').notNull().default(1),
+  updatedAt: integer('updated_at').notNull(),
+}, t => [
+  check('learner_profiles_token_cap', sql`${t.tokenCount} BETWEEN 0 AND 480`),
+  check('learner_profiles_version', sql`${t.version} >= 1`),
+]);
+
+export const externalSyncLinks = sqliteTable('external_sync_links', {
+  id: text('id').primaryKey(),
+  owner: text('owner').notNull(),
+  provider: text('provider', { enum: ['obsidian', 'notion'] }).notNull(),
+  course: text('course').notNull().default(''),
+  targetRef: text('target_ref').notNull(),
+  configJson: text('config_json').notNull().default('{}'),
+  noteMappingsJson: text('note_mappings_json').notNull().default('{}'),
+  lastSyncedAt: integer('last_synced_at'),
+  updatedAt: integer('updated_at').notNull(),
+}, t => [
+  uniqueIndex('external_sync_links_owner_provider_course').on(t.owner, t.provider, t.course),
+  check('external_sync_links_provider', sql`${t.provider} IN ('obsidian', 'notion')`),
+]);
+
+export const studyFlashcardSchedules = sqliteTable('study_flashcard_schedules', {
+  owner: text('owner').notNull(),
+  cardId: text('card_id').notNull(),
+  course: text('course').notNull().default(''),
+  docId: text('doc_id'),
+  threadId: text('thread_id'),
+  noteId: text('note_id'),
+  page: integer('page'),
+  front: text('front').notNull().default(''),
+  stability: real('stability').notNull().default(1.0),
+  difficulty: real('difficulty').notNull().default(5.0),
+  elapsedDays: real('elapsed_days').notNull().default(0.0),
+  scheduledDays: real('scheduled_days').notNull().default(1.0),
+  ebbinghausStep: integer('ebbinghaus_step').notNull().default(0),
+  forgettingRisk: real('forgetting_risk').notNull().default(0.5),
+  ease: real('ease').notNull().default(2.5),
+  reps: integer('reps').notNull().default(0),
+  lapses: integer('lapses').notNull().default(0),
+  streak: integer('streak').notNull().default(0),
+  lastRating: text('last_rating'),
+  lastReviewedAt: integer('last_reviewed_at'),
+  nextReviewAt: integer('next_review_at').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+}, t => [
+  primaryKey({ columns: [t.owner, t.cardId] }),
+  index('study_flashcard_schedules_owner_due').on(t.owner, t.nextReviewAt),
+  check('study_flashcard_schedules_rating', sql`${t.lastRating} IS NULL OR ${t.lastRating} IN ('again', 'hard', 'good', 'easy')`),
+  check('study_flashcard_schedules_step', sql`${t.ebbinghausStep} BETWEEN 0 AND 6`),
+  check('study_flashcard_schedules_risk', sql`${t.forgettingRisk} >= 0 AND ${t.forgettingRisk} <= 1`),
+]);
+
+export const studyReviewLogs = sqliteTable('study_review_logs', {
+  id: text('id').primaryKey(),
+  owner: text('owner').notNull(),
+  cardId: text('card_id').notNull(),
+  course: text('course').notNull().default(''),
+  kind: text('kind').notNull().default('flashcard'),
+  rating: text('rating').notNull(),
+  scheduledDays: real('scheduled_days').notNull().default(0),
+  forgettingRisk: real('forgetting_risk').notNull().default(0),
+  reviewedAt: integer('reviewed_at').notNull(),
+}, t => [
+  index('study_review_logs_owner_time').on(t.owner, t.reviewedAt),
+  check('study_review_logs_kind', sql`${t.kind} IN ('flashcard', 'exam_diagnostic', 'weakness_drill')`),
+  check('study_review_logs_rating', sql`${t.rating} IN ('again', 'hard', 'good', 'easy')`),
+]);
+
+export const studyFocusSessions = sqliteTable('study_focus_sessions', {
+  id: text('id').primaryKey(),
+  owner: text('owner').notNull(),
+  course: text('course').notNull().default(''),
+  docId: text('doc_id'),
+  mode: text('mode').notNull().default('pomodoro'),
+  targetMinutes: integer('target_minutes').notNull().default(25),
+  activeSeconds: integer('active_seconds').notNull().default(0),
+  afkPausedSeconds: integer('afk_paused_seconds').notNull().default(0),
+  activityEvents: integer('activity_events').notNull().default(0),
+  pagesJson: text('pages_json').notNull().default('[]'),
+  status: text('status').notNull().default('active'),
+  startedAt: integer('started_at').notNull(),
+  lastActivityAt: integer('last_activity_at').notNull(),
+  endedAt: integer('ended_at'),
+}, t => [
+  index('study_focus_sessions_owner_started').on(t.owner, t.startedAt),
+  check('study_focus_sessions_mode', sql`${t.mode} IN ('pomodoro', 'countup')`),
+  check('study_focus_sessions_status', sql`${t.status} IN ('active', 'paused_afk', 'paused_manual', 'completed')`),
+]);
+
+export const studyDigestSettings = sqliteTable('study_digest_settings', {
+  owner: text('owner').primaryKey(),
+  enabled: integer('enabled').notNull().default(0),
+  recipientEmail: text('recipient_email').notNull().default(''),
+  sendHour: integer('send_hour').notNull().default(22),
+  timezone: text('timezone').notNull().default('Asia/Shanghai'),
+  gmailTransport: text('gmail_transport').notNull().default('auto'),
+  gmailOauthJson: text('gmail_oauth_json'),
+  lastSentDate: text('last_sent_date'),
+  updatedAt: integer('updated_at').notNull(),
+}, t => [
+  check('study_digest_settings_hour', sql`${t.sendHour} BETWEEN 0 AND 23`),
+  check('study_digest_settings_transport', sql`${t.gmailTransport} IN ('auto', 'gmail_api', 'resend', 'local_eml')`),
+]);
+
+export const studyDigestDeliveries = sqliteTable('study_digest_deliveries', {
+  id: text('id').primaryKey(),
+  owner: text('owner').notNull(),
+  digestDate: text('digest_date').notNull(),
+  recipientEmail: text('recipient_email').notNull(),
+  transport: text('transport').notNull(),
+  status: text('status').notNull(),
+  subject: text('subject').notNull(),
+  htmlBody: text('html_body').notNull(),
+  rawMime: text('raw_mime'),
+  deepLinkCount: integer('deep_link_count').notNull().default(0),
+  summaryJson: text('summary_json').notNull().default('{}'),
+  providerMessageId: text('provider_message_id'),
+  errorMessage: text('error_message'),
+  sentAt: integer('sent_at').notNull(),
+}, t => [
+  index('study_digest_deliveries_owner_sent').on(t.owner, t.sentAt),
+  check('study_digest_deliveries_status', sql`${t.status} IN ('sent', 'queued', 'failed', 'preview')`),
+]);
+
+export const devClockOffsets = sqliteTable('dev_clock_offsets', {
+  owner: text('owner').primaryKey(),
+  offsetMs: integer('offset_ms').notNull().default(0),
+  updatedAt: integer('updated_at').notNull(),
+});
