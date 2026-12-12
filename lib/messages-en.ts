@@ -1742,7 +1742,7 @@ export const englishMessages: Readonly<Record<string, string>> = {
   "如使用代理软件 TUN 模式，请将 127.0.0.1 加入绕过列表。": "If using a VPN in TUN mode, add 127.0.0.1 to the bypass list.",
   "浏览器提示访问本地网络权限时请选择允许；若未开放 /models，可直接手填模型 ID 后连接。": "Allow local network access when prompted; if /models is disabled, enter a model ID manually.",
   "请求直接从浏览器发往本机 Magpie 网关，不经由云端服务器中转，密钥不上传。": "Requests go directly from your browser to local Magpie without cloud relay; keys are never uploaded.",
-  "OpenAI 拦截了当前云端节点的设备码请求（HTTP 403，Cloudflare 防护限制）。请改用 OpenAI API Key，或在「本地网关」通过 Magpie 接入。": "OpenAI blocked the device-code request from this cloud edge node (HTTP 403, Cloudflare WAF). Use an OpenAI API Key or connect via Magpie in Local Gateway.",
+  "OpenAI 拦截了当前云端节点的设备码请求（HTTP 403），请切换上方的「浏览器登录（推荐）」完成授权。": "OpenAI blocked the device-code request from this cloud edge node (HTTP 403). Switch to Browser Login (Recommended) above to connect.",
   "正在思考": "Thinking",
   "正在结合讲义推演": "Reasoning with slide context",
   "正在组织清晰解答": "Composing explanation",
@@ -1766,5 +1766,18 @@ export const englishMessages: Readonly<Record<string, string>> = {
   "可先输入下一条追问，或按 Esc 停止生成…": "Draft your next question, or press Esc to stop…",
   "消息操作": "Message actions",
   "重发位置无效。": "Invalid resend position.",
-  "讨论记录已变更，请刷新后重试。": "Discussion history changed. Refresh and retry."
+  "讨论记录已变更，请刷新后重试。": "Discussion history changed. Refresh and retry.",
+  "在浏览器完成 ChatGPT 登录后，页面会跳转至 localhost:1455（显示无法访问属正常现象），请复制浏览器地址栏完整 URL 粘贴到下方。": "After signing in to ChatGPT in your browser, it will redirect to localhost:1455 (connection refused is expected). Copy the full URL from your address bar and paste it below.",
+  "ChatGPT 登录方式": "ChatGPT sign-in method",
+  "浏览器登录（推荐）": "Browser Login (Recommended)",
+  "设备码登录": "Device Code",
+  "返回列表": "Back to list",
+  "选择供应商": "Select provider",
+  "官网 / 密钥": "Website / Key",
+  "认证方式": "Authentication",
+  "账号登录 (OAuth)": "Account Login (OAuth)",
+  "连接测试与高级选项": "Connection test & advanced",
+  "模型测试": "Model tests",
+  "已保存的供应商": "Saved providers",
+  "添加供应商": "Add provider"
 };

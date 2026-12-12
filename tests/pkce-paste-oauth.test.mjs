@@ -196,6 +196,102 @@ test('Claude accepts code#state once, validates the owner and state, and encrypt
   assert.deepEqual(profile.oauth, { provider: 'anthropic_claude', refreshToken: refresh, expiresAt: NOW + 900_000 });
 });
 
+function jwt(claims) {
+  return 'eyJhbGciOiJub25lIn0.' + Buffer.from(JSON.stringify(claims)).toString('base64url') + '.test-sig';
+}
+
+test('OpenAI Codex browser PKCE starts without upstream fetch and exchanges localhost:1455 callback URL', async (t) => {
+  const context = fixture(t);
+  const opts = { db: context.db, owner: OWNER, now: NOW };
+  const started = await startPasteOAuth({ ...opts, provider: 'openai_codex', fetchImpl: neverFetch });
+  assert.equal(started.status, 200);
+  const { flowId, provider, authorizeUrl, expiresIn, hint } = await started.json();
+  assert.equal(provider, 'openai_codex');
+  assert.equal(expiresIn, 900);
+  assert.match(hint, /localhost:1455/);
+  const authorize = new URL(authorizeUrl);
+  assert.equal(authorize.origin + authorize.pathname, 'https://auth.openai.com/oauth/authorize');
+  const state = authorize.searchParams.get('state');
+  assert.match(state, PKCE_TOKEN);
+  assert.deepEqual(Object.fromEntries(authorize.searchParams), {
+    response_type: 'code',
+    client_id: 'app_EMoamEEZ73f0CkXaXp7hrann',
+    redirect_uri: 'http://localhost:1455/auth/callback',
+    scope: 'openid profile email offline_access api.connectors.read api.connectors.invoke',
+    code_challenge_method: 'S256',
+    code_challenge: authorize.searchParams.get('code_challenge'),
+    state,
+    id_token_add_organizations: 'true',
+    codex_cli_simplified_flow: 'true',
+    originator: 'codex_cli_rs',
+  });
+
+  const code = 'codex-browser-auth-code';
+  const callbackUrl = `http://localhost:1455/auth/callback?code=${encodeURIComponent(code)}&state=${encodeURIComponent(state)}`;
+  const access = jwt({ 'https://api.openai.com/auth': { chatgpt_account_id: 'workspace-codex-123' } });
+  const idToken = jwt({ email: 'reader@example.com' });
+  const refresh = 'codex-refresh-token-secret';
+  let calls = 0;
+
+  const badState = await completePasteOAuth({
+    ...opts,
+    flowId,
+    pastedInput: `http://localhost:1455/auth/callback?code=${code}&state=${'Z'.repeat(43)}`,
+    bucket: context.bucket,
+    vaultSecrets: VAULT_SECRETS,
+    fetchImpl: neverFetch,
+  });
+  assert.equal(badState.status, 400);
+
+  const completed = await completePasteOAuth({
+    ...opts,
+    flowId,
+    pastedInput: callbackUrl,
+    bucket: context.bucket,
+    vaultSecrets: VAULT_SECRETS,
+    fetchImpl: async (url, init) => {
+      calls++;
+      assert.equal(url, 'https://auth.openai.com/oauth/token');
+      const headers = checkRequest(init, 'POST');
+      assert.equal(headers.get('Content-Type'), 'application/x-www-form-urlencoded');
+      const params = Object.fromEntries(new URLSearchParams(init.body));
+      assert.equal(challenge(params.code_verifier), authorize.searchParams.get('code_challenge'));
+      assert.deepEqual(params, {
+        grant_type: 'authorization_code',
+        code,
+        redirect_uri: 'http://localhost:1455/auth/callback',
+        client_id: 'app_EMoamEEZ73f0CkXaXp7hrann',
+        code_verifier: params.code_verifier,
+      });
+      return Response.json({
+        access_token: access,
+        refresh_token: refresh,
+        id_token: idToken,
+        expires_in: 3600,
+      });
+    },
+  });
+  assert.equal(completed.status, 200);
+  assert.equal(calls, 1);
+  checkPublicResult(await completed.json(), 'openai_codex', 'openai-codex-oauth', access, refresh, idToken);
+
+  const profile = await storedProfile(context, 'openai-codex-oauth', access, refresh, idToken);
+  assert.equal(profile.name, 'OpenAI ChatGPT (OAuth)');
+  assert.equal(profile.presetId, 'openai');
+  assert.equal(profile.base, 'https://chatgpt.com/backend-api/codex');
+  assert.equal(profile.protocol, 'responses');
+  assert.equal(profile.model, 'gpt-5.4');
+  assert.deepEqual(profile.models, ['gpt-5.4', 'gpt-5.4-mini', 'o4-mini']);
+  assert.equal(profile.accountLabel, 'ChatGPT · reader@example.com');
+  assert.equal(profile.key, access);
+  assert.deepEqual(profile.oauth, {
+    provider: 'openai_codex',
+    refreshToken: refresh,
+    expiresAt: NOW + 3_600_000,
+    accountId: 'workspace-codex-123',
+  });
+});
+
 const platformResponse = (bizData, code = 0) => Response.json({
   code,
   data: { biz_code: 0, biz_data: bizData },

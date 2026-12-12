@@ -18,6 +18,9 @@ const OPAQUE_TOKEN = /^[A-Za-z0-9_-]{43}$/;
 const VISIBLE_ASCII = /^[!-~]+$/;
 const CLAUDE_CLIENT_ID = '9d1c250a-e61b-44d9-88ed-5944d1962f5e';
 const CLAUDE_REDIRECT_URI = 'https://console.anthropic.com/oauth/code/callback';
+const CODEX_CLIENT_ID = 'app_EMoamEEZ73f0CkXaXp7hrann';
+const CODEX_REDIRECT_URI = 'http://localhost:1455/auth/callback';
+const CODEX_ORIGINATOR = 'codex_cli_rs';
 const DEEPSEEK_ORIGIN = 'https://platform.deepseek.com';
 const DEEPSEEK_REDIRECT_URI = 'http://127.0.0.1:49152/oauth/callback';
 const DEEPSEEK_IDENTITY_HEADERS = {
@@ -32,7 +35,7 @@ const PRIVATE_HEADERS = {
   'Referrer-Policy': 'no-referrer',
 };
 
-type PasteProvider = 'anthropic_claude' | 'deepseek';
+type PasteProvider = 'anthropic_claude' | 'deepseek' | 'openai_codex';
 type PasteFlow = {
   flow_id: string;
   provider: PasteProvider;
@@ -45,6 +48,7 @@ type TokenResponse = {
   access_token?: unknown;
   refresh_token?: unknown;
   expires_in?: unknown;
+  id_token?: unknown;
 };
 
 type DeepSeekResponse<T> = { code?: unknown; data?: { biz_data?: T } };
@@ -93,11 +97,28 @@ function credential(value: unknown): string {
   return typeof value === 'string' && VISIBLE_ASCII.test(value) ? value : '';
 }
 
-function tokenMeta(provider: 'anthropic_claude', tokens: TokenResponse, now: number) {
+function jwtClaims(token: unknown): Record<string, unknown> {
+  if (typeof token !== 'string') return {};
+  const payload = token.split('.')[1];
+  if (!payload) return {};
+  try {
+    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? parsed as Record<string, unknown>
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function tokenMeta(provider: 'anthropic_claude' | 'openai_codex', tokens: TokenResponse, now: number) {
   const refreshToken = credential(tokens.refresh_token);
+  const exp = jwtClaims(tokens.access_token).exp;
   const expiresAt = typeof tokens.expires_in === 'number' && tokens.expires_in > 0
     ? now + tokens.expires_in * 1000
-    : undefined;
+    : typeof exp === 'number' && Number.isSafeInteger(exp) && exp > 0
+      ? exp * 1000
+      : undefined;
   return { provider, refreshToken: refreshToken || undefined, expiresAt };
 }
 
@@ -176,7 +197,7 @@ export async function startPasteOAuth({
   now?: number;
 }): Promise<Response> {
   if (!owner) return reply({ error: '请先登录页边账号后再授权。' }, 401);
-  if (provider !== 'anthropic_claude' && provider !== 'deepseek') {
+  if (provider !== 'anthropic_claude' && provider !== 'deepseek' && provider !== 'openai_codex') {
     return reply({ error: '不支持此授权服务商。' }, 400);
   }
 
@@ -189,7 +210,11 @@ export async function startPasteOAuth({
     const state = randomToken();
     const verifier = randomToken();
     const challenge = await pkceChallenge(verifier);
-    const redirectUri = provider === 'anthropic_claude' ? CLAUDE_REDIRECT_URI : DEEPSEEK_REDIRECT_URI;
+    const redirectUri = provider === 'anthropic_claude'
+      ? CLAUDE_REDIRECT_URI
+      : provider === 'openai_codex'
+        ? CODEX_REDIRECT_URI
+        : DEEPSEEK_REDIRECT_URI;
     let authorizeUrl: string;
     let hint: string;
     let expiresIn = FLOW_TTL_SECONDS;
@@ -208,6 +233,23 @@ export async function startPasteOAuth({
       }).toString();
       authorizeUrl = authorize.href;
       hint = '在浏览器完成 Claude 授权后，复制页面显示的 code#state 字符串（或回调网址）粘贴到下方。';
+    } else if (provider === 'openai_codex') {
+      const authorize = new URL('https://auth.openai.com/oauth/authorize');
+      authorize.search = new URLSearchParams({
+        response_type: 'code',
+        client_id: CODEX_CLIENT_ID,
+        redirect_uri: redirectUri,
+        scope: 'openid profile email offline_access api.connectors.read api.connectors.invoke',
+        code_challenge: challenge,
+        code_challenge_method: 'S256',
+        state,
+        id_token_add_organizations: 'true',
+        codex_cli_simplified_flow: 'true',
+        originator: CODEX_ORIGINATOR,
+      }).toString();
+      authorizeUrl = authorize.href;
+      expiresIn = 900;
+      hint = '在浏览器完成 ChatGPT 登录后，页面会跳转至 localhost:1455（显示无法访问属正常现象），请复制浏览器地址栏完整 URL 粘贴到下方。';
     } else {
       const data = await deepSeekPlatform<{ authorize_url?: unknown; expires_in?: unknown }>(
         fetchImpl, '/auth-api/v0/dsh/auth_init', {
@@ -294,6 +336,46 @@ async function exchangeClaude(flow: PasteFlow, code: string, send: typeof fetch,
   };
 }
 
+async function exchangeCodex(flow: PasteFlow, code: string, send: typeof fetch, now: number): Promise<OAuthProfile | null> {
+  const tokens = await upstreamJson<TokenResponse>(send, 'https://auth.openai.com/oauth/token', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      Accept: 'application/json',
+      'User-Agent': 'pagewise-codex-oauth',
+    },
+    body: new URLSearchParams({
+      grant_type: 'authorization_code',
+      code,
+      redirect_uri: flow.redirect_uri,
+      client_id: CODEX_CLIENT_ID,
+      code_verifier: flow.code_verifier,
+    }).toString(),
+  });
+  const key = credential(tokens?.access_token);
+  if (!tokens || !key) return null;
+  const identity = jwtClaims(tokens.id_token);
+  const access = jwtClaims(key);
+  const authClaim = 'https://api.openai.com/auth';
+  const idAuth = identity[authClaim] && typeof identity[authClaim] === 'object' ? identity[authClaim] as Record<string, unknown> : {};
+  const accessAuth = access[authClaim] && typeof access[authClaim] === 'object' ? access[authClaim] as Record<string, unknown> : {};
+  const accountId = text(identity.chatgpt_account_id) || text(idAuth.chatgpt_account_id)
+    || text(access.chatgpt_account_id) || text(accessAuth.chatgpt_account_id) || undefined;
+  const email = text(identity.email) || text(access.email);
+  return {
+    id: 'openai-codex-oauth',
+    presetId: 'openai',
+    name: 'OpenAI ChatGPT (OAuth)',
+    base: 'https://chatgpt.com/backend-api/codex',
+    protocol: 'responses',
+    model: 'gpt-5.4',
+    models: ['gpt-5.4', 'gpt-5.4-mini', 'o4-mini'],
+    accountLabel: email ? `ChatGPT · ${email}` : 'ChatGPT OAuth',
+    oauth: { ...tokenMeta('openai_codex', tokens, now), ...(accountId ? { accountId } : {}) },
+    key,
+  };
+}
+
 async function exchangeDeepSeek(flow: PasteFlow, code: string, send: typeof fetch): Promise<OAuthProfile | null> {
   const exchange = await deepSeekPlatform<{ token?: unknown }>(send, '/auth-api/v0/dsh/auth_exchange', {
     method: 'POST',
@@ -376,7 +458,9 @@ export async function completePasteOAuth({
 
     const profile = flow.provider === 'anthropic_claude'
       ? await exchangeClaude(flow, pasted.code, fetchImpl, now)
-      : await exchangeDeepSeek(flow, pasted.code, fetchImpl);
+      : flow.provider === 'openai_codex'
+        ? await exchangeCodex(flow, pasted.code, fetchImpl, now)
+        : await exchangeDeepSeek(flow, pasted.code, fetchImpl);
     if (!profile) return reply({ error: '服务商未返回有效的授权令牌，请重新授权。' }, 502);
 
     const saved = await saveOAuthProfile(bucket, owner, profile, vaultSecrets);

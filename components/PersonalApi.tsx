@@ -22,6 +22,10 @@ import {
   Trash2,
   Search,
   SlidersHorizontal,
+  ArrowLeft,
+  Pencil,
+  ExternalLink,
+  ChevronRight,
 } from 'lucide-react';
 
 type Protocol = 'chat' | 'responses' | 'anthropic' | 'gemini';
@@ -47,6 +51,26 @@ export type VaultResponse = {
 type ProbeResult = { protocol: Protocol; ok: boolean; message: string };
 type TestResult = ProbeResult & { label: string };
 type DialogTab = 'default' | 'personal' | 'magpie';
+type PanelView = 'list' | 'create' | 'edit';
+type AuthMode = 'oauth' | 'apikey';
+
+const PROTOCOL_ONLY_VARIANT_LABELS = new Set(['Responses', 'Anthropic', 'OpenAI 兼容', 'Gemini']);
+
+function distinctVariants(preset?: ProviderPreset): ProviderEndpointVariant[] {
+  const list = preset?.variants;
+  if (!list || list.length <= 1) return [];
+  return list.some((variant) => !PROTOCOL_ONLY_VARIANT_LABELS.has(variant.label)) ? list : [];
+}
+
+function safeHttpsUrl(value?: string): string | undefined {
+  if (!value) return undefined;
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === 'https:' ? parsed.href : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 const protocols: { id: Protocol; label: string }[] = [
   { id: 'chat', label: 'OpenAI 兼容' },
@@ -154,6 +178,7 @@ export function PersonalApiEditor({
   onSave,
   onProfileChange,
   onRemove,
+  onCancel,
   onBusyChange = () => {},
 }: {
   profile: PublicProfile | null;
@@ -163,6 +188,7 @@ export function PersonalApiEditor({
   onSave: (profile: PublicProfile, vault?: VaultResponse) => void;
   onProfileChange: (profile: PublicProfile, vault?: VaultResponse) => void;
   onRemove: (vault?: VaultResponse) => void;
+  onCancel?: () => void;
   onBusyChange?: (busy: boolean) => void;
 }) {
   const { t } = useLocale();
@@ -175,6 +201,10 @@ export function PersonalApiEditor({
 
   const [presetId, setPresetId] = useState<string>(detectedPreset?.id ?? '');
   const [pickerOpen, setPickerOpen] = useState<boolean>(!profile);
+  const [authMode, setAuthMode] = useState<AuthMode>(() => {
+    if (!createNew && profile) return profile.authType === 'oauth' ? 'oauth' : 'apikey';
+    return detectedPreset?.oauthSupport ? 'oauth' : 'apikey';
+  });
   const [presetFilter, setPresetFilter] = useState<VendorFilter>('all');
   const [presetQuery, setPresetQuery] = useState('');
   const [name, setName] = useState(profile?.name || '');
@@ -265,6 +295,8 @@ export function PersonalApiEditor({
     clearReveal();
     setPresetId(preset.id);
     setPickerOpen(false);
+    setAuthMode(preset.oauthSupport ? 'oauth' : 'apikey');
+    setError('');
     if (preset.id === 'custom') {
       if (!base) setBase('');
       setAuthStyle('default');
@@ -504,6 +536,13 @@ export function PersonalApiEditor({
     return filtered;
   }, [customPreset, presetFilter, presetQuery, searchedPresets]);
   const presetNote = activeVariant?.note || activePreset?.note;
+  const selectableVariants = useMemo(() => distinctVariants(activePreset), [activePreset]);
+  const presetWebsiteUrl = useMemo(() => safeHttpsUrl(activePreset?.websiteUrl), [activePreset]);
+  const hasOAuth = Boolean(activePreset?.oauthSupport);
+  const showOAuthPanel = hasOAuth && authMode === 'oauth';
+  const showApiFields = !showOAuthPanel;
+  const showOAuthEditFields = showOAuthPanel && isOAuthSaved && !createNew;
+  const showConfigForm = showApiFields || showOAuthEditFields;
   const vendorFilters: { id: VendorFilter; label: string; count: number }[] = useMemo(
     () => [
       { id: 'all', label: '全部', count: searchedPresets.length },
@@ -521,7 +560,7 @@ export function PersonalApiEditor({
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
-        if (editorBusy) return;
+        if (editorBusy || pickerOpen || !showConfigForm) return;
         if (unchanged && saved) {
           clearReveal();
           onSave(saved);
@@ -539,83 +578,77 @@ export function PersonalApiEditor({
         });
       }}
     >
-      <div className="preset-gallery" role="group" aria-label={t('快速选择服务商预设')}>
-        {!pickerOpen ? (
-          <div className="preset-selected-bar">
-            <ProviderBrandIcon
-              presetId={presetId || (base ? undefined : 'custom')}
-              base={base}
-              name={name}
-              preset={activePreset}
-            />
-            <div className="preset-selected-copy">
-              <strong>{activePreset ? t(activePreset.name) : name || t('自定义配置')}</strong>
-              <span>{base ? hostOf(base) : t('手动填写任意 HTTPS 地址')}</span>
-            </div>
-            <button
-              type="button"
-              className="preset-change-btn"
-              disabled={editorBusy}
-              onClick={() => setPickerOpen(true)}
-            >
-              {t('更换供应商')}
-            </button>
-          </div>
-        ) : (
-          <div className="preset-picker">
-            <div className="preset-search-wrap">
-              <Search size={14} className="preset-search-icon" aria-hidden="true" />
-              <label className="sr-only" htmlFor="personal-preset-search">
-                {t('搜索预设供应商')}
-              </label>
-              <input
-                id="personal-preset-search"
-                type="search"
-                className="preset-search-input"
-                value={presetQuery}
+      {pickerOpen ? (
+        <div className="preset-picker is-fullstep" role="group" aria-label={t('快速选择服务商预设')}>
+          {onCancel && (
+            <div className="preset-step-head">
+              <button
+                type="button"
+                className="preset-back-btn"
                 disabled={editorBusy}
-                placeholder={t('搜索名称或网址，例如 kimi、智谱、openrouter')}
-                onChange={(event) => setPresetQuery(event.target.value)}
-              />
-              {presetQuery && (
-                <button
-                  type="button"
-                  className="preset-search-clear"
-                  aria-label={t('清除搜索')}
-                  onClick={() => setPresetQuery('')}
-                >
-                  ×
-                </button>
-              )}
-              {(activePreset || base) && (
-                <button
-                  type="button"
-                  className="preset-collapse-btn"
-                  disabled={editorBusy}
-                  onClick={() => setPickerOpen(false)}
-                >
-                  {t('收起')}
-                </button>
-              )}
+                onClick={onCancel}
+              >
+                <ArrowLeft size={14} aria-hidden="true" />
+                <span>{t('返回列表')}</span>
+              </button>
+              <span className="preset-step-title">{t('选择供应商')}</span>
             </div>
-            <div className="preset-picker-body">
-              <div className="preset-nav" role="group" aria-label={t('预设分类')}>
-                {vendorFilters.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    aria-pressed={presetFilter === item.id}
-                    onClick={() => setPresetFilter(item.id)}
-                  >
-                    {t(item.label)}
-                    <small className="preset-filter-count">{item.count}</small>
-                  </button>
-                ))}
-              </div>
-              <div className="preset-list-pane">
-                {shownPresets.length > 0 ? (
-                  <div className="preset-grid">
-                    {shownPresets.map((preset) => (
+          )}
+          <div className="preset-search-wrap">
+            <Search size={14} className="preset-search-icon" aria-hidden="true" />
+            <label className="sr-only" htmlFor="personal-preset-search">
+              {t('搜索预设供应商')}
+            </label>
+            <input
+              id="personal-preset-search"
+              type="search"
+              className="preset-search-input"
+              value={presetQuery}
+              disabled={editorBusy}
+              placeholder={t('搜索名称或网址，例如 kimi、智谱、openrouter')}
+              onChange={(event) => setPresetQuery(event.target.value)}
+            />
+            {presetQuery && (
+              <button
+                type="button"
+                className="preset-search-clear"
+                aria-label={t('清除搜索')}
+                onClick={() => setPresetQuery('')}
+              >
+                ×
+              </button>
+            )}
+            {(activePreset || base) && (
+              <button
+                type="button"
+                className="preset-collapse-btn"
+                disabled={editorBusy}
+                onClick={() => setPickerOpen(false)}
+              >
+                {t('收起')}
+              </button>
+            )}
+          </div>
+          <div className="preset-picker-body">
+            <div className="preset-nav" role="group" aria-label={t('预设分类')}>
+              {vendorFilters.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-pressed={presetFilter === item.id}
+                  onClick={() => setPresetFilter(item.id)}
+                >
+                  {t(item.label)}
+                  <small className="preset-filter-count">{item.count}</small>
+                </button>
+              ))}
+            </div>
+            <div className="preset-list-pane">
+              {shownPresets.length > 0 ? (
+                <div className="preset-grid">
+                  {shownPresets.map((preset) => {
+                    const variantCount = distinctVariants(preset).length;
+                    return (
                       <button
                         key={preset.id}
                         type="button"
@@ -630,8 +663,8 @@ export function PersonalApiEditor({
                             <span className="preset-tile-name">{t(preset.name)}</span>
                             {Boolean(preset.oauthSupport) ? (
                               <small className="preset-tile-badge is-oauth">OAuth</small>
-                            ) : preset.variants && preset.variants.length > 1 ? (
-                              <small className="preset-tile-badge">{preset.variants.length}</small>
+                            ) : variantCount > 1 ? (
+                              <small className="preset-tile-badge">{variantCount}</small>
                             ) : null}
                           </span>
                           <span className="preset-tile-domain">
@@ -639,494 +672,616 @@ export function PersonalApiEditor({
                           </span>
                         </span>
                       </button>
-                    ))}
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="preset-empty">
+                  <span>{t('没有匹配的预设供应商，可改用自定义配置手动填写。')}</span>
+                  <button
+                    type="button"
+                    className="personal-link"
+                    disabled={editorBusy}
+                    onClick={() => {
+                      setPresetQuery('');
+                      setPresetFilter('all');
+                      if (customPreset) applyPreset(customPreset);
+                    }}
+                  >
+                    {t('用自定义配置添加')}
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="preset-gallery" role="group" aria-label={t('快速选择服务商预设')}>
+            <div className="preset-selected-bar">
+              {saved && !createNew && onCancel ? (
+                <button
+                  type="button"
+                  className="preset-back-btn"
+                  disabled={editorBusy}
+                  onClick={onCancel}
+                >
+                  <ArrowLeft size={14} aria-hidden="true" />
+                  <span>{t('返回列表')}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="preset-back-btn"
+                  disabled={editorBusy}
+                  onClick={() => setPickerOpen(true)}
+                >
+                  <ArrowLeft size={14} aria-hidden="true" />
+                  <span>{t('返回')}</span>
+                </button>
+              )}
+              <ProviderBrandIcon
+                presetId={presetId || (base ? undefined : 'custom')}
+                base={base}
+                name={name}
+                preset={activePreset}
+              />
+              <div className="preset-selected-copy">
+                <strong>{activePreset ? t(activePreset.name) : name || t('自定义配置')}</strong>
+                <span>{base ? hostOf(base) : t('手动填写任意 HTTPS 地址')}</span>
+              </div>
+              <div className="preset-selected-actions">
+                {presetWebsiteUrl && (
+                  <a
+                    className="preset-website-link"
+                    href={presetWebsiteUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <span>{t('官网 / 密钥')}</span>
+                    <ExternalLink size={12} aria-hidden="true" />
+                  </a>
+                )}
+                <button
+                  type="button"
+                  className="preset-change-btn"
+                  disabled={editorBusy}
+                  onClick={() => setPickerOpen(true)}
+                >
+                  {t('更换供应商')}
+                </button>
+              </div>
+            </div>
+
+            {hasOAuth && (
+              <div className="personal-auth-switch" role="group" aria-label={t('认证方式')}>
+                <button
+                  type="button"
+                  disabled={editorBusy}
+                  aria-pressed={authMode === 'oauth'}
+                  onClick={() => {
+                    setError('');
+                    setAuthMode('oauth');
+                  }}
+                >
+                  {t('账号登录 (OAuth)')}
+                </button>
+                <button
+                  type="button"
+                  disabled={editorBusy}
+                  aria-pressed={authMode === 'apikey'}
+                  onClick={() => {
+                    setError('');
+                    setAuthMode('apikey');
+                  }}
+                >
+                  API Key
+                </button>
+              </div>
+            )}
+
+            {showOAuthPanel && activePreset && (
+              <ProviderOAuthPanel
+                preset={activePreset}
+                isConnectedOAuth={isOAuthSaved && (saved?.presetId ?? detectedPreset?.id) === activePreset.id}
+                disabled={Boolean(busy)}
+                onBusyChange={(value) => {
+                  setOAuthBusy(value);
+                  onBusyChange(value);
+                }}
+                onConnected={onSave}
+              />
+            )}
+          </div>
+
+          {showConfigForm && (
+            <>
+              <fieldset className="personal-fields" disabled={editorBusy}>
+                <div className="personal-row">
+                  <label htmlFor="personal-name">{t('名称')}</label>
+                  <div>
+                    <input
+                      id="personal-name"
+                      value={name}
+                      maxLength={60}
+                      placeholder={t('我的学习模型（可选）')}
+                      onChange={(event) => setName(event.target.value)}
+                    />
                   </div>
-                ) : (
-                  <div className="preset-empty">
-                    <span>{t('没有匹配的预设供应商，可改用自定义配置手动填写。')}</span>
+                </div>
+
+                {showApiFields && (
+                  <>
+                    <div className="personal-row">
+                      <label htmlFor="personal-key">API Key</label>
+                      <div>
+                        <div className="personal-secret">
+                          <input
+                            ref={keyInput}
+                            id="personal-key"
+                            type={visible ? 'text' : 'password'}
+                            autoComplete="new-password"
+                            spellCheck={false}
+                            value={key}
+                            placeholder={
+                              canReuseKey
+                                ? isOAuthSaved
+                                  ? t('已通过 OAuth 授权托管 · 留空继续使用，或粘贴新 Key 切换为手动密钥')
+                                  : t('已保存 · 留空沿用此地址的密钥')
+                                : t('粘贴服务商提供的密钥')
+                            }
+                            onChange={(event) => {
+                              clearReveal();
+                              setKey(event.target.value);
+                              invalidate();
+                            }}
+                          />
+                          {!(isOAuthSaved && !key) && (
+                            <button
+                              type="button"
+                              aria-label={visible || savedKey || revealing ? t('隐藏密钥') : t('显示密钥')}
+                              aria-pressed={!!(visible || savedKey || revealing)}
+                              onClick={() => void toggleSecret()}
+                            >
+                              <Eye visible={!!(visible || savedKey)} />
+                            </button>
+                          )}
+                        </div>
+                        {savedKey && (
+                          <div className="personal-revealed">
+                            <output aria-label={t('已保存的密钥')}>{savedKey}</output>
+                            <small>{t('仅供查看；不会作为新输入提交。')}</small>
+                          </div>
+                        )}
+                        {revealing && (
+                          <p className="personal-hint" role="status">
+                            {t('正在读取本人保存的密钥…')}
+                          </p>
+                        )}
+                        <p className="personal-hint">
+                          {isOAuthSaved && canReuseKey
+                            ? t('当前凭据由 OAuth 加密托管，不支持明文查看；留空即可沿用，输入新密钥将切换为手动 API Key。')
+                            : t('按当前账户隔离保存。眼睛可查看本次输入；留空时查看此地址已保存的密钥。')}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="personal-row">
+                      <label htmlFor="personal-base">Base URL</label>
+                      <div>
+                        {selectableVariants.length > 1 && (
+                          selectableVariants.length > 6 ? (
+                            <div className="preset-variants-select">
+                              <select
+                                aria-label={t('切换套餐与线路')}
+                                value={activeVariant?.id ?? ''}
+                                onChange={(event) => {
+                                  const picked = selectableVariants.find((variant) => variant.id === event.target.value);
+                                  if (picked) applyVariant(picked);
+                                }}
+                              >
+                                {selectableVariants.map((variant) => (
+                                  <option key={variant.id} value={variant.id}>
+                                    {t(variant.label)}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          ) : (
+                            <div className="preset-variants" role="group" aria-label={t('切换套餐与线路')}>
+                              {selectableVariants.map((variant) => (
+                                <button
+                                  key={variant.id}
+                                  type="button"
+                                  aria-pressed={activeVariant?.id === variant.id}
+                                  onClick={() => applyVariant(variant)}
+                                >
+                                  {t(variant.label)}
+                                </button>
+                              ))}
+                            </div>
+                          )
+                        )}
+                        <input
+                          ref={baseInput}
+                          id="personal-base"
+                          type="url"
+                          autoComplete="url"
+                          value={base}
+                          placeholder="https://api.example.com/v1"
+                          onChange={(event) => {
+                            clearReveal();
+                            setBase(event.target.value);
+                            invalidate();
+                          }}
+                        />
+                        {presetNote && <p className="personal-hint">{t(presetNote)}</p>}
+                      </div>
+                    </div>
+
+                    <div className="personal-row">
+                      <span className="personal-label" id="personal-protocol-label">
+                        {t('接口协议')}
+                      </span>
+                      <div>
+                        <div className="personal-protocol" role="group" aria-labelledby="personal-protocol-label">
+                          {protocols.map((item) => (
+                            <button
+                              type="button"
+                              key={item.id}
+                              aria-pressed={protocol === item.id}
+                              onClick={() => {
+                                setProtocol(item.id);
+                                invalidate();
+                              }}
+                            >
+                              {t(item.label)}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  </>
+                )}
+
+                <div className="personal-row personal-models-row">
+                  <span className="personal-label" id="personal-model-label">
+                    {t('模型')}
+                  </span>
+                  <div>
+                    <div className="personal-model-toolbar">
+                      <div className="personal-view" role="group" aria-label={t('模型列表显示')}>
+                        <button type="button" aria-pressed={!onlySelected} onClick={() => filterSelected(false)}>
+                          {t('供应商列表')}
+                        </button>
+                        <button type="button" aria-pressed={onlySelected} onClick={() => filterSelected(true)}>
+                          {t('仅已选 ')}
+                          <span>{selected.length}</span>
+                        </button>
+                      </div>
+                      <button type="button" className="personal-link" onClick={() => void list()}>
+                        {t('读取列表')}
+                      </button>
+                    </div>
+                    <div className="personal-selection-tools">
+                      <button
+                        type="button"
+                        disabled={!available.length}
+                        onClick={() => {
+                          setSelected(available);
+                          if (!available.includes(model)) setModel(available[0] || '');
+                          setConfirmBulk(false);
+                        }}
+                      >
+                        {t('全选')}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!selected.length}
+                        onClick={() => {
+                          setSelected([]);
+                          setModel('');
+                          setConfirmBulk(false);
+                        }}
+                      >
+                        {t('清除选择')}
+                      </button>
+                      <span>{t('已选 {0} / {1}', { 0: selected.length, 1: available.length })}</span>
+                    </div>
+                    <div className="personal-model-chips" role="group" aria-labelledby="personal-model-label">
+                      {shown.length ? (
+                        shown.map((id) => (
+                          <button
+                            type="button"
+                            key={id}
+                            aria-pressed={selected.includes(id)}
+                            className="personal-model-chip"
+                            onClick={() => toggle(id)}
+                          >
+                            <span className="personal-chip-check" aria-hidden="true">
+                              {selected.includes(id) ? '✓' : '+'}
+                            </span>
+                            <span>{id}</span>
+                            {id === model && <small>{t('默认')}</small>}
+                          </button>
+                        ))
+                      ) : (
+                        <p className="personal-model-empty">
+                          {onlySelected ? t('还没有选择模型。') : t('读取供应商列表，或在下方添加模型 ID。')}
+                        </p>
+                      )}
+                    </div>
+                    <div className="personal-add-model">
+                      <label className="sr-only" htmlFor="personal-manual-model">
+                        {t('添加模型 ID')}
+                      </label>
+                      <input
+                        ref={manualInput}
+                        id="personal-manual-model"
+                        value={manual}
+                        maxLength={180}
+                        placeholder={t('添加模型 ID…')}
+                        onChange={(event) => setManual(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                            event.preventDefault();
+                            add();
+                          }
+                        }}
+                      />
+                      <button type="button" onClick={add} disabled={!manual.trim()}>
+                        {t('添加模型')}
+                      </button>
+                    </div>
+                    <div className="personal-default-model">
+                      <label htmlFor="personal-default-model">{t('默认模型')}</label>
+                      <select
+                        id="personal-default-model"
+                        value={model}
+                        disabled={!selected.length}
+                        onChange={(event) => {
+                          setModel(event.target.value);
+                          invalidate();
+                        }}
+                      >
+                        {!selected.length && <option value="">{t('先选择模型')}</option>}
+                        {selected.map((id) => (
+                          <option key={id} value={id}>
+                            {id}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                </div>
+              </fieldset>
+
+              {!!results.length && (
+                <section className="personal-results" aria-label={t('检测结果')} aria-live="polite">
+                  <h3>{t('检测结果')}</h3>
+                  {results.map((result, index) => (
+                    <div key={index} className={result.ok ? 'is-ok' : 'is-failed'}>
+                      <span aria-hidden="true">{result.ok ? '✓' : '×'}</span>
+                      <div>
+                        <strong>
+                          {t(result.label)} <small>{result.protocol}</small>
+                        </strong>
+                        <p>{t(result.message)}</p>
+                      </div>
+                      {result.ok && protocol !== result.protocol && showApiFields && (
+                        <button type="button" disabled={editorBusy} onClick={() => setProtocol(result.protocol)}>
+                          {t('使用此协议')}
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </section>
+              )}
+
+              {error && (
+                <p className="personal-error" role="alert">
+                  {t(error)}
+                </p>
+              )}
+
+              {!!busy && (
+                <div className="personal-progress" role="status">
+                  <span />
+                  {t(busy)}
+                  {busy.startsWith('正在逐个') && (
+                    <>
+                      <small>{t('已发出的请求可能计费。')}</small>
+                      <button
+                        type="button"
+                        disabled={stopping}
+                        onClick={() => {
+                          stopRequested.current = true;
+                          setStopping(true);
+                        }}
+                      >
+                        {stopping ? t('当前请求完成后停止') : t('停止后续测试')}
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+
+              <details className="personal-advanced">
+                <summary>
+                  <ChevronRight size={14} className="personal-advanced-chevron" aria-hidden="true" />
+                  <span>{t('连接测试与高级选项')}</span>
+                  {showApiFields && authStyle !== 'default' && <span className="cc-tag">{authStyle}</span>}
+                </summary>
+                <div className="personal-advanced-body">
+                  {showApiFields && (
+                    <>
+                      <div className="personal-row">
+                        <span className="personal-label" id="personal-auth-style-label">
+                          {t('认证头')}
+                        </span>
+                        <div>
+                          <div className="personal-protocol" role="group" aria-labelledby="personal-auth-style-label">
+                            {authStyles.map((item) => (
+                              <button
+                                key={item.id}
+                                type="button"
+                                disabled={editorBusy}
+                                aria-pressed={authStyle === item.id}
+                                onClick={() => {
+                                  setAuthStyle(item.id);
+                                  invalidate();
+                                }}
+                              >
+                                {t(item.label)}
+                              </button>
+                            ))}
+                          </div>
+                          <p className="personal-hint">
+                            {t('部分 Anthropic 兼容 Coding / Token 套餐要求 Bearer Token，按服务商文档选择即可。')}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="personal-row">
+                        <span className="personal-label">{t('检测')}</span>
+                        <div>
+                          <div className="personal-tools">
+                            <button type="button" disabled={editorBusy} onClick={() => void probe('connect')}>
+                              {t('测试连通性')}
+                            </button>
+                            <button type="button" disabled={editorBusy} onClick={() => void probe('protocol')}>
+                              {t('检测协议')}
+                            </button>
+                          </div>
+                          <p className="personal-hint">
+                            {t('连通性读取服务元数据；协议检测最多发送 4 次文字请求，按服务商计费。')}
+                          </p>
+                        </div>
+                      </div>
+                    </>
+                  )}
+
+                  <div className="personal-row">
+                    <span className="personal-label">{t('模型测试')}</span>
+                    <div>
+                      <div className="personal-tools">
+                        <button type="button" disabled={editorBusy || !model} onClick={() => void probe('model')}>
+                          {t('测试当前模型')}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={editorBusy || !selected.length}
+                          onClick={() => setConfirmBulk((value) => !value)}
+                        >
+                          {t('逐个测试已选模型')}
+                        </button>
+                      </div>
+                      <p className="personal-hint">
+                        {t('当前模型测试发送 1 次文字请求；逐个测试按已选数量发送请求，均由服务商计费。')}
+                      </p>
+                      {confirmBulk && (
+                        <div className="personal-confirm">
+                          <p>{t('将向 {0} 个模型各发送一次文字测试，可能产生费用。', { 0: selected.length })}</p>
+                          <button type="button" className="personal-primary" onClick={() => void testSelected()}>
+                            {t('开始逐个测试')}
+                          </button>
+                          <button type="button" onClick={() => setConfirmBulk(false)}>
+                            {t('取消')}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {saved && !createNew && (
+                    <section className="personal-vision">
+                      <div>
+                        <h3>{t('图片输入实测')}</h3>
+                        <p>{t('仅测试色卡，不发送讲义。每次测试产生 1 次图片请求费用。')}</p>
+                      </div>
+                      {(saved.models?.length ? saved.models : [saved.model]).map((id) => (
+                        <div className="personal-vision-model" key={id}>
+                          <span>
+                            {id}
+                            <small>
+                              {saved.visionModels?.includes(id) || (id === saved.model && saved.vision)
+                                ? t('已通过图片实测')
+                                : t('未通过或尚未实测')}
+                            </small>
+                          </span>
+                          <button type="button" disabled={editorBusy} onClick={() => void vision(id)}>
+                            {t('重测图片')}
+                          </button>
+                        </div>
+                      ))}
+                    </section>
+                  )}
+                </div>
+              </details>
+
+              <footer className="personal-footer">
+                <div className="personal-save-note">
+                  <strong>
+                    {unchanged ? t('直接使用已有配置，不重复测试或计费') : t('保存时实测默认模型的图片输入')}
+                  </strong>
+                  <p>
+                    {unchanged
+                      ? t('连接后，选区、问题与相关记忆会发往此服务商。')
+                      : t('发送 1 次随机色卡请求，可能产生少量费用。讲义、问题与相关记忆会发往此服务商。')}
+                  </p>
+                </div>
+                <div className="personal-footer-actions">
+                  {saved && !createNew && (
                     <button
                       type="button"
-                      className="personal-link"
+                      className="personal-remove"
                       disabled={editorBusy}
-                      onClick={() => {
-                        setPresetQuery('');
-                        setPresetFilter('all');
-                        if (customPreset) applyPreset(customPreset);
-                      }}
+                      onClick={() => setConfirmRemove((value) => !value)}
                     >
-                      {t('用自定义配置添加')}
+                      {t('移除配置')}
+                    </button>
+                  )}
+                  {onCancel && (
+                    <button
+                      type="button"
+                      className="personal-secondary-btn"
+                      disabled={editorBusy}
+                      onClick={onCancel}
+                    >
+                      {t('取消')}
+                    </button>
+                  )}
+                  <button type="submit" className="personal-primary" disabled={editorBusy || !selected.length}>
+                    {unchanged ? t('使用已保存配置') : t('保存并使用')}
+                  </button>
+                </div>
+                {confirmRemove && (
+                  <div className="personal-confirm">
+                    <p>{t('移除此账户保存的地址和密钥，并切回站点默认；已有讨论保留。')}</p>
+                    <button type="button" disabled={editorBusy} onClick={() => setConfirmRemove(false)}>
+                      {t('取消')}
+                    </button>
+                    <button
+                      type="button"
+                      className="personal-danger"
+                      disabled={editorBusy}
+                      onClick={() =>
+                        void run('正在移除配置…', async (signal) => {
+                          const endpoint = profileId ? `/profiles/${encodeURIComponent(profileId)}` : '';
+                          const data = await request<VaultResponse>(endpoint, 'DELETE', undefined, signal);
+                          onRemove(data);
+                        })
+                      }
+                    >
+                      {t('确认移除配置')}
                     </button>
                   </div>
                 )}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {activePreset?.oauthSupport && (
-          <ProviderOAuthPanel
-            preset={activePreset}
-            isConnectedOAuth={isOAuthSaved && (saved?.presetId ?? detectedPreset?.id) === activePreset.id}
-            disabled={Boolean(busy)}
-            onBusyChange={(value) => {
-              setOAuthBusy(value);
-              onBusyChange(value);
-            }}
-            onConnected={onSave}
-          />
-        )}
-      </div>
-
-      <fieldset className="personal-fields" disabled={editorBusy}>
-        <div className="personal-row">
-          <label htmlFor="personal-name">{t('名称')}</label>
-          <div>
-            <input
-              id="personal-name"
-              value={name}
-              maxLength={60}
-              placeholder={t('我的学习模型（可选）')}
-              onChange={(event) => setName(event.target.value)}
-            />
-          </div>
-        </div>
-
-        <div className="personal-row">
-          <span className="personal-label" id="personal-protocol-label">
-            {t('接口协议')}
-          </span>
-          <div>
-            <div className="personal-protocol" role="group" aria-labelledby="personal-protocol-label">
-              {protocols.map((item) => (
-                <button
-                  type="button"
-                  key={item.id}
-                  aria-pressed={protocol === item.id}
-                  onClick={() => {
-                    setProtocol(item.id);
-                    invalidate();
-                  }}
-                >
-                  {t(item.label)}
-                </button>
-              ))}
-              <button type="button" disabled title={t('分类决策接口，不生成学习讲解')}>
-                System One
-              </button>
-            </div>
-            <p className="personal-hint">{t('System One 是分类决策接口，不生成学习讲解。')}</p>
-          </div>
-        </div>
-
-        <div className="personal-row">
-          <label htmlFor="personal-base">Base URL</label>
-          <div>
-            {activePreset?.variants && activePreset.variants.length > 1 && (
-              activePreset.variants.length > 6 ? (
-                <div className="preset-variants-select">
-                  <select
-                    aria-label={t('切换套餐与线路')}
-                    value={activeVariant?.id ?? ''}
-                    onChange={(event) => {
-                      const picked = activePreset.variants?.find((variant) => variant.id === event.target.value);
-                      if (picked) applyVariant(picked);
-                    }}
-                  >
-                    {activePreset.variants.map((variant) => (
-                      <option key={variant.id} value={variant.id}>
-                        {t(variant.label)}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              ) : (
-                <div className="preset-variants" role="group" aria-label={t('切换套餐与线路')}>
-                  {activePreset.variants.map((variant) => (
-                    <button
-                      key={variant.id}
-                      type="button"
-                      aria-pressed={activeVariant?.id === variant.id}
-                      onClick={() => applyVariant(variant)}
-                    >
-                      {t(variant.label)}
-                    </button>
-                  ))}
-                </div>
-              )
-            )}
-            <input
-              ref={baseInput}
-              id="personal-base"
-              type="url"
-              autoComplete="url"
-              value={base}
-              placeholder="https://api.example.com/v1"
-              onChange={(event) => {
-                clearReveal();
-                setBase(event.target.value);
-                invalidate();
-              }}
-            />
-            {presetNote && <p className="personal-hint">{t(presetNote)}</p>}
-          </div>
-        </div>
-
-        {(protocol === 'anthropic' || authStyle !== 'default') && (
-          <div className="personal-row">
-            <span className="personal-label" id="personal-auth-style-label">
-              {t('认证头')}
-            </span>
-            <div>
-              <div className="personal-protocol" role="group" aria-labelledby="personal-auth-style-label">
-                {authStyles.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    aria-pressed={authStyle === item.id}
-                    onClick={() => {
-                      setAuthStyle(item.id);
-                      invalidate();
-                    }}
-                  >
-                    {t(item.label)}
-                  </button>
-                ))}
-              </div>
-              <p className="personal-hint">
-                {t('部分 Anthropic 兼容 Coding / Token 套餐要求 Bearer Token，按服务商文档选择即可。')}
-              </p>
-            </div>
-          </div>
-        )}
-
-        <div className="personal-row">
-          <label htmlFor="personal-key">API Key</label>
-          <div>
-            <div className="personal-secret">
-              <input
-                ref={keyInput}
-                id="personal-key"
-                type={visible ? 'text' : 'password'}
-                autoComplete="new-password"
-                spellCheck={false}
-                value={key}
-                placeholder={
-                  canReuseKey
-                    ? isOAuthSaved
-                      ? t('已通过 OAuth 授权托管 · 留空继续使用，或粘贴新 Key 切换为手动密钥')
-                      : t('已保存 · 留空沿用此地址的密钥')
-                    : t('粘贴服务商提供的密钥')
-                }
-                onChange={(event) => {
-                  clearReveal();
-                  setKey(event.target.value);
-                  invalidate();
-                }}
-              />
-              {!(isOAuthSaved && !key) && (
-                <button
-                  type="button"
-                  aria-label={visible || savedKey || revealing ? t('隐藏密钥') : t('显示密钥')}
-                  aria-pressed={!!(visible || savedKey || revealing)}
-                  onClick={() => void toggleSecret()}
-                >
-                  <Eye visible={!!(visible || savedKey)} />
-                </button>
-              )}
-            </div>
-            {savedKey && (
-              <div className="personal-revealed">
-                <output aria-label={t('已保存的密钥')}>{savedKey}</output>
-                <small>{t('仅供查看；不会作为新输入提交。')}</small>
-              </div>
-            )}
-            {revealing && (
-              <p className="personal-hint" role="status">
-                {t('正在读取本人保存的密钥…')}
-              </p>
-            )}
-            <p className="personal-hint">
-              {isOAuthSaved && canReuseKey
-                ? t('当前凭据由 OAuth 加密托管，不支持明文查看；留空即可沿用，输入新密钥将切换为手动 API Key。')
-                : t('按当前账户隔离保存。眼睛可查看本次输入；留空时查看此地址已保存的密钥。')}
-            </p>
-          </div>
-        </div>
-
-        <div className="personal-row">
-          <span className="personal-label">{t('检测')}</span>
-          <div>
-            <div className="personal-tools">
-              <button type="button" onClick={() => void probe('connect')}>
-                {t('测试连通性')}
-              </button>
-              <button type="button" onClick={() => void probe('protocol')}>
-                {t('检测协议')}
-              </button>
-            </div>
-            <p className="personal-hint">
-              {t('连通性读取服务元数据；协议检测最多发送 4 次文字请求，按服务商计费。')}
-            </p>
-          </div>
-        </div>
-
-        <div className="personal-row personal-models-row">
-          <span className="personal-label" id="personal-model-label">
-            {t('模型')}
-          </span>
-          <div>
-            <div className="personal-model-toolbar">
-              <div className="personal-view" role="group" aria-label={t('模型列表显示')}>
-                <button type="button" aria-pressed={!onlySelected} onClick={() => filterSelected(false)}>
-                  {t('供应商列表')}
-                </button>
-                <button type="button" aria-pressed={onlySelected} onClick={() => filterSelected(true)}>
-                  {t('仅已选 ')}
-                  <span>{selected.length}</span>
-                </button>
-              </div>
-              <button type="button" className="personal-link" onClick={() => void list()}>
-                {t('读取列表')}
-              </button>
-            </div>
-            <div className="personal-selection-tools">
-              <button
-                type="button"
-                disabled={!available.length}
-                onClick={() => {
-                  setSelected(available);
-                  if (!available.includes(model)) setModel(available[0] || '');
-                  setConfirmBulk(false);
-                }}
-              >
-                {t('全选')}
-              </button>
-              <button
-                type="button"
-                disabled={!selected.length}
-                onClick={() => {
-                  setSelected([]);
-                  setModel('');
-                  setConfirmBulk(false);
-                }}
-              >
-                {t('清除选择')}
-              </button>
-              <span>{t('已选 {0} / {1}', { 0: selected.length, 1: available.length })}</span>
-            </div>
-            <div className="personal-model-chips" role="group" aria-labelledby="personal-model-label">
-              {shown.length ? (
-                shown.map((id) => (
-                  <button
-                    type="button"
-                    key={id}
-                    aria-pressed={selected.includes(id)}
-                    className="personal-model-chip"
-                    onClick={() => toggle(id)}
-                  >
-                    <span className="personal-chip-check" aria-hidden="true">
-                      {selected.includes(id) ? '✓' : '+'}
-                    </span>
-                    <span>{id}</span>
-                    {id === model && <small>{t('默认')}</small>}
-                  </button>
-                ))
-              ) : (
-                <p className="personal-model-empty">
-                  {onlySelected ? t('还没有选择模型。') : t('读取供应商列表，或在下方添加模型 ID。')}
-                </p>
-              )}
-            </div>
-            <div className="personal-add-model">
-              <label className="sr-only" htmlFor="personal-manual-model">
-                {t('添加模型 ID')}
-              </label>
-              <input
-                ref={manualInput}
-                id="personal-manual-model"
-                value={manual}
-                maxLength={180}
-                placeholder={t('添加模型 ID…')}
-                onChange={(event) => setManual(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
-                    event.preventDefault();
-                    add();
-                  }
-                }}
-              />
-              <button type="button" onClick={add} disabled={!manual.trim()}>
-                {t('添加模型')}
-              </button>
-            </div>
-            <div className="personal-default-model">
-              <label htmlFor="personal-default-model">{t('默认模型')}</label>
-              <select
-                id="personal-default-model"
-                value={model}
-                disabled={!selected.length}
-                onChange={(event) => {
-                  setModel(event.target.value);
-                  invalidate();
-                }}
-              >
-                {!selected.length && <option value="">{t('先选择模型')}</option>}
-                {selected.map((id) => (
-                  <option key={id} value={id}>
-                    {id}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="personal-tools">
-              <button type="button" disabled={!model} onClick={() => void probe('model')}>
-                {t('测试当前模型')}
-              </button>
-              <button type="button" disabled={!selected.length} onClick={() => setConfirmBulk((value) => !value)}>
-                {t('逐个测试已选模型')}
-              </button>
-            </div>
-            <p className="personal-hint">
-              {t('当前模型测试发送 1 次文字请求；逐个测试按已选数量发送请求，均由服务商计费。')}
-            </p>
-            {confirmBulk && (
-              <div className="personal-confirm">
-                <p>{t('将向 {0} 个模型各发送一次文字测试，可能产生费用。', { 0: selected.length })}</p>
-                <button type="button" className="personal-primary" onClick={() => void testSelected()}>
-                  {t('开始逐个测试')}
-                </button>
-                <button type="button" onClick={() => setConfirmBulk(false)}>
-                  {t('取消')}
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-      </fieldset>
-
-      {!!results.length && (
-        <section className="personal-results" aria-label={t('检测结果')} aria-live="polite">
-          <h3>{t('检测结果')}</h3>
-          {results.map((result, index) => (
-            <div key={index} className={result.ok ? 'is-ok' : 'is-failed'}>
-              <span aria-hidden="true">{result.ok ? '✓' : '×'}</span>
-              <div>
-                <strong>
-                  {t(result.label)} <small>{result.protocol}</small>
-                </strong>
-                <p>{t(result.message)}</p>
-              </div>
-              {result.ok && protocol !== result.protocol && (
-                <button type="button" disabled={editorBusy} onClick={() => setProtocol(result.protocol)}>
-                  {t('使用此协议')}
-                </button>
-              )}
-            </div>
-          ))}
-        </section>
-      )}
-
-      {saved && !createNew && (
-        <section className="personal-vision">
-          <div>
-            <h3>{t('图片输入实测')}</h3>
-            <p>{t('仅测试色卡，不发送讲义。每次测试产生 1 次图片请求费用。')}</p>
-          </div>
-          {(saved.models?.length ? saved.models : [saved.model]).map((id) => (
-            <div className="personal-vision-model" key={id}>
-              <span>
-                {id}
-                <small>
-                  {saved.visionModels?.includes(id) || (id === saved.model && saved.vision)
-                    ? t('已通过图片实测')
-                    : t('未通过或尚未实测')}
-                </small>
-              </span>
-              <button type="button" disabled={editorBusy} onClick={() => void vision(id)}>
-                {t('重测图片')}
-              </button>
-            </div>
-          ))}
-        </section>
-      )}
-
-      {error && (
-        <p className="personal-error" role="alert">
-          {t(error)}
-        </p>
-      )}
-
-      {!!busy && (
-        <div className="personal-progress" role="status">
-          <span />
-          {t(busy)}
-          {busy.startsWith('正在逐个') && (
-            <>
-              <small>{t('已发出的请求可能计费。')}</small>
-              <button
-                type="button"
-                disabled={stopping}
-                onClick={() => {
-                  stopRequested.current = true;
-                  setStopping(true);
-                }}
-              >
-                {stopping ? t('当前请求完成后停止') : t('停止后续测试')}
-              </button>
+              </footer>
             </>
           )}
-        </div>
+        </>
       )}
-
-      <footer className="personal-footer">
-        <div className="personal-save-note">
-          <strong>
-            {unchanged ? t('直接使用已有配置，不重复测试或计费') : t('保存时实测默认模型的图片输入')}
-          </strong>
-          <p>
-            {unchanged
-              ? t('连接后，选区、问题与相关记忆会发往此服务商。')
-              : t('发送 1 次随机色卡请求，可能产生少量费用。讲义、问题与相关记忆会发往此服务商。')}
-          </p>
-        </div>
-        <div className="personal-footer-actions">
-          {saved && !createNew && (
-            <button
-              type="button"
-              className="personal-remove"
-              disabled={editorBusy}
-              onClick={() => setConfirmRemove((value) => !value)}
-            >
-              {t('移除配置')}
-            </button>
-          )}
-          <button type="submit" className="personal-primary" disabled={editorBusy || !selected.length}>
-            {unchanged ? t('使用已保存配置') : t('保存并使用')}
-          </button>
-        </div>
-        {confirmRemove && (
-          <div className="personal-confirm">
-            <p>{t('移除此账户保存的地址和密钥，并切回站点默认；已有讨论保留。')}</p>
-            <button type="button" disabled={editorBusy} onClick={() => setConfirmRemove(false)}>
-              {t('取消')}
-            </button>
-            <button
-              type="button"
-              className="personal-danger"
-              disabled={editorBusy}
-              onClick={() =>
-                void run('正在移除配置…', async (signal) => {
-                  const endpoint = profileId ? `/profiles/${encodeURIComponent(profileId)}` : '';
-                  const data = await request<VaultResponse>(endpoint, 'DELETE', undefined, signal);
-                  onRemove(data);
-                })
-              }
-            >
-              {t('确认移除配置')}
-            </button>
-          </div>
-        )}
-      </footer>
     </form>
   );
 }
@@ -1154,7 +1309,8 @@ export default function PersonalApi({
   const [profiles, setProfiles] = useState<PublicStoredProfile[]>([]);
   const [activeProfileId, setActiveProfileId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [creatingNew, setCreatingNew] = useState(false);
+  const [panelView, setPanelView] = useState<PanelView>('create');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [tab, setTab] = useState<DialogTab>('default');
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -1172,11 +1328,13 @@ export default function PersonalApi({
   });
 
   function syncVault(data: VaultResponse, syncActiveToParent = false) {
+    const list = data.profiles ?? [];
     setSaved(data.profile ?? null);
-    setProfiles(data.profiles ?? []);
+    setProfiles(list);
     setActiveProfileId(data.activeProfileId ?? null);
-    setEditingId(data.activeProfileId ?? data.profiles?.[0]?.id ?? null);
-    setCreatingNew(false);
+    setEditingId(data.activeProfileId ?? list[0]?.id ?? null);
+    setPanelView(list.length > 0 ? 'list' : 'create');
+    setConfirmDeleteId(null);
     if (syncActiveToParent) onChange(data.profile ?? null);
   }
 
@@ -1186,12 +1344,14 @@ export default function PersonalApi({
     dialog.current?.close();
     setOpened(false);
     setSaved(null);
+    setConfirmDeleteId(null);
   }
 
   async function open() {
     setSaved(null);
     setError('');
-    setCreatingNew(false);
+    setConfirmDeleteId(null);
+    setPanelView('create');
     setTab(gatewayActive ? 'magpie' : active ? 'personal' : 'default');
     setOpened(true);
     setLoading(true);
@@ -1214,6 +1374,7 @@ export default function PersonalApi({
     if (busy) return;
     setBusy(true);
     setError('');
+    setConfirmDeleteId(null);
     try {
       const data = await request<VaultResponse>('/activate', 'POST', {
         profileId,
@@ -1231,6 +1392,7 @@ export default function PersonalApi({
     if (busy) return;
     setBusy(true);
     setError('');
+    setConfirmDeleteId(null);
     try {
       const data = await request<VaultResponse>(`/profiles/${encodeURIComponent(profileId)}`, 'DELETE');
       syncVault(data, true);
@@ -1241,9 +1403,8 @@ export default function PersonalApi({
     }
   }
 
-  const editingProfile: PublicProfile | null = creatingNew
-    ? null
-    : profiles.find((item) => item.id === editingId) ?? saved;
+  const editingProfile: PublicProfile | null =
+    panelView === 'edit' ? profiles.find((item) => item.id === editingId) ?? saved : null;
 
   const activeSourceLabel = gatewayActive
     ? connection?.name || 'Magpie'
@@ -1391,59 +1552,74 @@ export default function PersonalApi({
                   <button type="button" className="personal-retry" onClick={() => void open()}>
                     {t('重新读取配置')}
                   </button>
-                ) : (
-                  <>
-                    {profiles.length > 0 && (
-                      <div className="vault-strip" aria-label={t('已保存的云端配置')}>
-                        <div className="vault-strip-head">
-                          <span>{t('已保存配置（{0} / 20）', { 0: profiles.length })}</span>
-                          <button
-                            type="button"
-                            className="vault-add-btn"
-                            disabled={busy || profiles.length >= 20}
-                            onClick={() => {
-                              setCreatingNew(true);
-                              setEditingId(null);
-                            }}
+                ) : panelView === 'list' && profiles.length > 0 ? (
+                  <div className="vault-list-view" aria-label={t('已保存的云端配置')}>
+                    <div className="vault-list-head">
+                      <div className="vault-list-heading">
+                        <h3>{t('已保存的供应商')}</h3>
+                        <span className="cc-tag is-muted">{profiles.length} / 20</span>
+                      </div>
+                      <button
+                        type="button"
+                        className="personal-primary vault-add-primary"
+                        disabled={busy || profiles.length >= 20}
+                        onClick={() => {
+                          setConfirmDeleteId(null);
+                          setEditingId(null);
+                          setPanelView('create');
+                        }}
+                      >
+                        <Plus size={14} aria-hidden="true" />
+                        <span>{t('添加供应商')}</span>
+                      </button>
+                    </div>
+                    <div className="vault-list-cards">
+                      {profiles.map((item) => {
+                        const isActive = Boolean(active && !gatewayActive && item.id === activeProfileId);
+                        const confirmingDelete = confirmDeleteId === item.id;
+                        return (
+                          <div
+                            key={item.id}
+                            className={`vault-row-card ${isActive ? 'is-active' : ''}`}
                           >
-                            <Plus size={14} aria-hidden="true" />
-                            <span>{t('新建配置')}</span>
-                          </button>
-                        </div>
-                        <div className="vault-cards">
-                          {profiles.map((item) => {
-                            const isActive = item.id === activeProfileId;
-                            const isEditing = !creatingNew && item.id === editingId;
-                            return (
-                              <div
-                                key={item.id}
-                                className={`vault-card ${isActive ? 'is-active' : ''} ${isEditing ? 'is-editing' : ''}`}
-                              >
-                                <button
-                                  type="button"
-                                  className="vault-card-main"
-                                  disabled={busy}
-                                  onClick={() => {
-                                    setCreatingNew(false);
-                                    setEditingId(item.id);
-                                  }}
-                                >
-                                  <ProviderBrandIcon presetId={item.presetId} base={item.base} name={item.name} compact />
-                                  <div className="vault-card-copy">
-                                    <div className="vault-card-title">
-                                      {isActive && <i className="vault-dot" aria-hidden="true" />}
-                                      <strong>{item.name || hostOf(item.base)}</strong>
-                                      {item.authType === 'oauth' && <span className="cc-tag is-oauth">OAuth</span>}
-                                      <span className="cc-tag">{item.protocol}</span>
-                                    </div>
-                                    <div className="vault-card-meta">
-                                      <span>{item.model}</span>
-                                      <span>·</span>
-                                      <span>{item.accountLabel || hostOf(item.base)}</span>
-                                    </div>
-                                  </div>
-                                </button>
-                                <div className="vault-card-actions">
+                            <div className="vault-row-info">
+                              <ProviderBrandIcon presetId={item.presetId} base={item.base} name={item.name} />
+                              <div className="vault-card-copy">
+                                <div className="vault-card-title">
+                                  {isActive && <i className="vault-dot" aria-hidden="true" />}
+                                  <strong>{item.name || hostOf(item.base)}</strong>
+                                  {item.authType === 'oauth' && <span className="cc-tag is-oauth">OAuth</span>}
+                                  <span className="cc-tag is-muted">{item.protocol}</span>
+                                </div>
+                                <div className="vault-card-meta">
+                                  <span>{item.model}</span>
+                                  <span>·</span>
+                                  <span>{item.accountLabel || hostOf(item.base)}</span>
+                                </div>
+                              </div>
+                            </div>
+                            <div className="vault-card-actions">
+                              {confirmingDelete ? (
+                                <div className="vault-delete-confirm">
+                                  <button
+                                    type="button"
+                                    className="vault-activate-btn personal-danger"
+                                    disabled={busy}
+                                    onClick={() => void deleteProfile(item.id)}
+                                  >
+                                    {t('确认删除')}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="vault-activate-btn"
+                                    disabled={busy}
+                                    onClick={() => setConfirmDeleteId(null)}
+                                  >
+                                    {t('取消')}
+                                  </button>
+                                </div>
+                              ) : (
+                                <>
                                   {isActive ? (
                                     <span className="vault-active-badge">
                                       <Check size={13} aria-hidden="true" /> {t('当前启用')}
@@ -1460,59 +1636,87 @@ export default function PersonalApi({
                                   )}
                                   <button
                                     type="button"
+                                    className="vault-edit-btn"
+                                    disabled={busy}
+                                    onClick={() => {
+                                      setConfirmDeleteId(null);
+                                      setEditingId(item.id);
+                                      setPanelView('edit');
+                                    }}
+                                  >
+                                    <Pencil size={13} aria-hidden="true" />
+                                    <span>{t('编辑')}</span>
+                                  </button>
+                                  <button
+                                    type="button"
                                     className="vault-delete-btn"
                                     aria-label={t('删除配置 {0}', { 0: item.name || item.model })}
                                     disabled={busy}
-                                    onClick={() => void deleteProfile(item.id)}
+                                    onClick={() => setConfirmDeleteId(item.id)}
                                   >
-                                    <Trash2 size={13} aria-hidden="true" />
+                                    <Trash2 size={14} aria-hidden="true" />
                                   </button>
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-
-                    <PersonalApiEditor
-                      key={creatingNew ? 'create-new' : editingProfile ? `${editingId || 'default'}-${editingProfile.revision}` : 'new'}
-                      profile={editingProfile}
-                      profileId={creatingNew ? undefined : editingId ?? undefined}
-                      createNew={creatingNew}
-                      activeRevision={saved?.revision}
-                      onBusyChange={setBusy}
-                      onSave={(profile, vault) => {
-                        if (vault) syncVault(vault, false);
-                        onChange(profile);
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : (
+                  <PersonalApiEditor
+                    key={
+                      panelView === 'create'
+                        ? 'create-new'
+                        : editingProfile
+                          ? `${editingId || 'default'}-${editingProfile.revision}`
+                          : 'new'
+                    }
+                    profile={editingProfile}
+                    profileId={panelView === 'edit' ? editingId ?? undefined : undefined}
+                    createNew={panelView === 'create' && profiles.length > 0}
+                    activeRevision={saved?.revision}
+                    onCancel={
+                      profiles.length > 0
+                        ? () => {
+                            setConfirmDeleteId(null);
+                            setPanelView('list');
+                          }
+                        : undefined
+                    }
+                    onBusyChange={setBusy}
+                    onSave={(profile, vault) => {
+                      if (vault) syncVault(vault, false);
+                      onChange(profile);
+                      dialog.current?.close();
+                      setOpened(false);
+                      setSaved(null);
+                    }}
+                    onProfileChange={(profile, vault) => {
+                      if (vault) {
+                        setProfiles(vault.profiles ?? []);
+                        setActiveProfileId(vault.activeProfileId ?? null);
+                        setSaved(vault.profile ?? profile);
+                      } else {
+                        setSaved(profile);
+                      }
+                      if (active?.revision === saved?.revision) onChange(vault?.profile ?? profile);
+                    }}
+                    onRemove={(vault) => {
+                      if (vault && vault.profile) {
+                        syncVault(vault, true);
+                      } else {
+                        setSaved(null);
+                        setProfiles([]);
+                        setActiveProfileId(null);
+                        setPanelView('create');
+                        onChange(null);
                         dialog.current?.close();
                         setOpened(false);
-                        setSaved(null);
-                      }}
-                      onProfileChange={(profile, vault) => {
-                        if (vault) {
-                          setProfiles(vault.profiles ?? []);
-                          setActiveProfileId(vault.activeProfileId ?? null);
-                          setSaved(vault.profile ?? profile);
-                        } else {
-                          setSaved(profile);
-                        }
-                        if (active?.revision === saved?.revision) onChange(vault?.profile ?? profile);
-                      }}
-                      onRemove={(vault) => {
-                        if (vault && vault.profile) {
-                          syncVault(vault, true);
-                        } else {
-                          setSaved(null);
-                          setProfiles([]);
-                          setActiveProfileId(null);
-                          onChange(null);
-                          dialog.current?.close();
-                          setOpened(false);
-                        }
-                      }}
-                    />
-                  </>
+                      }
+                    }}
+                  />
                 )}
               </section>
             ))}

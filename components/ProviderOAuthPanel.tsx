@@ -16,7 +16,8 @@ type Props = {
 
 type OAuthFlow =
   | { kind: 'redirect'; path: 'openrouter'; label: string }
-  | { kind: 'device'; provider: 'github_copilot' | 'xai' | 'kimi' | 'openai_codex' | 'qwen' }
+  | { kind: 'device'; provider: 'github_copilot' | 'xai' | 'kimi' | 'qwen' }
+  | { kind: 'codex_dual' }
   | { kind: 'paste'; provider: 'anthropic_claude' | 'deepseek' };
 
 const flows: Record<ProviderOAuthSupport, OAuthFlow> = {
@@ -24,7 +25,7 @@ const flows: Record<ProviderOAuthSupport, OAuthFlow> = {
   github_copilot_device: { kind: 'device', provider: 'github_copilot' },
   xai_device: { kind: 'device', provider: 'xai' },
   kimi_device: { kind: 'device', provider: 'kimi' },
-  openai_codex_device: { kind: 'device', provider: 'openai_codex' },
+  openai_codex_device: { kind: 'codex_dual' },
   qwen_device: { kind: 'device', provider: 'qwen' },
   anthropic_claude_paste: { kind: 'paste', provider: 'anthropic_claude' },
   deepseek_paste: { kind: 'paste', provider: 'deepseek' },
@@ -93,6 +94,7 @@ function OAuthPanel({ preset, isConnectedOAuth, disabled, onBusyChange, onConnec
   const { t } = useLocale();
   const id = useId();
   const [region, setRegion] = useState<ProviderRegion>('cn');
+  const [codexMethod, setCodexMethod] = useState<'browser' | 'device'>('browser');
   const [githubDomain, setGitHubDomain] = useState('');
   const [pending, setPending] = useState(false);
   const [device, setDevice] = useState<(DeviceStart & { expiresAt: number }) | null>(null);
@@ -194,18 +196,20 @@ function OAuthPanel({ preset, isConnectedOAuth, disabled, onBusyChange, onConnec
       if (flow.kind === 'redirect') {
         const data = await post<{ authorizeUrl: string }>(flow.path, signal);
         if (!signal.aborted) window.location.assign(authorizationUrl(data.authorizeUrl));
-      } else if (flow.kind === 'device') {
+      } else if (flow.kind === 'device' || (flow.kind === 'codex_dual' && codexMethod === 'device')) {
+        const provider = flow.kind === 'codex_dual' ? 'openai_codex' : flow.provider;
         const domain = githubDomain.trim();
         const data = await post<DeviceStart>('device/start', signal, {
-          provider: flow.provider,
-          ...(flow.provider === 'kimi' ? { region } : {}),
-          ...(flow.provider === 'github_copilot' && domain ? { githubDomain: domain } : {}),
+          provider,
+          ...(provider === 'kimi' ? { region } : {}),
+          ...(provider === 'github_copilot' && domain ? { githubDomain: domain } : {}),
         });
         if (!signal.aborted) {
           await pollDevice({ ...data, verificationUri: authorizationUrl(data.verificationUri) }, signal);
         }
       } else {
-        const data = await post<PasteStart>('paste/start', signal, { provider: flow.provider });
+        const provider = flow.kind === 'codex_dual' ? 'openai_codex' : flow.provider;
+        const data = await post<PasteStart>('paste/start', signal, { provider });
         if (!signal.aborted) {
           setPaste({
             ...data,
@@ -252,17 +256,18 @@ function OAuthPanel({ preset, isConnectedOAuth, disabled, onBusyChange, onConnec
     }
   }
 
+  const isDeviceMode = flow.kind === 'device' || (flow.kind === 'codex_dual' && codexMethod === 'device');
   const description = flow.kind === 'redirect'
     ? t('在官方页面授权，返回后自动启用账号。')
-    : flow.kind === 'device'
+    : isDeviceMode
       ? t('在官方页面输入设备授权码，授权后自动启用账号。')
       : t('从官方页面复制授权结果，粘贴到此处完成连接。');
-  const accountName = flow.kind === 'device' && flow.provider === 'openai_codex'
+  const accountName = flow.kind === 'codex_dual'
     ? 'ChatGPT / Codex'
     : t(preset.name);
   const startLabel = flow.kind === 'redirect'
     ? isConnectedOAuth ? t('重新授权…') : t(flow.label)
-    : flow.kind === 'device' ? t('获取设备授权码') : t('打开官方授权页');
+    : isDeviceMode ? t('获取设备授权码') : t('打开官方授权页');
 
   return (
     <section className="provider-oauth-card" aria-labelledby={id}>
@@ -276,6 +281,18 @@ function OAuthPanel({ preset, isConnectedOAuth, disabled, onBusyChange, onConnec
 
       {!device && !paste && (
         <>
+          {flow.kind === 'codex_dual' && (
+            <div className="provider-oauth-options">
+              <div className="provider-oauth-region" role="group" aria-label={t('ChatGPT 登录方式')}>
+                <button type="button" disabled={disabled || pending} aria-pressed={codexMethod === 'browser'} onClick={() => { setError(''); setCodexMethod('browser'); }}>
+                  {t('浏览器登录（推荐）')}
+                </button>
+                <button type="button" disabled={disabled || pending} aria-pressed={codexMethod === 'device'} onClick={() => { setError(''); setCodexMethod('device'); }}>
+                  {t('设备码登录')}
+                </button>
+              </div>
+            </div>
+          )}
           {flow.kind === 'device' && flow.provider === 'kimi' && (
             <div className="provider-oauth-options">
               <div className="provider-oauth-region" role="group" aria-label={t('Kimi 账号地区')}>

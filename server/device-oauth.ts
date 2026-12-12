@@ -297,7 +297,7 @@ export async function startDeviceOAuth({
     if (error instanceof UpstreamStatusError) {
       if (selected === 'openai_codex' && error.status === 403) {
         return json({
-          error: 'OpenAI 拦截了当前云端节点的设备码请求（HTTP 403，Cloudflare 防护限制）。请改用 OpenAI API Key，或在「本地网关」通过 Magpie 接入。',
+          error: 'OpenAI 拦截了当前云端节点的设备码请求（HTTP 403），请切换上方的「浏览器登录（推荐）」完成授权。',
         }, 502);
       }
       return json({ error: `无法从服务商获取授权码（HTTP ${error.status}），请稍后重试。` }, 502);
