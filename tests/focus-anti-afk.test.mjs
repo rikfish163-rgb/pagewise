@@ -118,3 +118,33 @@ test('crossing midnight splits active and idle spans, repeated pages are counted
   await call('heartbeat',{sessionId:session.id,activity:'scroll',page:2});
   assert.equal((await call()).today.pagesReadCount,1);
 });
+
+test('every focus action includes current day totals from persisted sessions', async t => {
+  t.mock.timers.enable({apis:['Date'],now:Date.UTC(2026,1,1,4)});
+  const {call}=fixture(t,handleFocus,'focus');
+  const started=await call('start',{mode:'countup',afkThresholdMs:2000});
+  assert.equal(started.today.sessions,1);
+  for(const [action,active,afk] of [['heartbeat',2,1],['pause',2,4],['resume',2,4],['complete',4,5]]) {
+    t.mock.timers.tick(3000);
+    const {today}=await call(action,{sessionId:started.session.id});
+    assert.deepEqual([today.activeSeconds,today.afkPausedSeconds,today.sessions],[active,afk,1]);
+    assert.deepEqual(today,(await call()).today);
+  }
+  assert.equal((await call('start',{})).today.sessions,2);
+});
+
+test('completed document focus records active dwell once, without counting idle heartbeats',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.UTC(2026,1,1,4)});
+  const {call,ctx}=fixture(t,handleFocus,'focus');
+  const {getLearnerProfile}=await import('../server/learner-profile-service.ts');
+  const {session}=await call('start',{mode:'countup',docId:'d'});
+  t.mock.timers.tick(21000);
+  await call('heartbeat',{sessionId:session.id});
+  const before=await getLearnerProfile(ctx);
+  assert.equal(before.interactionCount,0);
+  await call('complete',{sessionId:session.id});
+  await call();
+  const after=await getLearnerProfile(ctx);
+  assert.equal(after.interactionCount,1);
+  assert.deepEqual(after.slots,before.slots);
+});

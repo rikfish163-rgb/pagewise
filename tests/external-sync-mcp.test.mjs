@@ -168,3 +168,21 @@ test('unchanged CRLF originals keep their revision and edits update legacy noteb
   assert.equal(legacy.revision, 2);
   assert.match(legacy.body, /extra$/);
 });
+
+test('Notion pull checks credentials even without mappings, without reserving a destination', async () => {
+  const ctx=seed(), pull=token=>sync(ctx,'notion',{action:'pull',targetRef:'parent',token});
+  const calls=[];
+  ctx.fetchImpl=async (url,init)=>{
+    calls.push([url,init.method,init.headers.Authorization,init.redirect]);
+    return new Response('private upstream detail',{status:401});
+  };
+  assert.deepEqual(await pull('   '),{status:400,error:'请输入有效的 Notion Integration Token。'});
+  assert.equal(calls.length,0);
+  const denied=await pull('bad');
+  assert.equal(denied.status,401);
+  assert.doesNotMatch(denied.error,/private|bad/);
+  assert.deepEqual(calls,[['https://api.notion.com/v1/users/me','GET','Bearer bad','error']]);
+  ctx.fetchImpl=async()=>Response.json({id:'bot'});
+  assert.deepEqual(await pull('valid'),{status:200,pulled:0,pushed:0});
+  assert.equal(ctx.sql.prepare('SELECT COUNT(*) n FROM external_sync_links').get().n,0);
+});

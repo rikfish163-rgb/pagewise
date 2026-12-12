@@ -88,3 +88,43 @@ test('English vault and gateway controls are localized',async()=>{
  assert.match(html,/Failover priority/);
  assert.match(html,/Model map/);
 });
+
+test('personal choice restores only against the authenticated revision and selected models',async t=>{
+ const {rememberPersonalSelection,restorePersonalSelection}=await import('../components/PersonalApi.tsx');
+ const memory=new Map();
+ const previous=Object.getOwnPropertyDescriptor(globalThis,'localStorage');
+ Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{
+   setItem:(k,v)=>memory.set(k,v), getItem:k=>memory.get(k)??null, removeItem:k=>memory.delete(k)
+ }});
+ t.after(()=>{if(previous)Object.defineProperty(globalThis,'localStorage',previous);else delete globalThis.localStorage;});
+ let profile=saved;
+ t.mock.method(globalThis,'fetch',async (url,init)=>{
+   assert.equal(url,'/api/study/personal-api');
+   assert.equal(init.cache,'no-store');
+   return Response.json({profile});
+ });
+ rememberPersonalSelection({...saved,key:'fake-secret'},'model-b');
+ assert.doesNotMatch(JSON.stringify([...memory]),/fake-secret|api.example.com/);
+ const restored=await restorePersonalSelection();
+ assert.equal(restored.model,'model-b');
+ assert.equal(restored.vision,false);
+ profile={...saved,revision:'another-account'};
+ assert.equal(await restorePersonalSelection(),null);
+ profile={...saved,models:['model-a']};
+ assert.equal((await restorePersonalSelection()).model,'model-a');
+ rememberPersonalSelection(null);
+ assert.equal(await restorePersonalSelection(),null);
+});
+
+test('formula results show symbols and numeric comparison before collapsed raw data',async()=>{
+  const {FormulaCard,AcademicMcpPanel}=await import('../components/AcademicMcpPanel.tsx');
+  const {verifyFormula}=await import('../server/academic-mcp.ts');
+  const card=expression=>renderToStaticMarkup(React.createElement(FormulaCard,{result:verifyFormula({expression}),en:false}));
+  const bad=card('(a+b)^2=a^2+b^2');
+  for (const label of ['❌ 发现反例','符号表','<code>a</code>','<code>b</code>','变量取值','左式结果','右式结果','差值'])
+    assert.ok(bad.split('<details>')[0].includes(label));
+  assert.match(bad,/<details><summary>查看原始验算数据<\/summary><pre>/);
+  assert.match(card('x=x'),/✅ 推导成立/);
+  const panel=renderToStaticMarkup(React.createElement(AcademicMcpPanel,{course:'数学',initialFormula:'a=a',autoRunFormulaKey:2}));
+  assert.match(panel,/>a=a<\/textarea>/);
+});

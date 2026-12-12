@@ -1,3 +1,5 @@
+import { recordLearnerSignal } from './learner-profile-service.ts';
+import { changed } from './learning-credits.ts';
 import { z } from 'zod';
 import { atReviewTime, duePriority, reviewCard } from '../lib/fsrs-ebbinghaus.ts';
 import type { HybridCardSchedule } from '../lib/v3-contract.ts';
@@ -79,6 +81,9 @@ export async function handleFsrsReview(request: Request, path: string[], { db, o
       SELECT ?,?,?,?,?,?,?,? WHERE changes()=1`)
       .bind(crypto.randomUUID(), owner, next.cardId, next.course, grade, next.scheduledDays, current.forgettingRisk, now),
   ]);
-  if (!logged.meta.changes) return json({ error: '复习记录已更新，请刷新' }, 409);
+  if (!changed(logged)) return json({ error: '复习记录已更新，请刷新' }, 409);
+  await recordLearnerSignal(db, owner, grade === 'again' || grade === 'hard'
+    ? {kind:'flashcard_lapse', topic:next.front, course:next.course}
+    : {kind:grade === 'easy' ? 'flashcard_easy' : 'flashcard_good'}, now);
   return json({ now, schedule: next });
 }

@@ -6,7 +6,7 @@ import { handleExternalSync } from './external-sync-service.ts';
 import { handleFsrsReview } from './fsrs-review-service.ts';
 import { handleFocus } from './focus-service.ts';
 import { handleDailyDigest } from './daily-digest-service.ts';
-import { handleDevClockRequest } from './dev-clock.ts';
+import { handleDevClockRequest, getLogicalNow, isDevClockEnabled } from './dev-clock.ts';
 import {manageProject,projectName} from './study-projects.ts';
 import {learningAccount,persistWithCredit,parseCreditCursor,validRequestId,requestFingerprint,claimCreditRequest,releaseCreditRequest,creditQuote,sitePricing,settleSiteMemory,settleSiteAnswer} from './learning-credits.ts';
 import {holdForOperation,openSiteOperation,runSiteCall,siteReceipt,UnpricedSiteUsage,type SiteOperation} from './site-billing.ts';
@@ -126,12 +126,12 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
   if(!ctx.owner)return json({error:'请先登录。'},401);
   if(path.join('/')==='models'&&request.method==='GET') {
     if(ctx.siteModelPause)return json({status:'empty',models:[],message:ctx.siteModelPause});
-    if(!ctx.key||!ctx.models)return json({status:'unavailable',models:[],message:'管理员尚未配置模型列表查询。'},503);
+    if(!ctx.key||!ctx.models)return json({status:'unconfigured',models:[],message:'站点默认模型未配置，可接入个人 API 或订阅账号。'});
     return json(await ctx.models(ctx.key));
   }
   if(path.join('/')==='account'&&request.method==='GET') {
     if(!ctx.db)return json({error:'学习账户存储尚未配置。'},503);
-    try {if(new URL(request.url).searchParams.get('view')==='quote')return json(await creditQuote(ctx.db,ctx.owner));const cursor=parseCreditCursor(new URL(request.url).searchParams.get('cursor'));return json({displayName:ctx.displayName??null,...await learningAccount(ctx.db,ctx.owner,Date.now(),cursor)});}
+    try {if(new URL(request.url).searchParams.get('view')==='quote')return json(await creditQuote(ctx.db,ctx.owner));const cursor=parseCreditCursor(new URL(request.url).searchParams.get('cursor'));return json({displayName:ctx.displayName??null,...await learningAccount(ctx.db,ctx.owner,undefined,cursor)});}
     catch(error) {return error instanceof TypeError?json({error:'积分记录游标无效。'},400):json({error:'学习账户暂时不可用，请稍后重试。'},503);}
   }
   if(!ctx.db||!ctx.bucket)return json({error:'学习资料存储尚未配置。'},503);
@@ -141,7 +141,7 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
   const getDoc=(id:string)=>db.prepare('SELECT * FROM documents WHERE id=? AND owner=?').bind(id,owner).first<Doc>();
   const getThread=(id:string)=>db.prepare('SELECT * FROM threads WHERE id=? AND owner=?').bind(id,owner).first<Thread>();
   const masteryColumn="(SELECT json_group_array(m.question) FROM study_mastery m WHERE m.thread_id=t.id AND m.owner=t.owner) AS mastered";
-  const ensureMastery=()=>db.prepare('CREATE TABLE IF NOT EXISTS study_mastery (owner TEXT NOT NULL, thread_id TEXT NOT NULL, question TEXT NOT NULL, PRIMARY KEY(owner, thread_id, question), FOREIGN KEY(thread_id) REFERENCES threads(id) ON DELETE CASCADE)').run();
+  const ensureMastery=()=>db.prepare('CREATE TABLE IF NOT EXISTS study_mastery (owner TEXT NOT NULL, thread_id TEXT NOT NULL, question TEXT NOT NULL, mastered_at INTEGER, PRIMARY KEY(owner, thread_id, question), FOREIGN KEY(thread_id) REFERENCES threads(id) ON DELETE CASCADE)').run();
   async function projectCandidates(thread:Thread,course:string){
     await ensureMastery();
     return (await db.prepare('SELECT t.*, '+masteryColumn+', d.name AS document_name FROM threads t JOIN documents d ON d.id=t.doc_id WHERE t.owner=? AND d.owner=? AND d.course=? AND t.id<>? AND NOT EXISTS (SELECT 1 FROM memory_evidence e WHERE e.owner=t.owner AND e.thread_id=t.id) ORDER BY t.created DESC LIMIT 100').bind(owner,owner,course,thread.id).all<Thread & {document_name:string}>()).results;
@@ -166,8 +166,8 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
     const result=await runSiteCall(db!,owner,operation,purpose,{...input,key:ctx.key,baseUrl:ctx.baseUrl,defaultModel:ctx.defaultModel,siteUsagePricing:ctx.siteUsagePricing,model:settings.model,reasoningEffort:'low'},ctx.answer);
     return typeof result==='string'?result:result.answer;
   }
-  function questionMessage(question:string,page:unknown,excerpt:unknown):Message{
-    return {role:'user',content:question,createdAt:Date.now(),
+  function questionMessage(now:number,question:string,page:unknown,excerpt:unknown):Message{
+    return {role:'user',content:question,createdAt:now,
       ...(typeof page==='number'&&Number.isSafeInteger(page)&&page>0?{page}:{}),
       ...(typeof excerpt==='string'?{excerpt:excerpt.slice(0,700)}:{}),
     };
@@ -222,10 +222,23 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
       const course=payload?.course??new URL(request.url).searchParams.get('course');
       if(typeof course!=='string'||!course||course.length>100)return json({error:'请选择项目。'},400);
       await ensureMastery();
-      if(path.length===1&&request.method==='GET')return json(await projectMemory.view(course));
+      if(path.length===1&&request.method==='GET')return json(await projectMemory.view(course,await getLogicalNow(db,owner)));
       if(payload&&path.length===2&&request.method==='POST'){
         if(path[1]==='status'&&typeof payload.topic==='string'&&typeof payload.mastered==='boolean'){
           const updated=await projectMemory.setMastered(course,payload.topic,payload.mastered);
+          // ProjectMemory uses wall time internally until setMastered accepts a review timestamp.
+          if (updated && isDevClockEnabled()) {
+            const now = await getLogicalNow(db,owner);
+            try {
+              await db.prepare(`UPDATE memory_topic_state SET updated_at=?,
+                last_reviewed_at=CASE WHEN ? THEN ? ELSE last_reviewed_at END
+                WHERE owner=? AND course=? AND topic_key=? AND (mastery_score>=90)=?`)
+                .bind(now,Number(payload.mastered),now,owner,course,payload.topic,Number(payload.mastered)).run();
+            } catch (error) {
+              // Match ProjectMemory's support for databases before migration 0013.
+              if (!/no such table: (main\.)?memory_topic_state/i.test(String(error))) throw error;
+            }
+          }
           return updated?json({ok:true}):json({error:'找不到这个学习主题。'},404);
         }
         if(path[1]==='start')return json(await projectMemory.start(course,typeof payload.threadId==='string'?payload.threadId:undefined));
@@ -295,7 +308,7 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
     }
     if(path.join('/')==='guide/dismiss'&&request.method==='POST') {
       await db.prepare('UPDATE site_accounts SET guide_dismissed_at=? WHERE owner=? AND guide_dismissed_at IS NULL')
-        .bind(Date.now(),owner).run();
+        .bind(await getLogicalNow(db,owner),owner).run();
       return json({ok:true});
     }
     if(path.join('/')==='state'&&request.method==='GET') {
@@ -339,7 +352,7 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
       const r2StartedAt=performance.now();
       await bucket.put(objectKey,content);
       const d1StartedAt=performance.now();
-      try {await db.prepare('INSERT INTO documents (id,owner,name,kind,course,object_key,created) VALUES (?,?,?,?,?,?,?)').bind(id,owner,file.name,kind,course,objectKey,Date.now()).run();}
+      try {await db.prepare('INSERT INTO documents (id,owner,name,kind,course,object_key,created) VALUES (?,?,?,?,?,?,?)').bind(id,owner,file.name,kind,course,objectKey,await getLogicalNow(db,owner)).run();}
       catch(e){await bucket.delete(objectKey);throw e;}
       const response=json({id});
       response.headers.set('Server-Timing',[
@@ -379,7 +392,7 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
           }
         }
         if(typeof v.pinned==='boolean')await db.prepare('INSERT INTO shelf(doc,pinned) VALUES(?,?) ON CONFLICT(doc) DO UPDATE SET pinned=excluded.pinned').bind(doc.id,Number(v.pinned)).run();
-        if(v.visit===true)await db.prepare('INSERT INTO shelf(doc,visited) VALUES(?,?) ON CONFLICT(doc) DO UPDATE SET visited=excluded.visited').bind(doc.id,Date.now()).run();
+        if(v.visit===true)await db.prepare('INSERT INTO shelf(doc,visited) VALUES(?,?) ON CONFLICT(doc) DO UPDATE SET visited=excluded.visited').bind(doc.id,await getLogicalNow(db,owner)).run();
         return json({ok:true});
       }
       if(path.length===3&&path[2]==='file'&&request.method==='GET') {
@@ -422,7 +435,7 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
           imageKey=`selections/${id}.${extension}`;
           await bucket.put(imageKey,Uint8Array.from(binary,c=>c.charCodeAt(0)));
         }
-        const values=[id,owner,v.docId,v.page,text??null,imageKey,v.rect?JSON.stringify(v.rect):null,'[]','[]',Date.now()];
+        const values=[id,owner,v.docId,v.page,text??null,imageKey,v.rect?JSON.stringify(v.rect):null,'[]','[]',await getLogicalNow(db,owner)];
         if(creationKey){
           const [inserted]=await db.batch([
             db.prepare('INSERT INTO threads (id,owner,doc_id,page,selection_text,image,rect,messages,refs,created) SELECT ?,?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM credit_requests WHERE owner=? AND request_id=? AND token=? AND response IS NULL)').bind(...values,owner,creationKey,creationClaim!.token),
@@ -444,14 +457,26 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
       if(path.length===2&&request.method==='DELETE') {
         if(thread.image)await bucket.delete(thread.image);
         await db.prepare('UPDATE threads SET refs=(SELECT json_group_array(value) FROM json_each(threads.refs) WHERE value<>?) WHERE owner=?').bind(thread.id,owner).run();
-        await cleanupHighlights(db.prepare('UPDATE study_highlights SET thread_id=NULL, updated_at=? WHERE thread_id=? AND owner=?').bind(Date.now(),thread.id,owner));
+        await cleanupHighlights(db.prepare('UPDATE study_highlights SET thread_id=NULL, updated_at=? WHERE thread_id=? AND owner=?').bind(await getLogicalNow(db,owner),thread.id,owner));
         await db.prepare('DELETE FROM threads WHERE id=? AND owner=?').bind(thread.id,owner).run();return json({ok:true});
       }
       if(path.length===3&&path[2]==='mastery'&&request.method==='POST'){
         const {question,mastered}=await request.json() as {question:string;mastered:boolean};
         if(typeof mastered!=='boolean'||!difficultyQuestions(JSON.parse(thread.messages)).includes(question))return json({error:'找不到这条待巩固记录。'},400);
         await ensureMastery();
-        await db.prepare(mastered?'INSERT OR IGNORE INTO study_mastery(owner,thread_id,question) VALUES(?,?,?)':'DELETE FROM study_mastery WHERE owner=? AND thread_id=? AND question=?').bind(owner,thread.id,question).run();
+        if (mastered) {
+          // Upgrade installations where the lazy table predates mastery timestamps.
+          if (!await db.prepare("SELECT 1 FROM pragma_table_info('study_mastery') WHERE name='mastered_at'").first()) {
+            try { await db.prepare('ALTER TABLE study_mastery ADD COLUMN mastered_at INTEGER').run(); }
+            catch (error) {
+              if (!/duplicate column name: mastered_at/i.test(String(error))) throw error;
+            }
+          }
+          await db.prepare('INSERT OR IGNORE INTO study_mastery(owner,thread_id,question,mastered_at) VALUES(?,?,?,?)')
+            .bind(owner,thread.id,question,await getLogicalNow(db,owner)).run();
+        } else {
+          await db.prepare('DELETE FROM study_mastery WHERE owner=? AND thread_id=? AND question=?').bind(owner,thread.id,question).run();
+        }
         return json({ok:true});
       }
       if(path.length===3&&path[2]==='project-memory'&&request.method==='POST'){
@@ -500,7 +525,7 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
           if(hasReplace&&(v.replaceFromIndex as number)>rawHistory.length)return json({error:'讨论记录已变更，请刷新后重试。'},409);
           const history:Message[]=hasReplace?rawHistory.slice(0,v.replaceFromIndex as number):rawHistory;
           if(!hasReplace&&!personal&&history.at(-1)?.role==='user'&&history.at(-1)?.requestId===requestId)history.pop();
-          const updated=[...history,{...questionMessage(question,v.sourcePage,v.context??(v.omitPrimaryText?'':thread.selection_text)),...(!personal?{requestId}:{})}];
+          const updated=[...history,{...questionMessage(await getLogicalNow(db,owner),question,v.sourcePage,v.context??(v.omitPrimaryText?'':thread.selection_text)),...(!personal?{requestId}:{})}];
           const pending=JSON.stringify(updated);
           const saved=await db.prepare('UPDATE threads SET messages=? WHERE id=? AND owner=? AND messages=?').bind(pending,thread.id,owner,thread.messages).run();
           if((saved.meta?.changes??(saved as unknown as {changes:number}).changes)===0)return json({error:'线程刚刚更新，请刷新后重新提问。'},409);
@@ -547,7 +572,7 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
             const usage=operation?siteReceipt(operation):undefined;
             const response={answer,refs,creditsCharged:usage?.creditsCharged??0,...(processing?{processing}:{}),...(memorySources?{memorySources}:{}),...(sources.length?{sources}:{})};
             const finished=personal
-              ?await persistWithCredit(db,db.prepare('UPDATE threads SET messages=?,refs=? WHERE id=? AND owner=? AND messages=?').bind(JSON.stringify(updated),JSON.stringify(refs),thread.id,owner,pending),owner,'discussion_completed',thread.id)
+              ?await persistWithCredit(db,db.prepare('UPDATE threads SET messages=?,refs=? WHERE id=? AND owner=? AND messages=?').bind(JSON.stringify(updated),JSON.stringify(refs),thread.id,owner,pending),owner,'discussion_completed',thread.id,true,await getLogicalNow(db,owner))
               :await settleSiteAnswer(db,{owner,requestId,token:operation!.token,charge:usage!.creditsCharged,threadId:thread.id,pending,messages:JSON.stringify(updated),refs:JSON.stringify(refs),response:JSON.stringify(response),detail:{course:doc.course,documentId:doc.id,documentName:doc.name,threadId:thread.id,question,page:typeof v.sourcePage==='number'&&Number.isSafeInteger(v.sourcePage)&&v.sourcePage>0?v.sourcePage:thread.page,model:usage!.calls.at(-1)?.model??settings.model,source:'site',operation:'answer',...usage}});
             const committed=typeof finished==='boolean'?finished:(finished.meta?.changes??(finished as unknown as {changes:number}).changes)>0;
             if(!committed){

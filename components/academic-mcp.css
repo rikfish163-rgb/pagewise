@@ -125,3 +125,55 @@
 .pw-academic output:empty {
   display: none;
 }
+
+.pw-academic, .pw-academic :is(fieldset, select, article, form, nav, details, label, button, pre) {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.pw-academic :is(fieldset, article) { grid-template-columns: minmax(0, 1fr); }
+.pw-academic select { width: 100%; background-repeat: no-repeat; background-position: right 10px center; }
+.pw-academic .formula-card { gap: 12px; border: 1px solid var(--line); }
+.pw-academic .formula-verdict {
+  background-color: #fff1d6;
+  color: #754600;
+  padding: 4px 10px;
+  border-radius: 8px;
+}
+.pw-academic [data-verdict="passed"] { background-color: #d9f5e9; color: #14543a; }
+.pw-academic [data-verdict="counterexample"] { background-color: #ffe4df; color: #8b2920; }
+.pw-academic .formula-symbols code {
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--line-strong);
+  background-color: var(--paper);
+}
+.pw-academic dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0,1fr));
+  gap: 6px;
+  margin: 0;
+}
+.pw-academic dl div { display: grid; gap: 2px; padding: 9px; background: var(--paper); border-radius: 8px; }
+.pw-academic dt { font-size: 12px; color: var(--ink-secondary); }
+.pw-academic dd { margin: 0; font-weight: 600; }
+.pw-academic details pre, .pw-academic .bundle-links { max-height: 15rem; overflow: auto; padding: 8px; }
+.pw-academic .bundle-links { margin: 0; list-style: none; line-height: 2.2; }
+.pw-academic .bundle-picker {
+  cursor: pointer;
+  padding: 8px;
+  text-align: center;
+  background-color: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+}
+.pw-academic .bundle-picker:focus-within { outline: 2px solid var(--ring); }
+.pw-academic .bundle-picker input[type="file"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  clip-path: inset(50%);
+  padding: 0;
+  border: 0;
+}

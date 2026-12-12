@@ -1,3 +1,4 @@
+import { stripSourceLinks } from './daily-digest.ts';
 import {
   estimateContractTokens,
   MAX_LEARNER_PROFILE_TOKENS,
@@ -8,6 +9,8 @@ import {
 
 export { MAX_LEARNER_PROFILE_TOKENS };
 export type { LearnerProfileState, LearnerInteractionSignal, LearnerCognitiveSlots };
+// Count ordinary recall and focus without inferring a teaching preference from them.
+export type StudySignal = LearnerInteractionSignal | { kind: 'flashcard_good' | 'focus_completed' };
 export const DEFAULT_LEARNER_SLOTS: LearnerCognitiveSlots = {
   rigorPreference: 56,
   proofVsIntuitionWeight: 50,
@@ -109,12 +112,11 @@ function signalToTopic(signal: LearnerInteractionSignal): string {
   return signal.kind === 'followup_why' ? '推理步骤的依据' : '主动回忆';
 }
 
-function mergeBlindSpots(previous: string[], signals: LearnerInteractionSignal[]): string[] {
+function mergeBlindSpots(previous: string[], signals: StudySignal[]): string[] {
   const candidates = [...previous];
   for (const signal of signals) {
-    const topic = signalToTopic(signal);
     if (signal.kind === 'flashcard_lapse' || signal.kind === 'followup_why') {
-      candidates.unshift(`${topic}需要再次辨析`);
+      candidates.unshift(`${signalToTopic(signal)}需要再次辨析`);
     }
   }
   const out: string[] = [];
@@ -131,7 +133,7 @@ function mergeBlindSpots(previous: string[], signals: LearnerInteractionSignal[]
   return out;
 }
 
-function applySignal(slots: LearnerCognitiveSlots, signal: LearnerInteractionSignal): LearnerCognitiveSlots {
+function applySignal(slots: LearnerCognitiveSlots, signal: StudySignal): LearnerCognitiveSlots {
   const next = { ...slots, crossCourseBlindSpots: [...slots.crossCourseBlindSpots] };
   switch (signal.kind) {
     case 'followup_intuition':
@@ -153,13 +155,18 @@ function applySignal(slots: LearnerCognitiveSlots, signal: LearnerInteractionSig
       );
       break;
     case 'note_edit':
+      // Formula work and explicit proofs give stronger evidence for formal explanations.
+      if (/[=∑∫]|证明|推导|\bproof\b/i.test(stripSourceLinks(signal.excerpt ?? ''))) {
+        next.rigorPreference = updateEma(next.rigorPreference, 85, 0.08);
+        next.proofVsIntuitionWeight = updateEma(next.proofVsIntuitionWeight, 20, 0.06);
+      }
       if (signal.noteStyleHint) next.noteFormattingStyle = signal.noteStyleHint;
       break;
     case 'flashcard_lapse':
       next.rigorPreference = updateEma(next.rigorPreference, 68, 0.06);
       break;
     case 'flashcard_easy':
-      next.socraticTolerance = updateEma(next.socraticTolerance, 60, 0.04);
+      next.socraticTolerance = updateEma(next.socraticTolerance, 65, 0.06);
       break;
     case 'socratic_accepted':
       next.socraticTolerance = updateEma(next.socraticTolerance, 82, 0.14);
@@ -187,7 +194,7 @@ function compactToBudget(state: LearnerProfileState): LearnerProfileState {
 
 export function distillLearnerProfile(
   current: LearnerProfileState | null,
-  signals: LearnerInteractionSignal | LearnerInteractionSignal[],
+  signals: StudySignal | StudySignal[],
   now = Date.now(),
 ): LearnerProfileState {
   const base = current

@@ -290,7 +290,7 @@ function ruleUtility(rule: SkillMistakeRule): number {
   return rule.weight * 0.65 + Math.min(20, rule.hits) * 1.7 + (rule.heuristic.length > 18 ? 5 : 0);
 }
 
-export function pruneCourseSkillRules(state: CourseSkillState): CourseSkillState {
+export function pruneCourseSkillRules(state: CourseSkillState) {
   const rules = state.rules.map((rule) => normalizeRule(rule, state.updatedAt, rule.id));
   while (rules.length && calculateCourseSkillTokenCount({ ...state, rules }) > MAX_SKILL_RULE_TOKENS) {
     const weakest = [...rules].sort((a, b) => ruleUtility(a) - ruleUtility(b) || a.updatedAt - b.updatedAt)[0];
@@ -298,14 +298,14 @@ export function pruneCourseSkillRules(state: CourseSkillState): CourseSkillState
   }
   const next = { ...state, rules, tokenCount: calculateCourseSkillTokenCount({ ...state, rules }) };
   if (next.tokenCount > MAX_SKILL_RULE_TOKENS) throw new RangeError('Skill template exceeds budget');
-  return next;
+  return { ...next, pruned: rules.length < state.rules.length };
 }
 
 export function applyCourseSkillFeedback(
   state: CourseSkillState,
   feedback: CourseSkillFeedback,
   now = Date.now(),
-): CourseSkillState {
+) {
   const signal = feedback.signal;
   const next: CourseSkillState = {
     ...state,

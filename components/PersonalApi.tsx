@@ -147,6 +147,35 @@ async function request<T>(path: string, method = 'POST', body?: object, signal?:
   return data;
 }
 
+const selectionKey = 'pagewise.personal.selection';
+
+export function rememberPersonalSelection(profile: PublicProfile | null, model = profile?.model) {
+  try {
+    if (profile) localStorage.setItem(selectionKey, JSON.stringify({revision:profile.revision, model}));
+    else localStorage.removeItem(selectionKey);
+  } catch {
+    // Browsers with storage disabled can still use the current session.
+  }
+}
+
+function selectedProfile(profile: PublicProfile | null) {
+  if (!profile) return null;
+  try {
+    const choice = JSON.parse(localStorage.getItem(selectionKey) ?? 'null');
+    if (choice?.revision !== profile.revision) return null;
+    if (!profile.models?.includes(choice.model)) return profile;
+    const visionModels = profile.visionModels ?? (profile.vision ? [profile.model] : []);
+    return {...profile, model:choice.model, visionModels, vision:visionModels.includes(choice.model)};
+  } catch {
+    return null;
+  }
+}
+
+export async function restorePersonalSelection(signal?: AbortSignal) {
+  const {profile} = await request<VaultResponse>('', 'GET', undefined, signal);
+  return selectedProfile(profile);
+}
+
 function Eye({ visible }: { visible: boolean }) {
   return (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
@@ -192,7 +221,8 @@ export function PersonalApiEditor({
   onCancel?: () => void;
   onBusyChange?: (busy: boolean) => void;
 }) {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
+  const [routingSaved, setRoutingSaved] = useState(false);
   const [saved, setSaved] = useState(profile);
   const detectedPreset = useMemo(() => {
     if (profile?.presetId) return PROVIDER_PRESETS.find((item) => item.id === profile.presetId);
@@ -302,33 +332,25 @@ export function PersonalApiEditor({
     setPickerOpen(false);
     setAuthMode(preset.oauthSupport ? 'oauth' : 'apikey');
     setError('');
-    if (preset.id === 'custom') {
-      if (!base) setBase('');
-      setAuthStyle('default');
-      invalidate();
-      requestAnimationFrame(() => baseInput.current?.focus());
-      return;
-    }
-    const prevPresetName = activePreset?.name;
-    if (!name.trim() || (prevPresetName && name.trim() === prevPresetName)) {
-      setName(preset.name);
-    }
+    setKey('');
+    setManual('');
+    filterSelected(false);
+    setRoutingSaved(false);
+    setHealth(undefined);
+    setName(preset.id === 'custom' ? '' : preset.name);
     setBase(preset.base);
     setProtocol(preset.protocol);
     setAuthStyle(preset.authStyle ?? 'default');
-    if (preset.suggestedModels.length) {
-      setAvailable((prev) => [...new Set([...preset.suggestedModels, ...prev])]);
-      setSelected((prev) => {
-        if (prev.length && prev.some((id) => preset.suggestedModels.includes(id))) return prev;
-        return [preset.suggestedModels[0]];
-      });
-      setModel((prev) => (prev && preset.suggestedModels.includes(prev) ? prev : preset.suggestedModels[0]));
-    }
+    setAvailable([...preset.suggestedModels]);
+    setSelected(preset.suggestedModels.slice(0, 1));
+    setModel(preset.suggestedModels[0] ?? '');
     invalidate();
+    if (preset.id === 'custom') requestAnimationFrame(() => baseInput.current?.focus());
   }
 
   function applyVariant(variant: ProviderEndpointVariant) {
     clearReveal();
+    if (variant.base !== base) setKey('');
     setBase(variant.base);
     setProtocol(variant.protocol);
     setAuthStyle(variant.authStyle ?? 'default');
@@ -509,6 +531,7 @@ export function PersonalApiEditor({
 
   async function saveRouting() {
     if (!saved) return;
+    setRoutingSaved(false);
     await run('正在保存路由…', async signal => {
       let modelMap: unknown;
       try { modelMap = JSON.parse(mapping.trim() || '{}'); }
@@ -521,6 +544,7 @@ export function PersonalApiEditor({
       if (updated) {
         setSaved(updated);
         setHealth(undefined);
+        setRoutingSaved(true);
         onProfileChange(updated, data);
       }
     });
@@ -785,6 +809,8 @@ export function PersonalApiEditor({
                   aria-pressed={authMode === 'oauth'}
                   onClick={() => {
                     setError('');
+                    clearReveal();
+                    setKey('');
                     setAuthMode('oauth');
                   }}
                 >
@@ -935,6 +961,9 @@ export function PersonalApiEditor({
                           placeholder="https://api.example.com/v1"
                           onChange={(event) => {
                             clearReveal();
+                            if (base.trim() && base.trim().replace(/\/+$/, '') !== event.target.value.trim().replace(/\/+$/, '')) {
+                              setKey('');
+                            }
                             setBase(event.target.value);
                             invalidate();
                           }}
@@ -1138,7 +1167,7 @@ export function PersonalApiEditor({
                 </summary>
                 <div className="personal-advanced-body">
                   {saved && !createNew && (
-                    <fieldset className="pw-routing" disabled={editorBusy || !unchanged}>
+                    <fieldset className="pw-routing" onChange={() => setRoutingSaved(false)} disabled={editorBusy || !unchanged}>
                       <legend>{t('已保存配置的路由与测速')}</legend>
                       <label>{t('模型映射（Model Map）')}
                         <textarea rows={3} spellCheck={false} value={mapping} onChange={e => setMapping(e.target.value)} />
@@ -1159,6 +1188,9 @@ export function PersonalApiEditor({
                           }, signal));
                         })}>{t('流式健康检查 & TTFT 测速')}</button>
                       </div>
+                      {routingSaved && <p role="status" className="routing-saved">
+                        {locale === 'en' ? 'Routing and failover settings saved.' : '已保存路由与故障转移设置。'}
+                      </p>}
                       <small>{t('测速会向已保存的模型发送 1 次短请求，可能计费。')}</small>
                       {health && <output>{health.model} · {health.statusCode ?? '—'} · TTFT {health.ttftMs ?? '—'} ms · {t('总耗时')} {health.totalMs} ms · {health.circuitState} · {t(health.message)}</output>}
                     </fieldset>
@@ -1361,13 +1393,31 @@ export default function PersonalApi({
   const loadingRequest = useRef<AbortController | null>(null);
 
   const autoOpenedRef = useRef(false);
-  useEffect(() => () => loadingRequest.current?.abort(), []);
+  useEffect(() => () => {
+    loadingRequest.current?.abort();
+    autoOpenedRef.current = false;
+  }, []);
+  useEffect(() => {
+    if (autoOpen || active || opened) return;
+    const abort = new AbortController();
+    restorePersonalSelection(abort.signal).then(restored => {
+      if (restored && !abort.signal.aborted) onChange(restored);
+    }).catch(() => {
+      if (!abort.signal.aborted) setError('配置暂时无法读取。');
+    });
+    return () => abort.abort();
+  }, [autoOpen, active, opened, onChange]);
   useEffect(() => {
     if (autoOpen && !autoOpenedRef.current) {
       autoOpenedRef.current = true;
       void open();
     }
   });
+
+  function chooseProfile(profile: PublicProfile | null) {
+    rememberPersonalSelection(profile);
+    onChange(profile);
+  }
 
   function syncVault(data: VaultResponse, syncActiveToParent = false) {
     const list = data.profiles ?? [];
@@ -1377,7 +1427,7 @@ export default function PersonalApi({
     setEditingId(data.activeProfileId ?? list[0]?.id ?? null);
     setPanelView(list.length > 0 ? 'list' : 'create');
     setConfirmDeleteId(null);
-    if (syncActiveToParent) onChange(data.profile ?? null);
+    if (syncActiveToParent) chooseProfile(data.profile ?? null);
   }
 
   function close() {
@@ -1402,7 +1452,14 @@ export default function PersonalApi({
     loadingRequest.current = abort;
     try {
       const data = await request<VaultResponse>('', 'GET', undefined, abort.signal);
-      if (!abort.signal.aborted) syncVault(data, false);
+      if (!abort.signal.aborted) {
+        syncVault(data);
+        const restored = selectedProfile(data.profile);
+        if (!active && restored) {
+          onChange(restored);
+          setTab('personal');
+        }
+      }
     } catch (reason) {
       if (!abort.signal.aborted) {
         setError(reason instanceof Error ? reason.message : '配置暂时无法读取。');
@@ -1412,14 +1469,14 @@ export default function PersonalApi({
     }
   }
 
-  async function activateProfile(profileId: string) {
+  async function activateProfile(profileId: string, targetRevision?: string) {
     if (busy) return;
     setBusy(true);
     setError('');
     setConfirmDeleteId(null);
     try {
       const data = await request<VaultResponse>('/activate', 'POST', {
-        profileId,
+        profileId, targetRevision,
         ...(saved?.revision ? { revision: saved.revision } : {}),
       });
       syncVault(data, true);
@@ -1569,7 +1626,7 @@ export default function PersonalApi({
                   type="button"
                   className="personal-primary"
                   onClick={() => {
-                    onChange(null);
+                    chooseProfile(null);
                     close();
                   }}
                 >
@@ -1704,7 +1761,7 @@ export default function PersonalApi({
                       panelView === 'create'
                         ? 'create-new'
                         : editingProfile
-                          ? `${editingId || 'default'}-${editingProfile.revision}`
+                          ? editingId || 'default'
                           : 'new'
                     }
                     profile={editingProfile}
@@ -1721,8 +1778,12 @@ export default function PersonalApi({
                     }
                     onBusyChange={setBusy}
                     onSave={(profile, vault) => {
+                      if (!vault && editingId && editingId !== activeProfileId) {
+                        void activateProfile(editingId, profile.revision);
+                        return;
+                      }
                       if (vault) syncVault(vault, false);
-                      onChange(profile);
+                      chooseProfile(profile);
                       dialog.current?.close();
                       setOpened(false);
                       setSaved(null);
@@ -1735,7 +1796,12 @@ export default function PersonalApi({
                       } else {
                         setSaved(profile);
                       }
-                      if (active?.revision === saved?.revision) onChange(vault?.profile ?? profile);
+                      if (active && active.revision === saved?.revision) {
+                        const updated = vault?.profile ?? profile;
+                        chooseProfile(updated.models?.includes(active.model)
+                          ? {...updated, model:active.model, vision:!!updated.visionModels?.includes(active.model)}
+                          : updated);
+                      }
                     }}
                     onRemove={(vault) => {
                       if (vault && vault.profile) {
@@ -1745,7 +1811,7 @@ export default function PersonalApi({
                         setProfiles([]);
                         setActiveProfileId(null);
                         setPanelView('create');
-                        onChange(null);
+                        chooseProfile(null);
                         dialog.current?.close();
                         setOpened(false);
                       }
@@ -1768,7 +1834,7 @@ export function VaultSync({ profiles, disabled, onBusyChange, onActivate }: {
   disabled: boolean;
   onBusyChange: (busy: boolean) => void;
 }) {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const [phrase, setPhrase] = useState('');
   const [status, setStatus] = useState('');
   const [revision, setRevision] = useState('');
@@ -1867,6 +1933,9 @@ export function VaultSync({ profiles, disabled, onBusyChange, onActivate }: {
           placeholder={t('设置或输入至少 12 个字符的口令')}
           onChange={e => { lock(); setPhrase(e.target.value); }} />
       </label>
+      {phrase.length < 12 && <small role="status">
+        {locale === 'en' ? 'Enter at least 12 characters to upload an encrypted backup.' : '同步口令至少需要 12 个字符，达到长度后才能加密上传。'}
+      </small>}
       <div className="pw-vault-actions">
         <button type="button" className="personal-primary" disabled={disabled || !phrase}
           onClick={() => void sync('pull')}>{t('拉取并解锁')}</button>

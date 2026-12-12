@@ -102,3 +102,22 @@ test('independent bindings, preferences, prompts and reset', async () => {
     before.skillInstruction,
   );
 });
+
+test('a reader link in a note does not count as proof or formula work',()=>{
+  const original=createLearnerProfileState('alice');
+  const saved=distillLearnerProfile(original,{kind:'note_edit',excerpt:'普通笔记 [原页](http://localhost:5173/?document=doc&page=11&highlight=h1#reader)'});
+  assert.equal(saved.interactionCount,1);
+  assert.deepEqual(saved.slots,original.slots);
+});
+
+test('concurrent study signals merge without losing the other action or storing raw content',async()=>{
+  const {recordLearnerSignal,getLearnerProfile}=await import('../server/learner-profile-service.ts');
+  const ctx=setup();
+  await Promise.all(['flashcard_easy','flashcard_lapse','note_edit'].map(kind=>
+    recordLearnerSignal(ctx.db,ctx.owner,{kind,excerpt:'PRIVATE_LOG x=2'},123)));
+  const profile=await getLearnerProfile(ctx);
+  assert.equal(profile.interactionCount,3);
+  assert.equal(profile.updatedAt,123);
+  assert.ok(profile.tokenCount<=480);
+  assert.doesNotMatch(JSON.stringify(profile),/PRIVATE_LOG/);
+});

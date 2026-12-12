@@ -143,7 +143,7 @@ async function edit(ctx: SyncContext, note: SyncNote, body: string, title: strin
 }
 
 export async function notionRequest(token: string, path: string, init: RequestInit = {}, send: Send = fetch) {
-  if (!/^\/(pages|blocks)(\/[\w-]+)*(\?.*)?$/.test(path)) throw new SyncError('Invalid Notion path');
+  if (path !== '/users/me' && !/^\/(pages|blocks)(\/[\w-]+)*(\?.*)?$/.test(path)) throw new SyncError('Invalid Notion path');
   const response = await send('https://api.notion.com/v1' + path, {
     method: 'GET',
     ...init,
@@ -154,6 +154,7 @@ export async function notionRequest(token: string, path: string, init: RequestIn
       'Content-Type': 'application/json',
     },
   });
+  if (response.status === 401) throw new SyncError('Notion 授权失败，请检查 Integration Token。', 401);
   if (!response.ok) throw new SyncError('Notion HTTP ' + response.status, 502);
   return response.json<{
     id: string;
@@ -264,7 +265,11 @@ async function executeSync(request: Request, provider: string, ctx: SyncContext)
     : await request.json().catch(() => null);
   const isObsidian = provider === 'obsidian';
   const parsed = (isObsidian || read ? obsidianSchema : notionSchema).safeParse(raw);
-  if (!parsed.success) throw new SyncError('Invalid sync parameters');
+  if (!parsed.success) {
+    if (!read && !isObsidian && parsed.error.issues.some(issue => issue.path[0] === 'token'))
+      throw new SyncError('请输入有效的 Notion Integration Token。');
+    throw new SyncError('Invalid sync parameters');
+  }
   const { course } = parsed.data;
   const link = await db
     .prepare('SELECT * FROM external_sync_links WHERE owner=? AND provider=? AND course=?')
@@ -278,7 +283,14 @@ async function executeSync(request: Request, provider: string, ctx: SyncContext)
   if ('token' in parsed.data) {
     const input = parsed.data;
     if (input.noteId && !notes.has(input.noteId)) throw new SyncError('Unknown note', 404);
-    if (!notes.size || (!link && input.action === 'pull')) return { pushed: 0, pulled: 0 };
+    if (input.action === 'pull') {
+      const mappings: Record<string, Cursor> = JSON.parse(link?.note_mappings_json ?? '{}');
+      if (![...notes.keys()].some(id => (!input.noteId || id === input.noteId) && mappings[id]?.pageId)) {
+        await notionRequest(input.token, '/users/me', {}, ctx.fetchImpl);
+        return { pushed: 0, pulled: 0 };
+      }
+    }
+    if (!notes.size) return { pushed: 0, pulled: 0 };
     // Reserve the destination before creating remote pages. Lease expiry uses real time even in dev.
     const lease = crypto.randomUUID();
     const deadline = () => Date.now() + 300000;

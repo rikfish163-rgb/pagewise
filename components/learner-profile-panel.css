@@ -97,3 +97,10 @@
   margin: 6px 0;
   color: var(--ink-secondary);
 }
+
+.pw-profile .profile-dirty {
+  padding: 3px 9px;
+  color: var(--ink);
+  background-color: color-mix(in srgb, #e2a343 24%, var(--paper));
+  border-radius: 8px;
+}

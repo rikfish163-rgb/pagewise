@@ -1973,3 +1973,27 @@
   box-shadow: var(--bevel-pill);
 }
 .pw-vault button:hover:enabled, .pw-routing button:hover:enabled { border-color: var(--accent); }
+
+.personal-dialog .routing-saved {
+  margin: 4px 0;
+  padding: 8px 12px;
+  border-inline-start: 3px solid var(--success);
+  background: var(--wash);
+  color: var(--ink);
+}
+@media (max-width: 600px) {
+  .personal-dialog :is(.personal-content, [role=tabpanel], .personal-editor, .preset-picker,
+      .preset-gallery, .preset-picker-body, .preset-grid, .preset-tile, .preset-nav, .pw-routing) {
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+    overflow-x: hidden;
+  }
+  .preset-picker-body, .preset-grid, .personal-row { grid-template-columns: minmax(0, 1fr); }
+  .preset-nav, .preset-tile-head, .preset-selected-actions, .personal-tabs { flex-wrap: wrap; }
+  .preset-tile-name { flex: 1 1 auto; }
+  .preset-tile-name, .preset-tile-domain, .preset-selected-copy span, .preset-selected-copy strong {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}

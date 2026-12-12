@@ -9,17 +9,28 @@ export type DigestSettings = {
 };
 export type DigestDelivery = {
   id: string; digestDate: string; recipientEmail: string; transport: Exclude<DigestTransport,'auto'>;
+  statusLabel?: string;
   status: 'sent' | 'failed' | 'queued'; providerMessageId: string | null; sentAt: number;
   subject: string; htmlBody: string; deepLinkCount: number; errorMessage?: string; rawMime?: string;
 };
 export type StudyDigest = DailyDigestPayload & { reviewedFlashcardsCount: number };
 type Source = { id:string; title:string; detail:string; course:string; docId:string; page:number; threadId?:string; highlightId?:string };
 
+export function stripSourceLinks(text: string) {
+  return text
+    .replace(/^#{1,6}[ \t]*(?:来源锚点|本轮引用|参考来源)[ \t]*\r?$/gm, ' ')
+    .replace(/!?\[[^\[\]\n]*\]\((?:[^()\n]|\([^()\n]*\))*\)/g, ' ')
+    .replace(/https?:\/\/[^\s<>"，。；！？、）]+/gi, ' ')
+    .replace(/^[ \t]*[-*][ \t]*\r?$/gm, ' ')
+    .replace(/\s+/g, ' ').trim();
+}
+
 function traceable(rows: Source[], origin: string) {
   const items = new Map<string,DailyDigestItem>();
   for (const row of rows) {
     if (items.has(row.id) || !row.docId || row.page < 1) continue;
-    items.set(row.id, { ...row, deepLink: buildStudyDeepLink(row, origin) });
+    items.set(row.id, { ...row, title:stripSourceLinks(row.title) || '原页',
+      detail:stripSourceLinks(row.detail).slice(0,140), deepLink: buildStudyDeepLink(row, origin) });
   }
   return [...items.values()];
 }
@@ -42,35 +53,38 @@ export async function generateDailyDigest(db:D1Database, owner:string, origin:st
       WHERE m.owner=? AND e.turn>0 AND m.mastery_score>=90
       AND COALESCE(m.last_reviewed_at,m.updated_at)>=? AND COALESCE(m.last_reviewed_at,m.updated_at)<?
       ORDER BY e.asked_at DESC`).all<Source>(),
-    day(`SELECT n.id,n.title,substr(COALESCE(n.summary,n.body),1,140) detail,d.course,d.id docId,
+    day(`SELECT n.id,n.title,COALESCE(NULLIF(n.summary,''),n.body) detail,d.course,d.id docId,
       COALESCE(s.page,t.page,h.page,1) page,t.id threadId,h.id highlightId
       FROM study_notes n JOIN study_note_sources s ON n.id=s.note_id AND s.owner=n.owner
       LEFT JOIN threads t ON t.owner=n.owner AND t.id=s.thread_id AND (s.doc_id IS NULL OR s.doc_id=t.doc_id)
       JOIN documents d ON d.owner=n.owner AND d.id=COALESCE(s.doc_id,t.doc_id)
-      LEFT JOIN study_highlights h ON h.owner=n.owner AND h.note_id=n.id AND h.doc_id=d.id
+      LEFT JOIN study_highlights h ON h.owner=n.owner AND h.doc_id=d.id AND (h.note_id=n.id OR h.thread_id=t.id)
         AND h.page=COALESCE(s.page,t.page,h.page)
-      WHERE n.owner=? AND n.created_at>=? AND n.created_at<? ORDER BY n.created_at DESC,h.id IS NULL,s.source_key`).all<Source>(),
+      WHERE n.owner=? AND n.created_at>=? AND n.created_at<? ORDER BY n.created_at DESC,h.id IS NULL,h.note_id=n.id DESC,h.updated_at DESC,s.source_key,h.id`).all<Source>(),
     day(`SELECT COUNT(*) reviewed, COALESCE(SUM(first_at>=?2),0) fresh FROM (
       SELECT card_id,MIN(reviewed_at) first_at FROM study_review_logs
       WHERE owner=?1 AND kind='flashcard' AND reviewed_at<?3 GROUP BY card_id HAVING MAX(reviewed_at)>=?2)`)
       .first<{ reviewed:number; fresh:number }>(),
     db.prepare(`SELECT s.card_id id,COALESCE(NULLIF(s.front,''),d.name) title,d.course,d.id docId,
-      COALESCE(s.page,t.page,src.page,1) page,t.id threadId,'间隔 ' || round(s.scheduled_days,2) || ' 天' detail
+      COALESCE(s.page,t.page,src.page,h.page,1) page,t.id threadId,h.id highlightId,'间隔 ' || round(s.scheduled_days,2) || ' 天' detail
       FROM study_flashcard_schedules s
       LEFT JOIN threads t ON t.id=s.thread_id AND t.owner=s.owner AND (s.doc_id IS NULL OR t.doc_id=s.doc_id)
-      LEFT JOIN study_note_sources src ON src.owner=s.owner AND src.note_id=s.note_id AND s.doc_id IS NULL
+      LEFT JOIN study_note_sources src ON src.owner=s.owner AND src.note_id=s.note_id AND (s.doc_id IS NULL OR s.doc_id=src.doc_id)
       JOIN documents d ON d.owner=s.owner AND d.id=COALESCE(s.doc_id,t.doc_id,src.doc_id)
-      WHERE s.owner=? AND s.next_review_at>=? AND s.next_review_at<? ORDER BY s.next_review_at,s.card_id`)
+      LEFT JOIN study_highlights h ON h.owner=s.owner AND h.doc_id=d.id
+        AND (h.note_id=s.note_id OR h.thread_id=t.id) AND h.page=COALESCE(s.page,t.page,src.page,h.page)
+      WHERE s.owner=? AND s.next_review_at>=? AND s.next_review_at<? ORDER BY s.next_review_at,s.card_id,h.id IS NULL,h.note_id=s.note_id DESC,h.updated_at DESC,h.id,src.source_key`)
       .bind(owner,end,end+86400000).all<Source>(),
-    db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='study_mastery'").first(),
+    db.prepare("SELECT count(*) AS cols, max(name='mastered_at') AS dated FROM pragma_table_info('study_mastery')")
+      .first<{cols:number;dated:number}>(),
   ]);
-  // study_mastery is created lazily and has no timestamp. Only same-day
-  // threads prove that the question was mastered during this day.
-  if (mastery) {
+  if (mastery?.cols) {
+    // Legacy records only have their thread date until the user marks them again.
+    const when = mastery.dated ? 'COALESCE(m.mastered_at,t.created)' : 't.created';
     const questions = await day(`SELECT t.id || ':' || m.question id,m.question title,'已掌握' detail,
       d.course,d.id docId,t.page,t.id threadId FROM study_mastery m
       JOIN threads t ON t.owner=m.owner AND t.id=m.thread_id JOIN documents d ON d.owner=m.owner AND d.id=t.doc_id
-      WHERE m.owner=? AND t.created>=? AND t.created<? ORDER BY t.created DESC`).all<Source>();
+      WHERE m.owner=? AND ${when}>=? AND ${when}<? ORDER BY ${when} DESC`).all<Source>();
     topics.results.push(...questions.results);
   }
   const { pages, activeSeconds, afkPausedSeconds } = focusForDay(sessions.results,start,end,now);
@@ -98,11 +112,11 @@ export function renderDigestEmail(d:StudyDigest) {
       <strong>${escapeHtml(item.title)}</strong>
       <p style="margin:5px 0 10px;color:#57534e">${escapeHtml(item.detail)}</p>
       <a style="display:inline-block;padding:9px 14px;border-radius:8px;background:#234f48;color:#fff;text-decoration:none"
-        href="${escapeHtml(item.deepLink)}">${escapeHtml(item.course)} · 第 ${item.page} 页 ↗</a></div>`).join('') || '<p>暂无记录</p>'}`;
+        href="${escapeHtml(item.deepLink)}">${escapeHtml(item.course)} · 第 ${item.page} 页&nbsp;↗</a></div>`).join('') || '<p>暂无记录</p>'}`;
   const metric = (name:string,n:number) => `<td style="width:33%;padding:12px 4px;background:#f5f5f4;text-align:center;border-radius:8px">
     <strong style="display:block;font-size:24px">${n}</strong><span style="font-size:12px">${name}</span></td>`;
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
-    <meta name="viewport" content="width=device-width,initial-scale=1"><title>${d.subject}</title></head>
+    <meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(d.subject)}</title></head>
     <body style="margin:0;background:#edece8;color:#242321;font:15px/1.6 system-ui,sans-serif">
     <div style="max-width:580px;margin:auto;padding:28px 18px;background:#fff">
     <div style="color:#57534e">页边 Pagewise · ${d.digestDate}</div>

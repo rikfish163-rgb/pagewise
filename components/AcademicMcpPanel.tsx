@@ -1,7 +1,7 @@
 'use client';
 
 import { parseWorkspaceRoute } from '../lib/workspace-route';
-import { useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useLocale } from './LocaleProvider';
 import { refreshObsidianMarkdown, contentHash, parseObsidianMarkdownUpdate } from '../lib/external-sync-mcp';
 import './academic-mcp.css';
@@ -30,10 +30,49 @@ type FormulaResult = {
   verdict: string;
   tested: number;
   skipped: number;
-  counterexample?: unknown;
+  variables?: string[];
+  counterexample?: { point: Record<string, number>; left: number; right: number };
   sampling?: unknown[];
   issues?: string[];
 };
+export function FormulaCard({ result, en }: { result: FormulaResult; en: boolean }) {
+  const sample = result.counterexample;
+  const format = (n: number) => Number(n.toPrecision(10)).toString();
+  const labels = en ? ['Variables', 'Left side', 'Right side', 'Difference'] : ['变量取值', '左式结果', '右式结果', '差值'];
+  return (
+    <article className="formula-card" aria-live="polite">
+      <header>
+        <strong className="formula-verdict" data-verdict={result.verdict}>
+          {result.verdict === 'passed' ? (en ? '✅ Passed sampling' : '✅ 推导成立')
+            : result.verdict === 'counterexample' ? (en ? '❌ Counterexample found' : '❌ 发现反例')
+            : en ? 'Inconclusive' : '证据不足'}
+        </strong>
+        {result.tested !== undefined && <small>
+          {en ? 'Tested / skipped' : '已测 / 跳过'} · {result.tested} / {result.skipped}
+        </small>}
+      </header>
+      <div className="formula-symbols">
+        {en ? 'Symbols' : '符号表'}
+        {result.variables?.length ? result.variables.map(name => <code key={name}>{name}</code>)
+          : <small>{en ? 'No variables' : '无变量'}</small>}
+      </div>
+      {sample && (
+        <dl>
+          {[
+            Object.entries(sample.point).map(([name,value]) => name + ' = ' + format(value)).join(' · ') || '—',
+            format(sample.left), format(sample.right), format(sample.left - sample.right),
+          ].map((value,i) => <div key={labels[i]}><dt>{labels[i]}</dt><dd>{value}</dd></div>)}
+        </dl>
+      )}
+      {result.issues?.map(issue => <p key={issue}>{issue}</p>)}
+      <details>
+        <summary>{en ? 'View raw verification data' : '查看原始验算数据'}</summary>
+        <pre>{JSON.stringify(result, null, 2)}</pre>
+      </details>
+    </article>
+  );
+}
+
 type Graph = { sources: Source[]; chains: string[][] };
 type PickerWindow = Window & {
   showDirectoryPicker?: (options: { mode: 'readwrite' }) => Promise<FileSystemDirectoryHandle>;
@@ -100,12 +139,14 @@ async function syncVault(dir: FileSystemDirectoryHandle, course: string, load: (
 }
 type AcademicProps = {
   course:string; docId?:string; page?:number;
+  initialFormula?: string;
+  autoRunFormulaKey?: number;
   onNavigateDeepLink?:(docId:string,page:number,threadId?:string,highlightId?:string)=>void;
 };
 export function AcademicMcpPanel(props:AcademicProps) {
   return <Tools key={props.course} {...props} />;
 }
-function Tools({ course,docId,page,onNavigateDeepLink }: AcademicProps) {
+function Tools({ course,docId,page,onNavigateDeepLink,initialFormula,autoRunFormulaKey }: AcademicProps) {
   function openSource(event:React.MouseEvent<HTMLAnchorElement>) {
     if (!onNavigateDeepLink || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const route = parseWorkspaceRoute(new URL(event.currentTarget.href).search);
@@ -120,30 +161,74 @@ function Tools({ course,docId,page,onNavigateDeepLink }: AcademicProps) {
   const [message, setMessage] = useState('');
   const [invariant, setInvariant] = useState('n > 0');
   const [mode, setMode] = useState('identity');
-  const [formula, setFormula] = useState('(a+b)^2 = a^2 + b^2');
+  const [formula, setFormula] = useState(initialFormula ?? '(a+b)^2 = a^2 + b^2');
   const [result, setResult] = useState<FormulaResult>();
   const [query, setQuery] = useState('');
   const [graph, setGraph] = useState<Graph>();
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [questions, setQuestions] = useState<Question[]>([]);
-  const [grades, setGrades] = useState<Record<string, Grade>>({});
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [grades, setGrades] = useState<Record<string, Grade & { answer:string }>>({});
+  const locale = en ? 'en' : 'zh-CN';
+  const operation = useRef(0);
   const [vault, setVault] = useState('');
   const [files, setFiles] = useState<BundleFile[]>([]);
   const [token, setToken] = useState('');
   const [targetRef, setTarget] = useState('');
   async function run(work: () => Promise<string | void>) {
+    const id = ++operation.current;
     setBusy(true);
     setMessage('');
     try {
-      setMessage((await work()) || '');
+      const notice = await work();
+      if (operation.current === id) setMessage(notice || '');
     } catch (e) {
-      setMessage(String(e));
+      if (operation.current !== id) return;
+      const error = e instanceof Error ? e.message : '';
+      if (e instanceof Error && e.name === 'AbortError')
+        setMessage(en ? 'Folder selection canceled.' : '已取消选择文件夹。');
+      else if (/Notion/.test(error))
+        setMessage(en ? 'Check your Notion token and parent page permissions.' : '请检查 Notion 令牌及父页面访问权限。');
+      else if (/collision|changed|conflict|duplicate|preserved/i.test(error))
+        setMessage(en ? 'The source changed. Reload and review before retrying.' : '来源或版本已变化，请刷新并核对内容后再试。');
+      else if (e instanceof SyntaxError || /Obsidian|Markdown|metadata|note title|bundle/i.test(error))
+        setMessage(en ? 'Choose a valid Pagewise Markdown file or JSON bundle.' : '请选择有效的 Pagewise Markdown 文件或 JSON 文件包，请保留页首信息和正文标记。');
+      else if (tab === 0)
+        setMessage(en ? 'Check the formula, operators and parentheses.' : '请检查公式、运算符和括号是否完整。');
+      else if (/No page-linked notes|暂无关联页码/.test(error)) setMessage(error);
+      else setMessage(en ? 'Could not complete the request. Check your input and connection.' : '操作未完成，请检查输入内容和网络连接。');
     } finally {
-      setBusy(false);
+      if (operation.current === id) setBusy(false);
     }
   }
+  function verify(expression: string, method: string) {
+    setResult(undefined);
+    void run(async () => {
+      if (!expression.trim()) return en ? 'Enter a formula first.' : '请先输入要验算的公式。';
+      if (expression.length > 512) return en ? 'Use at most 512 characters.' : '公式最多 512 个字符。';
+      const id = operation.current;
+      const data = await invoke<FormulaResult>('formula_verifier_check', {
+        expression, mode:method, invariant:method === 'pseudocode' && invariant ? invariant : undefined,
+      });
+      if (id === operation.current) setResult(data);
+    });
+  }
+  const prefill = useEffectEvent((value: string) => {
+    setTab(0);
+    setMode('identity');
+    setFormula(value);
+    verify(value, 'identity');
+  });
+  useEffect(() => {
+    if (initialFormula === undefined) return;
+    // Cancel a superseded selection before sending a probe (including Strict Mode remounts).
+    const frame = requestAnimationFrame(() => prefill(initialFormula));
+    return () => cancelAnimationFrame(frame);
+  }, [initialFormula, autoRunFormulaKey]);
+
   async function search() {
+    if (query.trim().length > 200) return en ? 'Use a query of up to 200 characters.' : '查询内容最多 200 个字符，请缩短后再试。';
     const data = await invoke<Graph>('course_graph_provenance_query', { course, query });
     if (docId) {
       const current = (source:Source) => Number(source.page===page && new URL(source.deepLink).searchParams.get('document')===docId);
@@ -160,15 +245,14 @@ function Tools({ course,docId,page,onNavigateDeepLink }: AcademicProps) {
     if (!response.files.length) throw new Error(en ? 'No page-linked notes' : '暂无关联页码的笔记');
     return response.files;
   };
-  const first = files[0];
-  const uri = (action: 'open' | 'new') =>
+  const uri = (file: BundleFile, action: 'open' | 'new') =>
     'obsidian://' +
     action +
     '?' +
     new URLSearchParams({
       ...(vault ? { vault } : {}),
-      file: first.filename,
-      ...(action === 'new' ? { content: first.markdown } : {}),
+      file: file.filename,
+      ...(action === 'new' ? { content: file.markdown } : {}),
     });
   return (
     <section className="pw-academic" aria-busy={busy}>
@@ -236,45 +320,10 @@ function Tools({ course,docId,page,onNavigateDeepLink }: AcademicProps) {
                 ? 'Numerical probes and static checks cannot prove a claim.'
                 : '数值采样与静态检查仅供验证，不能代替证明。'}
             </small>
-            <button
-              className="primary"
-              onClick={() =>
-                run(async () =>
-                  setResult(
-                    await invoke<FormulaResult>('formula_verifier_check', {
-                      expression: formula,
-                      mode,
-                      invariant: mode === 'pseudocode' && invariant ? invariant : undefined,
-                    }),
-                  ),
-                )
-              }
-            >
+            <button className="primary" onClick={() => verify(formula,mode)}>
               {en ? 'Check' : '开始验算'}
             </button>
-            {result && (
-              <article>
-                <strong>
-                  {en
-                    ? result.verdict
-                    : result.verdict === 'passed'
-                      ? '采样通过'
-                      : result.verdict === 'counterexample'
-                        ? '发现反例或风险'
-                        : '证据不足'}
-                </strong>
-                {result.tested !== undefined && (
-                  <p>
-                    {en ? 'Tested / skipped' : '已测 / 跳过'} · {result.tested} / {result.skipped}
-                  </p>
-                )}
-                {!!result.counterexample && <pre>{JSON.stringify(result.counterexample, null, 2)}</pre>}
-                {result.issues?.map((issue) => (
-                  <p key={issue}>{issue}</p>
-                ))}
-                {!!result.sampling?.length && <pre>{JSON.stringify(result.sampling, null, 2)}</pre>}
-              </article>
-            )}
+            {result && <FormulaCard result={result} en={en} />}
           </>
         )}
         {tab === 1 && (
@@ -350,8 +399,9 @@ function Tools({ course,docId,page,onNavigateDeepLink }: AcademicProps) {
               className="primary"
               onClick={() =>
                 run(async () => {
-                  const data = await invoke<{ questions: Question[] }>('exam_diagnostic_generate', { course });
+                  const data = await invoke<{ questions: Question[] }>('exam_diagnostic_generate', { course, locale });
                   setQuestions(data.questions);
+                  setAnswers({});
                   setGrades({});
                   if (!data.questions.length) return en ? 'No suitable source pages' : '暂无适合出题的来源页';
                 })
@@ -369,22 +419,26 @@ function Tools({ course,docId,page,onNavigateDeepLink }: AcademicProps) {
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
-                    const answer = new FormData(e.currentTarget).get('answer');
+                    const answer = answers[q.id] ?? '';
                     void run(async () => {
                       const grade = await invoke<Grade>('exam_diagnostic_grade', {
                         course,
-                        questionId: q.id,
+                        locale, questionId: q.id,
                         answer,
                       });
-                      setGrades((prev) => ({ ...prev, [q.id]: grade }));
+                      setGrades((prev) => ({ ...prev, [q.id]: {...grade, answer} }));
                     });
                   }}
                 >
-                  <textarea required name="answer" aria-label={en ? 'Answer' : '作答'} maxLength={8000} />
-                  <button>{en ? 'Grade' : '提交评分'}</button>
+                  <textarea required name="answer" value={answers[q.id] ?? ''}
+                    onChange={event => setAnswers({...answers, [q.id]:event.target.value})} aria-label={en ? 'Answer' : '作答'} maxLength={8000} />
+                  <button disabled={!answers[q.id]?.trim()}>{en ? 'Grade' : '提交评分'}</button>
                 </form>
                 {grades[q.id] && (
                   <>
+                    {answers[q.id] !== grades[q.id].answer && (
+                      <p>{en ? 'Previously graded answer' : '上次评分的答案'} · {grades[q.id].answer}</p>
+                    )}
                     <strong>{grades[q.id].score} / 100</strong>
                     {grades[q.id].steps.map((step) => (
                       <p key={step.step}>
@@ -433,10 +487,10 @@ function Tools({ course,docId,page,onNavigateDeepLink }: AcademicProps) {
             >
               {en ? 'Export Markdown bundle' : '导出 Markdown 包'}
             </button>
-            <label>
+            <label className="bundle-picker">
               {en ? 'Import Markdown or bundle' : '导入 Markdown 或文件包'}
               <input
-                type="file"
+                className="sr-only" type="file"
                 accept=".md,.json"
                 multiple
                 onChange={(e) => {
@@ -447,8 +501,14 @@ function Tools({ course,docId,page,onNavigateDeepLink }: AcademicProps) {
                       const items = [];
                       for (const f of selected) {
                         const text = await f.text();
-                        if (f.name.endsWith('.json')) items.push(...JSON.parse(text).files);
-                        else items.push({ markdown: text });
+                        const batch = f.name.toLowerCase().endsWith('.json') ? JSON.parse(text)?.files : [{ markdown:text }];
+                        if (!Array.isArray(batch) || !batch.length || items.length + batch.length > 500)
+                          throw new Error('Invalid bundle');
+                        for (const item of batch) {
+                          if (typeof item?.markdown !== 'string') throw new Error('Invalid Markdown');
+                          parseObsidianMarkdownUpdate(item.markdown);
+                          items.push({markdown:item.markdown});
+                        }
                       }
                       const response = await call<{ updated: number }>('sync/obsidian', { course, files: items });
                       setFiles(await loadFiles());
@@ -463,15 +523,15 @@ function Tools({ course,docId,page,onNavigateDeepLink }: AcademicProps) {
               value={vault}
               onChange={(e) => setVault(e.target.value)}
             />
-            {!first ? (
+            {!files.length ? (
               <button onClick={() => run(async () => setFiles(await loadFiles()))}>
                 {en ? 'Load note links' : '加载笔记链接'}
               </button>
             ) : (
-              <div>
-                {first.filename} <a href={uri('open')}>{en ? 'Open' : '打开'}</a> ·{' '}
-                <a href={uri('new')}>{en ? 'Create' : '新建'}</a>
-              </div>
+              <ul className="bundle-links">{files.map(file => <li key={file.filename}>
+                {file.filename} <a href={uri(file,'open')}>{en ? 'Open' : '打开'}</a> ·{' '}
+                <a href={uri(file,'new')}>{en ? 'Create' : '新建'}</a>
+              </li>)}</ul>
             )}
             <strong>Notion</strong>
             <small>
@@ -493,18 +553,19 @@ function Tools({ course,docId,page,onNavigateDeepLink }: AcademicProps) {
               value={token}
               onChange={(e) => setToken(e.target.value)}
             />
+            {token && !token.trim() && <p role="alert">{en ? 'Enter a valid Notion Integration Token.' : '请输入有效的 Notion Integration Token。'}</p>}
             <div>
               {['push', 'pull', 'sync'].map((action, i) => (
                 <button
                   key={action}
-                  disabled={!token || !targetRef}
+                  disabled={!token.trim() || !targetRef.trim()}
                   onClick={() =>
                     run(async () => {
                       const { pushed, pulled } = await call<{ pushed: number; pulled: number }>('sync/notion', {
                         course,
                         action,
                         token,
-                        targetRef,
+                        targetRef:targetRef.trim(),
                       });
                       return (en ? 'Pushed / pulled' : '推送 / 拉取') + ' · ' + pushed + ' / ' + pulled;
                     })

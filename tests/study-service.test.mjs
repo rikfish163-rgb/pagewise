@@ -198,7 +198,7 @@ test('model metadata route is owner-authenticated, private, and independent of d
  s.ctx.owner='alice';const response=await handleStudy(new Request('https://test/api/study/models'),['models'],s.ctx);
  assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'private, no-store');
  assert.equal((await response.json()).models[0].id,'gpt-6.2-astra');assert.equal(queried,1);
- s.ctx.key=undefined;assert.equal((await s.req('models')).data.status,'unavailable');assert.equal(queried,1);
+ s.ctx.key=undefined;assert.deepEqual(await s.req('models'),{status:200,data:{status:'unconfigured',models:[],message:'站点默认模型未配置，可接入个人 API 或订阅账号。'}});assert.equal(queried,1);
 });
 
 test('per-question model settings are validated before persistence and forwarded without sticky state',async()=>{
@@ -1180,4 +1180,86 @@ test('ask applies independent learning context, records follow-ups and tolerates
   s.sql.exec('DROP TABLE learner_profiles');
   assert.equal((await ask('严格证明')).status,200);
   await Promise.all(background);
+});
+
+test('logical study dates, mastery and real interactions survive retries without a model', async t => {
+  const start = Date.UTC(2026, 4, 10, 4), day = 86400000;
+  t.mock.timers.enable({apis:['Date'],now:start});
+  const {req,doc,thread,ctx,sql} = setup();
+  t.after(() => sql.close());
+  sql.exec('CREATE TABLE study_mastery(owner TEXT,thread_id TEXT,question TEXT, PRIMARY KEY(owner,thread_id,question))');
+  await req('dev/clock','POST',{advanceDays:1});
+  const docId = await doc(), threadId = await thread(docId), question='这一步我分不清';
+  ctx.key=undefined;
+  await req('threads/'+threadId+'/ask','POST',{question});
+  const discussion=(await req('state')).data.threads[0];
+  assert.equal(discussion.createdAt,start+day);
+  assert.equal(discussion.messages[0].createdAt,start+day);
+  assert.equal((await req('state')).data.docs[0].visited,start+day);
+  const profile = async () => (await req('profile')).data.profile;
+  const original = await profile();
+  const note = {id:crypto.randomUUID(),body:'定义',sources:[{project:'信号处理',docId,page:1}]};
+  for(let i=0;i<2;i++) assert.equal((await req('notes','POST',note)).data.note.createdAt,start+day);
+  const mark={id:crypto.randomUUID(),docId,page:1,noteId:note.id,rects:[[0.1,0.2,0.3,0.1]]};
+  for(let i=0;i<2;i++) assert.equal((await req('highlights','POST',mark)).data.highlight.createdAt,start+day);
+  const digest=async () => (await req('digest')).data.digest;
+  assert.equal((await digest()).newTraceableNotes[0].highlightId,mark.id);
+  assert.equal((await profile()).interactionCount,2);
+  await req('dev/clock','POST',{advanceDays:3});
+  assert.equal((await req('highlights/'+mark.id,'PATCH',{annotation:'边界'})).data.highlight.updatedAt,start+4*day);
+  assert.equal((await req('notes/'+note.id,'POST',{body:'定义与证明',revision:1})).data.note.updatedAt,start+4*day);
+  const append={mode:'append',text:'条件',requestId:crypto.randomUUID()};
+  for(let i=0;i<2;i++) await req('notes/'+note.id,'POST',append);
+  assert.equal((await profile()).interactionCount,5);
+  assert.equal((await req('threads/'+threadId+'/mastery','POST',{question,mastered:true})).status,200);
+  assert.equal((await digest()).conqueredWeakSpots[0].title,question);
+  await req('dev/clock','POST',{advanceDays:3});
+  assert.equal((await digest()).conqueredWeakSpots.length,0);
+  for(const rating of ['again','hard','good','easy']) {
+    const before=await profile();
+    assert.equal((await req('review/fsrs','POST',{cardId:'one',rating,front:'变量定义'})).status,200);
+    const after=await profile();
+    assert.equal(after.interactionCount,before.interactionCount+1);
+    if (rating==='good') assert.deepEqual(after.slots,before.slots);
+    if (rating==='easy') assert.ok(after.slots.socraticTolerance>before.slots.socraticTolerance);
+  }
+  const p=await profile();
+  assert.equal(p.interactionCount,9);
+  assert.equal(p.updatedAt,start+7*day);
+  assert.notEqual(p.slots.rigorPreference,original.slots.rigorPreference);
+  assert.ok(p.tokenCount<=480);
+  sql.exec('DROP TABLE learner_profiles');
+  assert.equal((await req('notes','POST',{body:'offline'})).status,200);
+});
+
+test('simulating a study day cannot expire a live credit reservation',async t=>{
+  const {ctx,req,sql}=setup();
+  t.after(()=>sql.close());
+  const requestId=crypto.randomUUID();
+  const {token}=await claimCreditRequest(ctx.db,ctx.owner,requestId,'ask');
+  assert.equal(await reserveSiteBudget(ctx.db,ctx.owner,requestId,token,4),4);
+  await req('dev/clock','POST',{advanceDays:7});
+  const {data:account}=await req('account');
+  assert.equal(account.availableBalance,account.balance-4);
+});
+
+test('guide, visit and course mastery use the logical day of the action',async t=>{
+  const now=Date.UTC(2026,3,20,4);
+  t.mock.timers.enable({apis:['Date'],now});
+  const {req,doc,thread,sql}=setup();
+  t.after(()=>sql.close());
+  const docId=await doc('Math'), threadId=await thread(docId);
+  await req('threads/'+threadId+'/ask','POST',{question:'定义'});
+  sql.exec("INSERT INTO site_accounts(owner,display_name,created_at,last_seen) VALUES('alice','A',1,1)");
+  sql.prepare("INSERT INTO memory_evidence(owner,thread_id,turn,topic_key,topic,kind,detail,asked_at) VALUES('alice',?,1,'k','极限','gap','定义',?)").run(threadId,now);
+  const {data:{logicalNow}}=await req('dev/clock','POST',{advanceDays:7});
+  await req('guide/dismiss','POST',{});
+  await req('docs/'+docId+'/organize','POST',{visit:true});
+  assert.equal((await req('state')).data.docs[0].visited,logicalNow);
+  assert.equal(sql.prepare('SELECT guide_dismissed_at FROM site_accounts').get().guide_dismissed_at,logicalNow);
+  const change=mastered=>req('memory/status','POST',{course:'Math',topic:'k',mastered});
+  assert.equal((await change(true)).status,200);
+  assert.deepEqual((await req('digest')).data.digest.conqueredWeakSpots.map(item=>item.title),['极限']);
+  await change(false);
+  assert.deepEqual((await req('digest')).data.digest.conqueredWeakSpots,[]);
 });

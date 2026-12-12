@@ -9,6 +9,7 @@ import {
   estimateProfileTokens,
   resetLearnerProfile,
   learnerProfileInstructionText,
+  type StudySignal,
 } from '../lib/learner-profile.ts';
 import type { LearnerProfileState, LearnerInteractionSignal } from '../lib/v3-contract.ts';
 import { getCourseSkill } from './course-skills-service.ts';
@@ -90,7 +91,6 @@ async function saveProfile(ctx: LearnerProfileContext, state: LearnerProfileStat
     ...state,
     owner: ctx.owner,
     tokenCount: estimateProfileTokens(state),
-    updatedAt: state.updatedAt || Date.now(),
   };
   const result = await ctx.db
     .prepare(
@@ -148,11 +148,28 @@ export async function recordFollowUp(ctx: LearnerProfileContext, course: string,
   if (/直觉|反例|intuition|counterexample/i.test(question)) signals.push({kind:'followup_intuition',course});
   if (/严格证明|rigorous proof/i.test(question)) signals.push({kind:'followup_rigor',course});
   if (!signals.length) return;
-  const now = await getLogicalNow(ctx.db,ctx.owner);
-  const prior = await loadProfile(ctx);
-  const current = prior ?? createLearnerProfileState(ctx.owner,now);
-  const result = await saveProfile(ctx,distillLearnerProfile(current,signals,now),prior?.version ?? 0);
-  if (!result.ok) throw new Error('Profile changed while recording follow-up');
+  await recordLearnerSignal(ctx.db, ctx.owner, signals);
+}
+
+// Only retry version conflicts, reapplying this event to the newer profile.
+// A failed secondary write must never turn a committed study action into an error.
+export async function recordLearnerSignal(
+  db: D1Database, owner: string, signals: StudySignal | StudySignal[], now?: number,
+) {
+  const ctx = { db, owner };
+  try {
+    now ??= await getLogicalNow(db, owner);
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const prior = await loadProfile(ctx);
+      const current = prior ?? createLearnerProfileState(owner, now);
+      const result = await saveProfile(ctx, distillLearnerProfile(current, signals, now), prior?.version ?? 0);
+      if (result.ok) return;
+      if (result.status !== 409) break;
+    }
+    console.warn('Learner profile update conflicted');
+  } catch (error) {
+    if (!/no such table: (main\.)?learner_profiles/i.test(String(error))) console.warn('Learner profile update failed');
+  }
 }
 
 export async function handleLearnerProfile(

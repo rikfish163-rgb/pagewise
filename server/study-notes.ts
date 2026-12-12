@@ -1,3 +1,5 @@
+import { recordLearnerSignal } from './learner-profile-service.ts';
+import { getLogicalNow } from './dev-clock.ts';
 import {
   appendNoteBody, NOTE_ORIGINS, noteSourceKey,
   type NoteOrigin, type NoteSource, type NoteSourceInput, type StudyNote,
@@ -231,7 +233,7 @@ async function importLegacyNotebook(db: D1Database, owner: string) {
       await db.prepare(`UPDATE study_notes SET body=?,revision=?,write_token=?,updated_at=?
         WHERE id=? AND owner=? AND revision<?
           AND EXISTS(SELECT 1 FROM notebooks WHERE owner=? AND revision=? AND body=?)`)
-        .bind(old.body, old.revision, crypto.randomUUID(), Date.now(), id, owner, old.revision,
+        .bind(old.body, old.revision, crypto.randomUUID(), await getLogicalNow(db, owner), id, owner, old.revision,
           owner, old.revision, old.body).run();
     }
     return;
@@ -322,7 +324,7 @@ export async function handleNotes(request: Request, path: string[], db: D1Databa
       await db.batch([
         db.prepare('DELETE FROM study_note_sources WHERE note_id=? AND owner=?').bind(id, owner),
         ...(optional.has('study_highlights')
-          ? [db.prepare('UPDATE study_highlights SET note_id=NULL WHERE owner=? AND note_id=?').bind(owner, id)]
+          ? [db.prepare('UPDATE study_highlights SET note_id=NULL, updated_at=? WHERE owner=? AND note_id=?').bind(await getLogicalNow(db, owner), owner, id)]
           : []),
         ...(optional.has('study_note_edges')
           ? [db.prepare('DELETE FROM study_note_edges WHERE owner=? AND (source_note_id=? OR target_note_id=?)').bind(owner, id, id)]
@@ -368,7 +370,7 @@ export async function handleNotes(request: Request, path: string[], db: D1Databa
       if (body.length > 250000) throw new NoteError('每条笔记最多 25 万字。');
       const sources = resolveSources([...oldSources, ...(suppliedSources ?? [])],
         await sourceCatalog(db, owner), oldSources);
-      const now = Date.now();
+      const now = await getLogicalNow(db, owner);
       const legacy = previous.id === legacyNoteId(owner);
       const writeToken = crypto.randomUUID();
       // The ledger remembers every append request, not just the last token, so
@@ -390,6 +392,7 @@ export async function handleNotes(request: Request, path: string[], db: D1Databa
       if (!changed(saved) && !await alreadyAppended()) {
         return reply({error: '笔记已在其他窗口更新。请先导出当前编辑，再读取已保存版本。', code: 'note_changed'}, 409);
       }
+      if (changed(saved)) await recordLearnerSignal(db, owner, {kind:'note_edit', excerpt:addition}, now);
       return reply({note: (await readNotes(db, owner, previous.id))[0]});
     }
     const body = input.body;
@@ -421,7 +424,7 @@ export async function handleNotes(request: Request, path: string[], db: D1Databa
       return reply({note: current});
     };
     if (previous?.write_token === token) return await replayEdit();
-    const now = Date.now();
+    const now = await getLogicalNow(db, owner);
     const legacy = noteId === legacyNoteId(owner);
     if (input.number !== undefined) await allocateNumber(db, owner, number);
     // Only the batch that actually changed the note may replace its sources.
@@ -465,6 +468,7 @@ export async function handleNotes(request: Request, path: string[], db: D1Databa
       }
       return reply({error: '笔记已在其他窗口更新。请先导出当前编辑，再读取已保存版本。', code: 'note_changed'}, 409);
     }
+    await recordLearnerSignal(db, owner, {kind:'note_edit', excerpt:body}, now);
     return reply({note: (await readNotes(db, owner, noteId as string))[0]});
   } catch (error) {
     if (error instanceof NoteError) return reply({error: error.message, ...(error.code ? {code: error.code} : {})}, error.status);

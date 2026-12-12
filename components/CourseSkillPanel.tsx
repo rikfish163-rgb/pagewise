@@ -15,7 +15,7 @@ async function load(url: string, body?: unknown) {
   );
   const data = await res.json<{
     error?: string;
-    state: CourseSkillState | null;
+    state: (CourseSkillState & {pruned?:boolean}) | null;
     recommendation: CourseSkillRecommendation;
   }>();
   if (!res.ok) throw new Error(data.error ?? res.statusText);
@@ -27,7 +27,7 @@ export function CourseSkillPanel(props: Props) {
 function Binding({ course, documentNames, sampleText, chapterHeading }: Props) {
   const {locale,t} = useLocale();
   const en = locale === 'en';
-  const [state, setState] = useState<CourseSkillState | null>(null);
+  const [state, setState] = useState<(CourseSkillState & {pruned?:boolean}) | null>(null);
   const [rec, setRec] = useState<CourseSkillRecommendation>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(true);
@@ -71,13 +71,25 @@ function Binding({ course, documentNames, sampleText, chapterHeading }: Props) {
     try {
       const response = await load(endpoint + (feedback ? '/feedback' : ''), { course, ...data });
       setState(response.state);
-      setPattern('');
+      if ('pattern' in data) setPattern('');
     } catch (e) {
       setError(String(e));
     } finally {
       setBusy(false);
     }
   }
+  const feedbackActions = (ruleId?: string) => (
+    <div>
+      {[
+        ['helpful', en ? 'Helpful' : '有帮助'],
+        ['unhelpful', en ? 'Unhelpful' : '没帮助'],
+        ['reask', en ? 'Still unclear' : '追问未懂'],
+        ['note_adopted', en ? 'Note adopted' : '采纳笔记'],
+      ].map(([signal, label]) => (
+        <button key={signal} disabled={busy} onClick={() => update({ruleId, signal}, true)}>{label}</button>
+      ))}
+    </div>
+  );
   return (
     <section className="pw-skills" aria-busy={busy}>
       <header>
@@ -130,12 +142,14 @@ function Binding({ course, documentNames, sampleText, chapterHeading }: Props) {
             </ul>
           </details>
           <header>
-            <strong>{en ? 'Mistake rules' : '错因规则'}</strong>
+            <strong>{en ? 'Mistake rules' : '错因规则'} · v{state.version}</strong>
             <small>
               {state.tokenCount} / {state.tokenBudget} tokens
             </small>
           </header>
           <meter aria-label="Skill tokens" min={0} max={state.tokenBudget} value={state.tokenCount} />
+          {state.pruned && <p role="status">{en ? 'Rules trimmed to the 420-token limit.' : '已按 420 token 上限自动精简旧规则'}</p>}
+          {!state.rules.length && feedbackActions()}
           <ul>
             {state.rules.map((rule) => (
               <li key={rule.id}>
@@ -145,14 +159,7 @@ function Binding({ course, documentNames, sampleText, chapterHeading }: Props) {
                   <small>
                     {en ? 'Weight' : '权重'} {rule.weight} · ×{rule.hits}
                   </small>
-                  <div>
-                    <button disabled={busy} onClick={() => update({ ruleId: rule.id, signal: 'helpful' }, true)}>
-                      {en ? 'Helpful' : '有用'} ↑
-                    </button>
-                    <button disabled={busy} onClick={() => update({ ruleId: rule.id, signal: 'unhelpful' }, true)}>
-                      {en ? 'Unhelpful' : '无用'} ↓
-                    </button>
-                  </div>
+                  {feedbackActions(rule.id)}
                 </header>
               </li>
             ))}
@@ -165,6 +172,7 @@ function Binding({ course, documentNames, sampleText, chapterHeading }: Props) {
           >
             <input
               aria-label={en ? 'Mistake' : '错因'}
+              disabled={busy}
               value={pattern}
               maxLength={80}
               onChange={(e) => setPattern(e.target.value)}

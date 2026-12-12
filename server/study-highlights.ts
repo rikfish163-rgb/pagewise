@@ -1,3 +1,5 @@
+import { recordLearnerSignal } from './learner-profile-service.ts';
+import { getLogicalNow } from './dev-clock.ts';
 import {
   isHighlightColor,
   isHighlightKind,
@@ -262,7 +264,7 @@ export async function handleHighlights(
       if (threadId) await verifyThreadOwnership(db, owner, threadId, docId);
       if (noteId) await verifyNoteOwnership(db, owner, noteId);
 
-      const now = Date.now();
+      const now = await getLogicalNow(db, owner);
       const rectsJson = JSON.stringify(rects);
       const inserted = await db
         .prepare(
@@ -302,6 +304,7 @@ export async function handleHighlights(
         throw new HighlightError('这个高亮标识已被使用，请重试。', 409, 'highlight_exists');
       }
 
+      await recordLearnerSignal(db, owner, { kind:'note_edit', excerpt:annotation || quote || '' }, now);
       const created = await db
         .prepare('SELECT * FROM study_highlights WHERE id=? AND owner=?')
         .bind(highlightId, owner)
@@ -356,8 +359,8 @@ export async function handleHighlights(
         nextRectsJson = JSON.stringify(parseRects(input.rects));
       }
 
-      const now = Date.now();
-      await db
+      const now = await getLogicalNow(db, owner);
+      const saved = await db
         .prepare(
           `UPDATE study_highlights
              SET color=?, annotation=?, thread_id=?, note_id=?, rects=?, updated_at=?
@@ -366,6 +369,9 @@ export async function handleHighlights(
         .bind(nextColor, nextAnnotation, nextThreadId, nextNoteId, nextRectsJson, now, id, owner)
         .run();
 
+      if (changed(saved) && nextAnnotation && nextAnnotation !== existing.annotation) {
+        await recordLearnerSignal(db, owner, { kind:'note_edit', excerpt:nextAnnotation }, now);
+      }
       const updated = await db
         .prepare('SELECT * FROM study_highlights WHERE id=? AND owner=?')
         .bind(id, owner)

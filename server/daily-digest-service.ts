@@ -22,6 +22,12 @@ const settingsSchema = z.object({
   gmailOAuth:oauth.nullable().optional(), gmailAccessToken:token.optional(),
 }).partial();
 
+function receiptLabel(delivery: DigestDelivery) {
+  return delivery.transport === 'local_eml' && delivery.status === 'sent'
+    ? { ...delivery, statusLabel:'本地已生成（未发外部邮箱）' }
+    : delivery;
+}
+
 export async function handleDailyDigest(request:Request, path:string[], {db,owner,origin,env={},vaultSecrets,scheduled=false,fetchImpl=fetch}:Context) {
   const now = await getLogicalNow(db,owner);
   const route = path.join('/');
@@ -43,7 +49,7 @@ export async function handleDailyDigest(request:Request, path:string[], {db,owne
       recipient_email recipientEmail,transport,status,subject,html_body htmlBody,deep_link_count deepLinkCount,
       provider_message_id providerMessageId,error_message errorMessage,sent_at sentAt,raw_mime rawMime
       FROM study_digest_deliveries WHERE owner=? ORDER BY sent_at DESC,rowid DESC LIMIT 10`).bind(owner).all<DigestDelivery>()]);
-    return json({ settings, digest, deliveries:history.results, local, resend });
+    return json({ settings, digest, deliveries:history.results.map(receiptLabel), local, resend });
   }
   if (request.method !== 'POST') return json({error:'Method not allowed'},405);
   const keys = vaultSecrets ?? vaultSecretsFromEnv(env);
@@ -138,7 +144,7 @@ export async function handleDailyDigest(request:Request, path:string[], {db,owne
     return json({ error:delivery.errorMessage,delivery },502);
   }
   await db.batch([receipt,db.prepare('UPDATE study_digest_settings SET last_sent_date=? WHERE owner=?').bind(digestDate,owner)]);
-  return json({ digest,delivery });
+  return json({ digest,delivery:receiptLabel(delivery) });
 }
 
 export async function dispatchDueDigests(ctx: Omit<Context,'owner'|'scheduled'>) {

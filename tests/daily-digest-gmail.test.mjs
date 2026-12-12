@@ -167,3 +167,27 @@ test('hourly digest dispatch respects opt-in, local hour and duplicate triggers'
   await Promise.all([dispatchDueDigests(ctx),dispatchDueDigests(ctx)]);
   assert.equal(count(),1);
 });
+
+test('digest cleans links before truncation and anchors due notes and discussions separately',async t=>{
+  const {sql,call}=setup(t);
+  sql.exec(`
+    INSERT INTO documents VALUES('d','alice','test.pdf','pdf','Math','key',1);
+    INSERT INTO threads(id,owner,doc_id,page,created) VALUES('t','alice','d',4,${now});
+    INSERT INTO study_notes(id,owner,number,title,body,write_token,created_at,updated_at)
+      VALUES('n','alice',1,'平方','展开 [原页](http://localhost/?document=d&highlight=h#reader) https://example.org/${'a'.repeat(200)} 保留交叉项','a',${now},${now});
+    INSERT INTO study_note_sources(note_id,source_key,owner,project,doc_id,page) VALUES('n','k','alice','Math','d',4);
+    INSERT INTO study_highlights(id,owner,doc_id,page,note_id,thread_id,rects,created_at,updated_at) VALUES
+      ('h','alice','d',4,'n',NULL,'[]',1,1),('q','alice','d',4,NULL,'t','[]',1,1),('other','bob','d',4,'n',NULL,'[]',2,2);
+    INSERT INTO study_flashcard_schedules(owner,card_id,doc_id,note_id,thread_id,page,front,next_review_at,updated_at) VALUES
+      ('alice','a','d','n',NULL,NULL,'平方 [原页](https://example.org)',${now+day},1),
+      ('alice','b','d',NULL,'t',4,'问题',${now+day},1);`);
+  const {digest}=await call();
+  assert.equal(digest.newTraceableNotes[0].detail,'展开 保留交叉项');
+  assert.equal(digest.tomorrowDueQueue[0].title,'平方');
+  assert.deepEqual(digest.tomorrowDueQueue.map(row=>new URL(row.deepLink).searchParams.get('highlight')),['h','q']);
+  await call('settings',{recipientEmail});
+  const {delivery}=await call('send',{});
+  assert.equal(delivery.statusLabel,'本地已生成（未发外部邮箱）');
+  assert.equal((await call()).deliveries[0].statusLabel,delivery.statusLabel);
+  assert.doesNotMatch(delivery.htmlBody,/<script\b/i);
+});

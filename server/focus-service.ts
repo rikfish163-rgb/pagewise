@@ -1,3 +1,4 @@
+import { recordLearnerSignal } from './learner-profile-service.ts';
 import { z } from 'zod';
 import { advanceFocus, focusActivities, focusForDay, focusSnapshot, logicalDay, readFocus, startFocus,
   type FocusRow, type FocusTelemetry } from '../lib/focus-telemetry.ts';
@@ -27,18 +28,25 @@ export async function handleFocus(request: Request, path: string[], { db, owner 
       pages_json=?,status=?,last_activity_at=?,ended_at=? WHERE owner=? AND id=? AND pages_json=? AND status=?`)
       .bind(s.activeSeconds,s.afkPausedSeconds,s.activityEvents,focusSnapshot(s),s.status,s.lastActivityAt,s.endedAt ?? null,
         owner,row.id,row.pages_json,row.status).run();
-    return result.meta.changes > 0;
+    if (!result.meta.changes) return false;
+    if (s.status === 'completed' && s.activeSeconds > 0) {
+      await recordLearnerSignal(db, owner, {kind:'focus_completed'}, s.endedAt ?? now);
+    }
+    return true;
   }
   const conflict = () => json({ error:'专注会话已变化，请刷新' }, 409);
+  async function snapshot(session: FocusTelemetry | null) {
+    const settings = await db.prepare('SELECT timezone FROM study_digest_settings WHERE owner=?').bind(owner).first<{timezone:string}>();
+    const { start, end } = logicalDay(now, settings?.timezone);
+    const rows = await db.prepare(`SELECT * FROM study_focus_sessions WHERE owner=? AND started_at<? AND (ended_at IS NULL OR ended_at>?)`)
+      .bind(owner,end,start).all<FocusRow>();
+    const { pages, ...today } = focusForDay(rows.results,start,end,now);
+    return json({ now, session, today:{ ...today, sessions:rows.results.length, pagesReadCount:pages.size } });
+  }
   if (get) {
     const session = current && advanceFocus(readFocus(current), now);
     if (session && current && session.status !== current.status && !await persist(current, session)) return conflict();
-    const settings = await db.prepare('SELECT timezone FROM study_digest_settings WHERE owner=?').bind(owner).first<{timezone:string}>();
-    const { start, end } = logicalDay(now, settings?.timezone);
-    const rows = await db.prepare(`SELECT * FROM study_focus_sessions WHERE owner=? AND started_at<? AND (ended_at IS NULL OR ended_at>=?)`)
-      .bind(owner,end,start).all<FocusRow>();
-    const { pages, ...today } = focusForDay(rows.results,start,end,now);
-    return json({ now, session: session?.status === 'completed' ? null : session, today:{ ...today, pagesReadCount:pages.size } });
+    return snapshot(session?.status === 'completed' ? null : session);
   }
   if (action === 'start') {
     const parsed = startSchema.safeParse(body);
@@ -52,12 +60,12 @@ export async function handleFocus(request: Request, path: string[], { db, owner 
       (id,owner,course,doc_id,mode,target_minutes,pages_json,started_at,last_activity_at)
       SELECT ?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM study_focus_sessions WHERE owner=? AND status!='completed')`)
       .bind(s.id,owner,s.course,s.docId ?? null,s.mode,s.targetMinutes,focusSnapshot(s),now,now,owner).run();
-    return result.meta.changes ? json({ now, session:s }) : conflict();
+    return result.meta.changes ? snapshot(s) : conflict();
   }
   if (action !== 'heartbeat' && action !== 'pause' && action !== 'resume' && action !== 'complete') return json({error:'Not found'},404);
   const parsed = command.safeParse(body);
   if (!parsed.success) return json({error:'无效的学习事件'},400);
   if (!current || current.id !== parsed.data.sessionId) return json({error:'未找到专注会话'},404);
   const session = advanceFocus(readFocus(current),now,{ ...parsed.data, action });
-  return await persist(current,session) ? json({ now, session }) : conflict();
+  return await persist(current,session) ? snapshot(session) : conflict();
 }

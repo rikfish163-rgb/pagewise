@@ -36,7 +36,11 @@ function seed() {
   return ctx;
 }
 
-import { verifyFormula, handleAcademicMcp, ACADEMIC_MCP_TOOLS } from '../server/academic-mcp.ts';
+import { verifyFormula, handleAcademicMcp, ACADEMIC_MCP_TOOLS, stripMarkdownLinksAndUrls } from '../server/academic-mcp.ts';
+test('reader metadata is removed without losing networking concepts',()=>{
+  assert.equal(stripMarkdownLinksAndUrls('HTTP 与 HTTPS ?document=x&page=42&discussion=t#reader'), 'HTTP 与 HTTPS');
+  assert.equal(stripMarkdownLinksAndUrls('## 核心要点\n极限\n## 来源锚点\n- [原页](/?document=d#reader)'), '极限');
+});
 test('numeric identities, counterexamples, boundary, derivative, convergence and invariants', () => {
   for (const expression of [
     'sin(x)^2+cos(x)^2=1',
@@ -139,4 +143,45 @@ test('weak-page diagnostic regrades from server evidence and logs partial credit
     ctx.sql.prepare("SELECT count(*) n FROM study_review_logs WHERE kind='exam_diagnostic'").get().n,
     6,
   );
+});
+
+test('Chinese math evidence excludes reader URLs from exam terms, scoring and provenance',async()=>{
+  const ctx=seed();
+  const link='[原页](http://localhost:5173/?document=abc&page=11&highlight=h1#reader)';
+  ctx.sql.prepare("UPDATE study_notes SET title=?,body=? WHERE id='n1'").run('完全平方公式',
+    link+' 完全平方公式展开时必须保留交叉项 2ab。 https://example.org/?discussion=xyz#reader\n## 来源锚点\n- '+link);
+  const {data}=await invoke(ctx,'exam_diagnostic_generate',{locale:'zh-CN'});
+  const q=data.questions.find(q=>q.page===3);
+  const grade=async answer=>(await invoke(ctx,'exam_diagnostic_grade',{questionId:q.id,answer,locale:'zh-CN'})).data;
+  const real=await grade('完全平方公式 (a+b)^2 = a^2 + 2ab + b^2，展开要保留交叉项 2ab。');
+  const junk=await grade('localhost highlight');
+  const {data:graph}=await invoke(ctx,'course_graph_provenance_query',{query:'交叉项'});
+  assert.equal(graph.sources.length,1);
+  assert.doesNotMatch(JSON.stringify([q.prompt,q.rubric,junk.steps.map(s=>s.expected),graph.sources[0].text]),/localhost|https?|highlight|document|discussion|reader|原页|来源|锚点|abc|h1|xyz/i);
+  assert.ok(real.score>=80,JSON.stringify(real.steps));
+  assert.ok(junk.score<=20);
+  for(const question of data.questions) {
+    assert.match(question.prompt,/[\u3400-\u9fff]/);
+    assert.ok(question.rubric.every(r=>/[\u3400-\u9fff]/.test(r.step)));
+  }
+  assert.ok(junk.misconceptions.every(s=>/[\u3400-\u9fff]/.test(s)));
+  const sampling=data.questions.find(q=>q.page===7);
+  const graded=await invoke(ctx,'exam_diagnostic_grade',{questionId:sampling.id,locale:'zh-CN',
+    answer:'发生混叠，奈奎斯特采样率为200 Hz，折叠频率为50 Hz。'});
+  assert.equal(graded.data.score,100);
+  assert.doesNotMatch(JSON.stringify(graded.data.steps),/aliasing|spectral|Nyquist|folded/i);
+  assert.equal((await invoke(ctx,'course_graph_provenance_query',{query:'localhost'})).data.sources.length,0);
+});
+
+test('successful formula probes evolve the profile, malformed inputs do not',async()=>{
+  const ctx=seed();
+  const probe=async expression=>handleAcademicMcp(request('mcp/invoke',{
+    tool:'formula_verifier_check',arguments:{expression}
+  }),['mcp','invoke'],ctx);
+  assert.equal((await probe(' ')).status,400);
+  assert.equal((await probe('x=x')).status,200);
+  const {getLearnerProfile}=await import('../server/learner-profile-service.ts');
+  const profile=await getLearnerProfile(ctx);
+  assert.equal(profile.interactionCount,1);
+  assert.ok(profile.slots.rigorPreference>56);
 });

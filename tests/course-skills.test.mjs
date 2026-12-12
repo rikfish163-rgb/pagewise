@@ -54,3 +54,19 @@ test('prune and replace, consolidate repeated errors, and export independently',
     /^---\nname: [a-z-]+\ndescription: .+\n[^]*\n---\n[^]*## Directives[^]*## Mistake rules/,
   );
 });
+
+test('feedback reports actual pruning, and clears the notice on ordinary updates',()=>{
+  let state=createCourseSkillState('数学','stem_first_principles');
+  for(let i=0;i<20;i++) {
+    const previous=state;
+    state=applyCourseSkillFeedback(state,{signal:'mistake_recorded',pattern:i+'边界'.repeat(38)},i);
+    assert.equal(state.pruned,previous.rules.length+1>state.rules.length);
+  }
+  assert.equal(state.pruned,true);
+  for(const signal of ['helpful','unhelpful','reask','note_adopted']) {
+    const previous=state;
+    state=applyCourseSkillFeedback(state,{signal,ruleId:state.rules[0].id});
+    assert.equal(state.version,previous.version+1);
+    assert.equal(state.pruned,previous.rules.length>state.rules.length);
+  }
+});

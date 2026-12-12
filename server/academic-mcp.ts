@@ -1,3 +1,5 @@
+import { stripSourceLinks } from '../lib/daily-digest.ts';
+import { recordLearnerSignal } from './learner-profile-service.ts';
 import { z } from 'zod';
 import { NOTE_EDGE_RELATIONS, NOTE_GRAPH_RELATION_LABELS } from '../lib/note-graph.ts';
 import { buildStudyDeepLink, type AcademicMcpToolName, type McpInvocationResult } from '../lib/v3-contract.ts';
@@ -146,6 +148,7 @@ function checkPseudocode(code: string, invariant?: string) {
   }
   return {
     verdict: issues.size ? 'counterexample' : 'inconclusive',
+    variables: ['n', 'x'].filter(name => names.has(name) || new RegExp('\\b' + name + '\\b').test(code)),
     issues: [...issues],
     cases,
     method: 'static warnings and invariant probes (n, x)',
@@ -237,6 +240,13 @@ export function verifyFormula(raw: z.infer<typeof formulaSchema>) {
   return { verdict: tested >= 3 ? 'passed' : 'inconclusive', tested, skipped, variables, sampling };
 }
 
+export function stripMarkdownLinksAndUrls(text: string) {
+  return stripSourceLinks(text.replace(/^#{1,6}[ \t]*(?:核心要点|关键摘录与批注|问答提炼|易错点与复盘|速记问答卡|问题|回答)[ \t]*\r?$/gm,' '))
+    .replace(/(?:\blocalhost(?::\d+)?(?:\/[^\s，。；！？]*)?|[?&][\w.-]+=[^\s，。；！？]*|#reader\b)/gi, ' ')
+    .replace(/\b(?:highlight|document|discussion|localhost)\b(?:=[\w.-]+)?/gi, ' ')
+    .replace(/\s+/g, ' ').trim();
+}
+
 type Evidence = {
   kind: 'note' | 'thread' | 'highlight' | 'memory';
   docId: string;
@@ -261,12 +271,11 @@ async function evidence({ db, owner, origin }: SyncContext, course: string, sear
   const rows = await Promise.all([
     query(
       `SELECT 'note' kind,d.id docId,d.name documentName,COALESCE(s.page,t.page) page,n.title,
-      n.id noteId,t.id threadId,t.rect geometry,substr(n.body,max(1,instr(lower(n.body),lower(?))-240),1800) text FROM study_notes n
+      n.id noteId,t.id threadId,t.rect geometry,n.body text FROM study_notes n
       JOIN study_note_sources s ON n.id=s.note_id AND n.owner=s.owner
       JOIN documents d ON d.id=s.doc_id AND d.owner=n.owner
       LEFT JOIN threads t ON t.owner=n.owner AND t.id=s.thread_id AND t.doc_id=d.id
       WHERE d.owner=? AND d.course=? AND COALESCE(s.page,t.page)>0`,
-      search,
     ),
     query(
       `SELECT 'thread' kind,d.id docId,d.name documentName,t.page,t.id threadId,t.rect geometry,
@@ -285,7 +294,11 @@ async function evidence({ db, owner, origin }: SyncContext, course: string, sear
   ]);
   return rows.flat().map(({ geometry, ...row }) => {
     const rect = geometry ? JSON.parse(geometry) : [];
-    return { ...row, rects: Array.isArray(rect) ? rect : [rect], deepLink: buildStudyDeepLink(row, origin) };
+    const clean = stripMarkdownLinksAndUrls(row.text);
+    const start = search ? Math.max(0, clean.toLowerCase().indexOf(search.toLowerCase()) - 240) : 0;
+    return { ...row, text:clean.slice(start, start + 1800),
+      title:row.title && stripMarkdownLinksAndUrls(row.title),
+      topicKey:row.topicKey && stripMarkdownLinksAndUrls(row.topicKey), rects: Array.isArray(rect) ? rect : [rect], deepLink: buildStudyDeepLink(row, origin) };
   });
 }
 const graphQuery = z.strictObject({ course: id, query: z.string().trim().max(200).optional() });
@@ -373,53 +386,58 @@ async function linkGraph(ctx: SyncContext, input: z.infer<typeof graphLink>) {
     .first();
 }
 
-const examInput = z.strictObject({ course: id, limit: z.number().int().min(1).max(10).optional() });
-const gradeInput = z.strictObject({ course: id, questionId: id, answer: z.string().trim().min(1).max(8000) });
+const locale = z.enum(['zh-CN','zh','en']).optional();
+const examInput = z.strictObject({ course: id, locale, limit: z.number().int().min(1).max(10).optional() });
+const gradeInput = z.strictObject({ course: id, locale, questionId: id, answer: z.string().trim().min(1).max(8000) });
 type Rubric = { step: string; answer: string; points: number; diagnosis: string };
-function variant(topic: string, detail: string, page: number) {
+const segmenter = new Intl.Segmenter('zh', {granularity:'word'});
+function variant(topic: string, detail: string, page: number, zh: boolean) {
   if (/aliasing|nyquist|混叠|采样/i.test(topic)) {
     const freq = 100 * (1 + (page % 7)),
       rate = 1.5 * freq;
     return {
-      prompt: `${topic} · A sinusoid at ${freq} Hz is sampled at ${rate} Hz. Explain the spectral effect, give the Nyquist rate and the observed baseband frequency in Hz, in that order.`,
+      sampling: true,
+      prompt: zh ? `${topic} · 以 ${rate} Hz 采样 ${freq} Hz 的正弦信号。请依次说明频谱变化、奈奎斯特采样率和折叠后的基带频率（Hz）。` : `${topic} · A sinusoid at ${freq} Hz is sampled at ${rate} Hz. Explain the spectral effect, give the Nyquist rate and the observed baseband frequency in Hz, in that order.`,
       rubric: [
         {
-          step: 'Spectral effect',
+          step: zh ? '频谱变化' : 'Spectral effect',
           answer: 'spectrum replicas overlap|spectral overlap|aliasing|频谱重叠|混叠',
           points: 30,
-          diagnosis: 'Compare shifted spectral copies.',
+          diagnosis: zh ? '比较平移后的频谱是否重叠。' : 'Compare shifted spectral copies.',
         },
         {
-          step: 'Nyquist rate',
+          step: zh ? '奈奎斯特采样率' : 'Nyquist rate',
           answer: String(2 * freq),
           points: 30,
-          diagnosis: 'Double the maximum input frequency.',
+          diagnosis: zh ? '将输入信号的最高频率乘以二。' : 'Double the maximum input frequency.',
         },
         {
-          step: 'Folded frequency',
+          step: zh ? '折叠频率' : 'Folded frequency',
           answer: String(rate - freq),
           points: 40,
-          diagnosis: 'Fold into the first Nyquist interval.',
+          diagnosis: zh ? '将频率折叠到第一奈奎斯特区间。' : 'Fold into the first Nyquist interval.',
         },
       ],
     };
   }
-  const words = [...new Set(detail.match(/[a-zA-Z]{4,}|[\u3400-\u9fff]{2,6}|\d+(?:\.\d+)?/g) ?? [])].filter(
-    (v) => !topic.includes(v),
-  );
+  const termsIn = (value: string) => Array.from(
+    segmenter.segment(value), part => part.segment,
+  ).filter(term => /^(?:[a-zA-Z]{3,}|[\u3400-\u9fff]{2,}|\d+(?:\.\d+)?[a-zA-Z]*)$/.test(term)
+    && !/^(?:必须|需要|可以|因为|所以|其中|一个|通过|说明|我们|进行|以及|如何|the|and|with|that|from|this)$/i.test(term));
+  const words = [...new Set(termsIn(detail))].filter(term => !topic.includes(term));
   if (!words.length) {
-    const tokens = topic.match(/[a-zA-Z]{3,}|[\u3400-\u9fff]{2,4}|\d+/g) ?? [];
+    const tokens = termsIn(topic);
     if (!tokens.length) return;
     const term = tokens[Math.floor(tokens.length / 2)];
     const prompt = topic.replace(term, '___');
     return {
-      prompt: 'Restore the missing term in the source question. “' + prompt + '”',
+      prompt: zh ? `请补全原题中的术语。“${prompt}”` : 'Restore the missing term in the source question. “' + prompt + '”',
       rubric: [
         {
-          step: 'Recalled term',
+          step: zh ? '缺失术语' : 'Recalled term',
           answer: term,
           points: 100,
-          diagnosis: 'Compare the highlighted question with the source.',
+          diagnosis: zh ? '回到原页，对照题干中的术语。' : 'Compare the highlighted question with the source.',
         },
       ],
     };
@@ -431,19 +449,19 @@ function variant(topic: string, detail: string, page: number) {
   let stem = detail;
   for (const term of terms) stem = stem.replaceAll(term, '___');
   return {
-    prompt: `Name the concept and restore the missing terms from memory. “${stem}”`,
+    prompt: zh ? `请写出核心概念，并凭记忆补全空缺。“${stem}”` : `Name the concept and restore the missing terms from memory. “${stem}”`,
     rubric: [
-      { step: 'Concept', answer: topic, points: 40, diagnosis: 'Revisit the definition.' },
+      { step: zh ? '核心概念' : 'Concept', answer: topic, points: 40, diagnosis: zh ? '请复习概念定义。' : 'Revisit the definition.' },
       ...terms.map((answer, i) => ({
-        step: 'Missing term ' + (i + 1),
+        step: (zh ? '填空 ' : 'Missing term ') + (i + 1),
         answer,
         points: 60 / terms.length,
-        diagnosis: 'Check the source for the omitted condition or term.',
+        diagnosis: zh ? '请核对原页中的条件或术语。' : 'Check the source for the omitted condition or term.',
       })),
     ],
   };
 }
-async function questions(ctx: SyncContext, course: string) {
+async function questions(ctx: SyncContext, course: string, language?: z.infer<typeof locale>) {
   const { db, owner, origin } = ctx;
   const [sources, topics, cards] = await Promise.all([
     evidence(ctx, course),
@@ -488,43 +506,46 @@ async function questions(ctx: SyncContext, course: string) {
   const result = [];
   const seen = new Set<string>();
   for (const c of candidates.sort((a, b) => b.priority - a.priority)) {
-    if (!c.topic || seen.has(c.deepLink)) continue;
-    const task = variant(c.topic, c.detail.slice(0, 220), c.page);
+    const topic = stripMarkdownLinksAndUrls(c.topic);
+    if (!topic || seen.has(c.deepLink)) continue;
+    const detail = stripMarkdownLinksAndUrls(c.detail).slice(0, 220);
+    const zh = language ? language !== 'en' : /[\u3400-\u9fff]/.test(course + topic + detail);
+    const task = variant(topic, detail, c.page, zh);
     if (!task) continue;
     seen.add(c.deepLink);
     const hash = await crypto.subtle.digest(
       'SHA-256',
-      new TextEncoder().encode(JSON.stringify([course, c.deepLink, task])),
+      new TextEncoder().encode(JSON.stringify([course, c.deepLink, topic, detail, task.rubric.map(r => r.answer)])),
     );
     result.push({ id: Array.from(new Uint8Array(hash)).join('-'), page: c.page, deepLink: c.deepLink, ...task });
     if (result.length === 10) break;
   }
   return result;
 }
-async function grade(ctx: SyncContext, { course, questionId, answer }: z.infer<typeof gradeInput>) {
-  const q = (await questions(ctx, course)).find((q) => q.id === questionId);
-  if (!q) throw new InputError('Question changed or expired. Regenerate the exam.', 404);
+async function grade(ctx: SyncContext, { course, questionId, answer, locale: language }: z.infer<typeof gradeInput>) {
+  const q = (await questions(ctx, course, language)).find((q) => q.id === questionId);
+  if (!q) throw new InputError(language === 'en' ? 'Question changed or expired. Regenerate the exam.' : '题目已变化或过期，请重新出题。', 404);
+  const normalized = stripMarkdownLinksAndUrls(answer.replace(/(?:^|\n)\s*\d+[.)、]\s+/g, ' ')).toLowerCase();
   const numbers =
-    answer
-      .replace(/(?:sampling rate|sampled at|采样率|采样频率)\s*(?:of|is|=|为)?\s*\d+(?:\.\d+)?\s*(?:hz)?/gi, '')
-      .replace(/(?:^|\n)\s*\d+[.)、]\s+/g, ' ')
+    normalized
+      .replace(/(?<!nyquist\s|奈奎斯特)(?:sampling rate|sampled at|采样率|采样频率)\s*(?:of|is|=|为)?\s*\d+(?:\.\d+)?\s*(?:hz)?/gi, '')
       .match(/-?\d+(?:\.\d+)?/g) ?? [];
-  const sampling = q.rubric[0].step === 'Spectral effect';
-  const steps = q.rubric.map(({ step, answer: expected, points, diagnosis }: Rubric) => {
-    const normalized = answer.toLowerCase();
+  const sampling = 'sampling' in q && q.sampling;
+  const steps = q.rubric.map(({ step, answer: expected, points, diagnosis }: Rubric, position) => {
     let correct = normalized.includes(expected.toLowerCase());
     if (sampling) {
-      if (step === 'Spectral effect') {
+      if (position === 0) {
         correct =
           expected.split('|').some((term) => normalized.includes(term)) &&
           !/(?:aliasing|overlap)\s+(?:does not|doesn't|is not|cannot|won't)|(?:no|not|without)\s+(?:spectral overlap|aliasing)|(?:无|不|没有|不会发生)(?:频谱重叠|混叠)/i.test(
             answer,
           );
       } else {
-        const index = step === 'Nyquist rate' ? 0 : 1;
+        const index = position - 1;
         correct = Number(numbers[index]) === Number(expected);
       }
     }
+    if (sampling && position === 0) expected = step === '频谱变化' ? '频谱重叠（混叠）' : 'Aliasing';
     return { step, expected, earned: correct ? points : 0, points, diagnosis: correct ? '' : diagnosis };
   });
   const score = steps.reduce((sum, s) => sum + s.earned, 0);
@@ -583,7 +604,11 @@ const tools = {
     'formula-verifier-mcp',
     'Sample comparisons, derivatives, sequence limits or n/x invariants',
     formulaSchema,
-    (_, input) => verifyFormula(input),
+    async (ctx, input) => {
+      const result = verifyFormula(input);
+      await recordLearnerSignal(ctx.db, ctx.owner, {kind:'followup_rigor'});
+      return result;
+    },
   ),
   course_graph_provenance_query: tool(
     'course-graph-provenance-mcp',
@@ -602,9 +627,9 @@ const tools = {
     'Generate variants from weak pages',
     examInput,
     async (ctx, input) => ({
-      questions: (await questions(ctx, input.course))
+      questions: (await questions(ctx, input.course, input.locale))
         .slice(0, input.limit ?? 3)
-        .map((q) => ({ ...q, rubric: q.rubric.map(({ step, points }) => ({ step, points })) })),
+        .map(({id, page, deepLink, prompt, rubric}) => ({ id, page, deepLink, prompt, rubric: rubric.map(({ step, points }) => ({ step, points })) })),
     }),
   ),
   exam_diagnostic_grade: tool(
@@ -652,7 +677,10 @@ export async function handleAcademicMcp(request: Request, path: string[] | strin
   } catch (error) {
     status = error instanceof InputError ? error.status : error instanceof z.ZodError ? 400 : 500;
     result.error =
-      error instanceof InputError ? error.message : status === 400 ? 'Invalid tool arguments' : 'Tool failed';
+      error instanceof InputError ? error.message :
+      error instanceof z.ZodError && error.issues.some(issue => issue.path[0] === 'token')
+        ? '请输入有效的 Notion Integration Token。'
+        : status === 400 ? '请检查工具输入内容和长度。' : '工具暂时不可用，请稍后重试。';
   }
   result.durationMs = Date.now() - start;
   return json(result, status);

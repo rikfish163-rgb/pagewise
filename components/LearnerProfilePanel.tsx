@@ -36,6 +36,7 @@ export function LearnerProfilePanel() {
     };
   }, []);
   const slots = draft ?? current?.slots;
+  const dirty = !!draft && JSON.stringify(current?.slots) !== JSON.stringify(draft);
   async function save(method: string) {
     setBusy(true);
     setError('');
@@ -67,9 +68,10 @@ export function LearnerProfilePanel() {
         <strong>{en ? 'Learning preferences' : '跨课程学习画像'}</strong>
         {current && (
           <small>
-            v{current.version} · {current.interactionCount} {en ? 'interactions' : '次交互'}
+            {en ? `${current.interactionCount} interactions` : `已交互 ${current.interactionCount} 次`} · v{current.version}
           </small>
         )}
+        {dirty && <strong className="profile-dirty" role="status">{en ? 'Unsaved changes' : '有未保存的改动'}</strong>}
       </header>
       {current && slots && (
         <>
@@ -129,12 +131,12 @@ export function LearnerProfilePanel() {
             <div>
               <button
                 className="save"
-                disabled={!draft || JSON.stringify(current.slots) === JSON.stringify(draft)}
+                disabled={!dirty}
                 onClick={() => save('PATCH')}
               >
                 {en ? 'Save preferences' : '保存偏好'}
               </button>
-              <button onClick={() => save('GET')}>{en ? 'Refresh' : '刷新'}</button>
+              <button disabled={dirty} onClick={() => save('GET')}>{en ? 'Refresh' : '刷新'}</button>
               <button
                 onClick={() => {
                   if (window.confirm(en ? 'Reset preferences and interaction count?' : '重置偏好和交互计数？'))
@@ -145,11 +147,14 @@ export function LearnerProfilePanel() {
               </button>
             </div>
           </fieldset>
-          {!!slots.crossCourseBlindSpots.length && (
+          {slots.crossCourseBlindSpots.length ? (
             <aside>
               <strong>{en ? 'Recurring blind spots' : '反复出现的盲点'}</strong>
               <p>{slots.crossCourseBlindSpots.map(item=>t(item)).join(' · ')}</p>
             </aside>
+          ) : (
+            <aside>{en ? 'No recurring blind spots yet. Follow-up questions and difficult flashcards will help identify them.'
+              : '暂未发现跨课程盲点。继续追问或复习闪卡后，这里会提示需要再次辨析的知识点。'}</aside>
           )}
           <details open>
             <summary>{en ? 'Current teaching directives' : '当前讲解指令'}</summary>
