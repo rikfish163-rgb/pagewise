@@ -409,7 +409,7 @@ test('Workspace renders cleanly under direct renderToStaticMarkup SSR', () => {
   assert.match(enHtml, /Settings/);
   assert.doesNotMatch(enHtml, /role="timer"/);
   assert.match(render(React.createElement(Workspace), 'en', { background: 'black' }), /aria-label="Switch to light mode"/);
-  for (const label of ['Focus','Course skill','Learner profile','Academic MCP','Daily digest']) {
+  for (const label of ['Focus','Course tutoring','Study habits','Toolkit','Daily digest']) {
     assert.ok(enHtml.includes('aria-label="'+label+'"'));
   }
 });

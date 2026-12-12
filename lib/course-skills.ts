@@ -40,7 +40,7 @@ const TEMPLATES: Record<CourseSkillId, SkillTemplate> = {
   stem_first_principles: {
     skillId: 'stem_first_principles',
     discipline: 'stem_derivation',
-    title: '理工公式第一性原理拆解',
+    title: '理工公式逐步推导',
     description: '从定义、假设、量纲和边界条件推导公式，再用信号与系统、机器学习、微积分和线代例子验证。',
     baseDirectives: [
       '先写定义与已知量，再说明每一步变形的依据。',
@@ -74,7 +74,7 @@ const TEMPLATES: Record<CourseSkillId, SkillTemplate> = {
   stem_waveform_counterexample: {
     skillId: 'stem_waveform_counterexample',
     discipline: 'stem_derivation',
-    title: '波形、频谱与边界反例辨析',
+    title: '波形、频谱与边界辨析',
     description: '围绕采样、混叠、收敛域和稳定性，比较波形、频谱、边界与反例，避免只背结论。',
     baseDirectives: [
       '先画时域与频域对象，标出采样频率、带宽和边界。',
@@ -101,7 +101,7 @@ const TEMPLATES: Record<CourseSkillId, SkillTemplate> = {
   cs_systems_trace: {
     skillId: 'cs_systems_trace',
     discipline: 'cs_systems',
-    title: '计算机系统与算法状态追踪',
+    title: '算法与系统逐步推演',
     description: '逐状态追踪算法、内存和并发不变量，覆盖复杂度、边界输入、溢出与竞态。',
     baseDirectives: [
       '先列状态、循环不变量和每次迭代的变化。',
@@ -138,7 +138,7 @@ const TEMPLATES: Record<CourseSkillId, SkillTemplate> = {
   circuits_hardware_analysis: {
     skillId: 'circuits_hardware_analysis',
     discipline: 'circuits_hardware',
-    title: '电路与硬件等效模型分析',
+    title: '电路与硬件模型分析',
     description: '用 KVL/KCL、戴维南等效、小信号模型和时序约束解释电路与数字硬件行为。',
     baseDirectives: [
       '先画节点与参考方向，明确 KCL/KVL、电源极性和单位。',
@@ -168,7 +168,7 @@ const TEMPLATES: Record<CourseSkillId, SkillTemplate> = {
   humanities_medical_recall: {
     skillId: 'humanities_medical_recall',
     discipline: 'humanities_medical',
-    title: '文医概念网络与主动回忆',
+    title: '概念关联与主动回忆',
     description: '把概念放入机制因果、鉴别诊断或论证网络，用主动回忆和考纲对照建立可迁移结构。',
     baseDirectives: [
       '先用自己的话定义，再连接原因、表现、证据和反例。',
@@ -198,7 +198,7 @@ const TEMPLATES: Record<CourseSkillId, SkillTemplate> = {
   exam_cram_distiller: {
     skillId: 'exam_cram_distiller',
     discipline: 'general_academic',
-    title: '考前考点浓缩与高频易错辨析',
+    title: '考前重点与易错梳理',
     description: '把章节压缩成可复习的考点、触发条件、易错对比和最小自测题，保持依据可追溯。',
     baseDirectives: [
       '每个考点只保留定义、触发条件、一个例子和一个易错点。',
@@ -410,8 +410,8 @@ export function recommendCourseSkill(input: {
     title: template.title,
     confidence,
     rationale: matched.length
-      ? `识别到${matched.join('、')}等信号，优先使用${template.title}。`
-      : `材料信号较弱，先使用通用的${template.title}并在反馈后调整。`,
+      ? `根据课件中的「${matched.join('、')}」等内容，推荐「${template.title}」。`
+      : `暂未识别出明显学科特征，先用通用的「${template.title}」，后续可随时切换。`,
     scores,
   };
 }

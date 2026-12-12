@@ -18,8 +18,8 @@ export type DailyDigestModalProps = {
 type Overview = {
   settings:DigestSettings; digest:StudyDigest; deliveries:DigestDelivery[]; local:boolean; resend:boolean;
 };
-const labels = { auto:'自动选择', gmail_api:'Gmail API', resend:'Resend', local_eml:'本地 .eml' };
-const status = { sent:'已投递', failed:'投递失败', queued:'等待确认' };
+const labels = { auto:'自动选择', gmail_api:'Gmail 邮箱', resend:'系统代发（Resend）', local_eml:'导出邮件文件' };
+const status = { sent:'已发送', failed:'发送失败', queued:'等待发送' };
 
 async function digestRequest<T>(suffix = '', body?:object, signal?:AbortSignal) {
   const response = await fetch('/api/study/digest' + suffix, {
@@ -94,12 +94,12 @@ function DigestDialog({onClose,onNavigateDeepLink}:DailyDigestModalProps) {
       setClear(false);
       if (send) {
         const {delivery} = await digestRequest<{delivery:DigestDelivery}>('/send',{});
-        setMessage(delivery.transport === 'local_eml' ? '已生成本地邮件，未向外部邮箱发送。' :
+        setMessage(delivery.transport === 'local_eml' ? '已生成邮件预览文件，未发往外部邮箱。' :
           t('{provider} 已接收邮件',{provider:t(labels[delivery.transport])}));
         setHistory(true);
       } else setMessage('日报设置已保存');
     } catch (err) {
-      setError(err instanceof Error ? err.message : '保存或投递失败');
+      setError(err instanceof Error ? err.message : '保存或发送失败');
     } finally {
       setRevision(n => n+1);
       setBusy(false);
@@ -114,7 +114,7 @@ function DigestDialog({onClose,onNavigateDeepLink}:DailyDigestModalProps) {
     <header>
       <h2 id="digest-title">{t('学习日报')}</h2>
       <button type="button" aria-pressed={!history} onClick={() => setHistory(false)}>{t('今日预览')}</button>
-      <button type="button" aria-pressed={history} onClick={() => setHistory(true)}>{t('投递记录')}</button>
+      <button type="button" aria-pressed={history} onClick={() => setHistory(true)}>{t('发送记录')}</button>
       <button type="button" aria-label={t('关闭')} onClick={onClose}><X size={18}/></button>
     </header>
     {error && <p role="alert">{t(error)} <button type="button" onClick={() => {
@@ -123,14 +123,14 @@ function DigestDialog({onClose,onNavigateDeepLink}:DailyDigestModalProps) {
     {message && <p role="status">{t(message)}</p>}
     {!overview && !error && <p role="status">{t('正在汇总学习记录…')}</p>}
     {history && overview && <div className="digest-history">
-      {!overview.deliveries.length && <p>{t('还没有投递记录。')}</p>}
+      {!overview.deliveries.length && <p>{t('还没有发送记录。')}</p>}
       {overview.deliveries.map((receipt,i) => <details key={receipt.id} open={i === 0}>
-        <summary>{receipt.digestDate} <b>{t(labels[receipt.transport])}</b> {t(receipt.transport==='local_eml'&&receipt.status==='sent'?'本地已生成（未发外部邮箱）':status[receipt.status])}</summary>
+        <summary>{receipt.digestDate} <b>{t(labels[receipt.transport])}</b> {t(receipt.transport==='local_eml'&&receipt.status==='sent'?'已生成预览（未发往邮箱）':status[receipt.status])}</summary>
         <p>{receipt.recipientEmail} · {new Date(receipt.sentAt).toLocaleString()} · {t('{count} 个来源',{count:receipt.deepLinkCount})}</p>
-        <p>{t('消息 ID')} {receipt.providerMessageId ?? receipt.id}</p>
+        <p>{t('邮件编号')} {receipt.providerMessageId ?? receipt.id}</p>
         {receipt.errorMessage && <p role="alert">{t(receipt.errorMessage)}</p>}
         {receipt.rawMime && <a download={'Pagewise-' + receipt.digestDate + '.eml'}
-          href={'data:message/rfc822;charset=utf-8,'+encodeURIComponent(receipt.rawMime)}>{t('下载本地 .eml')}</a>}
+          href={'data:message/rfc822;charset=utf-8,'+encodeURIComponent(receipt.rawMime)}>{t('下载邮件文件 (.eml)')}</a>}
         <DigestPreview html={receipt.htmlBody} subject={receipt.subject}/>
       </details>)}
     </div>}
@@ -142,7 +142,7 @@ function DigestDialog({onClose,onNavigateDeepLink}:DailyDigestModalProps) {
             .map(([name,n]) => <div key={name}><dt>{t(name)}</dt><dd>{n}</dd></div>)}
         </dl>
         <p>{t('复习 {count} 张，其中新卡 {new} 张。',{count:d.reviewedFlashcardsCount,new:d.newFlashcardsCount})}</p>
-        {([['攻克薄弱点',d.conqueredWeakSpots],['新增笔记',d.newTraceableNotes],['明日复习',d.tomorrowDueQueue]] as const)
+        {([['已掌握难点',d.conqueredWeakSpots],['新增笔记',d.newTraceableNotes],['明日待复习',d.tomorrowDueQueue]] as const)
           .map(([name,items]) => <section key={name}>
             <h4>{t(name)} · {items.length}</h4>
             {!items.length && <small>{t('暂无记录')}</small>}
@@ -162,7 +162,7 @@ function DigestDialog({onClose,onNavigateDeepLink}:DailyDigestModalProps) {
       </article>
       <form onSubmit={e => { e.preventDefault(); void submit(false); }}>
         <fieldset disabled={busy}>
-          <legend>{t('投递设置')}</legend>
+          <legend>{t('发送设置')}</legend>
           <label>{t('收件邮箱')}<input type="email" required value={settings.recipientEmail}
             onChange={e => setSettings({...settings,recipientEmail:e.target.value})}/></label>
           <label><input type="checkbox" checked={settings.enabled}
@@ -171,22 +171,22 @@ function DigestDialog({onClose,onNavigateDeepLink}:DailyDigestModalProps) {
             {Array.from({length:24},(_,n) => <option key={n} value={n}>{String(n).padStart(2,'0')}:00</option>)}
           </select></label>
           <label>{t('时区')}<input required value={settings.timezone} onChange={e => setSettings({...settings,timezone:e.target.value})}/></label>
-          <label>{t('投递通道')}<select value={settings.gmailTransport}
+          <label>{t('发送方式')}<select value={settings.gmailTransport}
             onChange={e => setSettings({...settings,gmailTransport:e.target.value as DigestSettings['gmailTransport']})}>
             {Object.entries(labels).filter(([key]) => key !== 'local_eml' || overview.local)
               .map(([key,title]) => <option key={key} value={key}>{t(title)}</option>)}
           </select></label>
-          <label>{t('Gmail OAuth 访问令牌（可选）')}
+          <label>{t('Gmail 授权令牌（选填）')}
             <input type="password" autoComplete="off" value={token} disabled={clear}
               placeholder={settings.hasGmailToken ? t('已配置，留空保留') : t('留空使用服务器配置')} onChange={e => setToken(e.target.value)}/>
           </label>
           {settings.hasGmailToken && <label><input type="checkbox" checked={clear} onChange={e => setClear(e.target.checked)}/> {t('移除个人令牌')}</label>}
           <button type="submit">{t('保存设置')}</button>
-          <small>{transport === 'local_eml' ? t('仅生成本地邮件，不会发送到邮箱。') :
-            transport ? t('本次使用 {provider}',{provider:t(labels[transport])}) : t('请先配置投递通道')}</small>
+          <small>{transport === 'local_eml' ? t('仅生成可下载的邮件文件，不会发往外部邮箱。') :
+            transport ? t('本次使用 {provider}',{provider:t(labels[transport])}) : t('请先选择发送方式')}</small>
           <button type="button" className="digest-send" disabled={!transport}
             onClick={e => { if (e.currentTarget.form?.reportValidity()) void submit(true); }}>
-            <Mail size={15}/>{busy ? t('处理中…') : transport === 'local_eml' ? t('立即生成本地邮件') : t('立即生成并投递')}
+            <Mail size={15}/>{busy ? t('处理中…') : transport === 'local_eml' ? t('立即生成日报文件') : t('立即生成并发送')}
           </button>
         </fieldset>
       </form>

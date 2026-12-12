@@ -532,11 +532,11 @@ export function PersonalApiEditor({
   async function saveRouting() {
     if (!saved) return;
     setRoutingSaved(false);
-    await run('正在保存路由…', async signal => {
+    await run('正在保存备用设置…', async signal => {
       let modelMap: unknown;
       try { modelMap = JSON.parse(mapping.trim() || '{}'); }
-      catch { throw Error('模型映射需要有效的 JSON 对象。'); }
-      if (!priority) throw Error('请填写故障转移顺序。');
+      catch { throw Error('模型名映射需要有效的 JSON 格式。'); }
+      if (!priority) throw Error('请填写备用线路优先级。');
       const data = await request<VaultResponse>('/failover', 'POST', {
         profileId, revision: saved.revision, modelMap, backupEnabled: backup, failoverPriority: Number(priority),
       }, signal);
@@ -1168,31 +1168,31 @@ export function PersonalApiEditor({
                 <div className="personal-advanced-body">
                   {saved && !createNew && (
                     <fieldset className="pw-routing" onChange={() => setRoutingSaved(false)} disabled={editorBusy || !unchanged}>
-                      <legend>{t('已保存配置的路由与测速')}</legend>
-                      <label>{t('模型映射（Model Map）')}
+                      <legend>{t('备用线路与测速')}</legend>
+                      <label>{t('模型名映射')}
                         <textarea rows={3} spellCheck={false} value={mapping} onChange={e => setMapping(e.target.value)} />
                       </label>
                       <small>{t('示例 {"gpt-*":"relay-*","*":"fallback"}。修改映射后需重新验证图片能力。')}</small>
                       <label className="pw-backup"><input type="checkbox" checked={backup} onChange={e => setBackup(e.target.checked)} />
                         {t('允许主服务不可用时，将问题、历史与选区发送至此配置')}
                       </label>
-                      <label>{t('故障转移顺序（Failover Priority）')}
+                      <label>{t('备用线路优先级')}
                         <input type="number" min={0} max={999} value={priority} onChange={e => setPriority(e.target.value)} />
                       </label>
                       <small>{t('数字越小越优先。只会使用已启用的备用配置。')}</small>
                       <div className="pw-vault-actions">
-                        <button type="button" onClick={() => void saveRouting()}>{t('保存路由')}</button>
+                        <button type="button" onClick={() => void saveRouting()}>{t('保存备用设置')}</button>
                         <button type="button" onClick={() => void run('正在测速…', async signal => {
                           setHealth(await request<GatewayHealthResult>('/stream-check', 'POST', {
                             profileId, revision: saved.revision, model,
                           }, signal));
-                        })}>{t('流式健康检查 & TTFT 测速')}</button>
+                        })}>{t('测试响应速度')}</button>
                       </div>
                       {routingSaved && <p role="status" className="routing-saved">
-                        {locale === 'en' ? 'Routing and failover settings saved.' : '已保存路由与故障转移设置。'}
+                        {locale === 'en' ? 'Backup and speed settings saved.' : '已保存备用线路设置。'}
                       </p>}
                       <small>{t('测速会向已保存的模型发送 1 次短请求，可能计费。')}</small>
-                      {health && <output>{health.model} · {health.statusCode ?? '—'} · TTFT {health.ttftMs ?? '—'} ms · {t('总耗时')} {health.totalMs} ms · {health.circuitState} · {t(health.message)}</output>}
+                      {health && <output>{health.model} · {health.statusCode ?? '—'} · {t('首字响应')} {health.ttftMs ?? '—'} ms · {t('总耗时')} {health.totalMs} ms · {t(health.message)}</output>}
                     </fieldset>
                   )}
                   {showApiFields && (
@@ -1898,7 +1898,7 @@ export function VaultSync({ profiles, disabled, onBusyChange, onActivate }: {
         if (!response.ok) throw Error();
         lock();
         setPhrase('');
-        setStatus('云端密文已删除。');
+        setStatus('已删除云端备份。');
         return;
       }
       const snapshot: BackupProfile[] = [];
@@ -1915,7 +1915,7 @@ export function VaultSync({ profiles, disabled, onBusyChange, onActivate }: {
       if (!response.ok) throw Error();
       lock();
       setPhrase('');
-      setStatus('密文已上传。可在其他设备拉取并验证。');
+      setStatus('已加密并上传备份，可在其他设备用口令恢复。');
     } catch (reason) {
       setStatus(reason instanceof VaultPassphraseError ? reason.message : '同步失败，请检查网络或配置版本。');
     } finally {
@@ -1925,8 +1925,8 @@ export function VaultSync({ profiles, disabled, onBusyChange, onActivate }: {
 
   return (
     <div className="pw-vault">
-      <h3>{t('端到端加密云同步（E2EE Vault）')}</h3>
-      <p className="pw-vault-cipher">AES-256-GCM · PBKDF2 310k · {t('零知识备份')}</p>
+      <h3>{t('加密同步备份')}</h3>
+      <p className="pw-vault-cipher">{t('本地加密后同步，服务器无法查看明文')}（AES-256-GCM）</p>
       <p>{t('在浏览器加密已保存的 API Key 配置。口令不会上传，遗失后无法找回。日常调用仍使用服务端配置，OAuth 凭据不参与备份。')}</p>
       <label>{t('同步口令')}
         <input type="password" autoComplete="current-password" disabled={disabled} value={phrase}
@@ -1938,7 +1938,7 @@ export function VaultSync({ profiles, disabled, onBusyChange, onActivate }: {
       </small>}
       <div className="pw-vault-actions">
         <button type="button" className="personal-primary" disabled={disabled || !phrase}
-          onClick={() => void sync('pull')}>{t('拉取并解锁')}</button>
+          onClick={() => void sync('pull')}>{t('下载并解锁')}</button>
         <button type="button" disabled={disabled || !eligible.length || phrase.length < 12}
           onClick={() => void sync('push')}>{t(revision ? '用当前配置覆盖备份' : '加密并上传')} ({eligible.length})</button>
         {phrase && <button type="button" disabled={disabled} onClick={() => { lock(); setPhrase(''); }}>{t('锁定')}</button>}
@@ -1961,7 +1961,7 @@ export function VaultSync({ profiles, disabled, onBusyChange, onActivate }: {
       ))}
       {revision && <button type="button" disabled={disabled}
         onClick={() => confirmDelete ? void sync('delete') : setConfirmDelete(true)}>
-        {t(confirmDelete ? '确认永久删除密文' : '删除云端备份')}
+        {t(confirmDelete ? '确认永久删除云端备份' : '删除云端备份')}
       </button>}
     </div>
   );

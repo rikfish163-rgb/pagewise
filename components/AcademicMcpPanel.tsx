@@ -43,16 +43,16 @@ export function FormulaCard({ result, en }: { result: FormulaResult; en: boolean
     <article className="formula-card" aria-live="polite">
       <header>
         <strong className="formula-verdict" data-verdict={result.verdict}>
-          {result.verdict === 'passed' ? (en ? '✅ Passed sampling' : '✅ 推导成立')
-            : result.verdict === 'counterexample' ? (en ? '❌ Counterexample found' : '❌ 发现反例')
-            : en ? 'Inconclusive' : '证据不足'}
+          {result.verdict === 'passed' ? (en ? 'Checks out' : '验算通过')
+            : result.verdict === 'counterexample' ? (en ? 'Counterexample found' : '发现反例')
+            : en ? 'Inconclusive' : '无法确定'}
         </strong>
         {result.tested !== undefined && <small>
-          {en ? 'Tested / skipped' : '已测 / 跳过'} · {result.tested} / {result.skipped}
+          {en ? 'Checked / skipped' : '已检样本 / 跳过'} · {result.tested} / {result.skipped}
         </small>}
       </header>
       <div className="formula-symbols">
-        {en ? 'Symbols' : '符号表'}
+        {en ? 'Variables' : '涉及变量'}
         {result.variables?.length ? result.variables.map(name => <code key={name}>{name}</code>)
           : <small>{en ? 'No variables' : '无变量'}</small>}
       </div>
@@ -66,7 +66,7 @@ export function FormulaCard({ result, en }: { result: FormulaResult; en: boolean
       )}
       {result.issues?.map(issue => <p key={issue}>{issue}</p>)}
       <details>
-        <summary>{en ? 'View raw verification data' : '查看原始验算数据'}</summary>
+        <summary>{en ? 'Show full check details' : '查看详细验算记录'}</summary>
         <pre>{JSON.stringify(result, null, 2)}</pre>
       </details>
     </article>
@@ -155,7 +155,7 @@ function Tools({ course,docId,page,onNavigateDeepLink,initialFormula,autoRunForm
     onNavigateDeepLink(route.document,route.page,route.discussion,route.highlight);
   }
   const en = useLocale().locale === 'en';
-  const tabs = en ? ['Verify', 'Sources', 'Exam', 'Sync'] : ['公式验算', '课程图谱溯源', '考前诊断', '双向同步'];
+  const tabs = en ? ['Formula check', 'Related notes', 'Quick quiz', 'Note sync'] : ['公式验算', '关联笔记', '薄弱点自测', '笔记同步'];
   const [tab, setTab] = useState(0);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -189,7 +189,7 @@ function Tools({ course,docId,page,onNavigateDeepLink,initialFormula,autoRunForm
       if (e instanceof Error && e.name === 'AbortError')
         setMessage(en ? 'Folder selection canceled.' : '已取消选择文件夹。');
       else if (/Notion/.test(error))
-        setMessage(en ? 'Check your Notion token and parent page permissions.' : '请检查 Notion 令牌及父页面访问权限。');
+        setMessage(en ? 'Check your Notion token and target page permissions.' : '请检查 Notion 密钥及目标页面的访问权限。');
       else if (/collision|changed|conflict|duplicate|preserved/i.test(error))
         setMessage(en ? 'The source changed. Reload and review before retrying.' : '来源或版本已变化，请刷新并核对内容后再试。');
       else if (e instanceof SyntaxError || /Obsidian|Markdown|metadata|note title|bundle/i.test(error))
@@ -256,7 +256,7 @@ function Tools({ course,docId,page,onNavigateDeepLink,initialFormula,autoRunForm
     });
   return (
     <section className="pw-academic" aria-busy={busy}>
-      <nav aria-label={en ? 'Academic tools' : '学术工具'}>
+      <nav aria-label={en ? 'Study toolkit' : '学习工具箱'}>
         {tabs.map((title, i) => (
           <button
             key={title}
@@ -288,8 +288,8 @@ function Tools({ course,docId,page,onNavigateDeepLink,initialFormula,autoRunForm
               {['identity', 'derivative', 'convergence', 'pseudocode'].map((m, i) => (
                 <option key={m} value={m}>
                   {en
-                    ? m
-                    : ['等式与不等式', '导数 · f(x) = 预期导数', '数列 · f(n) = 预期限值', '伪代码边界检查'][i]}
+                    ? ['Equations & inequalities', 'Derivative · f(x) = expected', 'Limit · f(n) = expected', 'Pseudocode bounds'][i]
+                    : ['等式与不等式', '导数 · f(x) = 预期导数', '数列极限 · f(n) = 预期极限', '伪代码边界检查'][i]}
                 </option>
               ))}
             </select>
@@ -304,7 +304,7 @@ function Tools({ course,docId,page,onNavigateDeepLink,initialFormula,autoRunForm
             />
             {mode === 'pseudocode' && (
               <label>
-                {en ? 'Invariant (n, x)' : '不变量（n, x）'}
+                {en ? 'Loop invariant (n, x)' : '循环不变量（n, x）'}
                 <input
                   value={invariant}
                   maxLength={512}
@@ -317,8 +317,8 @@ function Tools({ course,docId,page,onNavigateDeepLink,initialFormula,autoRunForm
             )}
             <small>
               {en
-                ? 'Numerical probes and static checks cannot prove a claim.'
-                : '数值采样与静态检查仅供验证，不能代替证明。'}
+                ? 'Numeric checks help spot errors quickly, but cannot replace a formal proof.'
+                : '数值检验可帮你快速查错，不能代替严格证明。'}
             </small>
             <button className="primary" onClick={() => verify(formula,mode)}>
               {en ? 'Check' : '开始验算'}
@@ -340,7 +340,7 @@ function Tools({ course,docId,page,onNavigateDeepLink,initialFormula,autoRunForm
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
               />
-              <button className="primary">{en ? 'Trace' : '溯源'}</button>
+              <button className="primary">{en ? 'Search' : '查找'}</button>
             </form>
             {graph?.chains.map((chain) => (
               <strong key={chain.join('/')}>{chain.map((k) => titles.get(k)).join(' → ')}</strong>
@@ -351,11 +351,11 @@ function Tools({ course,docId,page,onNavigateDeepLink,initialFormula,autoRunForm
                   <select
                     key={i}
                     value={value}
-                    aria-label={i ? 'Dependent' : 'Prerequisite'}
+                    aria-label={i ? (en ? 'Follow-up note' : '后续笔记') : en ? 'Prerequisite note' : '前置笔记'}
                     onChange={(e) => (i ? setTo : setFrom)(e.target.value)}
                   >
                     <option value="">
-                      {i ? (en ? 'Dependent' : '后续笔记') : en ? 'Prerequisite' : '前置笔记'}
+                      {i ? (en ? 'Follow-up note' : '后续笔记') : en ? 'Prerequisite note' : '前置笔记'}
                     </option>
                     {[...titles].map(([id, title]) => (
                       <option key={id} value={id}>
@@ -378,7 +378,7 @@ function Tools({ course,docId,page,onNavigateDeepLink,initialFormula,autoRunForm
                     })
                   }
                 >
-                  {en ? 'Link' : '关联先修'}
+                  {en ? 'Link notes' : '建立关联'}
                 </button>
               </div>
             )}
@@ -403,11 +403,11 @@ function Tools({ course,docId,page,onNavigateDeepLink,initialFormula,autoRunForm
                   setQuestions(data.questions);
                   setAnswers({});
                   setGrades({});
-                  if (!data.questions.length) return en ? 'No suitable source pages' : '暂无适合出题的来源页';
+                  if (!data.questions.length) return en ? 'No pages with notes yet for generating questions' : '暂无可用于出题的笔记页';
                 })
               }
             >
-              {en ? 'Generate practice exam' : '根据薄弱页出题'}
+              {en ? 'Generate practice questions' : '按薄弱点出题'}
             </button>
             {questions.map((q) => (
               <article key={q.id}>
@@ -465,7 +465,7 @@ function Tools({ course,docId,page,onNavigateDeepLink,initialFormula,autoRunForm
                 run(async () => {
                   const win = window as PickerWindow;
                   if (!win.showDirectoryPicker)
-                    return en ? 'Use the Markdown bundle in this browser' : '此浏览器请使用 Markdown 包';
+                    return en ? 'This browser does not support folder access. Use export/import below.' : '当前浏览器不支持直接选择文件夹，请改用下方导出或导入功能。';
                   const dir = await win.showDirectoryPicker({ mode: 'readwrite' });
                   const output = await syncVault(dir, course, loadFiles);
                   setFiles(output);
@@ -474,7 +474,7 @@ function Tools({ course,docId,page,onNavigateDeepLink,initialFormula,autoRunForm
                 })
               }
             >
-              {en ? 'Choose folder and sync' : '选择 Vault 文件夹并同步'}
+              {en ? 'Choose local folder and sync' : '选择本地笔记文件夹并同步'}
             </button>
             <button
               onClick={() =>
@@ -485,10 +485,10 @@ function Tools({ course,docId,page,onNavigateDeepLink,initialFormula,autoRunForm
                 })
               }
             >
-              {en ? 'Export Markdown bundle' : '导出 Markdown 包'}
+              {en ? 'Export note bundle (.json)' : '导出笔记包 (.json)'}
             </button>
             <label className="bundle-picker">
-              {en ? 'Import Markdown or bundle' : '导入 Markdown 或文件包'}
+              {en ? 'Import Markdown or note bundle' : '导入 Markdown 或笔记包'}
               <input
                 className="sr-only" type="file"
                 accept=".md,.json"
@@ -518,8 +518,8 @@ function Tools({ course,docId,page,onNavigateDeepLink,initialFormula,autoRunForm
               />
             </label>
             <input
-              placeholder="Vault"
-              aria-label="Vault"
+              placeholder={en ? 'Obsidian vault name (optional)' : 'Obsidian 笔记库名称（选填）'}
+              aria-label={en ? 'Obsidian vault name' : 'Obsidian 笔记库名称'}
               value={vault}
               onChange={(e) => setVault(e.target.value)}
             />
@@ -536,24 +536,24 @@ function Tools({ course,docId,page,onNavigateDeepLink,initialFormula,autoRunForm
             <strong>Notion</strong>
             <small>
               {en
-                ? 'Push sends all page-linked course notes to the parent page.'
-                : '推送会将本课程所有关联页码的笔记发送到指定父页面。'}
+                ? 'Uploads all page-linked notes in this course to your chosen Notion page.'
+                : '会将本课程所有带页码出处的笔记同步到指定的 Notion 页面下。'}
             </small>
             <input
-              aria-label="Parent page ID"
-              placeholder={en ? 'Parent page ID' : '父页面 ID'}
+              aria-label={en ? 'Target Notion page ID' : '目标页面 ID'}
+              placeholder={en ? 'Target Notion page ID' : '目标页面 ID'}
               value={targetRef}
               onChange={(e) => setTarget(e.target.value)}
             />
             <input
               type="password"
-              aria-label="Notion token"
-              placeholder="Notion token"
+              aria-label={en ? 'Notion Integration Token' : 'Notion 密钥'}
+              placeholder={en ? 'Notion Integration Token' : 'Notion 密钥（Integration Token）'}
               autoComplete="off"
               value={token}
               onChange={(e) => setToken(e.target.value)}
             />
-            {token && !token.trim() && <p role="alert">{en ? 'Enter a valid Notion Integration Token.' : '请输入有效的 Notion Integration Token。'}</p>}
+            {token && !token.trim() && <p role="alert">{en ? 'Enter a valid Notion Integration Token.' : '请输入有效的 Notion 密钥。'}</p>}
             <div>
               {['push', 'pull', 'sync'].map((action, i) => (
                 <button
@@ -567,11 +567,11 @@ function Tools({ course,docId,page,onNavigateDeepLink,initialFormula,autoRunForm
                         token,
                         targetRef:targetRef.trim(),
                       });
-                      return (en ? 'Pushed / pulled' : '推送 / 拉取') + ' · ' + pushed + ' / ' + pulled;
+                      return (en ? 'Uploaded / pulled' : '已上传 / 已拉取') + ' · ' + pushed + ' / ' + pulled;
                     })
                   }
                 >
-                  {en ? action : ['推送', '拉取', '双向同步'][i]}
+                  {en ? ['Upload', 'Pull', 'Two-way sync'][i] : ['上传到 Notion', '从 Notion 拉取', '双向同步'][i]}
                 </button>
               ))}
             </div>

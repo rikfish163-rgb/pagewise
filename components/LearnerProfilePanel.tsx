@@ -58,17 +58,18 @@ export function LearnerProfilePanel() {
     }
   }
   const labels = {
-    rigorPreference: en ? 'Rigor' : '严谨度',
-    proofVsIntuitionWeight: en ? 'Intuition over proof' : '直觉优先度',
-    socraticTolerance: en ? 'Guided questions' : '引导式追问接受度',
+    rigorPreference: en ? 'Depth & rigor' : '推导严谨度',
+    proofVsIntuitionWeight: en ? 'Intuition & examples first' : '偏重直觉与举例',
+    socraticTolerance: en ? 'Guiding questions' : '启发式反问',
   };
+  const usagePct = current ? Math.min(100, Math.round((current.tokenCount / current.tokenBudget) * 100)) : 0;
   return (
     <section className="pw-profile" aria-busy={busy}>
       <header>
-        <strong>{en ? 'Learning preferences' : '跨课程学习画像'}</strong>
+        <strong>{en ? 'My study habits' : '我的学习习惯'}</strong>
         {current && (
           <small>
-            {en ? `${current.interactionCount} interactions` : `已交互 ${current.interactionCount} 次`} · v{current.version}
+            {en ? `${current.interactionCount} study interactions · v${current.version}` : `已记录 ${current.interactionCount} 次学习 · 第 ${current.version} 版`}
           </small>
         )}
         {dirty && <strong className="profile-dirty" role="status">{en ? 'Unsaved changes' : '有未保存的改动'}</strong>}
@@ -76,7 +77,7 @@ export function LearnerProfilePanel() {
       {current && slots && (
         <>
           <label>
-            {current.tokenCount} / {current.tokenBudget} tokens
+            {en ? `Preference summary ${usagePct}% full` : `偏好摘要已用 ${usagePct}%`}
             <meter min={0} max={current.tokenBudget} value={current.tokenCount} />
           </label>
           <fieldset disabled={busy}>
@@ -95,7 +96,7 @@ export function LearnerProfilePanel() {
               </label>
             ))}
             <label>
-              {en ? 'Explanation depth' : '步骤粒度'}
+              {en ? 'Step detail' : '讲解细致程度'}
               <select
                 value={slots.stepGranularity}
                 onChange={(e) =>
@@ -105,9 +106,9 @@ export function LearnerProfilePanel() {
                   })
                 }
               >
-                <option value="compact">{en ? 'Compact' : '紧凑'}</option>
-                <option value="balanced">{en ? 'Balanced' : '平衡'}</option>
-                <option value="micro_steps">{en ? 'Micro steps' : '微步骤'}</option>
+                <option value="compact">{en ? 'Concise' : '简洁直给'}</option>
+                <option value="balanced">{en ? 'Balanced' : '适中'}</option>
+                <option value="micro_steps">{en ? 'Step by step' : '一步步展开'}</option>
               </select>
             </label>
             <label>
@@ -123,7 +124,9 @@ export function LearnerProfilePanel() {
               >
                 {['structured_outline', 'cornell_qa', 'formula_sheet', 'concise_bullets'].map((v, i) => (
                   <option key={v} value={v}>
-                    {en ? v.replaceAll('_', ' ') : ['结构化提纲', '康奈尔问答', '公式清单', '精炼要点'][i]}
+                    {en
+                      ? ['Structured outline', 'Cornell Q&A', 'Formula sheet', 'Concise bullets'][i]
+                      : ['结构化提纲', '康奈尔问答', '公式清单', '精炼要点'][i]}
                   </option>
                 ))}
               </select>
@@ -139,7 +142,7 @@ export function LearnerProfilePanel() {
               <button disabled={dirty} onClick={() => save('GET')}>{en ? 'Refresh' : '刷新'}</button>
               <button
                 onClick={() => {
-                  if (window.confirm(en ? 'Reset preferences and interaction count?' : '重置偏好和交互计数？'))
+                  if (window.confirm(en ? 'Reset your study habits and clear recorded history?' : '确定恢复默认学习习惯并清空记录吗？'))
                     void save('DELETE');
                 }}
               >
@@ -149,15 +152,15 @@ export function LearnerProfilePanel() {
           </fieldset>
           {slots.crossCourseBlindSpots.length ? (
             <aside>
-              <strong>{en ? 'Recurring blind spots' : '反复出现的盲点'}</strong>
+              <strong>{en ? 'Recurring weak spots' : '常卡壳的知识点'}</strong>
               <p>{slots.crossCourseBlindSpots.map(item=>t(item)).join(' · ')}</p>
             </aside>
           ) : (
-            <aside>{en ? 'No recurring blind spots yet. Follow-up questions and difficult flashcards will help identify them.'
-              : '暂未发现跨课程盲点。继续追问或复习闪卡后，这里会提示需要再次辨析的知识点。'}</aside>
+            <aside>{en ? 'No recurring weak spots yet. Follow-up questions and flashcards will highlight topics worth revisiting.'
+              : '暂未发现常卡壳的知识点。继续追问或刷闪卡后，这里会帮你标出需要重点巩固的内容。'}</aside>
           )}
           <details open>
-            <summary>{en ? 'Current teaching directives' : '当前讲解指令'}</summary>
+            <summary>{en ? 'Current explanation style' : '当前讲解风格'}</summary>
             <ul>
               {current.directives.map((item) => (
                 <li key={item}>{t(item)}</li>

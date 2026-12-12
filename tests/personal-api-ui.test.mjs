@@ -68,11 +68,11 @@ test('model settings have a named dialog trigger when the toolbar renders only i
 test('saved provider controls and the encrypted sync panel keep secrets out of markup',async()=>{
  const {VaultSync}=await import('../components/PersonalApi.tsx');
  const html=render(saved);
- for(const label of ['流式健康检查','TTFT','模型映射','故障转移顺序','保存路由'])assert.ok(html.includes(label));
+ for(const label of ['测试响应速度','模型名映射','备用线路优先级','保存备用设置'])assert.ok(html.includes(label));
  assert.doesNotMatch(html,/本地网关|magpie/i);
  const card=renderToStaticMarkup(React.createElement(VaultSync,{profiles:[{...saved,key:'hidden-secret'}],disabled:false,onBusyChange(){}}));
- assert.match(card,/AES-256-GCM · PBKDF2 310k/);
- assert.match(card,/拉取并解锁/);
+ assert.match(card,/AES-256-GCM/);
+ assert.match(card,/下载并解锁/);
  assert.match(card,/type="password"/);
  assert.doesNotMatch(card,/hidden-secret/);
 });
@@ -85,8 +85,8 @@ test('English vault and gateway controls are localized',async()=>{
   React.createElement(PersonalApiEditor,{profile:saved}),
  ));
  assert.match(html,/Download and unlock/);
- assert.match(html,/Failover priority/);
- assert.match(html,/Model map/);
+ assert.match(html,/Backup priority/);
+ assert.match(html,/Model name mapping/);
 });
 
 test('personal choice restores only against the authenticated revision and selected models',async t=>{
@@ -121,10 +121,10 @@ test('formula results show symbols and numeric comparison before collapsed raw d
   const {verifyFormula}=await import('../server/academic-mcp.ts');
   const card=expression=>renderToStaticMarkup(React.createElement(FormulaCard,{result:verifyFormula({expression}),en:false}));
   const bad=card('(a+b)^2=a^2+b^2');
-  for (const label of ['❌ 发现反例','符号表','<code>a</code>','<code>b</code>','变量取值','左式结果','右式结果','差值'])
+  for (const label of ['发现反例','涉及变量','<code>a</code>','<code>b</code>','变量取值','左式结果','右式结果','差值'])
     assert.ok(bad.split('<details>')[0].includes(label));
-  assert.match(bad,/<details><summary>查看原始验算数据<\/summary><pre>/);
-  assert.match(card('x=x'),/✅ 推导成立/);
+  assert.match(bad,/<details><summary>查看详细验算记录<\/summary><pre>/);
+  assert.match(card('x=x'),/验算通过/);
   const panel=renderToStaticMarkup(React.createElement(AcademicMcpPanel,{course:'数学',initialFormula:'a=a',autoRunFormulaKey:2}));
   assert.match(panel,/>a=a<\/textarea>/);
 });

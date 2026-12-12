@@ -83,9 +83,9 @@ const LearnerProfilePanel = lazy(() => import('./LearnerProfilePanel'));
 const AcademicMcpPanel = lazy(() => import('./AcademicMcpPanel'));
 const DailyDigestModal = lazy(() => import('./DailyDigestModal'));
 const studyPanels = [
-  { id:'skills', label:'课程 Skill', icon:GraduationCap },
-  { id:'profile', label:'认知画像', icon:Brain },
-  { id:'mcp', label:'学术 MCP', icon:Sigma },
+  { id:'skills', label:'课程辅导', icon:GraduationCap },
+  { id:'profile', label:'学习习惯', icon:Brain },
+  { id:'mcp', label:'工具箱', icon:Sigma },
 ] as const;
 type StudyPanel = typeof studyPanels[number]['id'];
 

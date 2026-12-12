@@ -987,7 +987,7 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onOpenDigest, onPr
       </div></header>
       {surface==='library'&&<div className="sh-review-strip">
         <TactileButton variant="ghost" onClick={()=>{selectSurface('review');selectReviewMode('flashcards');}}>
-          <Layers aria-hidden="true"/><span>{t('今日艾宾豪斯 × FSRS 待复习')}</span>
+          <Layers aria-hidden="true"/><span>{t('今日待复习')}</span>
           <strong aria-live="polite">{due??'…'}</strong>{queue?.offline&&<small>{t('离线')}</small>}
         </TactileButton>
         {onOpenDigest&&<TactileButton size="sm" variant="outline" onClick={onOpenDigest}>

@@ -24,6 +24,15 @@ async function load(url: string, body?: unknown) {
 export function CourseSkillPanel(props: Props) {
   return <Binding key={props.course} {...props} />;
 }
+const EN_SKILL_TITLES: Record<keyof typeof COURSE_SKILL_TEMPLATES, string> = {
+  stem_first_principles: 'Step-by-step formula derivation',
+  stem_waveform_counterexample: 'Waveforms, spectra & edge cases',
+  cs_systems_trace: 'Algorithms & system step-by-step',
+  circuits_hardware_analysis: 'Circuits & hardware models',
+  humanities_medical_recall: 'Concept links & active recall',
+  exam_cram_distiller: 'Exam essentials & common traps',
+};
+
 function Binding({ course, documentNames, sampleText, chapterHeading }: Props) {
   const {locale,t} = useLocale();
   const en = locale === 'en';
@@ -34,8 +43,10 @@ function Binding({ course, documentNames, sampleText, chapterHeading }: Props) {
   const [pattern, setPattern] = useState('');
   const query = '?course=' + encodeURIComponent(course);
   const context = JSON.stringify({ course, documentNames, sampleText, chapterHeading });
-  const title = (id: string) =>
-    en ? id.replaceAll('_', ' ') : COURSE_SKILL_TEMPLATES[id as keyof typeof COURSE_SKILL_TEMPLATES].title;
+  const title = (id: string) => {
+    const key = id as keyof typeof COURSE_SKILL_TEMPLATES;
+    return en ? EN_SKILL_TITLES[key] : COURSE_SKILL_TEMPLATES[key].title;
+  };
   useEffect(() => {
     let active = true;
     load(endpoint + query)
@@ -82,27 +93,28 @@ function Binding({ course, documentNames, sampleText, chapterHeading }: Props) {
     <div>
       {[
         ['helpful', en ? 'Helpful' : '有帮助'],
-        ['unhelpful', en ? 'Unhelpful' : '没帮助'],
-        ['reask', en ? 'Still unclear' : '追问未懂'],
-        ['note_adopted', en ? 'Note adopted' : '采纳笔记'],
+        ['unhelpful', en ? 'Not helpful' : '没帮助'],
+        ['reask', en ? 'Still unclear' : '还是没懂'],
+        ['note_adopted', en ? 'Saved to notes' : '已采纳'],
       ].map(([signal, label]) => (
         <button key={signal} disabled={busy} onClick={() => update({ruleId, signal}, true)}>{label}</button>
       ))}
     </div>
   );
+  const usagePct = state ? Math.min(100, Math.round((state.tokenCount / state.tokenBudget) * 100)) : 0;
   return (
     <section className="pw-skills" aria-busy={busy}>
       <header>
-        <strong>{en ? 'Review skill' : '课程复习策略'}</strong>
+        <strong>{en ? 'Course tutoring style' : '本课辅导方式'}</strong>
         <small>{course}</small>
       </header>
       {rec && (
         <aside>
           <small>
-            {en ? 'Suggested' : '推荐'} · {rec.confidence}%
+            {en ? `Recommended · ${rec.confidence}% match` : `为你推荐 · 匹配度 ${rec.confidence}%`}
           </small>
           <strong>{title(rec.skillId)}</strong>
-          <p>{en ? 'Matched against course, files and chapter content.' : rec.rationale}</p>
+          <p>{en ? 'Matched from your course name, files, and chapter content.' : rec.rationale}</p>
           <button
             className="mount"
             disabled={busy || state?.skillId === rec.skillId}
@@ -110,19 +122,19 @@ function Binding({ course, documentNames, sampleText, chapterHeading }: Props) {
           >
             {state?.skillId === rec.skillId
               ? en
-                ? 'Active'
-                : '已挂载'
+                ? 'In use'
+                : '正在使用'
               : en
-                ? 'Apply suggestion'
-                : '挂载推荐策略'}
+                ? 'Use recommended style'
+                : '使用推荐方式'}
           </button>
         </aside>
       )}
       <label>
-        {en ? 'Discipline' : '切换学科策略'}
+        {en ? 'Tutoring style' : '切换辅导方式'}
         <select value={state?.skillId ?? ''} disabled={busy} onChange={(e) => update({ skillId: e.target.value })}>
           <option disabled value="">
-            {en ? 'Choose a skill' : '请选择'}
+            {en ? 'Choose a style' : '请选择辅导方式'}
           </option>
           {COURSE_SKILL_IDS.map((id) => (
             <option key={id} value={id}>
@@ -134,7 +146,7 @@ function Binding({ course, documentNames, sampleText, chapterHeading }: Props) {
       {state && (
         <>
           <details>
-            <summary>{en ? 'Teaching directives' : '基础讲解指令'}</summary>
+            <summary>{en ? 'How AI explains this course' : 'AI 讲解重点'}</summary>
             <ul>
               {state.baseDirectives.map((d) => (
                 <li key={d}>{t(d)}</li>
@@ -142,13 +154,13 @@ function Binding({ course, documentNames, sampleText, chapterHeading }: Props) {
             </ul>
           </details>
           <header>
-            <strong>{en ? 'Mistake rules' : '错因规则'} · v{state.version}</strong>
+            <strong>{en ? `Mistake reminders · v${state.version}` : `易错提醒 · 第 ${state.version} 版`}</strong>
             <small>
-              {state.tokenCount} / {state.tokenBudget} tokens
+              {en ? `${usagePct}% used` : `已用篇幅 ${usagePct}%`}
             </small>
           </header>
-          <meter aria-label="Skill tokens" min={0} max={state.tokenBudget} value={state.tokenCount} />
-          {state.pruned && <p role="status">{en ? 'Rules trimmed to the 420-token limit.' : '已按 420 token 上限自动精简旧规则'}</p>}
+          <meter aria-label={en ? 'Reminder capacity' : '易错提醒容量'} min={0} max={state.tokenBudget} value={state.tokenCount} />
+          {state.pruned && <p role="status">{en ? 'Older reminders were trimmed to stay within the length limit.' : '提醒篇幅已满，已自动精简较早的条目。'}</p>}
           {!state.rules.length && feedbackActions()}
           <ul>
             {state.rules.map((rule) => (
@@ -157,7 +169,7 @@ function Binding({ course, documentNames, sampleText, chapterHeading }: Props) {
                 <p>{t(rule.heuristic)}</p>
                 <header>
                   <small>
-                    {en ? 'Weight' : '权重'} {rule.weight} · ×{rule.hits}
+                    {en ? `Priority ${rule.weight} · Seen ${rule.hits}×` : `重要度 ${rule.weight} · 出现 ${rule.hits} 次`}
                   </small>
                   {feedbackActions(rule.id)}
                 </header>
@@ -171,14 +183,14 @@ function Binding({ course, documentNames, sampleText, chapterHeading }: Props) {
             }}
           >
             <input
-              aria-label={en ? 'Mistake' : '错因'}
+              aria-label={en ? 'Recurring mistake' : '易错点'}
               disabled={busy}
               value={pattern}
               maxLength={80}
               onChange={(e) => setPattern(e.target.value)}
-              placeholder={en ? 'Describe a recurring mistake' : '输入反复出错的地方'}
+              placeholder={en ? 'Note something you keep getting wrong' : '写下容易搞混或做错的地方'}
             />
-            <button disabled={busy || !pattern.trim()}>{en ? 'Record' : '记录错因'}</button>
+            <button disabled={busy || !pattern.trim()}>{en ? 'Add reminder' : '记下易错点'}</button>
           </form>
           <footer>
             {en ? 'Export' : '导出'}{' '}

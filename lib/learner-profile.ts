@@ -70,10 +70,10 @@ export function generateDirectives(slots: LearnerCognitiveSlots): string[] {
     `讲解严谨度${slotDirection(slots.rigorPreference, '以直觉切入', '先给定义、假设与证明')}`,
     `在符号推导与物理直觉之间${slotDirection(slots.proofVsIntuitionWeight, '优先符号推导', '优先图像、例子和直觉')}`,
     slots.stepGranularity === 'micro_steps'
-      ? '把关键变形拆成微步骤，并在转折处解释原因'
+      ? '把关键推导拆成更细的步骤，并在转折处解释原因'
       : slots.stepGranularity === 'compact'
         ? '先给短结论，再补最必要的依据'
-        : '保持适中的步骤粒度，关键处补充依据',
+        : '步骤详略适中，关键处补充依据',
     slots.socraticTolerance >= 65 ? '可先用追问引导，再给出完整答案' : '减少连续追问，必要时直接给出下一步',
     `笔记采用${({ structured_outline: '结构化提纲', cornell_qa: '康奈尔问答', formula_sheet: '公式清单', concise_bullets: '精炼要点' } as Record<string, string>)[slots.noteFormattingStyle]}格式`,
   ];

@@ -371,15 +371,15 @@ export default function FlashcardSession({
         signal:AbortSignal.timeout(5000),
       });
       if(!response.ok){
-        const message=response.status===404?'请先启用课程 Skill。':'记录错因失败，请重试。';
+        const message=response.status===404?'请先为这门课选择辅导方式。':'记录易错点失败，请重试。';
         setCorrectionError(message);
         onFeedbackError?.(message);
         return;
       }
       setCorrection(current=>current===card?null:current);
     }catch{
-      setCorrectionError('记录错因失败，请重试。');
-      onFeedbackError?.('记录错因失败，请重试。');
+      setCorrectionError('记录易错点失败，请重试。');
+      onFeedbackError?.('记录易错点失败，请重试。');
     }finally{
       setRecording(false);
     }
@@ -465,7 +465,7 @@ export default function FlashcardSession({
       {correction&&correctionDoc&&correction.page&&onViewSource&&<div className="fc-correction" role="status">
         <span>{correction.front}</span>
         <button type="button" className="fc-link-btn" disabled={recording} onClick={()=>void correct(correction,correctionDoc)}>
-          <BookOpen size={14} aria-hidden="true"/>{t('记入课程错因并回原页订正')}
+          <BookOpen size={14} aria-hidden="true"/>{t('记下易错点并回原页订正')}
         </button>
         {correctionError&&<>
           <small>{t(correctionError)}</small>
