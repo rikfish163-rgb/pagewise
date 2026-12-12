@@ -40,7 +40,7 @@ function fixture(t, handler, route) {
   return { ctx, sql, call };
 }
 
-import { handleDailyDigest } from '../server/daily-digest-service.ts';
+import { handleDailyDigest, dispatchDueDigests } from '../server/daily-digest-service.ts';
 import { setClockOffsetMs } from '../server/dev-clock.ts';
 import { logicalDay } from '../lib/focus-telemetry.ts';
 
@@ -95,7 +95,7 @@ test('logical day deduplicates document pages, filters owner and 24h due window,
     assert.equal(url.searchParams.get('page'),String(item.page));
     assert.ok(d.htmlBody.includes('href="'+item.deepLink.replaceAll('&','&amp;')+'"'));
   }
-  assert.match(d.tomorrowDueQueue[0].deepLink,/discussion=q/);
+  assert.match(d.tomorrowDueQueue[0].deepLink,/thread=q/);
   assert.match(d.newTraceableNotes[0].deepLink,/highlight=h/);
   assert.ok(!d.htmlBody.includes('<script>'));
   const {delivery}=await call('send',{});
@@ -153,4 +153,17 @@ test('Resend is selected without Gmail credentials, non-local origins cannot sim
   assert.equal(delivery.providerMessageId,'resend-id');
   const {start,end}=logicalDay(Date.UTC(2026,2,8,14),'America/New_York');
   assert.equal(end-start,23*3600000);
+});
+
+test('hourly digest dispatch respects opt-in, local hour and duplicate triggers',async t => {
+  const {ctx,call,sql}=setup(t);
+  const count = () => sql.prepare('SELECT count(*) n FROM study_digest_deliveries').get().n;
+  await call('settings',{recipientEmail,enabled:false,sendHour:22});
+  await dispatchDueDigests(ctx);
+  await call('settings',{enabled:true,timezone:'UTC'});
+  await dispatchDueDigests(ctx);
+  assert.equal(count(),0);
+  await call('settings',{timezone:'Asia/Shanghai'});
+  await Promise.all([dispatchDueDigests(ctx),dispatchDueDigests(ctx)]);
+  assert.equal(count(),1);
 });

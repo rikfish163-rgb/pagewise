@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "../components/styles/tactile-motion.css";
 :root {
   --masthead-h: 48px;
   --radius-xs: 6px;
@@ -468,4 +469,84 @@ dialog::backdrop {
   .workspace button:active:not(:disabled) { transform: none !important; }
   .pw-leaf-logo,
   .pw-leaf-logo.is-animated .pw-leaf-sway { animation: none !important; transition: none !important; }
+}
+
+/* Reserve a separate row so the timer never covers the model or account controls. */
+.workspace:has(> .study-tools) { --masthead-h: 92px; }
+.workspace:has(> .study-tools) > .masthead.workspace-bar {
+  height: 48px;
+  min-height: 0;
+  transition: height 220ms ease, opacity 160ms ease;
+}
+.study-tools, .study-actions, .study-tool-dialog > header, .sh-review-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.study-tools, .study-tool-dialog > header, .sh-review-strip { justify-content: space-between; }
+.study-tools {
+  height: 44px;
+  padding-inline: clamp(10px, 1.6vw, 24px);
+  background: var(--paper);
+  border-bottom: 1px solid var(--line);
+}
+.study-actions { min-width: 0; overflow-x: auto; padding: 3px; scrollbar-width: none; }
+.study-actions .pw-button { padding-inline: 10px; font: 550 13px var(--font-sans); color: var(--ink-secondary); }
+.study-actions .pw-button[aria-pressed=true], .sh-review-strip strong {
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+.study-tools .focus-capsule[data-dock="top-right"] {
+  position: relative;
+  inset: auto;
+  padding: 1px 4px;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+  z-index: 20;
+}
+.workspace.is-immersive-focus { --masthead-h: 44px; }
+.workspace.is-immersive-focus > .masthead.workspace-bar {
+  height: 0;
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.workspace.is-immersive-focus .desk > :is(.library,.shelf-divider,.reader-shelf-backdrop) { display: none; }
+.workspace:has(> .study-tools) .desk { transition: height 220ms ease, grid-template-columns 220ms ease; }
+.study-tool-dialog {
+  margin: auto;
+  width: min(680px, 96vw);
+  max-height: 88dvh;
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+  border-radius: 18px;
+  padding: 12px;
+  box-shadow: var(--shadow-2);
+  overscroll-behavior: contain;
+}
+.study-tool-dialog::backdrop { background: var(--backdrop); }
+.study-tool-dialog > header { margin-bottom: 10px; }
+.study-tool-dialog > header > button { padding: 8px; }
+.study-tool-dialog > label { display: flex; align-items: center; gap: 12px; margin: 12px 6px; font-size: 13px; }
+.study-tool-dialog > label select { min-width: 0; padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.sh-review-strip {
+  padding: 6px 10px;
+  margin-block: 12px;
+  font-size: 13px;
+  background: color-mix(in srgb,var(--accent) 6%,var(--paper));
+  border-inline-start: 3px solid var(--accent);
+}
+.sh-review-strip strong { padding-inline: 8px; border-radius: 6px; font-size: 16px; }
+@media (max-width: 860px) {
+  .study-actions { gap: 2px; }
+  .study-actions .pw-button { padding-inline: 6px; font-size: 12px; }
+  .study-actions .pw-button svg { display: none; }
+  .workspace:has(> .study-tools):has(.study-tools .focus-capsule[data-dock="top-right"]) { --masthead-h: 134px; }
+  .workspace.is-immersive-focus:has(.study-tools .focus-capsule[data-dock="top-right"]) { --masthead-h: 86px; }
+  .study-tools:has(.focus-capsule[data-dock="top-right"]) { height: 86px; flex-direction: column; align-items: center; padding-bottom: 5px; }
+  .study-tools .study-actions { max-width: 100%; }
+  .sh-review-strip { flex-wrap: wrap; }
+  .sh-review-strip .pw-button { padding-inline: 4px; font-size: 12px; }
 }

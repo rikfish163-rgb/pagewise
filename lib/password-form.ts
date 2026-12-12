@@ -11,7 +11,7 @@ export function normalizeLoginEmail(input: string | null): string | undefined {
   if (email && email.length <= 254 && emailFormat.test(email)) return email;
 }
 
-export function validatePasswordForm(
+export function validateAccountPassword(
   mode: PasswordFormMode,
   values: { email?: string | null; password?: string | null; name?: string | null; code?: string | null },
 ): PasswordFormError | null {
@@ -28,6 +28,15 @@ export function validatePasswordForm(
   if (length < passwordMinLength || length > passwordMaxLength) {
     return { field: "password", message: "密码须为 8–128 个字符。" };
   }
+  return null;
+}
+
+export function validatePasswordForm(
+  mode: PasswordFormMode,
+  values: Parameters<typeof validateAccountPassword>[1],
+): PasswordFormError | null {
+  const error = validateAccountPassword(mode,values);
+  if (error) return error;
   if (mode !== "login" && !/^\d{6}$/.test(values.code ?? "")) {
     return { field: "code", message: "请输入 6 位邮箱验证码。" };
   }

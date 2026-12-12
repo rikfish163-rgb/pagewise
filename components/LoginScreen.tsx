@@ -55,6 +55,42 @@ function ProviderIcon({ method, logo }: { method: LoginMethodId; logo: string | 
   );
 }
 
+function DevLogin({readerPath}: {readerPath:string}) {
+  const {t} = useLocale();
+  const [register,setRegister] = useState(false);
+  const [error,setError] = useState('');
+  const [pending,setPending] = useState(false);
+  return <details className={styles.notice}>
+    <summary>{t('本地开发邮箱注册 / 登录')}</summary>
+    <form className={styles.passwordForm} method="post" action="/api/auth/dev-login" onSubmit={async event => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      setPending(true);
+      setError('');
+      try {
+        const response = await fetch(form.action,{method:'POST',body:new FormData(form)});
+        const result = await response.json() as {ok?:boolean;error?:string};
+        if (response.ok && result.ok) window.location.assign(readerPath);
+        else setError(result.error || '登录请求无效。');
+      } catch {
+        setError('本地登录失败，请重试。');
+      } finally {
+        setPending(false);
+      }
+    }}>
+      <input type="hidden" name="mode" value={register?'register':'login'}/>
+      {register && <label className={styles.field}>{t('账号名称')}<input name="name" autoComplete="nickname" required minLength={2} maxLength={30}/></label>}
+      <label className={styles.field}>{t('邮箱')}<input name="email" type="email" autoComplete="username" required/></label>
+      <label className={styles.field}>{t('密码')}<input name="password" type="password" autoComplete={register?'new-password':'current-password'} required minLength={8} maxLength={128}/></label>
+      {error && <p role="alert" className={styles.fieldError}>{t(error)}</p>}
+      <button type="submit" className={styles.primary} disabled={pending}>{register?t('本地注册'):t('本地登录')}</button>
+      <button type="button" className={styles.textAction} disabled={pending} onClick={()=>{setRegister(!register);setError('');}}>
+        {register?t('返回登录'):t('注册本地账号')}
+      </button>
+    </form>
+  </details>;
+}
+
 export default function LoginScreen({ account, ready, localPreview = false, mode, emailChallenge, emailLink, returnTo, readerPath, returnQuery, message, linked }: {
   account: Pick<SiteAccount, 'displayName' | 'email' | 'source'> | null;
   ready: { google: boolean; github: boolean; microsoft: boolean; linuxdo: boolean; x: boolean; email: boolean; emailTurnstileSiteKey: string | null };
@@ -179,12 +215,7 @@ export default function LoginScreen({ account, ready, localPreview = false, mode
               </div>
             </div>
             <div className={styles.formPane}>
-              {localPreview && <p className={styles.notice} role="status">
-                {t('本地界面预览，安全验证使用测试模式。')}
-                {' '}<a className={styles.textAction} href={`https://pagewise.htsjustin.com${authPath(mode)}`}>
-                  {t('前往正式站点完成注册与登录')}
-                </a>
-              </p>}
+              {process.env.NODE_ENV !== 'production' && localPreview && !account && <DevLogin readerPath={readerPath}/>}
               {!account && !emailChallenge && (mode === 'reset' ? (
                 <a className={styles.backToLogin} href={authPath('login')}>{t('返回登录')}</a>
               ) : (

@@ -164,3 +164,22 @@ test('vision is established by reading the random image, not by an accepted HTTP
  assert.equal(await probeVision(p,async()=>'图片已收到'),false);
  assert.equal(await probeVision(p,async()=>{throw Error('vision not supported')}),false);
 });
+
+test('personal and site chat keep skill and profile separate and never inject either into memory tasks', async () => {
+ const {answerSelection}=await import('../server/tutor.ts');
+ const question={...q,image:undefined,skillInstruction:'course-only',learnerProfileInstruction:'profile-only'};
+ for (const modelTask of [undefined,{input:'index',instructions:'index only',timeoutMs:3000,tokenBudget:200}]) {
+   const systems=[];
+   const send=async (_url,init)=>{
+     systems.push(JSON.parse(init.body).messages[0].content);
+     return Response.json({choices:[{message:{content:'ok'},finish_reason:'stop'}]});
+   };
+   await askPersonal(profileFrom(input),{...question,modelTask},send,async()=>{});
+   await answerSelection({...question,modelTask,key:'fixture',baseUrl:input.base},send);
+   assert.equal(systems.length,2);
+   for (const system of systems) {
+     if (modelTask) assert.equal(system,'index only');
+     else assert.match(system,/\n\n【课程自适应 Skill 规则】\ncourse-only\n\n【学习者独立认知画像】\nprofile-only$/);
+   }
+ }
+});

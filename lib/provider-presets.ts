@@ -41,15 +41,6 @@ export type ProviderPreset = {
   variants?: ProviderEndpointVariant[];
 };
 
-export type LocalGatewayPreset = {
-  id: string;
-  name: string;
-  base: string;
-  protocol: 'responses' | 'chat' | 'anthropic';
-  authStyle: 'bearer' | 'x-api-key' | 'none';
-  note: string;
-};
-
 /** Aligned directly with cc-switch v7 presetGroups.ts categories. */
 export const PROVIDER_GROUP_LABELS: Record<ProviderGroup, string> = {
   login: '账号登录',
@@ -4849,9 +4840,6 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     "note": "手动填写任意公网 HTTPS 请求地址、协议与 API Key。"
   }
 ];
-
-// Remove with the remaining workspace import of the legacy picker.
-export const LOCAL_GATEWAY_PRESETS: readonly LocalGatewayPreset[] = [];
 
 export const DEV_ALLOWED_PROVIDER_HOSTS: readonly string[] = [
   "9527.codes",

@@ -6,8 +6,6 @@ import { register } from 'tsx/esm/api';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
-  buildGatewayFingerprint,
-  buildGatewayModels,
   buildNoteAiRouteKey,
   DEFAULT_NOTE_AI_SETTINGS,
   getOrCreateNoteAiAttempt,
@@ -156,15 +154,12 @@ test('resolveNoteAiRoute routes fast vs deep styles intelligently on PPIO and Op
   assert.equal(emptyCatalogFallback.model, 'gpt-5.4-mini');
 });
 
-test('resolveNoteAiRoute classifies colon-delimited gateway deep models like deepseek-r1:14b accurately', () => {
-  const models = buildGatewayModels({
-    model: 'llama3.2:3b',
-    models: ['qwen2.5-mini:3b', 'deepseek-r1:14b'],
-  });
+test('resolveNoteAiRoute classifies colon-delimited provider deep models like deepseek-r1:14b accurately', () => {
+  const models = ['qwen2.5-mini:3b','deepseek-r1:14b','llama3.2:3b'].map(id=>({id,label:id}));
   const deep = resolveNoteAiRoute({
     style: 'weakness_review',
     rawLength: 200,
-    sourceKind: 'local',
+    sourceKind: 'personal',
     models,
     fallbackModel: 'qwen2.5-mini:3b',
     settings: { enabled: true, modelMode: 'auto' },
@@ -175,7 +170,7 @@ test('resolveNoteAiRoute classifies colon-delimited gateway deep models like dee
   const fast = resolveNoteAiRoute({
     style: 'flashcards',
     rawLength: 120,
-    sourceKind: 'local',
+    sourceKind: 'personal',
     models,
     fallbackModel: 'deepseek-r1:14b',
     settings: { enabled: true, modelMode: 'auto' },
@@ -247,38 +242,9 @@ test('HighlightMutationCoordinator serializes early PATCH behind in-flight POST 
   assert.equal(await coordinator.resolveTargetId('opt-fail'), null);
 });
 
-test('local gateway model list exposes all gateway.models and routeKey invalidates on gateway identity change', () => {
-  const gwA = {
-    base: 'http://127.0.0.1:8080/v1',
-    protocol: 'responses',
-    preset: 'ollama',
-    model: 'llama3.3',
-    models: ['qwen2.5:14b', 'llama3.3', 'qwen2.5:14b'],
-  };
-  const gwB = {
-    base: 'http://127.0.0.1:11434/v1',
-    protocol: 'chat',
-    preset: 'ollama',
-    model: 'llama3.3',
-    models: ['llama3.3', 'deepseek-r1:14b'],
-  };
-
-  const modelsA = buildGatewayModels(gwA);
-  assert.deepEqual(modelsA.map(m => m.id), ['qwen2.5:14b', 'llama3.3']);
-
-  const keyA = buildNoteAiRouteKey({
-    sourceKind: 'local',
-    settings: { enabled: true, modelMode: 'manual', model: 'llama3.3' },
-    resolvedModel: 'llama3.3',
-    gatewayFingerprint: buildGatewayFingerprint(gwA),
-  });
-  const keyB = buildNoteAiRouteKey({
-    sourceKind: 'local',
-    settings: { enabled: true, modelMode: 'manual', model: 'llama3.3' },
-    resolvedModel: 'llama3.3',
-    gatewayFingerprint: buildGatewayFingerprint(gwB),
-  });
-  assert.notEqual(keyA, keyB, 'switching gateway base/protocol with same model must invalidate routeKey');
+test('personal route keys change when the same model moves to a new profile revision', () => {
+  const route = {sourceKind:'personal',settings:{enabled:true,modelMode:'manual',model:'llama3.3'},resolvedModel:'llama3.3'};
+  assert.notEqual(buildNoteAiRouteKey({...route,personalRevision:'a'}),buildNoteAiRouteKey({...route,personalRevision:'b'}));
 });
 
 test('quote-preserving NoteAiAttempt reuses requestId & maxCredits across retries and rotates on quote_changed or forceNew', () => {

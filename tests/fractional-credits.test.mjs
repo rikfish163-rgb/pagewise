@@ -189,7 +189,7 @@ test('answer CAS gates charge and reward; zero supplier price retains detailed a
   await persistWithCredit(db,db.prepare("UPDATE threads SET refs='[]' WHERE id='thread'"),'alice','note_saved','note');
   const a = await learningAccount(db,'alice');
   assert.deepEqual([a.balance,a.availableBalance,a.totalEarned,a.totalSpent,a.today.earned],[205.999,205.999,207,1.001,7]);
-  assert.deepEqual(a.freeSources,['personal','magpie','local']);
+  assert.deepEqual(a.freeSources,['personal']);
   assert.deepEqual(a.pricing,pricing);
   const zero = a.ledger.filter(r=>r.kind==='site_answer' && r.credits===0);
   assert.equal(zero.length,1);

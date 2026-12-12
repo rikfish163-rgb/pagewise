@@ -19,7 +19,7 @@ export function buildStudyDeepLink(target: StudyDeepLinkTarget, origin = ''): st
   const params = new URLSearchParams();
   params.set('document', target.docId);
   params.set('page', String(Math.max(1, Math.floor(target.page))));
-  if (target.threadId) params.set('discussion', target.threadId);
+  if (target.threadId) params.set('thread', target.threadId);
   if (target.highlightId) params.set('highlight', target.highlightId);
   const path = `/?${params.toString()}#reader`;
   return origin ? `${origin.replace(/\/+$/, '')}${path}` : path;

@@ -1,5 +1,7 @@
 'use client';
 
+import { useLocale } from './LocaleProvider';
+
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Clock3, ChevronDown, ChevronUp } from 'lucide-react';
 import { getClientLogicalNow, setClientClockOffsetMs } from '../lib/dev-clock';
@@ -14,6 +16,7 @@ export default function DevTimeTravelBar(props: DevTimeTravelBarProps) {
 }
 
 function ClockDock({ onClockChanged }: DevTimeTravelBarProps) {
+  const { t } = useLocale();
   const [expanded, setExpanded] = useState(false);
   const [now, setNow] = useState<number>();
   const [busy, setBusy] = useState(true);
@@ -70,17 +73,17 @@ function ClockDock({ onClockChanged }: DevTimeTravelBarProps) {
     // The worker can be on UTC. Use the browser's local 22:00.
     adjust({advanceHours:(target.getTime()-current)/3600000});
   }
-  return <aside className="dev-clock" aria-label="开发时间控制台">
+  return <aside className="dev-clock" aria-label={t('开发时间控制台')}>
     <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
       <Clock3 size={14} /> Day {days >= 0 ? '+' : ''}{days} · {now ? new Date(now).toLocaleString('sv-SE').slice(0,16) : '…'}
       {expanded ? <ChevronDown size={14}/> : <ChevronUp size={14}/>}
     </button>
     {expanded && <div>
       {[1,2,3].map(advanceDays => <button type="button" disabled={busy} key={advanceDays}
-        onClick={() => adjust({ advanceDays })}>+{advanceDays} 天</button>)}
-      <button type="button" disabled={busy} onClick={evening}>22:00 日报时刻</button>
-      <button type="button" disabled={busy} onClick={() => adjust({ reset:true })}>重置时间</button>
+        onClick={() => adjust({ advanceDays })}>{t('+{days} 天',{days:advanceDays})}</button>)}
+      <button type="button" disabled={busy} onClick={evening}>{t('22:00 日报时刻')}</button>
+      <button type="button" disabled={busy} onClick={() => adjust({ reset:true })}>{t('重置时间')}</button>
     </div>}
-    {error && <button type="button" onClick={() => void change()}>读取时间失败，重试</button>}
+    {error && <button type="button" onClick={() => void change()}>{t('读取时间失败，重试')}</button>}
   </aside>;
 }

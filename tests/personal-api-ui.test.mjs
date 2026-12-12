@@ -60,7 +60,7 @@ test('saved secrets are not accidentally rendered; explicit tests and per-action
 });
 
 test('model settings have a named dialog trigger when the toolbar renders only icons', () => {
- const html=renderToStaticMarkup(React.createElement(PersonalApi,{active:null,connection:null,gatewayActive:false,onChange(){},onGateway(){}}));
+ const html=renderToStaticMarkup(React.createElement(PersonalApi,{active:null,onChange(){}}));
  assert.match(html,/<button[^>]+aria-haspopup="dialog"[^>]+aria-label="模型来源"/);
  assert.match(html,/<span>模型来源<\/span>/);
 });

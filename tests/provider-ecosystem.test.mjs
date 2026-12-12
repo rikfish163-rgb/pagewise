@@ -7,7 +7,6 @@ import { renderToStaticMarkup } from 'react-dom/server';
 
 import {
   PROVIDER_PRESETS,
-  LOCAL_GATEWAY_PRESETS,
   DEV_ALLOWED_PROVIDER_HOSTS,
   findPresetForBase,
 } from '../lib/provider-presets.ts';
@@ -35,13 +34,6 @@ registerHooks({
 });
 register();
 
-const {
-  localAnswer,
-  localModelTask,
-  discoverLocalModels,
-  normalizeLocalBase,
-} = await import('../components/LocalGateway.tsx');
-const GatewayExports = await import('../components/LocalGateway.tsx');
 const { PersonalApiEditor } = await import('../components/PersonalApi.tsx');
 
 function memoryBucket() {
@@ -148,7 +140,6 @@ test('curated provider presets cover all major global, Chinese Coding/Token Plan
   assert.equal(findPresetForBase('https://api.z.ai/api/coding/paas/v4')?.id, 'glm');
   assert.equal(findPresetForBase('https://api.minimax.io/anthropic/v1')?.id, 'minimax');
 
-  assert.deepEqual(LOCAL_GATEWAY_PRESETS, []);
   const remote=PROVIDER_PRESETS.filter(p=>p.id!=='custom');
   assert.ok(remote.length>=50);
   for(const p of remote){
@@ -222,9 +213,10 @@ test('CC-Switch importer parses format (a) config.json with multi-app providers 
   });
 
   const result = parseCcSwitchConfig(configJson);
-  assert.equal(result.skipped.length, 0);
+  assert.equal(result.skipped.length, 1);
+  assert.match(result.skipped[0].reason,/公网 HTTPS/);
   assert.equal(result.remoteProfiles.length, 3);
-  assert.equal(result.localGateways.length, 1);
+  assert.equal(result.loopbackEntries.length, 1);
 
   const kimi = result.remoteProfiles.find((p) => p.id === 'kimi-code');
   assert.equal(kimi.protocol, 'anthropic');
@@ -242,9 +234,9 @@ test('CC-Switch importer parses format (a) config.json with multi-app providers 
   assert.equal(gemini.model, 'gemini-2.5-pro');
 
   // Loopback NEVER goes to remoteProfiles
-  assert.equal(result.localGateways[0].base, 'http://127.0.0.1:15721/v1');
-  assert.equal(result.localGateways[0].protocol, 'anthropic');
-  assert.equal(result.localGateways[0].authStyle, 'none');
+  assert.equal(result.loopbackEntries[0].base, 'http://127.0.0.1:15721/v1');
+  assert.equal(result.loopbackEntries[0].protocol, 'anthropic');
+  assert.ok(!('key' in result.loopbackEntries[0]));
 });
 
 test('CC-Switch importer parses format (b) SQLite .sql backup export with escaped quotes safely', () => {
@@ -272,15 +264,16 @@ COMMIT;
 `;
 
   const result = parseCcSwitchConfig(sql);
-  assert.equal(result.skipped.length, 0);
+  assert.equal(result.skipped.length, 1);
+  assert.match(result.skipped[0].reason,/公网 HTTPS/);
   assert.equal(result.remoteProfiles.length, 1);
   assert.equal(result.remoteProfiles[0].name, "DeepSeek's Anthropic");
   assert.equal(result.remoteProfiles[0].base, 'https://api.deepseek.com/anthropic/v1');
   assert.equal(result.remoteProfiles[0].authStyle, 'x-api-key');
   assert.equal(result.remoteProfiles[0].maskedKey, 'sk-••••wxyz');
-  assert.equal(result.localGateways.length, 1);
-  assert.equal(result.localGateways[0].base, 'http://localhost:3425/v1');
-  assert.equal(result.localGateways[0].protocol, 'responses');
+  assert.equal(result.loopbackEntries.length, 1);
+  assert.equal(result.loopbackEntries[0].base, 'http://localhost:3425/v1');
+  assert.equal(result.loopbackEntries[0].protocol, 'responses');
 });
 
 test('CC-Switch importer parses format (c) native live configs (Claude, Codex auth+toml, Gemini)', () => {
@@ -362,7 +355,7 @@ test('CC-Switch importer parses format (d) ccswitch:// deep link URL and rejects
   ]);
   const rejected = parseCcSwitchConfig(unsafeJson);
   assert.equal(rejected.remoteProfiles.length, 0);
-  assert.equal(rejected.localGateways.length, 0);
+  assert.equal(rejected.loopbackEntries.length, 0);
   assert.equal(rejected.skipped.length, 4);
   assert.ok(rejected.skipped.every((entry) => entry.reason.length > 4));
 
@@ -574,76 +567,7 @@ test('multi-profile R2 vault supports backward-compat upgrade, CRUD, zero-token 
   assert.equal(normalizeVault(null), null);
 });
 
-test('LocalGateway enforces loopback-only, supports responses/chat/anthropic protocols, optional key, and gateway helper exports', async () => {
-  // Reject non-loopback hosts
-  for (const bad of ['https://api.openai.com/v1', 'http://192.168.1.2:15721/v1', 'http://evil.com:3425/v1']) {
-    assert.throws(() => normalizeLocalBase(bad), /本机回环/);
-  }
-  assert.equal(normalizeLocalBase('http://127.0.0.1:15721'), 'http://127.0.0.1:15721/v1');
-  assert.equal(normalizeLocalBase('http://[::1]:15721/v1/messages'), 'http://[::1]:15721/v1');
-
-  // OpenAI Chat over CC-Switch without API key
-  const chatReply = await localAnswer(
-    {
-      base: 'http://127.0.0.1:15721',
-      key: '',
-      model: 'deepseek-chat',
-      models: ['deepseek-chat'],
-      protocol: 'chat',
-      authStyle: 'none',
-    },
-    '什么是混叠？',
-    '采样定理',
-    undefined,
-    [],
-    { doc: [], course: [] },
-    undefined,
-    async (url, req) => {
-      assert.equal(url, 'http://127.0.0.1:15721/v1/chat/completions');
-      assert.equal(req.headers.Authorization, undefined);
-      assert.equal(req.headers['x-api-key'], undefined);
-      return Response.json({ choices: [{ message: { content: '高频折返到低频。' } }] });
-    },
-  );
-  assert.equal(chatReply, '高频折返到低频。');
-
-  // Anthropic Messages over CC-Switch via localModelTask
-  const anthropicReply = await localModelTask(
-    {
-      base: 'http://127.0.0.1:15721/v1',
-      key: 'local-cc-token',
-      model: 'claude-sonnet-4-5',
-      models: ['claude-sonnet-4-5'],
-      protocol: 'anthropic',
-      authStyle: 'x-api-key',
-    },
-    { instructions: '输出 JSON', input: '{"topic":"采样"}', tokenBudget: 800 },
-    async (url, req) => {
-      assert.equal(url, 'http://127.0.0.1:15721/v1/messages');
-      assert.equal(req.headers['x-api-key'], 'local-cc-token');
-      assert.equal(req.headers['anthropic-version'], '2023-06-01');
-      assert.equal(req.headers['anthropic-dangerous-direct-browser-access'], 'true');
-      return Response.json({ content: [{ type: 'text', text: '{"ok":true}' }] });
-    },
-  );
-  assert.equal(anthropicReply, '{"ok":true}');
-
-  // Model discovery
-  const models = await discoverLocalModels(
-    { base: 'http://localhost:3425/v1', key: 'k', protocol: 'responses', authStyle: 'bearer' },
-    async (url, req) => {
-      assert.equal(url, 'http://localhost:3425/v1/models');
-      assert.equal(req.headers.Authorization, 'Bearer k');
-      return Response.json({ data: [{ id: 'gpt-5.4' }, { id: 'claude-sonnet-4-5' }] });
-    },
-  );
-  assert.deepEqual(models, ['gpt-5.4', 'claude-sonnet-4-5']);
-
-  // LocalGateway exposes every helper the workspace consumes
-  for (const name of ['localAnswer', 'localMemoryTask', 'localModelTask', 'MagpieModelPicker']) {
-    assert.equal(typeof GatewayExports[name], 'function');
-  }
-
+test('provider editor exposes cloud categories without loopback options', () => {
   const editorHtml = renderToStaticMarkup(
     React.createElement(PersonalApiEditor, { profile: null, onSave() {}, onProfileChange() {}, onRemove() {} }),
   );
@@ -658,7 +582,7 @@ test('LocalGateway enforces loopback-only, supports responses/chat/anthropic pro
   assert.ok(editorHtml.includes('自定义配置'));
 });
 
-test('CC-Switch importer normalizes hyphenated openai-responses / anthropic-messages / openai-chat for both remote and local gateways', () => {
+test('CC-Switch importer normalizes hyphenated openai-responses / anthropic-messages / openai-chat for both remote and loopback entries', () => {
   const payload = JSON.stringify({
     providers: [
       {
@@ -697,11 +621,12 @@ test('CC-Switch importer normalizes hyphenated openai-responses / anthropic-mess
   });
 
   const result = parseCcSwitchConfig(payload);
-  assert.equal(result.skipped.length, 0);
-  assert.equal(result.localGateways.length, 1);
-  assert.equal(result.localGateways[0].protocol, 'responses');
-  assert.equal(result.localGateways[0].base, 'http://127.0.0.1:15721/v1');
-  assert.equal(result.localGateways[0].model, 'gpt-5.4');
+  assert.equal(result.skipped.length, 1);
+  assert.match(result.skipped[0].reason,/公网 HTTPS/);
+  assert.equal(result.loopbackEntries.length, 1);
+  assert.equal(result.loopbackEntries[0].protocol, 'responses');
+  assert.equal(result.loopbackEntries[0].base, 'http://127.0.0.1:15721/v1');
+  assert.equal(result.loopbackEntries[0].model, 'gpt-5.4');
 
   assert.equal(result.remoteProfiles.length, 3);
   assert.equal(result.remoteProfiles.find((p) => p.id === 'remote-codex')?.protocol, 'responses');
@@ -715,8 +640,8 @@ model = "gpt-5.4"
 base_url = "http://127.0.0.1:15721/v1"
 wire_api = "openai-responses"
 `);
-  assert.equal(tomlResult.localGateways.length, 1);
-  assert.equal(tomlResult.localGateways[0].protocol, 'responses');
+  assert.equal(tomlResult.loopbackEntries.length, 1);
+  assert.equal(tomlResult.loopbackEntries[0].protocol, 'responses');
 });
 
 test('routing settings enforce revision, preserve credentials, and probe only the saved destination', async()=>{

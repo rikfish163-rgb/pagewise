@@ -104,7 +104,7 @@ test('owner-scoped cross-file dependencies include exact evidence and support ve
   assert.deepEqual(data.chains, [['n1', 'n2']]);
   assert.ok(data.sources.some((s) => s.deepLink.includes('document=d1&page=3') && s.text.includes('Band limit')));
   assert.equal(data.sources.find((s) => s.highlightId === 'h').rects[0].x, 0.3);
-  assert.ok(data.sources.some((s) => s.text.includes('Frequency overlap') && s.deepLink.includes('discussion=t')));
+  assert.ok(data.sources.some((s) => s.text.includes('Frequency overlap') && s.deepLink.includes('thread=t')));
   ctx.sql.prepare("UPDATE study_notes SET body=? WHERE id='n1'").run('x'.repeat(5000) + 'Long definition');
   const long = await invoke(ctx, 'course_graph_provenance_query', { query: 'Long definition' });
   assert.ok(long.data.sources.some((s) => s.text.includes('Long definition')));

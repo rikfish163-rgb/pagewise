@@ -472,7 +472,7 @@ test('workspace route supports optional ?highlight=<id> while ignoring hostile v
 
   const url = workspaceRouteUrl({ pathname: '/', hash: '#reader' }, route);
   assert.match(url, /document=doc-1/);
-  assert.match(url, /discussion=t-2/);
+  assert.match(url, /thread=t-2/);
   assert.match(url, /page=4/);
   assert.match(url, /highlight=hl-9a8b/);
   assert.deepEqual(parseWorkspaceRoute(url.split('?')[1]), route);

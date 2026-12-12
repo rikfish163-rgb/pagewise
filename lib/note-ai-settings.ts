@@ -22,7 +22,7 @@ export type NoteAiModelOption = {
   deprecated?: boolean;
 };
 
-export type NoteAiSourceKind = 'site' | 'personal' | 'local';
+export type NoteAiSourceKind = 'site' | 'personal';
 
 export type NoteAiRouteInput = {
   style: NoteSynthesisStyle;
@@ -44,15 +44,6 @@ export type NoteAiRouteResult = {
 export type NoteAiAttempt = {
   requestId: string;
   maxCredits?: number;
-};
-
-export type GatewayIdentityLike = {
-  base: string;
-  model: string;
-  models: readonly string[];
-  protocol?: string;
-  preset?: string;
-  authStyle?: string;
 };
 
 export const NOTE_AI_SETTINGS_STORAGE_KEY = 'pagewise:note-ai-settings:v1';
@@ -146,36 +137,11 @@ export function useNoteAiSettings(): readonly [NoteAiSettings, (patch: Partial<N
   return [settings, writeNoteAiSettings] as const;
 }
 
-export function buildGatewayModels(gateway: Pick<GatewayIdentityLike, 'model' | 'models'> | null | undefined): NoteAiModelOption[] {
-  if (!gateway) return [];
-  const seen = new Set<string>();
-  const list: NoteAiModelOption[] = [];
-  const candidates = [...(gateway.models ?? []), ...(gateway.model ? [gateway.model] : [])];
-  for (const rawId of candidates) {
-    const id = typeof rawId === 'string' ? rawId.trim() : '';
-    if (!id || seen.has(id)) continue;
-    seen.add(id);
-    list.push({ id, label: id });
-  }
-  return list;
-}
-
-export function buildGatewayFingerprint(gateway: GatewayIdentityLike | null | undefined): string {
-  if (!gateway) return '';
-  return [
-    gateway.base.trim(),
-    gateway.protocol ?? 'responses',
-    gateway.preset ?? '',
-    gateway.authStyle ?? '',
-  ].join('|');
-}
-
 export function buildNoteAiRouteKey(input: {
   sourceKind: NoteAiSourceKind;
   settings: NoteAiSettings;
   resolvedModel?: string;
   personalRevision?: string | number;
-  gatewayFingerprint?: string;
 }): string {
   return [
     input.sourceKind,
@@ -183,7 +149,6 @@ export function buildNoteAiRouteKey(input: {
     input.settings.modelMode,
     input.resolvedModel ?? '',
     input.sourceKind === 'personal' ? String(input.personalRevision ?? '') : '',
-    input.sourceKind === 'local' ? (input.gatewayFingerprint ?? '') : '',
   ].join('::');
 }
 

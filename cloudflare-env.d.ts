@@ -19,6 +19,9 @@ declare namespace Cloudflare {
     MICROSOFT_CLIENT_SECRET?: string;
     LINUXDO_CLIENT_ID?: string;
     LINUXDO_CLIENT_SECRET?: string;
+    GMAIL_ACCESS_TOKEN?: string;
+    GMAIL_OAUTH_ACCESS_TOKEN?: string;
+    GMAIL_FROM?: string;
     RESEND_API_KEY?: string;
     AUTH_EMAIL_FROM?: string;
     SITE_AUTH_ORIGIN?: string;

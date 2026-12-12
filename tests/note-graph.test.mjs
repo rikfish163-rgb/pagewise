@@ -270,7 +270,7 @@ test('synthesizeNoteDeterministic and parseNoteSynthesisOutput produce structure
   assert.ok(det.body.includes('## 关键摘录与批注'));
   assert.ok(det.body.includes('## 问答提炼'));
   assert.ok(det.body.includes('## 来源锚点'));
-  assert.ok(det.body.includes('/?document=doc-123&page=4&discussion=thread-456#reader'));
+  assert.ok(det.body.includes('/?document=doc-123&page=4&thread=thread-456#reader'));
   assert.ok(det.body.includes('$f_s \\ge 2f_m$'));
   assert.ok(det.tags.length >= 2);
   assert.ok(det.summary.length > 0);
@@ -286,7 +286,7 @@ test('synthesizeNoteDeterministic and parseNoteSynthesisOutput produce structure
   assert.equal(parsed.summary, '采样率须不低于两倍最高频率');
   assert.ok(parsed.tags.includes('采样定理'));
   assert.ok(parsed.body.includes('## 来源锚点'), 'missing anchor section should be auto-recovered');
-  assert.ok(parsed.body.includes('/?document=doc-123&page=4&discussion=thread-456#reader'));
+  assert.ok(parsed.body.includes('/?document=doc-123&page=4&thread=thread-456#reader'));
 
   // Malformed AI output falls back cleanly to deterministic synthesis
   const fallbackParsed = parseNoteSynthesisOutput('   ', input);
@@ -370,7 +370,7 @@ test('graph CRUD enforces owner isolation, batch save, and pre-migration 503 con
   assert.equal(manual.data.edge.origin, 'manual');
   assert.equal(manual.data.edge.label, '核心对照');
 
-  // Batch save AI edge (Local Gateway path)
+  // Batch save AI edge
   const batch = await s.req('notes/graph/edges/batch', 'POST', {
     edges: [{ sourceNoteId: n2.id, targetNoteId: n1.id, relation: 'extends', label: '延伸推导', rationale: '从卷积推广到滤波', weight: 76 }],
   });
@@ -464,7 +464,7 @@ test('POST /notes/synthesize and /notes/graph/enrich settle Site billing under s
   });
   assert.equal(aiRes.status, 200);
   assert.equal(aiRes.data.draft.title, '采样混叠精炼总结');
-  assert.ok(aiRes.data.draft.body.includes(`/?document=${docId}&page=6&discussion=${threadId}#reader`));
+  assert.ok(aiRes.data.draft.body.includes(`/?document=${docId}&page=6&thread=${threadId}#reader`));
   assert.equal(calls, 1);
 
   const synthReplay = await s.req('notes/synthesize', 'POST', {
@@ -629,7 +629,7 @@ test('Stage 2E: LaTeX-aware tagging, clean noteExcerpt, 4 distinct templates, an
   assert.ok(!structured.body.includes('## 关键摘录与批注'), 'must omit empty excerpt section when no highlights exist');
   assert.ok(structured.body.includes('## 核心要点'));
   assert.ok(structured.body.includes('## 问答提炼'));
-  assert.ok(structured.body.includes('/?document=doc-sig&page=1&discussion=th-1#reader'));
+  assert.ok(structured.body.includes('/?document=doc-sig&page=1&thread=th-1#reader'));
 
   // 3. All 4 template styles produce genuinely distinct layouts
   const weakness = synthesizeNoteDeterministic({ ...baseInput, style: 'weakness_review' });

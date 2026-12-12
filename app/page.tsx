@@ -12,7 +12,7 @@ export default async function Home({searchParams}:{searchParams:Promise<Record<s
   if(!account){
     const query=await searchParams;
     const params=new URLSearchParams();
-    for(const key of ['document','discussion','page']){
+    for(const key of ['document','discussion','thread','page','highlight']){
       const value=query[key];
       if(typeof value==='string'&&value.length<=100)params.set(key,value);
     }

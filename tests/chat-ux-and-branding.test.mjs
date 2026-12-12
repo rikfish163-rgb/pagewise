@@ -100,7 +100,7 @@ test('PagewiseThinking shows falling-leaf logo, Pagewise wordmark, kinetic anima
   assert.doesNotMatch(globalsCss, /\.user-message>div\{/);
 });
 
-test('threads/:id/ask and local-answer support replaceFromIndex for clean edit-resend and regenerate', async (t) => {
+test('threads/:id/ask supports replaceFromIndex for clean edit-resend and regenerate', async (t) => {
   const { sqlite, db } = makeDb(t);
   const owner = 'user:edit-test';
   const bucket = {
@@ -133,51 +133,24 @@ test('threads/:id/ask and local-answer support replaceFromIndex for clean edit-r
     'INSERT INTO threads (id, owner, doc_id, page, selection_text, messages, refs, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
   ).run(threadId, owner, docId, 1, 'Nyquist theorem', JSON.stringify(initialMessages), '[]', Date.now());
 
-  // 1. Reject invalid negative or out-of-range replaceFromIndex.
-  const badNeg = await handleStudy(
-    new Request(`https://pagewise.test/api/study/threads/${threadId}/local-answer`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ question: 'q', answer: 'a', previous: 0, replaceFromIndex: -1 }),
+  const regenerate = (replaceFromIndex) => handleStudy(
+    new Request(`https://pagewise.test/api/study/threads/${threadId}/ask`, {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({question:'第二问（已修改）',requestId:crypto.randomUUID(),maxCredits:4,replaceFromIndex}),
     }),
-    ['threads', threadId, 'local-answer'],
-    { db, bucket, owner, answer: async () => 'unused' },
+    ['threads',threadId,'ask'],
+    {db,bucket,owner,key:'fixture',answer:async ()=>'第二答（全新生成）'},
   );
-  assert.equal(badNeg.status, 400);
-
-  const outOfRange = await handleStudy(
-    new Request(`https://pagewise.test/api/study/threads/${threadId}/local-answer`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ question: 'q', answer: 'a', previous: 0, replaceFromIndex: 99 }),
-    }),
-    ['threads', threadId, 'local-answer'],
-    { db, bucket, owner, answer: async () => 'unused' },
-  );
-  assert.equal(outOfRange.status, 409);
-
-  // 2. Replace from index 2 (edit second user turn & regenerate via local-answer).
-  const replaceRes = await handleStudy(
-    new Request(`https://pagewise.test/api/study/threads/${threadId}/local-answer`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        question: '第二问（已修改）',
-        answer: '第二答（全新生成）',
-        previous: 2,
-        replaceFromIndex: 2,
-      }),
-    }),
-    ['threads', threadId, 'local-answer'],
-    { db, bucket, owner, answer: async () => 'unused' },
-  );
+  assert.equal((await regenerate(-1)).status,400);
+  assert.equal((await regenerate(99)).status,409);
+  const replaceRes = await regenerate(2);
   assert.equal(replaceRes.status, 200);
-  const storedAfterLocal = JSON.parse(sqlite.prepare('SELECT messages FROM threads WHERE id = ?').get(threadId).messages);
-  assert.equal(storedAfterLocal.length, 4);
-  assert.equal(storedAfterLocal[0].content, '第一问');
-  assert.equal(storedAfterLocal[1].content, '第一答');
-  assert.equal(storedAfterLocal[2].content, '第二问（已修改）');
-  assert.equal(storedAfterLocal[3].content, '第二答（全新生成）');
+  const storedAfterEdit = JSON.parse(sqlite.prepare('SELECT messages FROM threads WHERE id = ?').get(threadId).messages);
+  assert.equal(storedAfterEdit.length, 4);
+  assert.equal(storedAfterEdit[0].content, '第一问');
+  assert.equal(storedAfterEdit[1].content, '第一答');
+  assert.equal(storedAfterEdit[2].content, '第二问（已修改）');
+  assert.equal(storedAfterEdit[3].content, '第二答（全新生成）');
 
   // 3. Replace from index 0 via /ask (site model) and assert model only sees empty prior history.
   let seenHistory = null;

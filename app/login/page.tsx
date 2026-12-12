@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { loginMethodsReady, getSiteAccount } from '@/app/site-account';
 import LoginScreen from '@/components/LoginScreen';
 import { localeCookieName, resolveLocale, translate } from '@/lib/i18n';
@@ -63,7 +63,8 @@ export default async function LoginPage({
 }) {
   const [account, query] = await Promise.all([getSiteAccount(), searchParams]);
   const ready = loginMethodsReady();
-  const localPreview = import.meta.env.DEV;
+  const localPreview = import.meta.env.DEV && process.env.NODE_ENV !== 'production' &&
+    /^(?:localhost|127\.0\.0\.1)(?::\d+)?$/i.test((await headers()).get('host') ?? '');
   if (localPreview && ready.email) ready.emailTurnstileSiteKey = '1x00000000000000000000AA';
   const returnTo = getReturnTo(query.return_to);
   const readerPath = returnTo ?? "/";

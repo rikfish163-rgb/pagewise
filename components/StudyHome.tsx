@@ -27,10 +27,16 @@ import MotionProvider from './MotionProvider';
 import PointerSpotlight from './PointerSpotlight';
 import { SpringLayoutGroup, SpringPill } from './SpringPill';
 import { SPRING_GENTLE, resolveMotionTransition } from '../lib/motion-tokens';
-import type { CourseTopicCard } from '../lib/flashcards-model';
+import { buildFlashcards, indexFlashcardTopics, loadFlashcardStore, mergeRemoteSchedules, migrateLegacyFlashcardSchedules, type CourseTopicCard } from '../lib/flashcards-model';
+import { getClientLogicalNow } from '../lib/dev-clock';
+import type { HybridCardSchedule } from '../lib/v3-contract';
+import TactileButton from './TactileButton';
 
 export type StudyHomeProps = {
   accountKey?: string;
+  onOpenDigest?: () => void;
+  onProjectChange?: (project:string|null) => void;
+  clockOffset?: number;
   docs: StudyDoc[];
   savedProjects?: string[];
   onCreateProject: (name:string) => Promise<string>;
@@ -230,7 +236,7 @@ function getWideDesktopSnapshot() {
   return window.matchMedia(WIDE_DESKTOP_QUERY).matches;
 }
 
-function StudyHomeContent({ accountKey = '', docs, savedProjects = [], onCreateProject, onManageProject, onMoveDoc, onPinDoc, onRemoveDoc, active, backgroundPaused, threads = [], notes = [], onOpenDoc, onViewSource = onOpenDoc, onOpenNote, onPractice, onDrillWeakness, onMarkTopicMastered, loadMemory, memoryViews, onImport, onSample, onOpenMemory, onOpenNotebook, onOpenNetwork, onExportGuide, surfaceRequest, loading = false, error }: StudyHomeProps) {
+function StudyHomeContent({ accountKey = '', onOpenDigest, onProjectChange, clockOffset, docs, savedProjects = [], onCreateProject, onManageProject, onMoveDoc, onPinDoc, onRemoveDoc, active, backgroundPaused, threads = [], notes = [], onOpenDoc, onViewSource = onOpenDoc, onOpenNote, onPractice, onDrillWeakness, onMarkTopicMastered, loadMemory, memoryViews, onImport, onSample, onOpenMemory, onOpenNotebook, onOpenNetwork, onExportGuide, surfaceRequest, loading = false, error }: StudyHomeProps) {
   const { t, locale } = useLocale();
   const { resolved } = useTheme();
   const reduced = Boolean(useReducedMotion());
@@ -396,6 +402,7 @@ function StudyHomeContent({ accountKey = '', docs, savedProjects = [], onCreateP
     const separator=entry.lastIndexOf(':');
     return [entry.slice(0,separator),Number(entry.slice(separator+1))] as const;
   }));
+  useEffect(()=>onProjectChange?.(activeProject),[activeProject,onProjectChange]);
   const visible = ordered.filter(doc=>activeProject===null||doc.course===activeProject);
   const recent = visible.find(doc=>checkpoints.has(doc.id));
   const searchScope=searchAll?null:activeProject;
@@ -558,6 +565,32 @@ function StudyHomeContent({ accountKey = '', docs, savedProjects = [], onCreateP
   },[searching]);
 
   const {documents:reviewDocs, notes:reviewNotes} = review;
+  const [queue,setQueue] = useState<{now:number; schedules:HybridCardSchedule[]; offline:boolean}>();
+  useEffect(()=>{
+    if (!active || surface !== 'library') return;
+    const controller = new AbortController();
+    const refresh = async () => {
+      try {
+        const response = await fetch('/api/study/review/fsrs',{cache:'no-store',signal:controller.signal});
+        if (!response.ok) throw new Error('Review sync failed');
+        const {schedules,now} = await response.json() as {schedules:HybridCardSchedule[];now:number};
+        if (!controller.signal.aborted) setQueue({schedules,now,offline:false});
+      } catch {
+        if (!controller.signal.aborted) setQueue({schedules:[],now:getClientLogicalNow(),offline:true});
+      }
+    };
+    void refresh();
+    window.addEventListener('focus',refresh);
+    return ()=>{controller.abort();window.removeEventListener('focus',refresh);};
+  },[accountKey,active,surface,clockOffset]);
+  const due = useMemo(()=>{
+    if (!queue) return;
+    const {now,schedules} = queue;
+    const topicIndex = indexFlashcardTopics(topicCatalog,now);
+    const merged = mergeRemoteSchedules(loadFlashcardStore(accountKey,now),schedules);
+    const store = topicCatalogLoaded ? migrateLegacyFlashcardSchedules(merged,topicIndex.legacyIds) : merged;
+    return buildFlashcards({reviewDocs,notes,topicIndex,store,project:activeProject,now}).filter(card=>card.due).length;
+  },[queue,topicCatalog,topicCatalogLoaded,accountKey,reviewDocs,notes,activeProject]);
   const cardsByCourse = useMemo(() => {
     const groups = new Map<string, TopicCard[]>();
     for (const { course, card } of topicCatalog) {
@@ -950,6 +983,15 @@ function StudyHomeContent({ accountKey = '', docs, savedProjects = [], onCreateP
           <button type="button" ref={importButton} className="sh-primary" onClick={()=>onImport(activeProject??undefined)}><Plus size={17} aria-hidden="true"/>{t("导入资料")}</button>
         )}
       </div></header>
+      {surface==='library'&&<div className="sh-review-strip">
+        <TactileButton variant="ghost" onClick={()=>{selectSurface('review');selectReviewMode('flashcards');}}>
+          <Layers aria-hidden="true"/><span>{t('今日艾宾豪斯 × FSRS 待复习')}</span>
+          <strong aria-live="polite">{due??'…'}</strong>{queue?.offline&&<small>{t('离线')}</small>}
+        </TactileButton>
+        {onOpenDigest&&<TactileButton size="sm" variant="outline" onClick={onOpenDigest}>
+          <FileText aria-hidden="true"/>{t('学习日报')}
+        </TactileButton>}
+      </div>}
       <div className="sh-viewbar">
         <SpringLayoutGroup id={viewsGroupId}>
           <div className="sh-views" role="group" aria-label={t("资料与复习")}>

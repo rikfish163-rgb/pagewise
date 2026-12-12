@@ -371,12 +371,19 @@ test('an earlier stated difficulty can be reinforced in a later question on the 
  assert.deepEqual(r.data.refs,[a]);assert.match(s.seen().memories[0],/不懂/);
 });
 
-test('local gateway answers persist with optimistic concurrency',async()=>{
- const s=setup(),d=await s.doc(),t=await s.thread(d);
- const turn={question:'怎么推导？',answer:'本机讲解',previous:0};
- assert.equal((await s.req('threads/'+t+'/local-answer','POST',turn)).status,200);
- assert.equal((await s.req('threads/'+t+'/local-answer','POST',turn)).status,409);
- s.ctx.owner='bob';assert.equal((await s.req('threads/'+t+'/local-answer','POST',turn)).status,404);
+test('only model-produced answers can be saved and concurrent edits fence stale replies',async()=>{
+ const s=setup(),d=await s.doc(),id=await s.thread(d);
+ const path='threads/'+id;
+ const forged={question:'怎么推导？',answer:'客户端回答'};
+ assert.equal((await s.req(path+'/local-answer','POST',forged)).status,404);
+ s.ctx.answer=async()=>{
+   s.sql.prepare("UPDATE threads SET messages='[]' WHERE id=?").run(id);
+   return '过期的回答';
+ };
+ assert.equal((await s.req(path+'/ask','POST',forged)).status,409);
+ assert.deepEqual((await s.req('state')).data.threads[0].messages,[]);
+ s.ctx.owner='bob';
+ assert.equal((await s.req(path+'/ask','POST',forged)).status,404);
 });
 
 test('each answer persists validated per-round sources and rejects forged evidence before inference',async()=>{
@@ -399,12 +406,12 @@ test('each answer persists validated per-round sources and rejects forged eviden
    assert.equal((await s.req('threads/'+thread+'/ask','POST',{question:'伪造',sources:forged})).status,400);
  }
  assert.equal((await s.req('state')).data.threads.find(item=>item.id===thread).messages.length,before);
- const local=await s.req('threads/'+thread+'/local-answer','POST',{question:'本机问',answer:'本机答',previous:before,sources:[sources[0]]});
- assert.equal(local.status,200);
- assert.deepEqual(local.data.sources,[sources[0]]);
- const afterLocal=(await s.req('state')).data.threads.find(item=>item.id===thread);
- assert.deepEqual(afterLocal.messages.at(-1).sources,[sources[0]]);
- assert.equal((await s.req('threads/'+thread+'/local-answer','POST',{question:'坏来源',answer:'答',previous:before+2,sources:[{docId:'x',page:1}]})).status,400);
+ const followup=await s.req('threads/'+thread+'/ask','POST',{question:'追问',sources:[sources[0]]});
+ assert.equal(followup.status,200);
+ assert.deepEqual(followup.data.sources,[sources[0]]);
+ const after=(await s.req('state')).data.threads.find(item=>item.id===thread);
+ assert.deepEqual(after.messages.at(-1).sources,[sources[0]]);
+ assert.equal((await s.req('threads/'+thread+'/ask','POST',{question:'坏来源',sources:[{docId:'x',page:1}]})).status,400);
 });
 
 test('legacy answers without stored sources still load unchanged',async()=>{
@@ -437,7 +444,7 @@ test('omitting the first crop preserves the remaining references independently',
  assert.equal((await ask()).status,200);assert.equal(s.seen().image,undefined);
 });
 
-test('site and Magpie get the same project context even without a shared keyword',async()=>{
+test('site and project memory get the same project context even without a shared keyword',async()=>{
  const s=setup(), first=await s.doc('化学'), second=await s.doc('化学'), other=await s.doc('其他');
  const earlier=await s.thread(first,'亲核体'), unrelated=await s.thread(other,'不相关资料');
  await s.req('threads/'+earlier+'/ask','POST',{question:'我分不清谁提供电子对'});
@@ -503,10 +510,10 @@ test('model index groups learning evidence across files and semantic search supp
  assert.equal((await s.req('memory/status','POST',{course,topic:card.key,mastered:false})).status,404);
 });
 
-test('Magpie indexes leased batches once and merges progress into an existing topic',async()=>{
+test('Leased memory batches are indexed once and merge progress into an existing topic',async()=>{
  const s=setup(),course='电路',d1=await s.doc(course),d2=await s.doc(course);
  const a=await s.thread(d1),b=await s.thread(d2);
- const save=(id,question)=>s.req('threads/'+id+'/local-answer','POST',{question,answer:'讲解',previous:0});
+ const save=(id,question)=>s.req('threads/'+id+'/ask','POST',{question});
  await save(a,'输出相位是不是永远一样？');
  const start=()=>s.req('memory/start','POST',{course});
  const finish=(job,record)=>s.req('memory/finish','POST',{course,token:job.token,output:JSON.stringify({records:[record]})});
@@ -526,8 +533,9 @@ test('Magpie indexes leased batches once and merges progress into an existing to
  const {cards,remaining,indexed}=(await view()).data;
  assert.equal(remaining,0);assert.equal(indexed,2);assert.equal(cards.length,1);
  assert.equal((await s.req('account')).data.totalSpent,0);
- assert.equal(s.sql.prepare('SELECT COUNT(*) n FROM model_credit_expenses').get().n,0);
- assert.equal(s.sql.prepare('SELECT COUNT(*) n FROM site_model_usage').get().n,0);
+ // The two seed answers have receipts. Finishing the leases must add none.
+ assert.equal(s.sql.prepare('SELECT COUNT(*) n FROM model_credit_expenses').get().n,2);
+ assert.equal(s.sql.prepare("SELECT COUNT(*) n FROM site_model_usage WHERE json_extract(detail,'$.purpose')='index'").get().n,0);
  assert.equal(cards[0].stage,'practice');
  assert.deepEqual(new Set(cards[0].evidence.map(item=>item.threadId)),new Set([a,b]));
 });
@@ -535,14 +543,15 @@ test('Magpie indexes leased batches once and merges progress into an existing to
 test('historical page mentions override the old reader position in memory evidence and citation links',async()=>{
  const s=setup(),course='页码回归',oldDoc=await s.doc(course),newDoc=await s.doc(course);
  const old=await s.thread(oldDoc),current=await s.thread(newDoc);
- await s.req('threads/'+old+'/local-answer','POST',{question:'第八页和第 12 页怎么看？',answer:'旧问答',previous:0});
+ await s.req('threads/'+old+'/ask','POST',{question:'第八页和第 12 页怎么看？'});
  const {job}= (await s.req('memory/start','POST',{course})).data;
  assert.equal(JSON.parse(job.task.input).samples[0].page,8);
  await s.req('memory/finish','POST',{course,token:job.token,output:JSON.stringify({records:[{n:1,kind:'practice',topic:'对照',detail:'比较两页'}]})});
  const card=(await s.req('memory?course='+encodeURIComponent(course))).data.cards[0];
  assert.deepEqual(card.evidence[0].pages,[8,12]);
  assert.equal(card.evidence[0].page,8);
- const reply=await s.req('threads/'+current+'/local-answer','POST',{question:'怎么联系起来？',answer:'回答',previous:0,memoryKeys:[card.key]});
+ s.ctx.answer=async input=>input.modelTask?'{"matches":[1]}':'回答';
+ const reply=await s.req('threads/'+current+'/ask','POST',{question:'怎么联系起来？'});
  assert.equal(reply.data.memorySources[0].page,8);
 });
 
@@ -554,10 +563,12 @@ test('learning credits reward persisted actions once per owner and day without m
  s.ctx.key=undefined;
  assert.equal((await s.req(`threads/${id}/ask`,'POST',{question:'保存失败的问答'})).status,503);
  assert.equal((await s.req('account')).data.balance,200);
- const save=async previous=>s.req(`threads/${id}/local-answer`,'POST',{question:'真实问题',answer:'真实回答',previous});
- assert.equal((await save(1)).status,200);
- assert.equal((await save(1)).status,409);
- assert.equal((await save(3)).status,200);
+ s.ctx.key='fixture';
+ const save=async (requestId=crypto.randomUUID(),question='真实问题')=>s.req(`threads/${id}/ask`,'POST',{requestId,question});
+ const requestId=crypto.randomUUID();
+ assert.equal((await save(requestId)).status,200);
+ assert.equal((await save(requestId,'其他问题')).status,409);
+ assert.equal((await save()).status,200);
  assert.equal((await s.req('account')).data.balance,205);
  assert.equal((await s.req('notebook','POST',{body:'   ',revision:0})).status,200);
  assert.equal((await s.req('account')).data.balance,205);
@@ -565,10 +576,12 @@ test('learning credits reward persisted actions once per owner and day without m
  assert.equal((await s.req('notebook','POST',{body:'过期笔记',revision:1})).status,409);
  assert.equal((await s.req('notebook','POST',{body:'我的笔记',revision:2})).status,200);
  const account=(await s.req('account')).data;
- assert.equal(account.balance,207);assert.equal(account.today.earned,7);assert.equal(account.ledger.length,3);
+ assert.equal(account.balance,207);assert.equal(account.today.earned,7);
+ assert.equal(account.ledger.filter(row=>row.kind!=='site_answer').length,3);
+ assert.deepEqual(account.ledger.filter(row=>row.kind==='site_answer').map(row=>row.credits),[0,0]);
  assert.ok(account.rules.every(rule=>rule.earnedToday));assert.ok(account.ledger.every(row=>row.label&&row.createdAt&&row.studyDate));
  assert.equal(account.modelAccess,'credits');
- s.ctx.owner='bob';assert.equal((await save(5)).status,404);assert.equal((await s.req('account?owner=alice')).data.balance,200);
+ s.ctx.owner='bob';assert.equal((await save()).status,404);assert.equal((await s.req('account?owner=alice')).data.balance,200);
  await s.req('notebook','POST',{body:'另一个人的笔记',revision:0});assert.equal((await s.req('account')).data.balance,202);
  s.ctx.owner='alice';await s.req(`docs/${d}`,'DELETE');assert.equal((await s.req('account')).data.balance,207);
  s.ctx.bucket=undefined;assert.equal((await s.req('account')).status,200);
@@ -742,14 +755,14 @@ test('quote is small, authenticated, private, and excludes ledger/provenance and
  s.ctx.owner='';assert.equal((await s.req('account?view=quote')).status,401);
 });
 
-test('invalid UUID cannot infer; exhausted accounts may still save local answers and run memory',async()=>{
+test('invalid UUID and exhausted accounts cannot run site inference',async()=>{
  const s=setup(),id=await s.thread(await s.doc());let calls=0;s.ctx.answer=async()=>{calls++;return '回答';};
  for(const requestId of [null,'',12,'not-uuid'])assert.equal((await s.req(`threads/${id}/ask`,'POST',{question:'解释',requestId})).status,400);
  assert.equal(calls,0);await s.req('account');
  seedModelExpense(s.sql,200000);
  const rejected=await s.req(`threads/${id}/ask`,'POST',{question:'没余额'});assert.equal(rejected.status,402);assert.equal(calls,0);
- const local=await s.req(`threads/${id}/local-answer`,'POST',{question:'本地',answer:'免费',previous:0});assert.equal(local.status,200);assert.equal(local.data.creditsCharged,0);
- assert.equal((await s.req('account')).data.totalSpent,200);assert.equal((await s.req('account')).data.balance,5);
+ assert.equal((await s.req('state')).data.threads[0].messages.length,0);
+ assert.equal((await s.req('account')).data.totalSpent,200);assert.equal((await s.req('account')).data.balance,0);
 });
 
 test('expired claims release holds and fence old workers; only current token can settle once',async(t)=>{
@@ -801,7 +814,7 @@ test('OpenAI Responses with identical token counts debit only the reported USD a
 
 test('site asks and index jobs reject missing, arbitrary and stale caps before inference', async () => {
   const s = setup(), course = '物理', id = await s.thread(await s.doc(course));
-  await s.req(`threads/${id}/local-answer`, 'POST', {question:'索引', answer:'种子', previous:0});
+  await s.req(`threads/${id}/ask`, 'POST', {question:'索引'});
   seedModelExpense(s.sql, 204789);
   const quoteBeforeReward = (await s.req('account?view=quote')).data;
   assert.equal(quoteBeforeReward.availableBalance, 0.211);
@@ -885,7 +898,7 @@ test('fractional migration preserves old holds, debits, rewards and an uncapped 
 test('site index settles once; retrieval and answer share one charge only on a saved answer', async () => {
   const s = setup(), course = '信号', doc = await s.doc(course);
   const earlier = await s.thread(doc, '相位'), current = await s.thread(doc, '相位差');
-  await s.req(`threads/${earlier}/local-answer`, 'POST', {question:'相位', answer:'定义', previous:0});
+  await s.req(`threads/${earlier}/ask`, 'POST', {question:'相位'});
   let failAnswer = true, failRetrieval = false;
   s.ctx.answer = input => {
     if (input.modelTask) {
@@ -947,7 +960,7 @@ test('site index settles once; retrieval and answer share one charge only on a s
 
 test('invalid index output and failed index settlement leave evidence pending and release the hold', async () => {
   const s = setup(), course = '信号', id = await s.thread(await s.doc(course));
-  await s.req(`threads/${id}/local-answer`, 'POST', {question:'相位', answer:'定义', previous:0});
+  await s.req(`threads/${id}/ask`, 'POST', {question:'相位'});
   const requestId = crypto.randomUUID();
   const index = () => s.req('memory/index', 'POST', {requestId, course});
   let output = '{"records":[]}';
@@ -960,7 +973,7 @@ test('invalid index output and failed index settlement leave evidence pending an
     assert.equal((await index()).status, 502);
     assert.equal((await s.req('memory?course=' + encodeURIComponent(course))).data.remaining, 1);
     assert.equal((await s.req('account?view=quote')).data.availableBalance, 205);
-    assert.equal(s.sql.prepare('SELECT COUNT(*) n FROM model_credit_expenses').get().n, 0);
+    assert.equal(s.sql.prepare('SELECT COUNT(*) n FROM model_credit_expenses WHERE request_id=?').get(requestId).n, 0);
   }
   assert.deepEqual(auditedCalls(s.sql, requestId).map(call => call.costUsd), [0.00456, 0.00456]);
   s.sql.exec('DROP TRIGGER fail_index');
@@ -971,17 +984,17 @@ test('invalid index output and failed index settlement leave evidence pending an
 
 test('personal indexing, retrieval and answer work at zero available credits', async t => {
   const s = setup(), course = '物理', doc = await s.doc(course), first = await s.thread(doc), next = await s.thread(doc);
-  await s.req(`threads/${first}/local-answer`, 'POST', {question:'相位', answer:'角度', previous:0});
-  seedModelExpense(s.sql, 205000);
-  assert.equal((await s.req('account?view=quote')).data.availableBalance, 0);
   const profile = (await s.req('personal-api','POST',{base:'https://api.openai.com/v1', model:'mine', protocol:'chat', key:'fixture'})).data.profile;
   const own = {source:'personal', revision:profile.revision};
-  const responses = ['{"records":[{"n":1,"kind":"gap","topic":"相位","detail":"相位差"}]}', '{"matches":[1]}', '个人回答'];
+  const responses = ['角度', '{"records":[{"n":1,"kind":"gap","topic":"相位","detail":"相位差"}]}', '{"matches":[1]}', '个人回答'];
   t.mock.method(globalThis, 'fetch', async url => {
     if (url.startsWith('https://cloudflare-dns.com/')) return Response.json({Status:0, Answer:[{type:1,data:'8.8.8.8'}]});
     return Response.json({choices:[{finish_reason:'stop',message:{content:responses.shift()}}], usage:{cost:1}});
   });
   s.ctx.key = undefined;
+  assert.equal((await s.req(`threads/${first}/ask`, 'POST', {...own,question:'相位'})).status,200);
+  seedModelExpense(s.sql, 205000);
+  assert.equal((await s.req('account?view=quote')).data.availableBalance, 0);
   assert.deepEqual((await s.req('memory/index','POST',{...own, course})).data, {indexed:true, creditsCharged:0});
   const answer = await s.req(`threads/${next}/ask`, 'POST', {...own, question:'怎么理解相位？'});
   assert.equal(answer.status, 200);
@@ -1012,7 +1025,7 @@ test('paused site model rejects new answers and indexing before inference and pr
   assert.equal(index.status,503);
   assert.equal(index.data.code,'site_model_paused');
   assert.equal(s.sql.prepare('SELECT COUNT(*) n FROM memory_jobs').get().n,0);
-  assert.equal((await s.req(`threads/${thread}/local-answer`,'POST',{question:'Magpie 提问',answer:'本地回答',previous:2})).status,200);
+  assert.equal((await s.req('state')).data.threads[0].messages.length,2);
 });
 
 test('OpenAI token billing uses returned tier and caches, settles atomically, and replays once', async () => {
@@ -1140,4 +1153,31 @@ test('sample document upload reuses the existing sample instead of creating dupl
   const state = (await s.req('state')).data;
   assert.equal(state.docs.length, 1);
   assert.equal(s.objects.size, 1);
+});
+
+test('study router bounds encrypted PUTs and exposes owner-scoped v3 reads', async () => {
+  const s = setup();
+  for (const route of ['skills', 'profile', 'mcp/tools', 'review/fsrs', 'focus', 'digest', 'dev/clock']) {
+    assert.equal((await s.req(route)).status, 200, route);
+  }
+  assert.equal((await s.req('vault-e2ee','PUT',{key:'plaintext'})).status,400);
+  assert.equal((await s.req('vault-e2ee','PUT',{data:'x'.repeat(3100001)})).status,413);
+});
+
+test('ask applies independent learning context, records follow-ups and tolerates unmigrated profiles', async () => {
+  const s = setup();
+  const course = '数学';
+  const id = await s.thread(await s.doc(course));
+  const background = [];
+  s.ctx.waitUntil = task => background.push(task);
+  assert.equal((await s.req('skills','POST',{course,skillId:'stem_first_principles'})).status,201);
+  const ask = question => s.req('threads/'+id+'/ask','POST',{question});
+  assert.equal((await ask('怎么来的？请推导')).status,200);
+  assert.ok(s.seen().skillInstruction);
+  assert.ok(s.seen().learnerProfileInstruction);
+  await Promise.all(background);
+  assert.equal((await s.req('profile')).data.profile.interactionCount,1);
+  s.sql.exec('DROP TABLE learner_profiles');
+  assert.equal((await ask('严格证明')).status,200);
+  await Promise.all(background);
 });

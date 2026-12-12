@@ -1,9 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { localMemoryTask, type Gateway } from './LocalGateway';
 import { chargeLimit, type CreditAccount } from './useStudyCredits';
-import type { IndexJob, ModelTask, ProjectMemoryView, TopicCard } from '../lib/learning-memory';
+import type { ProjectMemoryView, TopicCard } from '../lib/learning-memory';
 
 const MEMORY_PREFERENCE_KEY = 'pagewise:automatic-memory';
 export const MEMORY_BACKOFF_MS = [1200, 4000, 12000] as const;
@@ -61,7 +60,6 @@ type FailedIndexAttempt = {
 };
 
 export type UseProjectMemoryOptions = {
-  gateway: Gateway | null;
   personalRevision?: string;
   personalModel?: string;
   settings: Record<string, unknown>;
@@ -70,7 +68,6 @@ export type UseProjectMemoryOptions = {
   memoryReady: boolean;
   memoryLimit: number;
   refreshQuote: () => Promise<CreditAccount | null>;
-  localTask?: (gateway: Gateway, task: ModelTask) => Promise<string>;
 };
 
 export type UseProjectMemoryResult = {
@@ -118,7 +115,6 @@ function isDocumentHidden(): boolean {
 
 export function useProjectMemory(options: UseProjectMemoryOptions): UseProjectMemoryResult {
   const {
-    gateway,
     personalRevision,
     personalModel,
     settings,
@@ -127,7 +123,6 @@ export function useProjectMemory(options: UseProjectMemoryOptions): UseProjectMe
     memoryReady,
     memoryLimit,
     refreshQuote,
-    localTask = localMemoryTask,
   } = options;
 
   const [personalAutomatic, setPersonalAutomatic] = useState(true);
@@ -157,7 +152,6 @@ export function useProjectMemory(options: UseProjectMemoryOptions): UseProjectMe
   }, [modelSignature]);
 
   const latestConfig = useRef({
-    gateway,
     personalRevision,
     personalModel,
     settings,
@@ -166,10 +160,8 @@ export function useProjectMemory(options: UseProjectMemoryOptions): UseProjectMe
     memoryReady,
     memoryLimit,
     refreshQuote,
-    localTask,
   });
   latestConfig.current = {
-    gateway,
     personalRevision,
     personalModel,
     settings,
@@ -178,7 +170,6 @@ export function useProjectMemory(options: UseProjectMemoryOptions): UseProjectMe
     memoryReady,
     memoryLimit,
     refreshQuote,
-    localTask,
   };
 
   useEffect(() => {
@@ -321,41 +312,25 @@ export function useProjectMemory(options: UseProjectMemoryOptions): UseProjectMe
     clearTimer(course);
     setRuns(previousRuns => ({ ...previousRuns, [course]: { loading: true, signature } }));
 
-    let token: string | undefined;
     let shouldContinueDrain = false;
     let wasBusy = false;
     let hadError = false;
     let quoteChanged = false;
 
     try {
-      let charged: number | undefined;
-      if (cfg.gateway) {
-        const result = await studyRequest<{ job: IndexJob | null; busy?: boolean }>(
-          '/memory/start',
-          postJson({ course, threadId: priorityThread }),
-        );
-        wasBusy = !!result.busy;
-        if (result.job) {
-          token = result.job.token;
-          const output = await cfg.localTask(cfg.gateway, result.job.task);
-          await studyRequest('/memory/finish', postJson({ course, token, output }));
-          token = undefined;
-        }
-      } else {
-        const body: FailedIndexAttempt['body'] = replay ?? {
-          requestId: crypto.randomUUID(),
-          course,
-          ...(priorityThread ? { threadId: priorityThread } : {}),
-          ...(cfg.personalRevision
-            ? { source: 'personal', revision: cfg.personalRevision, model: cfg.personalModel }
-            : { ...cfg.settings, maxCredits: limit }),
-        };
-        failedIndexes.current.set(course, { signature, body });
-        const result = await studyRequest<{ busy?: boolean; creditsCharged?: number }>('/memory/index', postJson(body));
-        failedIndexes.current.delete(course);
-        wasBusy = !!result.busy;
-        charged = result.creditsCharged;
-      }
+      const body: FailedIndexAttempt['body'] = replay ?? {
+        requestId: crypto.randomUUID(),
+        course,
+        ...(priorityThread ? { threadId: priorityThread } : {}),
+        ...(cfg.personalRevision
+          ? { source: 'personal', revision: cfg.personalRevision, model: cfg.personalModel }
+          : { ...cfg.settings, maxCredits: limit }),
+      };
+      failedIndexes.current.set(course, { signature, body });
+      const result = await studyRequest<{ busy?: boolean; creditsCharged?: number }>('/memory/index', postJson(body));
+      failedIndexes.current.delete(course);
+      wasBusy = !!result.busy;
+      const charged = result.creditsCharged;
 
       failureCounts.current.delete(failureKey(course, signature));
       if (mounted.current) {
@@ -370,7 +345,6 @@ export function useProjectMemory(options: UseProjectMemoryOptions): UseProjectMe
       quoteChanged = error instanceof MemoryQuoteChangedError;
       if (quoteChanged) failedIndexes.current.delete(course);
       const retryCap = failedIndexes.current.get(course)?.body.maxCredits;
-      if (token) void studyRequest('/memory/cancel', postJson({ course, token })).catch(() => {});
 
       const fKey = failureKey(course, signature);
       const nextFailures = (failureCounts.current.get(fKey) ?? 0) + 1;

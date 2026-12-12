@@ -178,7 +178,7 @@ export function safeAuthReturnTo(value: string | null): string {
   if (url.hash && url.hash !== "#reader") return "/";
   const query = new URLSearchParams();
   for (const [key, item] of url.searchParams) {
-    if (!["document", "discussion", "page"].includes(key) || query.has(key) ||
+    if (!["document", "discussion", "thread", "page", "highlight"].includes(key) || query.has(key) ||
         !/^[A-Za-z0-9_-]{1,100}$/.test(item)) return "/";
     if (key === "page" && !/^[1-9]\d{0,8}$/.test(item)) return "/";
     query.set(key, item);

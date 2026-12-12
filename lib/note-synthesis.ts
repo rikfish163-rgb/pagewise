@@ -274,7 +274,7 @@ function formatSourceAnchorLink(source: NoteSourceInput, documentName?: string):
     const params = new URLSearchParams({
       document: source.docId,
       page: String(source.page),
-      ...(source.threadId ? { discussion: source.threadId } : {}),
+      ...(source.threadId ? { thread: source.threadId } : {}),
     });
     const text = docLabel ? `${docLabel} · 查看第 ${source.page} 页原文` : `查看第 ${source.page} 页原文`;
     return `[${text}](/?${params.toString()}#reader)`;
@@ -282,7 +282,7 @@ function formatSourceAnchorLink(source: NoteSourceInput, documentName?: string):
   if (source.docId) {
     const params = new URLSearchParams({
       document: source.docId,
-      ...(source.threadId ? { discussion: source.threadId } : {}),
+      ...(source.threadId ? { thread: source.threadId } : {}),
     });
     const text = docLabel ? `打开《${docLabel}》` : '打开来源资料';
     return `[${text}](/?${params.toString()}#reader)`;

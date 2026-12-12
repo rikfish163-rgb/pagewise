@@ -296,6 +296,46 @@ test("the password endpoint requires real proof and completes registration, logi
     hooks.deregister();
     delete globalThis.__pagewisePasswordTestBindings;
   });
+  await t.test('dev login accepts only local development requests and rotates real password sessions', async () => {
+    const { POST: devLogin } = await import('../app/api/auth/dev-login/route.ts');
+    const local = 'http://localhost:5173';
+    const input = {mode:'register', name:'Local Student', email:'dev@example.com',password};
+    function postLocal(data,base=local,from=base) {
+      return devLogin(new Request(base+'/api/auth/dev-login',{
+        method:'POST',headers:{origin:from,...(data instanceof URLSearchParams?{}:{'content-type':'application/json'})},
+        body:data instanceof URLSearchParams?data:JSON.stringify(data),
+      }));
+    }
+    const previous = process.env.NODE_ENV;
+    try {
+      process.env.NODE_ENV = 'production';
+      assert.equal((await postLocal(input)).status,404);
+      process.env.NODE_ENV = 'development';
+      assert.equal((await postLocal(input,origin)).status,404);
+      assert.equal((await postLocal(input,'http://localhost.example.com')).status,404);
+      assert.equal((await postLocal(input,local,origin)).status,403);
+      const localDb = database(t);
+      bindings.DB = localDb.db;
+      const response = await postLocal(input);
+      assert.equal(response.status,200);
+      const cookie = response.headers.get('set-cookie');
+      assert.match(cookie,/HttpOnly; Secure; SameSite=Lax/);
+      const credential = await getPasswordCredential(localDb.db,input.email);
+      assert.ok(await verifyPassword(password,credential.password_hash));
+      assert.equal(await externalSessionOwner(localDb.db,request(cookiePair(cookie))),credential.owner);
+      assert.equal((await postLocal(input)).status,409);
+      assert.equal((await postLocal({...input,mode:'login',password:'wrong-password'})).status,401);
+      const login = await postLocal(new URLSearchParams({...input,mode:'login'}),'http://127.0.0.1:5173');
+      assert.equal(login.status,200);
+      assert.notEqual(login.headers.get('set-cookie'),cookie);
+      assert.equal(await externalSessionOwner(localDb.db,request(cookiePair(login.headers.get('set-cookie')))),credential.owner);
+      assert.equal(localDb.sql.prepare('SELECT COUNT(*) n FROM site_accounts').get().n,1);
+    } finally {
+      bindings.DB = db;
+      if (previous === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = previous;
+    }
+  });
   const { POST } = await import("../app/api/auth/password/route.ts");
   let proof = { success: true, hostname: "attacker.example", action: "email_register_send" };
   let proofCalls = 0;

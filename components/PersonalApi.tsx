@@ -29,59 +29,6 @@ import {
   ChevronRight,
 } from 'lucide-react';
 
-// Move these entries into the shared catalog when the v3 locale changes merge.
-const gatewayEnglish: Record<string, string> = {
-  '已保存配置的路由与测速': 'Routing and speed for this saved profile',
-  '模型映射（Model Map）': 'Model map',
-  '示例 {"gpt-*":"relay-*","*":"fallback"}。修改映射后需重新验证图片能力。': 'Example {"gpt-*":"relay-*","*":"fallback"}. Retest image support after editing the map.',
-  '允许主服务不可用时，将问题、历史与选区发送至此配置': 'Allow this provider to receive questions, history and selections if the primary service is unavailable',
-  '故障转移顺序（Failover Priority）': 'Failover priority',
-  '数字越小越优先。只会使用已启用的备用配置。': 'Lower numbers go first. Only enabled backups are used.',
-  '保存路由': 'Save routing',
-  '流式健康检查 & TTFT 测速': 'Check streaming and time to first token',
-  '测速会向已保存的模型发送 1 次短请求，可能计费。': 'The test sends a short request to the saved model. Charges may apply.',
-  '总耗时': 'Total',
-  '为你的学习空间连接云端 API 或订阅套餐': 'Connect cloud APIs or subscriptions to your study workspace',
-  '加密云同步': 'Encrypted sync',
-  '端到端加密云同步（E2EE Vault）': 'End-to-end encrypted cloud sync (E2EE Vault)',
-  '启用已验证的配置': 'Use verified profile',
-  '该配置已变更或不在当前账号中。可在本机查看备份。': 'This profile changed or is no longer saved. You can inspect the backup locally.',
-  '零知识备份': 'Zero-knowledge backup',
-  '在浏览器加密已保存的 API Key 配置。口令不会上传，遗失后无法找回。日常调用仍使用服务端配置，OAuth 凭据不参与备份。': 'Your browser encrypts saved API key profiles. Your passphrase stays on this device and cannot be recovered. Requests still use server-managed profiles. OAuth credentials are excluded.',
-  '同步口令': 'Sync passphrase',
-  '设置或输入至少 12 个字符的口令': 'Set or enter a passphrase of at least 12 characters',
-  '拉取并解锁': 'Download and unlock',
-  '锁定': 'Lock',
-  '用当前配置覆盖备份': 'Replace backup with saved profiles',
-  '加密并上传': 'Encrypt and upload',
-  '在本机查看密钥': 'Reveal key locally',
-  '确认永久删除密文': 'Permanently delete backup',
-  '删除云端备份': 'Delete cloud backup',
-  '正在同步…': 'Syncing…',
-  '还没有备份。输入新口令后可首次上传。': 'No backup yet. Set a passphrase to upload your first backup.',
-  '已在此设备解密并验证完整性。': 'Decrypted and verified on this device.',
-  '版本已变化，请重新拉取。': 'The backup changed. Download it again.',
-  '云端密文已删除。': 'Cloud backup deleted.',
-  '已有其他版本，请先拉取并解锁。': 'Download and unlock the existing backup first.',
-  '密文已上传。可在其他设备拉取并验证。': 'Encrypted backup uploaded. Download and verify it on another device.',
-  '同步失败，请检查网络或配置版本。': 'Sync failed. Check your connection and profile version.',
-  '同步口令不正确或密文已损坏。': 'Incorrect passphrase or damaged backup.',
-  '正在保存路由…': 'Saving routing…',
-  '模型映射需要有效的 JSON 对象。': 'Enter a JSON object for the model map.',
-  '请填写故障转移顺序。': 'Enter the failover priority.',
-  '正在测速…': 'Checking streaming…',
-  '请求成功。': 'Request succeeded.',
-  '未收到流式响应。': 'No streaming response received.',
-  '熔断保护中，请稍后重试。': 'The circuit is open. Try again later.',
-};
-
-function useGatewayLocale() {
-  const { t, locale } = useLocale();
-  return { t, label: (message: string, values?: Parameters<typeof t>[1]) =>
-    locale === 'en' && Object.hasOwn(gatewayEnglish, message)
-      ? gatewayEnglish[message] : t(message, values) };
-}
-
 type Protocol = 'chat' | 'responses' | 'anthropic' | 'gemini';
 type VendorFilter = 'all' | 'login' | 'vendor' | 'thirdparty' | 'cloud';
 export type PublicProfile = Omit<PersonalProfile, 'key' | 'protocol' | 'models' | 'visionModels'> & {
@@ -245,7 +192,7 @@ export function PersonalApiEditor({
   onCancel?: () => void;
   onBusyChange?: (busy: boolean) => void;
 }) {
-  const { t, label } = useGatewayLocale();
+  const { t } = useLocale();
   const [saved, setSaved] = useState(profile);
   const detectedPreset = useMemo(() => {
     if (profile?.presetId) return PROVIDER_PRESETS.find((item) => item.id === profile.presetId);
@@ -1157,14 +1104,14 @@ export function PersonalApiEditor({
 
               {error && (
                 <p className="personal-error" role="alert">
-                  {label(error)}
+                  {t(error)}
                 </p>
               )}
 
               {!!busy && (
                 <div className="personal-progress" role="status">
                   <span />
-                  {label(busy)}
+                  {t(busy)}
                   {busy.startsWith('正在逐个') && (
                     <>
                       <small>{t('已发出的请求可能计费。')}</small>
@@ -1192,28 +1139,28 @@ export function PersonalApiEditor({
                 <div className="personal-advanced-body">
                   {saved && !createNew && (
                     <fieldset className="pw-routing" disabled={editorBusy || !unchanged}>
-                      <legend>{label('已保存配置的路由与测速')}</legend>
-                      <label>{label('模型映射（Model Map）')}
+                      <legend>{t('已保存配置的路由与测速')}</legend>
+                      <label>{t('模型映射（Model Map）')}
                         <textarea rows={3} spellCheck={false} value={mapping} onChange={e => setMapping(e.target.value)} />
                       </label>
-                      <small>{label('示例 {"gpt-*":"relay-*","*":"fallback"}。修改映射后需重新验证图片能力。')}</small>
+                      <small>{t('示例 {"gpt-*":"relay-*","*":"fallback"}。修改映射后需重新验证图片能力。')}</small>
                       <label className="pw-backup"><input type="checkbox" checked={backup} onChange={e => setBackup(e.target.checked)} />
-                        {label('允许主服务不可用时，将问题、历史与选区发送至此配置')}
+                        {t('允许主服务不可用时，将问题、历史与选区发送至此配置')}
                       </label>
-                      <label>{label('故障转移顺序（Failover Priority）')}
+                      <label>{t('故障转移顺序（Failover Priority）')}
                         <input type="number" min={0} max={999} value={priority} onChange={e => setPriority(e.target.value)} />
                       </label>
-                      <small>{label('数字越小越优先。只会使用已启用的备用配置。')}</small>
+                      <small>{t('数字越小越优先。只会使用已启用的备用配置。')}</small>
                       <div className="pw-vault-actions">
-                        <button type="button" onClick={() => void saveRouting()}>{label('保存路由')}</button>
+                        <button type="button" onClick={() => void saveRouting()}>{t('保存路由')}</button>
                         <button type="button" onClick={() => void run('正在测速…', async signal => {
                           setHealth(await request<GatewayHealthResult>('/stream-check', 'POST', {
                             profileId, revision: saved.revision, model,
                           }, signal));
-                        })}>{label('流式健康检查 & TTFT 测速')}</button>
+                        })}>{t('流式健康检查 & TTFT 测速')}</button>
                       </div>
-                      <small>{label('测速会向已保存的模型发送 1 次短请求，可能计费。')}</small>
-                      {health && <output>{health.model} · {health.statusCode ?? '—'} · TTFT {health.ttftMs ?? '—'} ms · {label('总耗时')} {health.totalMs} ms · {health.circuitState} · {label(health.message)}</output>}
+                      <small>{t('测速会向已保存的模型发送 1 次短请求，可能计费。')}</small>
+                      {health && <output>{health.model} · {health.statusCode ?? '—'} · TTFT {health.ttftMs ?? '—'} ms · {t('总耗时')} {health.totalMs} ms · {health.circuitState} · {t(health.message)}</output>}
                     </fieldset>
                   )}
                   {showApiFields && (
@@ -1398,7 +1345,7 @@ export default function PersonalApi({
   onChange: (profile: PublicProfile | null) => void;
   autoOpen?: boolean;
 }) {
-  const { t, label } = useGatewayLocale();
+  const { t } = useLocale();
   const dialog = useRef<HTMLDialogElement>(null);
   const [saved, setSaved] = useState<PublicProfile | null>(null);
   const [profiles, setProfiles] = useState<PublicStoredProfile[]>([]);
@@ -1546,7 +1493,7 @@ export default function PersonalApi({
         <header className="personal-header">
           <div>
             <h2 id="personal-title">{t('模型来源')}</h2>
-            <p>{label('为你的学习空间连接云端 API 或订阅套餐')}</p>
+            <p>{t('为你的学习空间连接云端 API 或订阅套餐')}</p>
           </div>
           <button
             type="button"
@@ -1592,7 +1539,7 @@ export default function PersonalApi({
               disabled={busy}
               onClick={() => setTab(item.id)}
             >
-              {label(item.label)}
+              {t(item.label)}
             </button>
           ))}
         </div>
@@ -1600,7 +1547,7 @@ export default function PersonalApi({
         <div className="personal-content">
           {tab === 'personal' && error && (
             <p className="personal-error" role="alert">
-              {label(error)}
+              {t(error)}
             </p>
           )}
           {opened &&
@@ -1821,7 +1768,7 @@ export function VaultSync({ profiles, disabled, onBusyChange, onActivate }: {
   disabled: boolean;
   onBusyChange: (busy: boolean) => void;
 }) {
-  const { label } = useGatewayLocale();
+  const { t } = useLocale();
   const [phrase, setPhrase] = useState('');
   const [status, setStatus] = useState('');
   const [revision, setRevision] = useState('');
@@ -1912,40 +1859,40 @@ export function VaultSync({ profiles, disabled, onBusyChange, onActivate }: {
 
   return (
     <div className="pw-vault">
-      <h3>{label('端到端加密云同步（E2EE Vault）')}</h3>
-      <p className="pw-vault-cipher">AES-256-GCM · PBKDF2 310k · {label('零知识备份')}</p>
-      <p>{label('在浏览器加密已保存的 API Key 配置。口令不会上传，遗失后无法找回。日常调用仍使用服务端配置，OAuth 凭据不参与备份。')}</p>
-      <label>{label('同步口令')}
+      <h3>{t('端到端加密云同步（E2EE Vault）')}</h3>
+      <p className="pw-vault-cipher">AES-256-GCM · PBKDF2 310k · {t('零知识备份')}</p>
+      <p>{t('在浏览器加密已保存的 API Key 配置。口令不会上传，遗失后无法找回。日常调用仍使用服务端配置，OAuth 凭据不参与备份。')}</p>
+      <label>{t('同步口令')}
         <input type="password" autoComplete="current-password" disabled={disabled} value={phrase}
-          placeholder={label('设置或输入至少 12 个字符的口令')}
+          placeholder={t('设置或输入至少 12 个字符的口令')}
           onChange={e => { lock(); setPhrase(e.target.value); }} />
       </label>
       <div className="pw-vault-actions">
         <button type="button" className="personal-primary" disabled={disabled || !phrase}
-          onClick={() => void sync('pull')}>{label('拉取并解锁')}</button>
+          onClick={() => void sync('pull')}>{t('拉取并解锁')}</button>
         <button type="button" disabled={disabled || !eligible.length || phrase.length < 12}
-          onClick={() => void sync('push')}>{label(revision ? '用当前配置覆盖备份' : '加密并上传')} ({eligible.length})</button>
-        {phrase && <button type="button" disabled={disabled} onClick={() => { lock(); setPhrase(''); }}>{label('锁定')}</button>}
+          onClick={() => void sync('push')}>{t(revision ? '用当前配置覆盖备份' : '加密并上传')} ({eligible.length})</button>
+        {phrase && <button type="button" disabled={disabled} onClick={() => { lock(); setPhrase(''); }}>{t('锁定')}</button>}
       </div>
-      <p role="status">{label(status)}</p>
+      <p role="status">{t(status)}</p>
       {unlocked.map((p, i) => (
         <div className="pw-vault-entry" key={i}>
           <strong>{p.name || p.model}</strong>
           <code>{p.protocol} · {p.base} · {p.model}</code>
           <button type="button" disabled={disabled} onClick={() => setVisible(visible === i ? undefined : i)}>
-            {label(visible === i ? '隐藏密钥' : '在本机查看密钥')}
+            {t(visible === i ? '隐藏密钥' : '在本机查看密钥')}
           </button>
           {visible === i && <code>{p.key}</code>}
           {eligible.some(item => item.id === p.id && item.revision === p.revision && item.base === p.base) ? (
             <button type="button" disabled={disabled} onClick={() => void activate(p)}>
-              {label('启用已验证的配置')}
+              {t('启用已验证的配置')}
             </button>
-          ) : <small>{label('该配置已变更或不在当前账号中。可在本机查看备份。')}</small>}
+          ) : <small>{t('该配置已变更或不在当前账号中。可在本机查看备份。')}</small>}
         </div>
       ))}
       {revision && <button type="button" disabled={disabled}
         onClick={() => confirmDelete ? void sync('delete') : setConfirmDelete(true)}>
-        {label(confirmDelete ? '确认永久删除密文' : '删除云端备份')}
+        {t(confirmDelete ? '确认永久删除密文' : '删除云端备份')}
       </button>}
     </div>
   );

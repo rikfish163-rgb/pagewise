@@ -16,7 +16,8 @@ async function profile(method = 'GET', slots?: Partial<LearnerCognitiveSlots>): 
   return data.profile;
 }
 export function LearnerProfilePanel() {
-  const en = useLocale().locale === 'en';
+  const {locale,t} = useLocale();
+  const en = locale === 'en';
   const [current, setCurrent] = useState<LearnerProfileState>();
   const [draft, setDraft] = useState<LearnerCognitiveSlots>();
   const [busy, setBusy] = useState(false);
@@ -147,14 +148,14 @@ export function LearnerProfilePanel() {
           {!!slots.crossCourseBlindSpots.length && (
             <aside>
               <strong>{en ? 'Recurring blind spots' : '反复出现的盲点'}</strong>
-              <p>{slots.crossCourseBlindSpots.join(' · ')}</p>
+              <p>{slots.crossCourseBlindSpots.map(item=>t(item)).join(' · ')}</p>
             </aside>
           )}
           <details open>
             <summary>{en ? 'Current teaching directives' : '当前讲解指令'}</summary>
             <ul>
               {current.directives.map((item) => (
-                <li key={item}>{item}</li>
+                <li key={item}>{t(item)}</li>
               ))}
             </ul>
           </details>

@@ -1,4 +1,4 @@
-import { env } from 'cloudflare:workers';
+import { env, waitUntil } from 'cloudflare:workers';
 import { getSiteAccount } from '@/app/site-account';
 import { handleStudy, sameOriginWrite } from '@/server/study-service';
 import { answerSelectionWithMetadata, projectKey } from '@/server/tutor';
@@ -15,7 +15,7 @@ async function handle(request:Request,context:{params:Promise<{path:string[]}>})
   const baseUrl = bindings.OPENAI_BASE_URL?.trim() || undefined;
   const defaultModel = bindings.SITE_DEFAULT_MODEL?.trim() || undefined;
   return handleStudy(request,(await context.params).path,{
-    db:bindings.DB,
+    db:bindings.DB, origin:new URL(request.url).origin, env:bindings, waitUntil,
     bucket:bindings.BUCKET,
     owner:user?.userId??'',
     displayName:user?.displayName??null,
@@ -28,4 +28,4 @@ async function handle(request:Request,context:{params:Promise<{path:string[]}>})
     models:(key)=>discoverTutorModels(key,fetch,{baseUrl,defaultModel}),
   });
 }
-export {handle as GET,handle as POST,handle as PATCH,handle as DELETE};
+export {handle as GET,handle as POST,handle as PUT,handle as PATCH,handle as DELETE};

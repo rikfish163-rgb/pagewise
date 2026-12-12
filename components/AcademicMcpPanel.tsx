@@ -1,5 +1,6 @@
 'use client';
 
+import { parseWorkspaceRoute } from '../lib/workspace-route';
 import { useState } from 'react';
 import { useLocale } from './LocaleProvider';
 import { refreshObsidianMarkdown, contentHash, parseObsidianMarkdownUpdate } from '../lib/external-sync-mcp';
@@ -97,10 +98,21 @@ async function syncVault(dir: FileSystemDirectoryHandle, course: string, load: (
   }
   return files;
 }
-export function AcademicMcpPanel({ course }: { course: string }) {
-  return <Tools key={course} course={course} />;
+type AcademicProps = {
+  course:string; docId?:string; page?:number;
+  onNavigateDeepLink?:(docId:string,page:number,threadId?:string,highlightId?:string)=>void;
+};
+export function AcademicMcpPanel(props:AcademicProps) {
+  return <Tools key={props.course} {...props} />;
 }
-function Tools({ course }: { course: string }) {
+function Tools({ course,docId,page,onNavigateDeepLink }: AcademicProps) {
+  function openSource(event:React.MouseEvent<HTMLAnchorElement>) {
+    if (!onNavigateDeepLink || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const route = parseWorkspaceRoute(new URL(event.currentTarget.href).search);
+    if (!route.document || !route.page) return;
+    event.preventDefault();
+    onNavigateDeepLink(route.document,route.page,route.discussion,route.highlight);
+  }
   const en = useLocale().locale === 'en';
   const tabs = en ? ['Verify', 'Sources', 'Exam', 'Sync'] : ['公式验算', '课程图谱溯源', '考前诊断', '双向同步'];
   const [tab, setTab] = useState(0);
@@ -133,6 +145,10 @@ function Tools({ course }: { course: string }) {
   }
   async function search() {
     const data = await invoke<Graph>('course_graph_provenance_query', { course, query });
+    if (docId) {
+      const current = (source:Source) => Number(source.page===page && new URL(source.deepLink).searchParams.get('document')===docId);
+      data.sources.sort((a,b)=>current(b)-current(a));
+    }
     setGraph(data);
     setFrom('');
     setTo('');
@@ -319,7 +335,7 @@ function Tools({ course }: { course: string }) {
             )}
             {graph?.sources.map((source, i) => (
               <article key={i}>
-                <a href={source.deepLink}>
+                <a href={source.deepLink} onClick={openSource}>
                   {source.documentName} · P{source.page}
                 </a>
                 <h4>{source.title}</h4>
@@ -345,7 +361,7 @@ function Tools({ course }: { course: string }) {
             </button>
             {questions.map((q) => (
               <article key={q.id}>
-                <a href={q.deepLink}>
+                <a href={q.deepLink} onClick={openSource}>
                   {en ? 'Source' : '原页'} P{q.page}
                 </a>
                 <p>{q.prompt}</p>

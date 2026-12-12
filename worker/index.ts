@@ -1,3 +1,4 @@
+import { dispatchDueDigests } from "../server/daily-digest-service";
 import handler from "vinext/server/fetch-handler";
 
 function withSecurityHeaders(response: Response): Response {
@@ -25,6 +26,10 @@ function withSecurityHeaders(response: Response): Response {
 }
 
 const worker = {
+  async scheduled(_controller: ScheduledController, env: Cloudflare.Env, _ctx: ExecutionContext) {
+    if (!env.DB || !env.SITE_AUTH_ORIGIN) throw new Error("Missing digest database or site origin");
+    _ctx.waitUntil(dispatchDueDigests({ db: env.DB, origin: env.SITE_AUTH_ORIGIN, env }));
+  },
   async fetch(request: Request, env: Cloudflare.Env, ctx: ExecutionContext) {
     const response = await handler.fetch(request, env, ctx);
     return withSecurityHeaders(response);

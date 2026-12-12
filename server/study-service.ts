@@ -1,3 +1,12 @@
+import { handleE2EEVault } from './e2ee-vault-service.ts';
+import { handleCourseSkills } from './course-skills-service.ts';
+import { handleLearnerProfile, buildDecoupledPromptContext, recordFollowUp } from './learner-profile-service.ts';
+import { handleAcademicMcp } from './academic-mcp.ts';
+import { handleExternalSync } from './external-sync-service.ts';
+import { handleFsrsReview } from './fsrs-review-service.ts';
+import { handleFocus } from './focus-service.ts';
+import { handleDailyDigest } from './daily-digest-service.ts';
+import { handleDevClockRequest } from './dev-clock.ts';
 import {manageProject,projectName} from './study-projects.ts';
 import {learningAccount,persistWithCredit,parseCreditCursor,validRequestId,requestFingerprint,claimCreditRequest,releaseCreditRequest,creditQuote,sitePricing,settleSiteMemory,settleSiteAnswer} from './learning-credits.ts';
 import {holdForOperation,openSiteOperation,runSiteCall,siteReceipt,UnpricedSiteUsage,type SiteOperation} from './site-billing.ts';
@@ -19,7 +28,7 @@ import {sanitizeMessageSources} from '../lib/workspace-sources.ts';
 import type {MessageSource} from '../lib/workspace-model.ts';
 
 type Message = { requestId?:string; role: string; content: string; processing?:TutorProcessing; createdAt?:number; page?:number; excerpt?:string; memorySources?:MemorySourceRef[]; sources?:MessageSource[] };
-type Context = { diagnose?:typeof probePersonal; probe?:typeof probeVision; db:D1Database|undefined; bucket:R2Bucket|undefined; owner:string; displayName?:string|null; key?:string; baseUrl?:string; defaultModel?:string; siteModelPause?:string; siteUsagePricing?:boolean; vaultSecrets?:readonly string[]; answer:(input:TutorInput)=>Promise<string|TutorAnswer>; models?:(key:string)=>Promise<TutorModelDiscovery> };
+type Context = { origin?:string; env?:Cloudflare.Env; waitUntil?:(task:Promise<unknown>)=>void; diagnose?:typeof probePersonal; probe?:typeof probeVision; db:D1Database|undefined; bucket:R2Bucket|undefined; owner:string; displayName?:string|null; key?:string; baseUrl?:string; defaultModel?:string; siteModelPause?:string; siteUsagePricing?:boolean; vaultSecrets?:readonly string[]; answer:(input:TutorInput)=>Promise<string|TutorAnswer>; models?:(key:string)=>Promise<TutorModelDiscovery> };
 type Doc = {id:string; owner:string; name:string; kind:string; course:string; object_key:string};
 type Thread = {mastered?:string;id:string; created:number; owner:string; doc_id:string; page:number; selection_text:string|null; image:string|null; rect:string|null; messages:string; refs:string};
 const json=(data:unknown,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
@@ -127,6 +136,8 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
   }
   if(!ctx.db||!ctx.bucket)return json({error:'学习资料存储尚未配置。'},503);
   const {db,bucket,owner}=ctx;
+  const origin = ctx.origin ?? new URL(request.url).origin;
+  const personalOptions = { db, bucket, owner, vaultSecrets:ctx.vaultSecrets, requestUrl:request.url };
   const getDoc=(id:string)=>db.prepare('SELECT * FROM documents WHERE id=? AND owner=?').bind(id,owner).first<Doc>();
   const getThread=(id:string)=>db.prepare('SELECT * FROM threads WHERE id=? AND owner=?').bind(id,owner).first<Thread>();
   const masteryColumn="(SELECT json_group_array(m.question) FROM study_mastery m WHERE m.thread_id=t.id AND m.owner=t.owner) AS mastered";
@@ -150,7 +161,7 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
   }
   async function runMemoryModel(task:ModelTask,personal:PersonalProfile|null,settings:Partial<TutorSettings>,purpose:'retrieval'|'index',operation?:SiteOperation){
     const input={question:'整理项目学习记录',history:[],memories:[],modelTask:task};
-    if(personal)return askPersonal(personal,input);
+    if(personal)return askPersonal(personal,input,undefined,undefined,personalOptions);
     if(!ctx.key||!operation)throw Error('站点模型未配置。');
     const result=await runSiteCall(db!,owner,operation,purpose,{...input,key:ctx.key,baseUrl:ctx.baseUrl,defaultModel:ctx.defaultModel,siteUsagePricing:ctx.siteUsagePricing,model:settings.model,reasoningEffort:'low'},ctx.answer);
     return typeof result==='string'?result:result.answer;
@@ -171,7 +182,7 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
   const uploadStartedAt=isDocumentUpload?performance.now():0;
   let bodyReceivedAt=uploadStartedAt;
   try {
-    if(request.method==='POST'||request.method==='PATCH') {
+    if(request.method==='POST'||request.method==='PUT'||request.method==='PATCH') {
       const maxBody=request.method==='PATCH'
         ?128*1024
         :isDocumentUpload
@@ -193,7 +204,16 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
       });
     }
     if(path[0]==='notes')return await handleNotes(request,path,db,owner);
-    if(path[0]==='personal-api')return await handleProviderSettings(request,path,{bucket,owner,probe:ctx.probe,diagnose:ctx.diagnose,vaultSecrets:ctx.vaultSecrets});
+    if(path[0]==='vault-e2ee')return await handleE2EEVault(request,path,{db,owner});
+    if(path[0]==='skills')return await handleCourseSkills(request,path,{db,owner});
+    if(path[0]==='profile')return await handleLearnerProfile(request,path,{db,owner});
+    if(path[0]==='mcp')return await handleAcademicMcp(request,path,{db,owner,origin});
+    if(path[0]==='sync')return await handleExternalSync(request,path,{db,owner,origin});
+    if(path[0]==='review'&&path[1]==='fsrs')return await handleFsrsReview(request,path,{db,owner});
+    if(path[0]==='focus')return await handleFocus(request,path,{db,owner});
+    if(path[0]==='digest')return await handleDailyDigest(request,path,{db,owner,origin,env:ctx.env,vaultSecrets:ctx.vaultSecrets});
+    if(path.join('/')==='dev/clock')return await handleDevClockRequest(request,db,owner);
+    if(path[0]==='personal-api')return await handleProviderSettings(request,path,{db,bucket,owner,probe:ctx.probe,diagnose:ctx.diagnose,vaultSecrets:ctx.vaultSecrets});
     if(path[0]==='memory') {
       const payload=request.method==='POST' ? await request.json() as {
         course?:string; threadId?:string; token?:string; requestId?:unknown; maxCredits?:unknown; output?:string; topic?:string; mastered?:boolean;
@@ -444,32 +464,6 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
         const catalog=await projectMemory.searchCatalog(doc.course,question+' '+excerpt,thread.id);
         return json({learningContext:projectLearningContext(candidates,preferred),catalog});
       }
-      if(path.length===3&&path[2]==='local-answer'&&request.method==='POST'){
-        const {question,answer,previous,sourcePage,excerpt,memoryKeys,sources:rawSources,replaceFromIndex}=await request.json() as {question:string;answer:string;previous:number;sourcePage?:number;excerpt?:string;memoryKeys?:string[];sources?:unknown;replaceFromIndex?:unknown};
-        const rawHistory=JSON.parse(thread.messages) as Message[];
-        const hasReplace=replaceFromIndex!==undefined;
-        if(hasReplace&&(typeof replaceFromIndex!=='number'||!Number.isSafeInteger(replaceFromIndex)||replaceFromIndex<0))return json({error:'重发位置无效。'},400);
-        if(hasReplace&&(replaceFromIndex as number)>rawHistory.length)return json({error:'讨论已更新，请刷新'},409);
-        const history=hasReplace?rawHistory.slice(0,replaceFromIndex as number):rawHistory;
-        if(typeof question!=='string'||typeof answer!=='string'||!answer.trim()||!question.trim()||answer.length>100000||question.length>4000)return json({error:'问答长度无效'},400);
-        if(!hasReplace&&previous!==history.length)return json({error:'讨论已更新，请刷新'},409);
-        const sources=sanitizeMessageSources(rawSources??[],thread.doc_id);
-        if(!sources)return json({error:'回答的引用来源无效，请重新选择页面。'},400);
-        let memorySources:MemorySourceRef[]|undefined;
-        if(Array.isArray(memoryKeys)&&memoryKeys.length&&memoryKeys.length<=4){
-          const doc=await getDoc(thread.doc_id);
-          if(doc){await ensureMastery();const cards=await projectMemory.topics(doc.course);
-            const matched=cards.filter(card=>memoryKeys.includes(card.key)).flatMap(card=>{
-              const evidence=card.evidence.filter(source=>source.threadId!==thread.id);
-              return evidence.length?[{...card,evidence}]:[];
-            });
-            memorySources=memorySourceRefs(matched);
-          }
-        }
-        history.push(questionMessage(question,sourcePage,excerpt),{role:'assistant',content:answer,...(memorySources?.length?{memorySources}:{}),...(sources.length?{sources}:{})});
-        const result=await persistWithCredit(db,db.prepare('UPDATE threads SET messages=? WHERE id=? AND owner=? AND messages=?').bind(JSON.stringify(history),thread.id,owner,thread.messages),owner,'discussion_completed',thread.id);
-        return (result.meta?.changes??(result as unknown as {changes:number}).changes)?json({answer,refs:[],memorySources,...(sources.length?{sources}:{}),creditsCharged:0}):json({error:'讨论已更新，请刷新'},409);
-      }
       if(path.length===3&&path[2]==='ask'&&request.method==='POST') {
         const v=await request.json() as {requestId?:unknown;maxCredits?:unknown;sourcePage?:number;omitPrimaryImage?:boolean; omitPrimaryText?:boolean; context?:string; attachment?:string; source?:unknown; revision?:unknown; question?:unknown; model?:unknown; reasoningEffort?:unknown; speed?:unknown; sources?:unknown; replaceFromIndex?:unknown};const question=typeof v.question==='string'?v.question.trim():'';
         if(!question||question.length>4000)return json({error:'问题不能为空，且不超过 4000 字。'},400);
@@ -541,8 +535,12 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
               if(!object)return json({error:'问题已保存，但图片选区不可用，请重新框选。'},404);
               image=imageDataUri(primaryImage,await object.arrayBuffer());
             }
-            const input={text,image:v.attachment??image,question,history:history.slice(-20),memories,learningContext:matching?undefined:learningContext,studyTopics:matching?memoryPromptData(matching):undefined};
-            const result=personal?await askPersonal(personal,input):await runSiteCall(db,owner,operation!,'answer',{...input,key:ctx.key!,baseUrl:ctx.baseUrl,defaultModel:ctx.defaultModel,siteUsagePricing:ctx.siteUsagePricing,...settings},ctx.answer);
+            const context = await buildDecoupledPromptContext(db,owner,doc.course).catch(error => {
+              if (!/no such table/i.test(String(error))) console.warn('Learning context unavailable');
+              return undefined;
+            });
+            const input={skillInstruction:context?.skillInstruction,learnerProfileInstruction:context?.learnerProfileInstruction,text,image:v.attachment??image,question,history:history.slice(-20),memories,learningContext:matching?undefined:learningContext,studyTopics:matching?memoryPromptData(matching):undefined};
+            const result=personal?await askPersonal(personal,input,undefined,undefined,personalOptions):await runSiteCall(db,owner,operation!,'answer',{...input,key:ctx.key!,baseUrl:ctx.baseUrl,defaultModel:ctx.defaultModel,siteUsagePricing:ctx.siteUsagePricing,...settings},ctx.answer);
             const {answer,processing}=typeof result==='string'?{answer:result,processing:undefined}:result;
             if(typeof answer!=='string'||!answer.trim())throw new Error('Empty answer');
             updated.push({role:'assistant',content:answer,...(processing?{processing}:{}),...(memorySources?{memorySources}:{}),...(sources.length?{sources}:{})});
@@ -555,6 +553,10 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
             if(!committed){
               return json({error:'线程在回答期间发生变更，本次未扣费，请刷新后重试。'},409);
             }
+            const signal = recordFollowUp({db,owner},doc.course,question).catch(error => {
+              if (!/no such table/i.test(String(error))) console.warn('Could not record follow-up');
+            });
+            ctx.waitUntil?.(signal);
             return json(response);
           }catch(error){
             if(personal)return json({error:'问题已保存。'+(error instanceof PersonalError?error.message:'自带 API 连接失败，请检查地址、接口格式或稍后重试。')},502);

@@ -10,7 +10,7 @@ import {
   resetLearnerProfile,
   learnerProfileInstructionText,
 } from '../lib/learner-profile.ts';
-import type { LearnerProfileState } from '../lib/v3-contract.ts';
+import type { LearnerProfileState, LearnerInteractionSignal } from '../lib/v3-contract.ts';
 import { getCourseSkill } from './course-skills-service.ts';
 import { skillInstructionText } from '../lib/course-skills.ts';
 
@@ -140,6 +140,19 @@ export async function buildDecoupledPromptContext(
     skillTokenCount: estimateContractTokens(skillInstruction),
     profileTokenCount: profile.tokenCount,
   };
+}
+
+export async function recordFollowUp(ctx: LearnerProfileContext, course: string, question: string) {
+  const signals: LearnerInteractionSignal[] = [];
+  if (/\bwhy\b|为什么|怎么来的|推导/i.test(question)) signals.push({kind:'followup_why',course});
+  if (/直觉|反例|intuition|counterexample/i.test(question)) signals.push({kind:'followup_intuition',course});
+  if (/严格证明|rigorous proof/i.test(question)) signals.push({kind:'followup_rigor',course});
+  if (!signals.length) return;
+  const now = await getLogicalNow(ctx.db,ctx.owner);
+  const prior = await loadProfile(ctx);
+  const current = prior ?? createLearnerProfileState(ctx.owner,now);
+  const result = await saveProfile(ctx,distillLearnerProfile(current,signals,now),prior?.version ?? 0);
+  if (!result.ok) throw new Error('Profile changed while recording follow-up');
 }
 
 export async function handleLearnerProfile(

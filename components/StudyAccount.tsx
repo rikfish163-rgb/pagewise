@@ -219,7 +219,7 @@ export default function StudyAccount({ onClose, onOpenAppearance, showAdmin = fa
           <dl className="study-account__totals"><div><dt>{t("累计获得")}</dt><dd>{creditNumber.format(account.totalEarned)}<span>{t("分")}</span></dd></div><div><dt>{t("累计支出")}</dt><dd>{creditNumber.format(account.totalSpent)}<span>{t("分")}</span></dd></div></dl>
 
           {account.availableBalance < account.balance && <p className="study-account__note">{t("可用 {0} 分，处理中暂占 {1} 分。", { 0: creditNumber.format(account.availableBalance), 1: creditNumber.format(account.balance - account.availableBalance) })}</p>}
-          {account.availableBalance < 0.001 && <p className="study-account__low-balance">{t("积分不足以使用站点额度回答。可先获得学习奖励，或切换个人 API、Magpie、本地模型等来源继续学习。")}</p>}
+          {account.availableBalance < 0.001 && <p className="study-account__low-balance">{t("积分不足以使用站点额度回答。可先获得学习奖励，或切换个人 API 继续学习。")}</p>}
         </section>
         <section className="study-account__ledger" aria-labelledby={ledgerId}>
           <div className="study-account__section-heading"><h3 id={ledgerId} ref={ledgerHeading} tabIndex={-1}>{t("收支明细")}</h3><span>{t("北京时间 · 新到旧")}</span></div>
@@ -250,7 +250,7 @@ export default function StudyAccount({ onClose, onOpenAppearance, showAdmin = fa
           <div className="study-account__disclosure-body" aria-labelledby={pricingId}>
             {hasPricing(account.pricing) ? <p>{t("按实际 token 用量计费，每 1 美元折算为 {0} 分。每次回答最多 {1} 分，记忆整理另计，每批最多 {2} 分。两项均以可用积分为限。", { 0: creditNumber.format(account.pricing.creditsPerUsd), 1: creditNumber.format(account.pricing.answerCap), 2: creditNumber.format(account.pricing.memoryCap) })}</p> : <p>{t("当前站点报价暂不可用。")}</p>}
             <p>{t("问答的记忆检索和生成回答分别核价，合计后结算。超过本次上限的部分由站点承担。")}</p>
-            <p>{t("个人 API 与本地模型使用自己的额度，问答和记忆整理均为 0 站内积分。")}</p>
+            <p>{t("个人 API 使用自己的额度，问答和记忆整理均为 0 站内积分。")}</p>
           </div>
         </details>
         <details className="study-account__disclosure">

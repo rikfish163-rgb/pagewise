@@ -25,7 +25,8 @@ export function CourseSkillPanel(props: Props) {
   return <Binding key={props.course} {...props} />;
 }
 function Binding({ course, documentNames, sampleText, chapterHeading }: Props) {
-  const en = useLocale().locale === 'en';
+  const {locale,t} = useLocale();
+  const en = locale === 'en';
   const [state, setState] = useState<CourseSkillState | null>(null);
   const [rec, setRec] = useState<CourseSkillRecommendation>();
   const [error, setError] = useState('');
@@ -124,7 +125,7 @@ function Binding({ course, documentNames, sampleText, chapterHeading }: Props) {
             <summary>{en ? 'Teaching directives' : '基础讲解指令'}</summary>
             <ul>
               {state.baseDirectives.map((d) => (
-                <li key={d}>{d}</li>
+                <li key={d}>{t(d)}</li>
               ))}
             </ul>
           </details>
@@ -138,8 +139,8 @@ function Binding({ course, documentNames, sampleText, chapterHeading }: Props) {
           <ul>
             {state.rules.map((rule) => (
               <li key={rule.id}>
-                <strong>{rule.pattern}</strong>
-                <p>{rule.heuristic}</p>
+                <strong>{t(rule.pattern)}</strong>
+                <p>{t(rule.heuristic)}</p>
                 <header>
                   <small>
                     {en ? 'Weight' : '权重'} {rule.weight} · ×{rule.hits}

@@ -46,7 +46,7 @@ test('workspace route round-trips ?highlight= with document, discussion, and pag
     { pathname: '/', hash: '#reader' },
     { document: 'doc-1', discussion: 'thread-2', page: 7, highlight: 'hl-abc-123' },
   );
-  assert.equal(url, '/?document=doc-1&discussion=thread-2&page=7&highlight=hl-abc-123#reader');
+  assert.equal(url, '/?document=doc-1&page=7&thread=thread-2&highlight=hl-abc-123#reader');
 
   const parsed = parseWorkspaceRoute(url.slice(1));
   assert.deepEqual(parsed, {
@@ -55,6 +55,8 @@ test('workspace route round-trips ?highlight= with document, discussion, and pag
     page: 7,
     highlight: 'hl-abc-123',
   });
+
+  assert.deepEqual(parseWorkspaceRoute('?document=doc-1&page=7&discussion=thread-2&highlight=hl-abc-123#reader'), parsed);
 
   // Hostile highlight IDs are stripped cleanly
   const badUrl = workspaceRouteUrl(
@@ -65,11 +67,11 @@ test('workspace route round-trips ?highlight= with document, discussion, and pag
   assert.equal(parseWorkspaceRoute('?document=doc-1&highlight=bad%20id').highlight, undefined);
 });
 
-test('active source and model labels resolve cleanly for Site, Cloud Profile, Magpie, and CC-Switch', () => {
+test('active source and model labels resolve cleanly for site and personal profiles', () => {
   // Site model
-  assert.equal(resolveActiveSourceLabel(null, null, 'zh-CN'), '站点模型');
-  assert.equal(resolveActiveSourceLabel(null, null, 'en'), 'Site models');
-  assert.match(resolveActiveModelLabel(null, null, undefined, 'gpt-5.4-mini', 'zh-CN'), /^站点模型 · /);
+  assert.equal(resolveActiveSourceLabel(null, 'zh-CN'), '站点模型');
+  assert.equal(resolveActiveSourceLabel(null, 'en'), 'Site models');
+  assert.match(resolveActiveModelLabel(null, undefined, 'gpt-5.4-mini', 'zh-CN'), /^站点模型 · /);
 
   // Saved Cloud API profile with custom name vs hostname fallback
   const namedProfile = {
@@ -82,33 +84,17 @@ test('active source and model labels resolve cleanly for Site, Cloud Profile, Ma
     visionModels: [],
     revision: 'rev-1',
   };
-  assert.equal(resolveActiveSourceLabel(null, namedProfile, 'zh-CN'), 'DeepSeek V3');
+  assert.equal(resolveActiveSourceLabel(namedProfile, 'zh-CN'), 'DeepSeek V3');
   assert.equal(
-    resolveActiveModelLabel(null, namedProfile, 'deepseek-chat', 'gpt-5.4-mini', 'en'),
+    resolveActiveModelLabel(namedProfile, 'deepseek-chat', 'gpt-5.4-mini', 'en'),
     'DeepSeek V3 · deepseek-chat',
   );
 
   const unnamedProfile = { ...namedProfile, name: '' };
-  assert.equal(resolveActiveSourceLabel(null, unnamedProfile, 'zh-CN'), 'api.deepseek.com');
+  assert.equal(resolveActiveSourceLabel(unnamedProfile, 'zh-CN'), 'api.deepseek.com');
 
-  // Local Gateways: Magpie and CC-Switch
-  const magpie = { base: 'http://127.0.0.1:3425/v1', key: '', model: 'gpt-5.4', models: ['gpt-5.4'], preset: 'magpie' };
-  assert.equal(resolveActiveSourceLabel(magpie, null, 'zh-CN'), 'Magpie');
-  assert.equal(resolveActiveModelLabel(magpie, null, undefined, 'gpt-5.4-mini', 'en'), 'Magpie · gpt-5.4');
-
-  const ccSwitch = {
-    base: 'http://127.0.0.1:15721',
-    key: '',
-    model: 'claude-sonnet-4-6',
-    models: ['claude-sonnet-4-6'],
-    preset: 'cc-switch-anthropic',
-    protocol: 'anthropic',
-  };
-  assert.equal(resolveActiveSourceLabel(ccSwitch, null, 'zh-CN'), 'CC-Switch');
-  assert.equal(
-    resolveActiveModelLabel(ccSwitch, null, undefined, 'gpt-5.4-mini', 'zh-CN'),
-    'CC-Switch · claude-sonnet-4-6',
-  );
+  const remote = {...namedProfile, name:'CC-Switch',model:'claude-sonnet-4-6'};
+  assert.equal(resolveActiveModelLabel(remote,remote.model,'gpt-5.4-mini','zh-CN'),'CC-Switch · claude-sonnet-4-6');
 });
 
 test('buildNoteInsertFromChoice forwards refined origin/summary/tags and rewrites sample doc IDs', () => {
@@ -401,6 +387,9 @@ test('Workspace renders cleanly under direct renderToStaticMarkup SSR', () => {
   );
   assert.match(enHtml, /class="workspace"/);
   assert.match(enHtml, /Settings/);
+  for (const label of ['Course skill','Learner profile','Academic MCP','Daily digest']) {
+    assert.ok(enHtml.includes('aria-label="'+label+'"'));
+  }
 });
 
 test('Phase 1 motion & atmosphere pilots render cleanly under Node SSR with LazyMotion strict', () => {

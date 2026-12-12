@@ -14,7 +14,6 @@ registerHooks({resolve(specifier,context,next){
 register();
 const { TutorControls }=await import('../components/TutorControls.tsx');
 const { default: PersonalModelPicker }=await import('../components/PersonalModelPicker.tsx');
-const { MagpieModelPicker }=await import('../components/LocalGateway.tsx');
 const { default: LocaleProvider }=await import('../components/LocaleProvider.tsx');
 const { resolveActiveModelLabel, resolveActiveSourceLabel }=await import('../components/Workspace.tsx');
 const render=(value,availability)=>renderToStaticMarkup(React.createElement(TutorControls,{value,availability,onChange(){}}));
@@ -55,17 +54,16 @@ test('the PPIO fallback shows the site choice and only compatible reasoning and 
 test('the active site label always uses Site models and prefers discovery names, then catalog labels, then short model IDs', () => {
  const model = 'qwen/qwen3-vl-plus';
  const [preset] = buildCompatFallbackModels(model);
- assert.equal(resolveActiveSourceLabel(null, null, 'zh-CN', 'PPIO'), '站点模型');
- assert.equal(resolveActiveSourceLabel(null, null, 'en', 'PPIO'), 'Site models');
- assert.equal(resolveActiveSourceLabel(null, null, 'en'), 'Site models');
- assert.equal(resolveActiveModelLabel(null, null, undefined, model, 'en', 'PPIO', [{...preset, label: 'Provider display name'}]), 'Site models · Provider display name');
- assert.equal(resolveActiveModelLabel(null, null, undefined, model, 'en', 'PPIO'), 'Site models · Qwen3 VL Plus');
- assert.equal(resolveActiveModelLabel(null, null, undefined, 'gpt-5.4-mini', 'en'), 'Site models · GPT-5.4 mini');
- assert.equal(resolveActiveModelLabel(null, null, undefined, 'example/my-model', 'en', 'PPIO'), 'Site models · my-model');
- assert.equal(resolveActiveModelLabel({model:'local-model'}, null, undefined, model, 'en', 'PPIO'), 'Magpie · local-model');
+ assert.equal(resolveActiveSourceLabel(null, 'zh-CN', 'PPIO'), '站点模型');
+ assert.equal(resolveActiveSourceLabel(null, 'en', 'PPIO'), 'Site models');
+ assert.equal(resolveActiveSourceLabel(null, 'en'), 'Site models');
+ assert.equal(resolveActiveModelLabel(null, undefined, model, 'en', 'PPIO', [{...preset, label: 'Provider display name'}]), 'Site models · Provider display name');
+ assert.equal(resolveActiveModelLabel(null, undefined, model, 'en', 'PPIO'), 'Site models · Qwen3 VL Plus');
+ assert.equal(resolveActiveModelLabel(null, undefined, 'gpt-5.4-mini', 'en'), 'Site models · GPT-5.4 mini');
+ assert.equal(resolveActiveModelLabel(null, undefined, 'example/my-model', 'en', 'PPIO'), 'Site models · my-model');
 });
 
-test('personal and Magpie triggers identify the chosen ID and keep per-model image and destination feedback',()=>{
+test('personal triggers identify the chosen ID and keep per-model image and destination feedback',()=>{
  const profile={base:'https://study.example/v1',model:'vision-1',models:['vision-1','text-2'],vision:true,visionModels:['vision-1']};
  const personal=(profile,model,image)=>renderToStaticMarkup(React.createElement(PersonalModelPicker,{profile,model,image,choose(){}}));
  const textModel=personal(profile,'text-2',true);
@@ -75,10 +73,6 @@ test('personal and Magpie triggers identify the chosen ID and keep per-model ima
  const legacy=personal({base:profile.base,model:'legacy',vision:true},'legacy',true);
  assertClosedPicker(legacy,'本次提问使用的自带模型','legacy');
  assert.match(legacy,/图片已验证 · 发送至 study\.example/);
- const gateway={model:'local-b',models:['local-a','local-b'],key:'never-display-this-key',base:'http://127.0.0.1:3425/v1'};
- const magpie=renderToStaticMarkup(React.createElement(MagpieModelPicker,{gateway,choose(){}}));
- assertClosedPicker(magpie,'本次提问使用的 Magpie 模型','local-b');
- assert.doesNotMatch(magpie,/never-display-this-key/);
 });
 
 test('every catalog description appears in English when that model is selected',()=>{

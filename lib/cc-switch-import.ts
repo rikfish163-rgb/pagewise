@@ -15,16 +15,7 @@ export type ImportedRemoteProfile = {
   presetId?: string;
 };
 
-export type ImportedLocalGateway = {
-  id: string;
-  name: string;
-  base: string;
-  key: string;
-  protocol: 'responses' | 'chat' | 'anthropic';
-  authStyle: 'bearer' | 'x-api-key' | 'none';
-  model: string;
-  sourceFormat: 'cc-switch' | 'claude-settings' | 'codex' | 'gemini';
-};
+type SkippedLoopback = Pick<ImportedRemoteProfile,'base'|'protocol'|'model'>;
 
 export type SkippedImportEntry = {
   name: string;
@@ -33,7 +24,7 @@ export type SkippedImportEntry = {
 
 export type CcSwitchImportResult = {
   remoteProfiles: ImportedRemoteProfile[];
-  localGateways: ImportedLocalGateway[];
+  loopbackEntries: SkippedLoopback[];
   skipped: SkippedImportEntry[];
 };
 
@@ -580,7 +571,7 @@ function classifyCandidate(
   candidate: RawCandidate,
   index: number,
   remoteProfiles: ImportedRemoteProfile[],
-  localGateways: ImportedLocalGateway[],
+  loopbackEntries: SkippedLoopback[],
   skipped: SkippedImportEntry[],
 ) {
   const protocol = normalizeProtocol(candidate.apiFormat, candidate.appType, candidate.wireApi, candidate.base);
@@ -599,31 +590,12 @@ function classifyCandidate(
   const isLoopback = LOOPBACK_HOSTS.has(host) && (parsedUrl.protocol === 'http:' || parsedUrl.protocol === 'https:');
 
   if (isLoopback) {
-    if (protocol === 'gemini') {
-      skipped.push({ name: fallbackName, reason: '本机网关暂不支持 Gemini 原生协议，请改用 OpenAI 或 Anthropic 路由。' });
-      return;
-    }
     const base = normalizeEndpointBase(rawBase, protocol, true);
-    const cleanKey = (candidate.key || '').trim();
-    const authStyle: ImportedLocalGateway['authStyle'] = !cleanKey
-      ? 'none'
-      : candidate.authStyleHint === 'x-api-key'
-        ? 'x-api-key'
-        : candidate.authStyleHint === 'bearer'
-          ? 'bearer'
-          : protocol === 'anthropic'
-            ? 'x-api-key'
-            : 'bearer';
+    skipped.push({name:fallbackName, reason:'仅支持公网 HTTPS 地址。'});
     const validModels = (candidate.models ?? []).filter((m) => VALID_MODEL_RE.test(m));
-    localGateways.push({
-      id: candidate.id || `local-${index + 1}`,
-      name: fallbackName.slice(0, 60),
-      base,
-      key: cleanKey,
-      protocol,
-      authStyle,
+    loopbackEntries.push({
+      base, protocol,
       model: validModels[0] || defaultModelForProtocol(protocol),
-      sourceFormat: candidate.sourceFormat,
     });
     return;
   }
@@ -703,18 +675,18 @@ function collectProvidersFromBucket(
 
 export function parseCcSwitchConfig(raw: string): CcSwitchImportResult {
   const remoteProfiles: ImportedRemoteProfile[] = [];
-  const localGateways: ImportedLocalGateway[] = [];
+  const loopbackEntries: SkippedLoopback[] = [];
   const skipped: SkippedImportEntry[] = [];
 
-  if (typeof raw !== 'string') return { remoteProfiles, localGateways, skipped };
+  if (typeof raw !== 'string') return { remoteProfiles, loopbackEntries, skipped };
   const byteLength = new TextEncoder().encode(raw).length;
   if (byteLength > MAX_IMPORT_BYTES) {
     skipped.push({ name: '导入内容', reason: '导入内容超过 512 KiB 限制，请拆分后重试。' });
-    return { remoteProfiles, localGateways, skipped };
+    return { remoteProfiles, loopbackEntries, skipped };
   }
 
   const trimmed = raw.trim();
-  if (!trimmed) return { remoteProfiles, localGateways, skipped };
+  if (!trimmed) return { remoteProfiles, loopbackEntries, skipped };
 
   const candidates: RawCandidate[] = [];
 
@@ -838,8 +810,8 @@ export function parseCcSwitchConfig(raw: string): CcSwitchImportResult {
   }
 
   candidates.forEach((candidate, index) => {
-    classifyCandidate(candidate, index, remoteProfiles, localGateways, skipped);
+    classifyCandidate(candidate, index, remoteProfiles, loopbackEntries, skipped);
   });
 
-  return { remoteProfiles, localGateways, skipped };
+  return { remoteProfiles, loopbackEntries, skipped };
 }

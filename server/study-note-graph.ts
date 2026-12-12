@@ -729,7 +729,7 @@ export async function handleNoteIntelligence(
       return reply({ edge });
     }
 
-    // POST /api/study/notes/graph/edges/batch (local gateway AI save)
+    // POST /api/study/notes/graph/edges/batch
     if (path.length === 4 && path[2] === 'edges' && path[3] === 'batch' && request.method === 'POST') {
       await assertEdgesTable(ctx.db);
       const payload = await request.json() as { edges?: unknown } | null;

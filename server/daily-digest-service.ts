@@ -1,3 +1,4 @@
+import { changed } from './learning-credits.ts';
 import { z } from 'zod';
 import { normalizeLoginEmail } from '../lib/password-form.ts';
 import { buildDigestMime, generateDailyDigest, type DigestDelivery, type DigestSettings } from '../lib/daily-digest.ts';
@@ -8,7 +9,7 @@ type DigestEnv = VaultEnvSecrets & {
   GMAIL_ACCESS_TOKEN?:string; GMAIL_OAUTH_ACCESS_TOKEN?:string; GMAIL_FROM?:string;
   RESEND_API_KEY?:string; AUTH_EMAIL_FROM?:string;
 };
-type Context = { db:D1Database; owner:string; origin:string; env?:DigestEnv; fetchImpl?:typeof fetch };
+type Context = { db:D1Database; owner:string; origin:string; env?:DigestEnv; vaultSecrets?:readonly string[]; scheduled?:boolean; fetchImpl?:typeof fetch };
 const json = (data:unknown,status=200) => Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
 const token = z.string().trim().min(1).max(8192).regex(/^[!-~]+$/);
 const oauth = z.object({ accessToken:token, refreshToken:token.optional(), expiresAt:z.int().positive().optional() });
@@ -21,7 +22,7 @@ const settingsSchema = z.object({
   gmailOAuth:oauth.nullable().optional(), gmailAccessToken:token.optional(),
 }).partial();
 
-export async function handleDailyDigest(request:Request, path:string[], {db,owner,origin,env={},fetchImpl=fetch}:Context) {
+export async function handleDailyDigest(request:Request, path:string[], {db,owner,origin,env={},vaultSecrets,scheduled=false,fetchImpl=fetch}:Context) {
   const now = await getLogicalNow(db,owner);
   const route = path.join('/');
   const url = new URL(origin);
@@ -45,7 +46,7 @@ export async function handleDailyDigest(request:Request, path:string[], {db,owne
     return json({ settings, digest, deliveries:history.results, local, resend });
   }
   if (request.method !== 'POST') return json({error:'Method not allowed'},405);
-  const keys = vaultSecretsFromEnv(env);
+  const keys = vaultSecrets ?? vaultSecretsFromEnv(env);
   if (route === 'digest/settings') {
     const parsed = settingsSchema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) return json({error:'请检查时区、时间和投递设置'},400);
@@ -70,6 +71,10 @@ export async function handleDailyDigest(request:Request, path:string[], {db,owne
     return json({ settings:next });
   }
   if (route !== 'digest/send') return json({error:'Not found'},404);
+  if (scheduled) {
+    const hour = new Intl.DateTimeFormat('en-GB',{timeZone:settings.timezone,hour:'2-digit',hourCycle:'h23'}).format(now);
+    if (!settings.enabled || Number(hour) !== settings.sendHour) return json({skipped:true});
+  }
   const recipient = normalizeLoginEmail(settings.recipientEmail);
   if (!recipient) return json({error:'请先保存收件邮箱'},400);
   const transport = settings.gmailTransport === 'auto'
@@ -104,9 +109,12 @@ export async function handleDailyDigest(request:Request, path:string[], {db,owne
     newFlashcardsCount:digest.newFlashcardsCount,reviewedFlashcardsCount:digest.reviewedFlashcardsCount,
     notes:digest.newTraceableNotes.length,conquered:digest.conqueredWeakSpots.length,due:digest.tomorrowDueQueue.length,
   };
-  await db.prepare(`INSERT INTO study_digest_deliveries(id,owner,digest_date,recipient_email,transport,status,
-    subject,html_body,raw_mime,deep_link_count,summary_json,sent_at) VALUES(?,?,?,?,?,'queued',?,?,?,?,?,?)`)
-    .bind(id,owner,digestDate,recipient,transport,subject,htmlBody,delivery.rawMime ?? null,deepLinkCount,JSON.stringify(summary),now).run();
+  const queued = await db.prepare(`INSERT INTO study_digest_deliveries(id,owner,digest_date,recipient_email,transport,status,
+    subject,html_body,raw_mime,deep_link_count,summary_json,sent_at) SELECT ?,?,?,?,?,'queued',?,?,?,?,?,? WHERE ?=0 OR NOT EXISTS (
+      SELECT 1 FROM study_digest_deliveries WHERE owner=? AND digest_date=? AND status IN ('queued','sent')
+    )`)
+    .bind(id,owner,digestDate,recipient,transport,subject,htmlBody,delivery.rawMime ?? null,deepLinkCount,JSON.stringify(summary),now,Number(scheduled),owner,digestDate).run();
+  if (!changed(queued)) return json({skipped:true});
   if (transport !== 'local_eml') {
     const gmail = transport === 'gmail_api';
     try {
@@ -131,4 +139,19 @@ export async function handleDailyDigest(request:Request, path:string[], {db,owne
   }
   await db.batch([receipt,db.prepare('UPDATE study_digest_settings SET last_sent_date=? WHERE owner=?').bind(digestDate,owner)]);
   return json({ digest,delivery });
+}
+
+export async function dispatchDueDigests(ctx: Omit<Context,'owner'|'scheduled'>) {
+  const { results } = await ctx.db.prepare('SELECT owner FROM study_digest_settings WHERE enabled=1').all<{owner:string}>();
+  let failures = 0;
+  for (const { owner } of results) {
+    try {
+      const request = new Request(new URL('/api/study/digest/send',ctx.origin),{method:'POST'});
+      const response = await handleDailyDigest(request,['digest','send'],{...ctx,owner,scheduled:true});
+      if (!response.ok) failures++;
+    } catch {
+      failures++;
+    }
+  }
+  if (failures) throw new Error(`Scheduled digest failed for ${failures} account(s)`);
 }

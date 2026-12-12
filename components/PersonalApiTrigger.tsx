@@ -16,12 +16,7 @@ function hostOf(base: string) {
   }
 }
 
-// Remove optional legacy props when Workspace stops passing the old connection state.
-export default function PersonalApiTrigger<Gateway>(props: {
-  connection?: Gateway | null;
-  gatewayActive?: boolean;
-  onGateway?: (connection: Gateway | null) => void;
-  onApplyGateway?: (connection: Gateway | null) => void;
+export default function PersonalApiTrigger(props: {
   active: PublicProfile | null;
   onChange: (profile: PublicProfile | null) => void;
 }) {

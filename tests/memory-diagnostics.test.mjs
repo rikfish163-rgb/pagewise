@@ -413,8 +413,8 @@ test('partial-batch finish leaves omitted turns queued, persists memory_topic_st
   const docId = await s.doc(course);
   const t1 = await s.thread(docId, '混叠', 4);
   const t2 = await s.thread(docId, '量化', 6);
-  await s.req(`threads/${t1}/local-answer`, 'POST', { question: '为什么还是搞混了混叠条件？', answer: '看 fs >= 2fm', previous: 0 });
-  await s.req(`threads/${t2}/local-answer`, 'POST', { question: '量化误差怎么算？', answer: '看位宽', previous: 0 });
+  await s.req(`threads/${t1}/ask`, 'POST', {question:'为什么还是搞混了混叠条件？'});
+  await s.req(`threads/${t2}/ask`, 'POST', {question:'量化误差怎么算？'});
 
   // Before indexing, pendingSignals surfaces instant friction with zero LLM cost!
   const before = (await s.req(`memory?course=${encodeURIComponent(course)}`)).data;
@@ -477,7 +477,7 @@ test('site-model memory/index path also persists memory_topic_state cleanly', as
   const course = '线性代数';
   const docId = await s.doc(course, '矩阵.pdf');
   const t1 = await s.thread(docId, '特征值', 2);
-  await s.req(`threads/${t1}/local-answer`, 'POST', { question: '特征值为什么不能是零？', answer: '可以是零', previous: 0 });
+  await s.req(`threads/${t1}/ask`, 'POST', {question:'特征值为什么不能是零？'});
 
   s.ctx.answer = async () => ({
     answer: JSON.stringify({
@@ -515,7 +515,7 @@ test('ProjectMemory gracefully tolerates pre-Pagewise 2.0 DBs lacking memory_top
   const course = '旧库课程';
   const docId = await s.doc(course, 'legacy.pdf');
   const t1 = await s.thread(docId, '旧概念', 1);
-  await s.req(`threads/${t1}/local-answer`, 'POST', { question: '这个定义我不懂', answer: '讲解', previous: 0 });
+  await s.req(`threads/${t1}/ask`, 'POST', {question:'这个定义我不懂'});
 
   const pm = new ProjectMemory(s.db, 'alice');
   const before = await pm.view(course);

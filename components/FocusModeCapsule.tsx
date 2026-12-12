@@ -1,5 +1,7 @@
 'use client';
 
+import { useLocale } from './LocaleProvider';
+
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { GripVertical, Maximize2, Minimize2, Pause, Play, Square } from 'lucide-react';
 import { getClientLogicalNow, subscribeClientClock } from '../lib/dev-clock';
@@ -19,6 +21,7 @@ const mmss = (seconds:number) => [Math.floor(seconds / 60),seconds % 60].map(n =
 export default function FocusModeCapsule({
   course = '', docId, page, immersiveFocus, onToggleImmersiveFocus, afkThresholdMs,
 }:FocusModeCapsuleProps) {
+  const { t } = useLocale();
   const [dock,setDock] = useState<Dock>('top-right');
   const [mode,setMode] = useState<FocusModeKind>('pomodoro');
   const [target,setTarget] = useState(25);
@@ -46,15 +49,15 @@ export default function FocusModeCapsule({
         setNow(getClientLogicalNow());
         setError('');
         if (result.today) setToday(result.today.activeSeconds);
-        if (next?.resumed) setNotice('已恢复专注，欢迎回来');
-        if (next?.status === 'completed' && !next.breakUntil) setNotice('本轮专注 ' + mmss(next.activeSeconds));
+        if (next?.resumed) setNotice(t('已恢复专注，欢迎回来'));
+        if (next?.status === 'completed' && !next.breakUntil) setNotice(t('本轮专注 {time}',{time:mmss(next.activeSeconds)}));
       } catch (err) {
         setError(err instanceof Error ? err.message : '专注同步失败');
       } finally {
         if (action && action !== 'heartbeat') setBusy(false);
       }
     });
-  }, []);
+  }, [t]);
   useEffect(() => {
     request();
     const unsubscribe = subscribeClientClock(() => { setNow(getClientLogicalNow()); request(); });
@@ -120,9 +123,9 @@ export default function FocusModeCapsule({
   const paused = live && live.status !== 'active';
   const elapsed = live?.activeSeconds ?? 0;
   const seconds = (live?.mode ?? mode) === 'countup' ? elapsed : (live?.targetMinutes ?? target)*60 - elapsed;
-  const toggleLabel = immersiveFocus ? '退出沉浸专注模式' : '进入沉浸专注模式';
-  return <aside className="focus-capsule" data-dock={dock} aria-label="专注计时">
-    <button className="focus-grip" type="button" aria-label="拖动或切换停靠位置"
+  const toggleLabel = immersiveFocus ? t('退出沉浸专注模式') : t('进入沉浸专注模式');
+  return <aside className="focus-capsule" data-dock={dock} aria-label={t('专注计时')}>
+    <button className="focus-grip" type="button" aria-label={t('拖动或切换停靠位置')}
       onPointerDown={e => {
         e.currentTarget.setPointerCapture(e.pointerId);
         drag.current = {x:e.clientX,y:e.clientY};
@@ -142,30 +145,30 @@ export default function FocusModeCapsule({
       onClick={e => { if (e.detail === 0) setDock(docks[(docks.indexOf(dock)+1)%3]); }}>
       <GripVertical size={15}/>
     </button>
-    {rest ? <><span>休息</span><strong>{mmss(rest)}</strong><button type="button" onClick={() => setSession(null)}>跳过</button></> :
+    {rest ? <><span>{t('休息')}</span><strong>{mmss(rest)}</strong><button type="button" onClick={() => setSession(null)}>{t('跳过')}</button></> :
       <>
         {!live && <>
           <button type="button" onClick={() => setMode(mode === 'pomodoro' ? 'countup' : 'pomodoro')}
-            title="切换计时模式">{mode === 'pomodoro' ? '番茄钟' : '正计时'}</button>
-          {mode === 'pomodoro' && <select aria-label="番茄钟分钟数" value={target} onChange={e => setTarget(Number(e.target.value))}>
-            {[25,45,50].map(n => <option key={n} value={n}>{n} 分钟</option>)}
+            title={t('切换计时模式')}>{mode === 'pomodoro' ? t('番茄钟') : t('正计时')}</button>
+          {mode === 'pomodoro' && <select aria-label={t('番茄钟分钟数')} value={target} onChange={e => setTarget(Number(e.target.value))}>
+            {[25,45,50].map(n => <option key={n} value={n}>{t('{n} 分钟',{n})}</option>)}
           </select>}
         </>}
-        {live && <i key={live.activityEvents} className="focus-pulse" data-active={!paused} aria-label={paused ? '暂停' : '专注中'}/>}
-        <strong role="timer" title={'今日有效专注 ' + mmss(today)}>{mmss(seconds)}</strong>
-        {live?.status === 'paused_afk' && <span className="focus-afk">离开暂停</span>}
+        {live && <i key={live.activityEvents} className="focus-pulse" data-active={!paused} aria-label={paused ? t('暂停') : t('专注中')}/>}
+        <strong role="timer" title={t('今日有效专注 {time}',{time:mmss(today)})}>{mmss(seconds)}</strong>
+        {live?.status === 'paused_afk' && <span className="focus-afk">{t('离开暂停')}</span>}
         {live ? <>
-          <button type="button" disabled={busy} title={paused ? '恢复专注' : '暂停专注'}
+          <button type="button" disabled={busy} title={paused ? t('恢复专注') : t('暂停专注')}
             onClick={() => request(paused ? 'resume' : 'pause',{sessionId})}>
             {paused ? <Play size={16}/> : <Pause size={16}/>}</button>
-          <button type="button" disabled={busy} title="结束专注" onClick={() => request('complete',{sessionId})}><Square size={14}/></button>
+          <button type="button" disabled={busy} title={t('结束专注')} onClick={() => request('complete',{sessionId})}><Square size={14}/></button>
         </> : <button className="focus-start" type="button" disabled={busy}
-          onClick={() => request('start',{course,docId,page,mode,targetMinutes:target,afkThresholdMs})}>开始</button>}
+          onClick={() => request('start',{course,docId,page,mode,targetMinutes:target,afkThresholdMs})}>{t('开始')}</button>}
       </>}
     {onToggleImmersiveFocus && <button type="button" aria-label={toggleLabel} title={toggleLabel}
       aria-pressed={immersiveFocus} onClick={onToggleImmersiveFocus}>{immersiveFocus ? <Minimize2 size={16}/> : <Maximize2 size={16}/>}</button>}
     {(error || notice || live?.status === 'paused_afk') && <div role="status" className="focus-toast">
-      {error ? <button type="button" onClick={() => request()}>{error} · 刷新</button> : notice || '翻页或继续学习即可恢复计时'}
+      {error ? <button type="button" onClick={() => request()}>{t(error)} · {t('刷新')}</button> : notice || t('翻页或继续学习即可恢复计时')}
     </div>}
   </aside>;
 }

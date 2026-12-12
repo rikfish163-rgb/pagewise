@@ -144,7 +144,7 @@ test('the reader route keeps document, discussion and page across reload and cop
   assert.deepEqual(route,{document:'doc-a',discussion:'t-1',page:7});
   const url=workspaceRouteUrl({pathname:'/',hash:'#reader'},route);
   assert.match(url,/document=doc-a/);
-  assert.match(url,/discussion=t-1/);
+  assert.match(url,/thread=t-1/);
   assert.match(url,/page=7/);
   assert.equal(parseWorkspaceRoute(url.split('?')[1]).page,7);
 });
@@ -165,5 +165,5 @@ test('invalid or hostile route values are ignored, not copied into the reader',(
 test('home and notebook URLs drop stale reader document, discussion and page parameters',()=>{
   const selected={document:'sample',discussion:'old',page:2};
   for(const hash of ['#home','#notebook'])assert.equal(workspaceRouteUrl({pathname:'/',hash},selected),'/'+hash);
-  assert.equal(workspaceRouteUrl({pathname:'/',hash:'#reader'},selected),'/?document=sample&discussion=old&page=2#reader');
+  assert.equal(workspaceRouteUrl({pathname:'/',hash:'#reader'},selected),'/?document=sample&page=2&thread=old#reader');
 });
