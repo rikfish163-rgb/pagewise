@@ -10,7 +10,7 @@ import type { FocusActivityKind, FocusModeKind } from '../lib/v3-contract';
 import './focus-mode.css';
 
 export type FocusModeCapsuleProps = {
-  course?:string; docId?:string; page?:number; immersiveFocus?:boolean;
+  course?:string; docId?:string; page?:number; open?:boolean; immersiveFocus?:boolean;
   onToggleImmersiveFocus?: () => void; afkThresholdMs?:number;
 };
 
@@ -19,7 +19,7 @@ type Dock = typeof docks[number];
 const mmss = (seconds:number) => [Math.floor(seconds / 60),seconds % 60].map(n => String(n).padStart(2,'0')).join(':');
 
 export default function FocusModeCapsule({
-  course = '', docId, page, immersiveFocus, onToggleImmersiveFocus, afkThresholdMs,
+  course = '', docId, page, open, immersiveFocus, onToggleImmersiveFocus, afkThresholdMs,
 }:FocusModeCapsuleProps) {
   const { t } = useLocale();
   const [dock,setDock] = useState<Dock>('top-right');
@@ -32,6 +32,7 @@ export default function FocusModeCapsule({
   const [error,setError] = useState('');
   const [busy,setBusy] = useState(false);
   const serial = useRef(Promise.resolve());
+  const dragged = useRef(false);
   const drag = useRef<{x:number;y:number}|null>(null);
 
   const request = useCallback((action = '', data?:object) => {
@@ -61,9 +62,14 @@ export default function FocusModeCapsule({
   useEffect(() => {
     request();
     const unsubscribe = subscribeClientClock(() => { setNow(getClientLogicalNow()); request(); });
-    const clock = setInterval(() => setNow(getClientLogicalNow()),1000);
-    return () => { clearInterval(clock); unsubscribe(); };
+    return unsubscribe;
   },[request]);
+  const ticking = !!session && (session.status !== 'completed' || !!session.breakUntil);
+  useEffect(() => {
+    if (!ticking) return;
+    const clock = setInterval(() => setNow(getClientLogicalNow()),1000);
+    return () => clearInterval(clock);
+  },[ticking]);
   useEffect(() => {
     if (!notice) return;
     const timer = setTimeout(() => setNotice(''),3000);
@@ -123,10 +129,12 @@ export default function FocusModeCapsule({
   const paused = live && live.status !== 'active';
   const elapsed = live?.activeSeconds ?? 0;
   const seconds = (live?.mode ?? mode) === 'countup' ? elapsed : (live?.targetMinutes ?? target)*60 - elapsed;
-  const toggleLabel = immersiveFocus ? t('退出沉浸专注模式') : t('进入沉浸专注模式');
+  if (!open && !running && !rest && !notice) return null;
+  const toggleLabel = immersiveFocus ? t('退出专注') : t('进入沉浸专注模式');
   return <aside className="focus-capsule" data-dock={dock} aria-label={t('专注计时')}>
     <button className="focus-grip" type="button" aria-label={t('拖动或切换停靠位置')}
       onPointerDown={e => {
+        dragged.current = false;
         e.currentTarget.setPointerCapture(e.pointerId);
         drag.current = {x:e.clientX,y:e.clientY};
       }}
@@ -140,9 +148,10 @@ export default function FocusModeCapsule({
         const start = drag.current;
         drag.current = null;
         if (!start || Math.hypot(start.x-e.clientX,start.y-e.clientY)<5) return;
+        dragged.current = true;
         setDock(e.clientY < innerHeight/2 ? 'top-right' : e.clientX > innerWidth*.75 ? 'bottom-right' : 'bottom-center');
       }}
-      onClick={e => { if (e.detail === 0) setDock(docks[(docks.indexOf(dock)+1)%3]); }}>
+      onClick={e => { if (!dragged.current || e.detail === 0) setDock(docks[(docks.indexOf(dock)+1)%3]); }}>
       <GripVertical size={15}/>
     </button>
     {rest ? <><span>{t('休息')}</span><strong>{mmss(rest)}</strong><button type="button" onClick={() => setSession(null)}>{t('跳过')}</button></> :
@@ -166,7 +175,7 @@ export default function FocusModeCapsule({
           onClick={() => request('start',{course,docId,page,mode,targetMinutes:target,afkThresholdMs})}>{t('开始')}</button>}
       </>}
     {onToggleImmersiveFocus && <button type="button" aria-label={toggleLabel} title={toggleLabel}
-      aria-pressed={immersiveFocus} onClick={onToggleImmersiveFocus}>{immersiveFocus ? <Minimize2 size={16}/> : <Maximize2 size={16}/>}</button>}
+      aria-pressed={immersiveFocus} onClick={onToggleImmersiveFocus}>{immersiveFocus ? <><Minimize2 size={16}/>{toggleLabel}</> : <Maximize2 size={16}/>}</button>}
     {(error || notice || live?.status === 'paused_afk') && <div role="status" className="focus-toast">
       {error ? <button type="button" onClick={() => request()}>{t(error)} · {t('刷新')}</button> : notice || t('翻页或继续学习即可恢复计时')}
     </div>}

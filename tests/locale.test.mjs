@@ -186,3 +186,10 @@ test('every explicitly localized interface message has an English translation', 
   }
   assert.deepEqual([...missing], []);
 });
+
+test('all selectable site model tooltips are translated', async () => {
+  const { TUTOR_MODELS, PPIO_FALLBACK_MODELS, compatTutorModel } = await import('../lib/tutor-models.ts');
+  for (const model of [...TUTOR_MODELS, ...PPIO_FALLBACK_MODELS, compatTutorModel('custom')]) {
+    assert.doesNotMatch(translate('en', model.description), /[\u3400-\u9fff]/);
+  }
+});

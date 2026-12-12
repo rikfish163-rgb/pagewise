@@ -105,7 +105,12 @@ test('only painted colors, shadow and compositor properties transition, with sta
   assert.match(css, /::view-transition-old\(root\)/);
   assert.match(css, /::view-transition-new\(root\)/);
   assert.match(css, /240ms/);
-  assert.match(css, /#2a2c32/i);
+  const oled = css.match(/:root\[data-background="black"\]\s*\{[^}]*--pw-hairline:\s*#([a-f0-9]{6})/i);
+  assert.ok(oled);
+  const [r,g,b] = oled[1].match(/../g).map(hex => parseInt(hex,16)/255)
+    .map(c => c <= .04045 ? c/12.92 : ((c+.055)/1.055)**2.4);
+  assert.ok((.2126*r+.7152*g+.0722*b+.05)/.05 >= 2.2, 'OLED border contrast against black');
+  assert.match(css, /select\s*\{[^}]*background-repeat:\s*no-repeat\s*!important/);
   const reduced = css.split(/@media\s*\(prefers-reduced-motion:\s*reduce\)/).at(-1);
   assert.ok(reduced);
   assert.match(reduced, /animation:\s*none/);

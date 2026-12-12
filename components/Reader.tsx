@@ -1,6 +1,6 @@
 'use client';
 
-import { prefersReducedMotion } from '../lib/motion-tokens';
+import { getClientLogicalNow } from '../lib/dev-clock';
 import { useLocale } from './LocaleProvider';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AlignLeft, BookOpen, ChevronLeft, ChevronRight, Eye, EyeOff, ListTree, MessageSquare, Scan, Search, StickyNote, TextSelect, X, ZoomIn, ZoomOut } from 'lucide-react';
@@ -19,6 +19,8 @@ import {
   consumeHighlightAutoFocusToken,
   createHighlightAutoFocusToken,
   createHighlightMutationCoordinator,
+  HIGHLIGHT_COLORS,
+  type HighlightColor,
   highlightBounds,
   hitTestHighlights,
   isValidNormalizedRect,
@@ -61,6 +63,7 @@ export type Props = {
   kind: 'pdf'|'pptx';
   page: number;
   canAppendToCurrent?: boolean;
+  onVerifyFormula?: (formulaText: string) => void;
   onSelect: (s:ReaderSelection,action?:'ask'|'add'|'save')=>void;
   onCrop: (s:ReaderSelection)=>boolean | void;
   onCropPreset?: (presetId: MultimodalPresetId, selection: CropPresetSelection) => void;
@@ -138,8 +141,50 @@ function pageBoxes(reader: HTMLDivElement, pages: HTMLDivElement): PageBox[] {
   });
 }
 
+const colorLabels:Record<HighlightColor,string> = {
+  amber:'琥珀', coral:'珊瑚', sage:'鼠尾草', sky:'天蓝', lavender:'薰衣草',
+};
+const defaultAnnotation: Pick<StudyHighlight, 'color'> = { color: 'amber' };
+
+export function containsFormula(text:string) {
+  return /[=^∂∑∫√]|\\frac|\b(?:sin|cos)(?![a-z])|matrix|jacobian/i.test(text);
+}
+
+function areaText(viewport:HTMLElement|null,page:number,rect:number[]) {
+  const sheet=viewport?.querySelector<HTMLElement>(`.reader-page[data-page="${page}"]`);
+  if(!sheet)return '';
+  const box=sheet.getBoundingClientRect();
+  const [x,y,w,h]=rect;
+  const left=box.left+x*box.width,right=left+w*box.width;
+  const top=box.top+y*box.height,bottom=top+h*box.height;
+  const range=document.createRange();
+  const parts:string[]=[];
+  for(const run of sheet.querySelectorAll('.textLayer span:not(.markedContent), .slideLayer text')){
+    const bounds=run.getBoundingClientRect();
+    if(bounds.right<=left||bounds.left>=right||bounds.bottom<=top||bounds.top>=bottom)continue;
+    if(bounds.left>=left&&bounds.right<=right){
+      parts.push(run.textContent??'');
+      continue;
+    }
+    const walker=document.createTreeWalker(run,NodeFilter.SHOW_TEXT);
+    let part='';
+    for(let node=walker.nextNode();node;node=walker.nextNode()){
+      let offset=0;
+      for(const char of node.textContent??''){
+        range.setStart(node,offset);
+        offset+=char.length;
+        range.setEnd(node,offset);
+        const r=range.getBoundingClientRect();
+        if(r.right>left&&r.left<right&&r.bottom>top&&r.top<bottom)part+=char;
+      }
+    }
+    if(part)parts.push(part);
+  }
+  return parts.join(' ').trim();
+}
+
 export default function Reader({
-  documentId,navigation,lookup:lookupRef,url,localFile,kind,page,canAppendToCurrent=false,onPage,onSelect,onCrop,onCropPreset,onCropStart,onCropState,onDismiss,onReady,focusRect,focusPage,annotations=[],onOpenAnnotation,
+  documentId,navigation,lookup:lookupRef,url,localFile,kind,page,canAppendToCurrent=false,onPage,onSelect,onVerifyFormula,onCrop,onCropPreset,onCropStart,onCropState,onDismiss,onReady,focusRect,focusPage,annotations=[],onOpenAnnotation,
   highlights=[],focusHighlightId=null,onCreateHighlight,onUpdateHighlight,onDeleteHighlight,onAskHighlight,onSaveHighlightToNote,onOpenHighlightThread,onOpenHighlightNote,
 }: Props) {
   const { t, locale } = useLocale();
@@ -175,6 +220,12 @@ export default function Reader({
     media.addEventListener('change',sync);
     return ()=>media.removeEventListener('change',sync);
   },[]);
+  const [color,setColor]=useState(defaultAnnotation.color);
+  const swatches=onCreateHighlight&&<div className="hl-color-swatches" role="group" aria-label={t('高亮颜色')}>
+    {HIGHLIGHT_COLORS.map(value=><button type="button" key={value} className="hl-dot" data-color={value}
+      title={t(colorLabels[value])} aria-label={t(colorLabels[value])} aria-pressed={color===value}
+      onClick={()=>setColor(value)}/>)}
+  </div>;
   const [selectionAction,setSelectionAction]=useState<TextPassage|null>(null);
   const selectionTools=useRef<HTMLDivElement>(null);
   const [cropFeedback, setCropFeedback] = useState<CropFeedback | null>(null);
@@ -212,6 +263,8 @@ export default function Reader({
   const observer=useRef<ResizeObserver|null>(null);
   const programmaticScroll=useRef<number|null>(null);
   const scrollFrame=useRef(0);
+  const viewportWidth=useRef(0);
+  const selectionDrag=useRef<{top:number;x:number;y:number}|null>(null);
   const readerStartedAt=useRef<number|null>(null);
   const recordFirstPage=useCallback((renderStartedAt:number)=>{
     const start=readerStartedAt.current;
@@ -271,8 +324,9 @@ export default function Reader({
   function readScroll(){
     const reader=scroll.current,pages=stack.current;
     if(!scrollDriven||!reader||!pages||!count||pages.children.length!==count)return;
+    if(selectionDrag.current||reader.clientWidth!==viewportWidth.current)return;
     const programmatic=programmaticScroll.current;
-    // A smooth jump can cross hundreds of page shells. Measure progress once at arrival.
+    // Ignore intermediate scroll events while page shells settle.
     if(restoring.current && programmatic!==null && Math.abs(reader.scrollTop-programmatic)>1)return;
     updateProgress(reader,pages);
     if(programmatic!==null&&Math.abs(reader.scrollTop-programmatic)<0.5)return;
@@ -294,7 +348,26 @@ export default function Reader({
     if(selected!==current){reported.current=selected;onPage(selected);}
   }
 
+  useLayoutEffect(()=>{
+    const reader=scroll.current,pages=stack.current;
+    if(!reader||!pages||!scrollDriven||!count)return;
+    viewportWidth.current=reader.clientWidth;
+    const resize=new ResizeObserver(()=>{
+      if(!reader.clientWidth||reader.clientWidth===viewportWidth.current)return;
+      viewportWidth.current=reader.clientWidth;
+      if(restoring.current)return;
+      startRestoring({anchorPage:reported.current||1,fraction:0},reader,pages);
+    });
+    resize.observe(reader);
+    return ()=>resize.disconnect();
+  },[count,scrollDriven,startRestoring]);
+
   function syncScroll(){
+    const drag=selectionDrag.current;
+    if(drag&&scroll.current){
+      scroll.current.scrollTop=drag.top;
+      return;
+    }
     if(scrollFrame.current)return;
     scrollFrame.current=requestAnimationFrame(()=>{scrollFrame.current=0;readScroll();});
   }
@@ -413,13 +486,16 @@ export default function Reader({
       const pageBox = surface.getBoundingClientRect(), viewport = reader.getBoundingClientRect();
       if (!pageBox.width || !pageBox.height || !reader.clientHeight) return;
       const top = Math.max(0, Math.min(reader.scrollHeight - reader.clientHeight,
-        reader.scrollTop + pageBox.top - viewport.top + (y + height / 2) * pageBox.height - reader.clientHeight / 2));
+        reader.scrollTop + pageBox.top - viewport.top + (jumpRequest.rect
+          ? (y + height / 2) * pageBox.height - reader.clientHeight / 2 : -12)));
       const left = Math.max(0, Math.min(reader.scrollWidth - reader.clientWidth,
         reader.scrollLeft + pageBox.left - viewport.left + (x + width / 2) * pageBox.width - reader.clientWidth / 2));
       if (lastLeft !== undefined && Math.abs(left - lastLeft) < 1 && Math.abs(top - (programmaticScroll.current ?? 0)) < 1) return;
       programmaticScroll.current = top;
       lastLeft = left;
-      reader.scrollTo({ left, top, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+      reader.scrollTo({ left, top, behavior: 'instant' });
+      programmaticScroll.current = reader.scrollTop;
+      updateProgress(reader,pages);
     };
     center();
     const resize = new ResizeObserver(center);
@@ -430,7 +506,7 @@ export default function Reader({
     return () => {
       if (observer.current === resize) stopRestoring();
     };
-  }, [jumpRequest]);
+  }, [jumpRequest,updateProgress]);
 
   const clearJump = useCallback((sequence: number) => {
     setJumpRequest(request => request?.sequence === sequence ? null : request);
@@ -449,7 +525,7 @@ export default function Reader({
     const explicit=navigationSeen.current!==navigation.revision;
     const newHighlight = focusedHighlight && focusedHighlight.id !== focusedId.current;
     const rect = (focusPage ?? current) === current && isValidNormalizedRect(focusRect) ? focusRect : undefined;
-    const target = newHighlight || (!rect && focusedHighlight?.page === current) ? focusedHighlight : undefined;
+    const target = newHighlight || focusedHighlight?.page === current ? focusedHighlight : undefined;
     focusedId.current = focusedHighlight?.id ?? null;
     const jump = explicit && !navigation.resume && (!textMode || rect || target);
     if (!pendingRestore.current && (newHighlight || jump)) {
@@ -520,19 +596,35 @@ export default function Reader({
     const start = (event: PointerEvent) => {
       if (!(event.target instanceof Node) || selectionTools.current?.contains(event.target)) return;
       setSelectionAction(null);
-      if (viewport.contains(event.target) && event.pointerType !== 'touch' && event.button === 0) pointer = event.pointerId;
+      if (viewport.contains(event.target) && event.pointerType !== 'touch' && event.button === 0) {
+        pointer=event.pointerId;
+        if(event.target instanceof Element && event.target.closest('.textLayer')){
+          selectionDrag.current={top:viewport.scrollTop,x:event.clientX,y:event.clientY};
+        }
+      }
+    };
+    const move = (event: PointerEvent) => {
+      const drag=selectionDrag.current;
+      if(event.pointerId!==pointer||!drag)return;
+      const dy=Math.abs(event.clientY-drag.y);
+      if(dy>12&&dy>Math.abs(event.clientX-drag.x))selectionDrag.current=null;
     };
     const finish = (event: PointerEvent) => {
       if (event.pointerId !== pointer) return;
+      if(selectionDrag.current)viewport.scrollTop=selectionDrag.current.top;
+      selectionDrag.current=null;
       pointer = null;
       read();
     };
     document.addEventListener('pointerdown', start);
+    document.addEventListener('pointermove', move);
     document.addEventListener('pointerup', finish);
     document.addEventListener('pointercancel', finish);
     document.addEventListener('selectionchange', read);
     return () => {
       document.removeEventListener('pointerdown', start);
+      selectionDrag.current=null;
+      document.removeEventListener('pointermove', move);
       document.removeEventListener('pointerup', finish);
       document.removeEventListener('pointercancel', finish);
       document.removeEventListener('selectionchange', read);
@@ -573,13 +665,13 @@ export default function Reader({
     const finalRects: NormalizedRect[] = rects?.length ? rects : (rect?.length === 4 ? [rect as NormalizedRect] : []);
     if (!finalRects.length) return;
     const id = crypto.randomUUID();
-    const now = Date.now();
+    const now = getClientLogicalNow();
     const input: HighlightCreateInput = {
       id,
       docId: documentId,
       page: selPage,
       kind: 'text',
-      color: 'amber',
+      color,
       quote,
       ...(prefix ? { prefix } : {}),
       ...(suffix ? { suffix } : {}),
@@ -590,7 +682,7 @@ export default function Reader({
       docId: documentId,
       page: selPage,
       kind: 'text',
-      color: 'amber',
+      color,
       quote,
       ...(prefix ? { prefix } : {}),
       ...(suffix ? { suffix } : {}),
@@ -622,14 +714,14 @@ export default function Reader({
   async function createAreaHighlight(targetPage: number, rect: number[]) {
     if (!onCreateHighlight || rect.length !== 4) return;
     const id = crypto.randomUUID();
-    const now = Date.now();
+    const now = getClientLogicalNow();
     const normRect = rect as NormalizedRect;
     const input: HighlightCreateInput = {
       id,
       docId: documentId,
       page: targetPage,
       kind: 'area',
-      color: 'amber',
+      color,
       rects: [normRect],
     };
     const optimistic: StudyHighlight = {
@@ -637,7 +729,7 @@ export default function Reader({
       docId: documentId,
       page: targetPage,
       kind: 'area',
-      color: 'amber',
+      color,
       rects: [normRect],
       createdAt: now,
       updatedAt: now,
@@ -1054,6 +1146,7 @@ export default function Reader({
       tools.style.maxHeight = (beside ? bottom - top - 8 : Math.min(bottom - top - 8, Math.max(62, room))) + 'px';
       const pos = selectionMenuPosition(anchor, { top, left, right, bottom },
         { width: tools.offsetWidth, height: tools.offsetHeight });
+      if (anchor.top - top >= tools.offsetHeight + 12) pos.top = anchor.top - 8 - tools.offsetHeight;
       if (beside) {
         pos.left = anchor.left - left > right - anchor.right ? anchor.left - 8 - tools.offsetWidth : anchor.right + 8;
       }
@@ -1093,7 +1186,9 @@ export default function Reader({
         const target=pageWithin(Number(raw),count);
         input.value=String(target);
         if (textMode) goToPage(target);
-        else requestJump(target);
+        else requestJump(target,focusedHighlight?.page===target
+          ? highlightBounds(focusedHighlight.rects)??undefined
+          : focusPage===target&&isValidNormalizedRect(focusRect)?focusRect:undefined);
       }}>
         <label><input key={current} name="page" aria-label={t("目标页码")} inputMode="numeric" enterKeyHint="go" pattern="[0-9]*" maxLength={9} defaultValue={current} disabled={!count} onFocus={e=>e.currentTarget.select()}/></label>
         <span className="reader-page-total">{t("/ {0} 页", { 0: count || '—' })}</span>
@@ -1235,7 +1330,13 @@ export default function Reader({
           <X size={13} aria-hidden="true" />
         </button>
       </div>
+      {swatches}
       <div className="reader-crop-cmd-row">
+        {onVerifyFormula&&<button type="button" className="reader-crop-cmd" onClick={()=>{
+          const text=areaText(scroll.current,cropFeedback.page,cropFeedback.rect);
+          exitCropMode();
+          onVerifyFormula(text);
+        }}>{t('验算公式')}</button>}
         {onCropPreset && acceptedCrop && MULTIMODAL_CROP_PRESETS.map((preset, idx) => (
           <button
             key={preset.id}
@@ -1252,7 +1353,10 @@ export default function Reader({
       </div>
     </div>}
     {selectionAction&&<div ref={selectionTools} className="reader-selection-actions" role="group" aria-label={t("选区操作")}>
+      {(selectionAction.source.rect||!!selectionAction.source.rects?.length)&&swatches}
       <div className="reader-selection-tier-actions">
+        {onVerifyFormula&&containsFormula(selectionAction.source.text)&&<button type="button"
+          onClick={()=>{finishSelection();onVerifyFormula(selectionAction.source.text);}}>{t('验算公式')}</button>}
         <button type="button" className="reader-selection-primary" title={t("围绕这段内容新建一个问题")} onClick={()=>{finishSelection('ask');}}>{t("提问")}</button>
         {canAppendToCurrent&&<button type="button" title={t("作为补充引用加入右侧当前问题")} onClick={()=>{finishSelection('add');}}>{t("加入当前问题")}</button>}
         {onCreateHighlight&&(selectionAction.source.rects?.length||selectionAction.source.rect?.length===4)&&<button type="button" title={t("在这段文字旁写一句小批注")} onClick={()=>{void createTextAnnotation();}}>{t("批注")}</button>}
@@ -1507,7 +1611,8 @@ function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,defaultRatio,o
     if(!nearby||(!pdf&&!deck))return;
     let stopped=false; let task: {cancel:()=>void}|undefined;
     renderStartedAt.current=performance.now();
-    const isSamePageUpgrade = kind === 'pdf' && rendered.current === current;
+    // A virtualized page gets a new canvas and text node on re-entry.
+    const isSamePageUpgrade = kind === 'pdf' && rendered.current === current && !!text.current?.hasChildNodes();
     if (!isSamePageUpgrade) {
       setBusy(true); setError(''); setHasText(kind!=='pdf'); rendered.current=0; setDrag(null);
       if(text.current)text.current.replaceChildren();
@@ -1516,6 +1621,7 @@ function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,defaultRatio,o
     (async()=> {
       if(pdf) {
         const lib = await import('pdfjs-dist'), p = await pdf.getPage(current);
+        if(stopped)return;
         const baseViewport = p.getViewport({scale:1});
         baseWidthRef.current = baseViewport.width;
         if(!stopped)setRatio(baseViewport.width/baseViewport.height);

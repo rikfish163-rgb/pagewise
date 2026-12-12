@@ -1087,8 +1087,8 @@
 .screenshot-attachments figure {
   position: relative;
   display: grid;
-  flex: 0 0 88px;
-  grid-template-rows: 64px auto;
+  flex: 0 0 120px;
+  grid-template-columns: minmax(64px,1fr) 24px;
   gap: 4px;
   margin: 0;
   padding: 4px;
@@ -1103,9 +1103,7 @@
 .screenshot-preview { display: grid; grid-template-rows: 64px auto; width: 100%; min-width: 0; padding: 0; background: transparent; }
 
 .screenshot-remove {
-  position: absolute;
-  top: 1px;
-  right: 1px;
+  align-self: start;
   width: 24px;
   height: 24px;
   border: 1px solid var(--line);
@@ -1527,7 +1525,7 @@
 
 @media (max-width: 767px) {
   .workspace .reader-scroll { padding: 16px 12px 24px; }
-  .workspace .desk .document-heading { height: auto; min-height: 46px; padding-block: 8px; }
+  .workspace .desk .document-heading { height: auto; min-height: 44px; padding-block: 0; }
   .document-identity { flex-wrap: wrap; gap: 4px 12px; }
 
   :root .workspace .desk .margin-panel form.composer { margin-inline: 12px; }

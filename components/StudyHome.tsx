@@ -34,6 +34,7 @@ import TactileButton from './TactileButton';
 
 export type StudyHomeProps = {
   accountKey?: string;
+  onFeedbackError?: (message:string) => void;
   onOpenDigest?: () => void;
   onProjectChange?: (project:string|null) => void;
   clockOffset?: number;
@@ -44,7 +45,7 @@ export type StudyHomeProps = {
   threads?: Discussion[];
   notes?: StudyNote[];
   onOpenDoc: (doc: StudyDoc, page?: number, threadId?: string) => void;
-  onViewSource?: (doc: StudyDoc, page: number, threadId?: string) => void;
+  onViewSource?: (doc: StudyDoc, page: number, threadId?: string, highlightId?: string) => void;
   onOpenNote?: (noteId:string) => void;
   onPractice?: (doc:StudyDoc, threadId:string, round?:{page:number;question:string}) => void;
   onDrillWeakness?: (card: TopicCard) => void;
@@ -236,7 +237,7 @@ function getWideDesktopSnapshot() {
   return window.matchMedia(WIDE_DESKTOP_QUERY).matches;
 }
 
-function StudyHomeContent({ accountKey = '', onOpenDigest, onProjectChange, clockOffset, docs, savedProjects = [], onCreateProject, onManageProject, onMoveDoc, onPinDoc, onRemoveDoc, active, backgroundPaused, threads = [], notes = [], onOpenDoc, onViewSource = onOpenDoc, onOpenNote, onPractice, onDrillWeakness, onMarkTopicMastered, loadMemory, memoryViews, onImport, onSample, onOpenMemory, onOpenNotebook, onOpenNetwork, onExportGuide, surfaceRequest, loading = false, error }: StudyHomeProps) {
+function StudyHomeContent({ accountKey = '', onFeedbackError, onOpenDigest, onProjectChange, clockOffset, docs, savedProjects = [], onCreateProject, onManageProject, onMoveDoc, onPinDoc, onRemoveDoc, active, backgroundPaused, threads = [], notes = [], onOpenDoc, onViewSource = onOpenDoc, onOpenNote, onPractice, onDrillWeakness, onMarkTopicMastered, loadMemory, memoryViews, onImport, onSample, onOpenMemory, onOpenNotebook, onOpenNetwork, onExportGuide, surfaceRequest, loading = false, error }: StudyHomeProps) {
   const { t, locale } = useLocale();
   const { resolved } = useTheme();
   const reduced = Boolean(useReducedMotion());
@@ -755,6 +756,7 @@ function StudyHomeContent({ accountKey = '', onOpenDigest, onProjectChange, cloc
           topicCatalogLoaded={topicCatalogLoaded}
           active={flashcardsVisible}
           project={activeProject}
+          onFeedbackError={onFeedbackError}
           onViewSource={onViewSource}
           onOpenNote={onOpenNote}
           onPractice={onPractice}

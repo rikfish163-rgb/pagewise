@@ -24,6 +24,7 @@ const { default: StudyHome, StudyResumeCard, prioritizeReviewEntries } = await i
 const { default: AmbientDustCanvas } = await import('../components/AmbientDustCanvas.tsx');
 const {
   default: Workspace,
+  noteSaveMode,
   resolveActiveSourceLabel,
   resolveActiveModelLabel,
   buildHighlightNoteText,
@@ -40,6 +41,25 @@ function render(element, locale = 'zh-CN', appearance = undefined) {
     : element;
   return renderToStaticMarkup(React.createElement(LocaleProvider, { initialLocale: locale }, inner));
 }
+
+test('note saving waits for discovery and skips synthesis only without a usable model', () => {
+  assert.equal(noteSaveMode('loading', false), 'pending');
+  for (const status of ['empty', 'unconfigured']) {
+    assert.equal(noteSaveMode(status, false), 'verbatim');
+    assert.equal(noteSaveMode(status, true), 'dialog');
+  }
+  assert.equal(noteSaveMode('unavailable', false), 'dialog', 'listing permissions do not determine inference access');
+  assert.equal(noteSaveMode('ready', false), 'dialog');
+  assert.equal(noteSaveMode('loading', true), 'dialog');
+});
+
+test('the verifier recognizes formula selections without treating ordinary prose as math', async () => {
+  const { containsFormula } = await import('../components/Reader.tsx');
+  for (const expression of ['a=b','x^2','∂x','∑n','∫x','√2','\\frac{1}{2}','sin(x)','cos² θ','Matrix','Jacobian']) {
+    assert.equal(containsFormula(expression), true, expression);
+  }
+  assert.equal(containsFormula('A single sentence about costs.'), false);
+});
 
 test('workspace route round-trips ?highlight= with document, discussion, and page', () => {
   const url = workspaceRouteUrl(
@@ -387,7 +407,9 @@ test('Workspace renders cleanly under direct renderToStaticMarkup SSR', () => {
   );
   assert.match(enHtml, /class="workspace"/);
   assert.match(enHtml, /Settings/);
-  for (const label of ['Course skill','Learner profile','Academic MCP','Daily digest']) {
+  assert.doesNotMatch(enHtml, /role="timer"/);
+  assert.match(render(React.createElement(Workspace), 'en', { background: 'black' }), /aria-label="Switch to light mode"/);
+  for (const label of ['Focus','Course skill','Learner profile','Academic MCP','Daily digest']) {
     assert.ok(enHtml.includes('aria-label="'+label+'"'));
   }
 });

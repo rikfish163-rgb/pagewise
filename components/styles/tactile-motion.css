@@ -12,7 +12,8 @@
 }
 
 :root[data-background="black"] {
-  --pw-hairline: #2a2c32;
+  --pw-hairline: #52545b;
+  --control-line: #52545b;
   --pw-control-rest: #101012;
   --pw-control-hover: #212126;
 }
@@ -200,4 +201,10 @@ button.pw-tactile[data-status="loading"] { opacity: 1; cursor: progress; }
     transform: none !important;
   }
   .pw-tactile-ripple, .pw-tactile[data-status="loading"]::after { display: none; }
+}
+
+:root .workspace select {
+  background-repeat: no-repeat !important;
+  background-position: right 10px center !important;
+  padding-inline-end: 30px;
 }

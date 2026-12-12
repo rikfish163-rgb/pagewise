@@ -55,12 +55,12 @@ function ProviderIcon({ method, logo }: { method: LoginMethodId; logo: string | 
   );
 }
 
-function DevLogin({readerPath}: {readerPath:string}) {
+function DevLogin({readerPath,expanded,registering}: {readerPath:string;expanded:boolean;registering:boolean}) {
   const {t} = useLocale();
-  const [register,setRegister] = useState(false);
+  const [register,setRegister] = useState(registering);
   const [error,setError] = useState('');
   const [pending,setPending] = useState(false);
-  return <details className={styles.notice}>
+  return <details open={expanded} className={styles.notice}>
     <summary>{t('本地开发邮箱注册 / 登录')}</summary>
     <form className={styles.passwordForm} method="post" action="/api/auth/dev-login" onSubmit={async event => {
       event.preventDefault();
@@ -215,7 +215,7 @@ export default function LoginScreen({ account, ready, localPreview = false, mode
               </div>
             </div>
             <div className={styles.formPane}>
-              {process.env.NODE_ENV !== 'production' && localPreview && !account && <DevLogin readerPath={readerPath}/>}
+              {process.env.NODE_ENV !== 'production' && localPreview && !account && <DevLogin key={mode} readerPath={readerPath} expanded={!ready.email} registering={mode==='register'}/>}
               {!account && !emailChallenge && (mode === 'reset' ? (
                 <a className={styles.backToLogin} href={authPath('login')}>{t('返回登录')}</a>
               ) : (
@@ -237,7 +237,7 @@ export default function LoginScreen({ account, ready, localPreview = false, mode
                     </div>
                   </div>
                   <a className={styles.primary} href={readerPath}>{t('继续阅读')}</a>
-              </>) : emailChallenge ? (
+              </>) : process.env.NODE_ENV !== 'production' && localPreview && !ready.email ? null : emailChallenge ? (
                 <EmailLoginForm ready={ready.email} siteKey={ready.emailTurnstileSiteKey}
                   challenge={!emailLink && emailChallenge} returnTo={returnTo} />
               ) : (

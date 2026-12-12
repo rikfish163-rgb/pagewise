@@ -39,6 +39,7 @@ import type { ReviewDocument } from '../lib/review-model';
 import { isEditableEventTarget } from '../lib/shortcuts-model';
 import { SPRING_GENTLE, resolveMotionTransition } from '../lib/motion-tokens';
 import type { StudyDoc } from '../lib/workspace-model';
+import { parseWorkspaceRoute } from '../lib/workspace-route';
 import { useLocale } from './LocaleProvider';
 import MarkdownAnswer from './MarkdownAnswer';
 import { SpringLayoutGroup, SpringPill } from './SpringPill';
@@ -53,7 +54,8 @@ export type FlashcardSessionProps = {
   topicCatalogLoaded?: boolean;
   active?: boolean;
   project?: string | null;
-  onViewSource?: (doc: StudyDoc, page: number, threadId?: string) => void;
+  onViewSource?: (doc: StudyDoc, page: number, threadId?: string, highlightId?: string) => void;
+  onFeedbackError?: (message:string) => void;
   onOpenNote?: (noteId: string) => void;
   onPractice?: (doc: StudyDoc, threadId: string, round?: { page: number; question: string }) => void;
   onMarkTopicMastered?: (course: string, topicKey: string, mastered: boolean) => Promise<void>;
@@ -87,6 +89,7 @@ export default function FlashcardSession({
   active = true,
   project = null,
   onViewSource,
+  onFeedbackError,
   onOpenNote,
   onPractice,
   onMarkTopicMastered,
@@ -102,6 +105,9 @@ export default function FlashcardSession({
   const [hintId, setHintId] = useState<string | null>(null);
   const [sessionDoneIds, setSessionDoneIds] = useState<string[]>([]);
   const [requeueIds, setRequeueIds] = useState<string[]>([]);
+  const [correction,setCorrection]=useState<StudyFlashcard|null>(null);
+  const [recording,setRecording]=useState(false);
+  const [correctionError,setCorrectionError]=useState('');
   const [sessionStats, setSessionStats] = useState({ good: 0, hard: 0, again: 0, easy: 0 });
   const [clock, setClock] = useState(() => getClientLogicalNow());
 
@@ -254,6 +260,8 @@ export default function FlashcardSession({
         setOffline(false);
       }).catch(() => { if (!scope?.aborted) setOffline(true); });
       pendingFocusRef.current = 'next';
+      setCorrection(rating==='again'||rating==='hard'?currentCard:null);
+      setCorrectionError('');
       setStore(nextStore);
       setClock(now);
       setSessionStats(prev => ({ ...prev, [rating]: prev[rating] + 1 }));
@@ -277,6 +285,8 @@ export default function FlashcardSession({
     if (nextFilter) setFilter(nextFilter);
     setSessionDoneIds([]);
     setRequeueIds([]);
+    setCorrection(null);
+    setCorrectionError('');
     setSessionStats({ good: 0, hard: 0, again: 0, easy: 0 });
     setRevealedId(null);
     setHintId(null);
@@ -338,6 +348,43 @@ export default function FlashcardSession({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [active, disabled, currentCard, revealed, revealCurrentCard, rateCard]);
 
+  const retryCount=queue.filter(card=>requeueIds.includes(card.id)&&!card.due).length;
+  const correctionDoc=correction?.docId?docs.find(doc=>doc.id===correction.docId):undefined;
+
+  function visit(card:StudyFlashcard,doc:StudyDoc){
+    if(!card.page||!onViewSource)return;
+    const note=card.noteId?notes.find(n=>n.id===card.noteId):undefined;
+    const link=note?.body.match(/\?[^\s)]+#reader/g)?.map(parseWorkspaceRoute)
+      .find(route=>route.document===doc.id&&route.page===card.page&&route.highlight);
+    onViewSource(doc,card.page,card.threadId,link?.highlight);
+  }
+
+  async function correct(card:StudyFlashcard,doc:StudyDoc){
+    if(recording)return;
+    setRecording(true);
+    setCorrectionError('');
+    visit(card,doc);
+    try{
+      const response=await fetch('/api/study/skills/feedback',{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({course:doc.course,signal:'mistake_recorded',pattern:card.front.slice(0,240)}),
+        signal:AbortSignal.timeout(5000),
+      });
+      if(!response.ok){
+        const message=response.status===404?'请先启用课程 Skill。':'记录错因失败，请重试。';
+        setCorrectionError(message);
+        onFeedbackError?.(message);
+        return;
+      }
+      setCorrection(current=>current===card?null:current);
+    }catch{
+      setCorrectionError('记录错因失败，请重试。');
+      onFeedbackError?.('记录错因失败，请重试。');
+    }finally{
+      setRecording(false);
+    }
+  }
+
   const currentDoc = currentCard?.docId ? docs.find(d => d.id === currentCard.docId) : undefined;
 
   if (!allCards.length && !masteryFailures.size) {
@@ -373,6 +420,7 @@ export default function FlashcardSession({
           <span className="fc-metric-pill is-due">
             <Flame size={13} aria-hidden="true" />
             {t('待复习 {0}', { 0: dailyStats.dueCount })}
+            {retryCount>0&&t(' · 立即重试 {0}',{0:retryCount})}
           </span>
           <span className="fc-metric-pill">
             {t('薄弱优先 {0}', { 0: dailyStats.weakCount })}
@@ -389,7 +437,7 @@ export default function FlashcardSession({
           <div className="fc-filter-group" role="group" aria-label={t('闪卡队列筛选')}>
             <button type="button" className="fc-filter-btn" aria-pressed={effectiveFilter === 'due'} disabled={ratingPending} onClick={() => resetSession('due')}>
               {effectiveFilter === 'due' && <SpringPill layoutId={`${filterGroupId}-pill`} className="fc-filter-pill" />}
-              <span className="fc-filter-label">{t('今日到期')} ({dailyStats.dueCount})</span>
+              <span className="fc-filter-label">{t('今日到期')} ({dailyStats.dueCount}){retryCount>0&&t(' · 立即重试 {0}',{0:retryCount})}</span>
             </button>
             <button type="button" className="fc-filter-btn" aria-pressed={effectiveFilter === 'weak'} disabled={ratingPending} onClick={() => resetSession('weak')}>
               {effectiveFilter === 'weak' && <SpringPill layoutId={`${filterGroupId}-pill`} className="fc-filter-pill" />}
@@ -414,6 +462,16 @@ export default function FlashcardSession({
         )}
       </div>
 
+      {correction&&correctionDoc&&correction.page&&onViewSource&&<div className="fc-correction" role="status">
+        <span>{correction.front}</span>
+        <button type="button" className="fc-link-btn" disabled={recording} onClick={()=>void correct(correction,correctionDoc)}>
+          <BookOpen size={14} aria-hidden="true"/>{t('记入课程错因并回原页订正')}
+        </button>
+        {correctionError&&<>
+          <small>{t(correctionError)}</small>
+          <button type="button" className="fc-link-btn" onClick={()=>visit(correction,correctionDoc)}>{t('直达原页')}</button>
+        </>}
+      </div>}
       {!currentCard ? (
         <div className="fc-summary" role="status">
           <span className="fc-summary-icon" aria-hidden="true"><CheckCircle2 size={24} /></span>
@@ -459,7 +517,7 @@ export default function FlashcardSession({
               <button
                 type="button"
                 className="fc-source-chip"
-                onClick={() => onViewSource(currentDoc, currentCard.page!, currentCard.threadId)}
+                onClick={() => visit(currentCard,currentDoc)}
               >
                 <BookOpen size={12} aria-hidden="true" />
                 {currentCard.docTitle ? `${currentCard.docTitle} · ` : ''}{t('第 {0} 页', { 0: currentCard.page })}
@@ -509,7 +567,7 @@ export default function FlashcardSession({
                   <button
                     type="button"
                     className="fc-link-btn"
-                    onClick={() => onViewSource(currentDoc, currentCard.page!, currentCard.threadId)}
+                    onClick={() => visit(currentCard,currentDoc)}
                   >
                     <BookOpen size={13} aria-hidden="true" />
                     {t('回到原文')}

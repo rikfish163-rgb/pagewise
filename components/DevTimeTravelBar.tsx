@@ -73,12 +73,14 @@ function ClockDock({ onClockChanged }: DevTimeTravelBarProps) {
     // The worker can be on UTC. Use the browser's local 22:00.
     adjust({advanceHours:(target.getTime()-current)/3600000});
   }
+  const timestamp=now ? new Date(now).toLocaleString('sv-SE').slice(0,16) : '…';
   return <aside className="dev-clock" aria-label={t('开发时间控制台')}>
-    <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-      <Clock3 size={14} /> Day {days >= 0 ? '+' : ''}{days} · {now ? new Date(now).toLocaleString('sv-SE').slice(0,16) : '…'}
+    <button type="button" title={timestamp} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+      <Clock3 size={14} /> {days >= 0 ? '+' : ''}{days}
       {expanded ? <ChevronDown size={14}/> : <ChevronUp size={14}/>}
     </button>
     {expanded && <div>
+      <strong>{timestamp}</strong>
       {[1,2,3].map(advanceDays => <button type="button" disabled={busy} key={advanceDays}
         onClick={() => adjust({ advanceDays })}>{t('+{days} 天',{days:advanceDays})}</button>)}
       <button type="button" disabled={busy} onClick={evening}>{t('22:00 日报时刻')}</button>

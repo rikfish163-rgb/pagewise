@@ -43,7 +43,7 @@
 .digest-columns fieldset { display: grid; gap: 12px; border: 0; padding: 0; margin: 0; min-width: 0; }
 .digest-columns label { font-size: 13px; }
 .digest-columns :is(input:not([type=checkbox]),select), .digest-columns button {
-  width: 100%; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--paper);
+  width: 100%; border: 1px solid var(--line-strong); border-radius: 8px; background-color: var(--paper);
   padding: 9px; font-size: 13px; color: var(--ink); margin-top: 3px;
 }
 .digest-columns .digest-send { color: var(--accent-foreground); background: var(--accent); gap: 6px; }
@@ -59,3 +59,7 @@
   .digest-dialog button { padding-inline: 6px; }
   .digest-columns article, .digest-history { padding: 16px; }
 }
+
+.digest-page { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.digest-page svg { flex-shrink: 0; }
+.digest-columns a { grid-template-columns: minmax(0,1fr); }

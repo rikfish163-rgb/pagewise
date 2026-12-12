@@ -83,7 +83,7 @@ export default function ThemeProvider({
   initialAppearance?: Appearance;
 }) {
   const [appearance, updateAppearance] = useState<Appearance>(() => normalizeAppearance(initialAppearance));
-  const [resolvedTheme, setResolvedTheme] = useState<'light' | 'dark'>('light');
+  const [resolvedTheme, setResolvedTheme] = useState<'light' | 'dark'>(appearance.background === 'black' ? 'dark' : 'light');
   const current = useRef<Appearance>(normalizeAppearance(initialAppearance));
 
   const theme = useSyncExternalStore(subscribeTheme, readTheme, serverTheme);
@@ -165,7 +165,9 @@ export default function ThemeProvider({
     const syncTheme = () => {
       const request = ++revision;
       const choice = readTheme();
-      const effective: 'light' | 'dark' = choice === 'system' ? (system.matches ? 'dark' : 'light') : choice;
+      const effective: 'light' | 'dark' = resolved.background === 'black' ? 'dark'
+        : resolved.background === 'white' ? 'light'
+        : choice === 'system' ? (system.matches ? 'dark' : 'light') : choice;
       const update = () => {
         if (request !== revision) return;
         root.dataset.theme = effective;

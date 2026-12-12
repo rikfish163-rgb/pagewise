@@ -35,6 +35,23 @@ export default function DailyDigestModal({ open = true, ...props }:DailyDigestMo
   return open ? <DigestDialog {...props}/> : null;
 }
 
+function DigestPreview({html,subject}:{html:string;subject:string}) {
+  const [preview,setPreview]=useState('');
+  useEffect(()=>{
+    let current=true;
+    void import('dompurify').then(({default:purifier})=>{
+      const safe=purifier.sanitize(html,{
+        ALLOWED_TAGS:['div','h1','h2','h3','p','strong','span','a','table','tbody','tr','td','br'],
+        ALLOWED_ATTR:['href','style','role'],
+      });
+      if(current)setPreview(safe);
+    });
+    return ()=>{current=false;};
+  },[html]);
+  return <iframe title={subject} sandbox="allow-top-navigation-by-user-activation"
+    srcDoc={`<!doctype html><meta charset="utf-8"><base target="_top"><body>${preview}</body>`}/>;
+}
+
 function DigestDialog({onClose,onNavigateDeepLink}:DailyDigestModalProps) {
   const { t } = useLocale();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -108,14 +125,13 @@ function DigestDialog({onClose,onNavigateDeepLink}:DailyDigestModalProps) {
     {history && overview && <div className="digest-history">
       {!overview.deliveries.length && <p>{t('还没有投递记录。')}</p>}
       {overview.deliveries.map((receipt,i) => <details key={receipt.id} open={i === 0}>
-        <summary>{receipt.digestDate} <b>{t(labels[receipt.transport])}</b> {t(status[receipt.status])}</summary>
+        <summary>{receipt.digestDate} <b>{t(labels[receipt.transport])}</b> {t(receipt.transport==='local_eml'&&receipt.status==='sent'?'本地已生成（未发外部邮箱）':status[receipt.status])}</summary>
         <p>{receipt.recipientEmail} · {new Date(receipt.sentAt).toLocaleString()} · {t('{count} 个来源',{count:receipt.deepLinkCount})}</p>
         <p>{t('消息 ID')} {receipt.providerMessageId ?? receipt.id}</p>
         {receipt.errorMessage && <p role="alert">{t(receipt.errorMessage)}</p>}
         {receipt.rawMime && <a download={'Pagewise-' + receipt.digestDate + '.eml'}
           href={'data:message/rfc822;charset=utf-8,'+encodeURIComponent(receipt.rawMime)}>{t('下载本地 .eml')}</a>}
-        <iframe sandbox="allow-top-navigation-by-user-activation" title={receipt.subject}
-          srcDoc={receipt.htmlBody.replace('<head>','<head><base target="_top">')}/>
+        <DigestPreview html={receipt.htmlBody} subject={receipt.subject}/>
       </details>)}
     </div>}
     {!history && d && settings && <div className="digest-columns">
@@ -140,7 +156,7 @@ function DigestDialog({onClose,onNavigateDeepLink}:DailyDigestModalProps) {
             }}>
               <strong>{item.title}</strong>
               <small>{items===d.tomorrowDueQueue?t(item.detail):item.detail}</small>
-              <span>{item.course} · {t('第 {page} 页',{page:item.page})} <ArrowUpRight size={13}/></span>
+              <span>{item.course} · <span className="digest-page">{t('第 {page} 页',{page:item.page})}<ArrowUpRight size={13}/></span></span>
             </a>)}
           </section>)}
       </article>

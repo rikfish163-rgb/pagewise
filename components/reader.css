@@ -202,13 +202,9 @@
   animation: selection-arrive 140ms var(--ease-out);
 }
 
-.reader-selection-tier-colors {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 0 0 8px;
+.reader-selection-actions > .hl-color-swatches {
+  justify-content: center;
+  padding-bottom: 4px;
   border-bottom: 1px solid var(--line);
 }
 

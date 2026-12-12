@@ -175,9 +175,9 @@
 .primaryBtn,
 .secondaryBtn { min-height: 46px; padding: 10px 24px; font-size: 14px; }
 .secondaryBtn {
-  border-color: var(--line-strong);
+  border-color: var(--ink-secondary);
   color: var(--ink);
-  background: color-mix(in srgb, var(--elevated) 78%, transparent);
+  background: var(--elevated);
   -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
 }
@@ -256,13 +256,13 @@
   inset: 0;
   pointer-events: none;
   background:
-    linear-gradient(108deg, rgba(252, 251, 249, 0.74) 0%, rgba(252, 251, 249, 0.42) 44%, rgba(252, 251, 249, 0) 76%),
+    linear-gradient(108deg, rgba(252, 251, 249, 0.91) 0%, rgba(252, 251, 249, 0.69) 44%, rgba(252, 251, 249, 0) 76%),
     linear-gradient(180deg, rgba(252, 251, 249, 0.42) 0%, rgba(252, 251, 249, 0) 24%);
 }
 
 :global([data-theme="dark"]) .heroVeil {
   background:
-    linear-gradient(108deg, rgba(12, 12, 14, 0.72) 0%, rgba(12, 12, 14, 0.36) 48%, rgba(12, 12, 14, 0.08) 80%),
+    linear-gradient(108deg, rgba(12, 12, 14, 0.90) 0%, rgba(12, 12, 14, 0.70) 48%, rgba(12, 12, 14, 0.08) 80%),
     linear-gradient(180deg, rgba(12, 12, 14, 0.45) 0%, rgba(12, 12, 14, 0) 26%);
 }
 
@@ -313,7 +313,7 @@
 .lead {
   max-width: 46ch;
   color: var(--ink);
-  opacity: 0.8;
+  opacity: 1;
   font-size: clamp(16px, 1.55vw, 19px);
   line-height: 1.6;
   text-wrap: pretty;
@@ -773,3 +773,12 @@
   .heroCopy { transform: none; }
   .heroVideo { display: none; }
 }
+
+.heroCopy .primaryBtn {
+  border-color: var(--ink);
+  color: var(--paper);
+  background-color: var(--ink);
+  box-shadow: 0 2px 5px rgb(0 0 0 / 18%);
+}
+.heroCopy .primaryBtn:hover { background-color: var(--primary-hover); }
+.heroCopy .secondaryBtn:hover { border-color: var(--ink); background-color: var(--surface); }

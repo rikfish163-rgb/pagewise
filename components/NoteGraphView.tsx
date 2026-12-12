@@ -56,6 +56,7 @@ import {
   type PersistedEdgeRelation,
   type PersistedNoteEdge,
 } from '../lib/note-graph';
+import { parseWorkspaceRoute, workspaceRouteUrl } from '../lib/workspace-route';
 import { noteNumber, type StudyNote } from '../lib/notebook-model';
 import './note-graph.css';
 import './note-graph-clusters.css';
@@ -482,6 +483,10 @@ export default function NoteGraphView({
     return id ? graph.edges.find(e => e.id === id) ?? null : null;
   }, [graph.edges, hoveredEdgeId, selectedEdgeId]);
 
+  const previewNote=notes.find(note=>note.id===selectedNoteId);
+  const source=previewNote?.sources.find(item=>item.available&&item.docId&&item.page);
+  const linkedSource=previewNote?.body.match(/\?[^\s)]+#reader/g)?.map(parseWorkspaceRoute)
+    .find(route=>route.document===source?.docId&&route.page===source?.page&&route.highlight);
   const selectedNode = selectedNoteId ? nodeMap.get(selectedNoteId) ?? null : null;
 
   const fitView = useCallback(() => {
@@ -1258,6 +1263,9 @@ export default function NoteGraphView({
                 </div>
               )}
               <div className="ng-preview-actions">
+                {source&&<a href={workspaceRouteUrl({pathname:'/',hash:'#reader'},{
+                  document:source.docId,page:source.page,discussion:source.threadId,highlight:linkedSource?.highlight,
+                })}><ExternalLink size={14} aria-hidden="true"/>{t('直达原页')}</a>}
                 {onOpenNote && (
                   <button type="button" className="is-primary" onClick={() => onOpenNote(selectedNode.id)}>
                     <ExternalLink size={13} aria-hidden="true" />

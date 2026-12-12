@@ -166,3 +166,44 @@
 .quick-question-price { color: var(--muted); font-size: 11.5px; line-height: 1.5; }
 
 .question-price, .question-receipt, .quick-question-price { font-variant-numeric: tabular-nums lining-nums; }
+
+.workspace-bar .bar-nav { flex: none; }
+.workspace-bar .study-actions { margin-inline: auto; }
+.workspace-bar .bar-tools { margin-inline-start: 0; }
+@media (min-width: 1081px) and (max-width: 1560px) {
+  .workspace-bar .study-actions svg,
+  .workspace-bar .bar-import span,
+  .workspace-bar .bar-network span { display: none; }
+}
+@media (max-width: 1080px) {
+  .workspace:not(.is-immersive-focus) { --masthead-h: 82px; }
+  .workspace .masthead.workspace-bar {
+    flex-wrap: wrap;
+    row-gap: 0;
+    align-content: center;
+  }
+  .workspace-bar .bar-tools { margin-inline-start: auto; }
+  .workspace-bar .study-actions {
+    order: 1;
+    flex: 0 0 100%;
+    justify-content: safe center;
+    scrollbar-width: none;
+  }
+}
+
+.workspace-bar .study-actions svg { width: 14px; height: 14px; }
+@media (min-width: 751px) and (max-width: 1200px) {
+  .workspace-bar :is(.bar-notebook,.bar-network,.bar-import) span { display: none; }
+}
+@media (max-width: 520px) {
+  .workspace-bar .study-actions { gap: 3px; }
+  .workspace-bar .study-actions .pw-button { padding-inline: 6px; }
+  .workspace-bar .study-actions .pw-button:nth-child(2) span > span,
+  .workspace-bar .study-actions .pw-button:nth-child(3) span > span { display: none; }
+  .workspace-bar .study-actions .pw-button:is(:nth-child(2),:nth-child(3)) svg {
+    display: block;
+    width: 16px;
+    height: 16px;
+  }
+  .workspace-bar .study-actions .pw-button:is(:nth-child(2),:nth-child(3)) { min-width: 34px; }
+}
