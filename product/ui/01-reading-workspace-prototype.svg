@@ -1,0 +1,158 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 760" width="1280" height="760" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif">
+  <defs>
+    <filter id="win-shadow" x="-3%" y="-3%" width="106%" height="108%">
+      <feDropShadow dx="0" dy="8" stdDeviation="12" flood-color="#1F1E1C" flood-opacity="0.10"/>
+    </filter>
+  </defs>
+
+  <!-- Canvas -->
+  <rect width="1280" height="760" fill="#F2EFE9"/>
+
+  <!-- Caption Header -->
+  <text x="40" y="42" font-size="18" font-weight="700" fill="#1F1E1C">UI 原型 01 · 桌面端三栏学习工作区（讲义舞台 + 页边 AI 讨论 + 可溯源笔记）</text>
+  <text x="40" y="64" font-size="13" fill="#6B655D">默认采用暖纸底色（Claude 预设）与暖陶红强调色；支持 10 套视觉系统、明暗主题及 OLED 纯黑背景切换</text>
+
+  <!-- App Window -->
+  <g filter="url(#win-shadow)">
+    <rect x="40" y="84" width="1200" height="636" rx="14" fill="#FAF8F4" stroke="#DDD6CA" stroke-width="1.2"/>
+  </g>
+
+  <!-- Top Bar -->
+  <path d="M 40 98 Q 40 84 54 84 L 1226 84 Q 1240 84 1240 98 L 1240 132 L 40 132 Z" fill="#F5F2EC"/>
+  <line x1="40" y1="132" x2="1240" y2="132" stroke="#E5DFD4" stroke-width="1"/>
+  <circle cx="66" cy="108" r="5.5" fill="#E36A5C"/>
+  <circle cx="84" cy="108" r="5.5" fill="#E7B34B"/>
+  <circle cx="102" cy="108" r="5.5" fill="#63B86B"/>
+
+  <text x="132" y="113" font-size="14" font-weight="700" fill="#1F1E1C">页边 Pagewise</text>
+  <rect x="260" y="95" width="320" height="26" rx="8" fill="#FFFFFF" stroke="#E2DBD0"/>
+  <text x="276" y="112" font-size="12" fill="#4A453F">信号与系统 / 采样与混叠 · 第 04 讲.pdf</text>
+
+  <!-- Top Bar Controls -->
+  <rect x="860" y="95" width="76" height="26" rx="8" fill="#FFFFFF" stroke="#E2DBD0"/>
+  <text x="898" y="112" text-anchor="middle" font-size="12" fill="#4A453F">知识网络</text>
+  <rect x="944" y="95" width="76" height="26" rx="8" fill="#FFFFFF" stroke="#E2DBD0"/>
+  <text x="982" y="112" text-anchor="middle" font-size="12" fill="#4A453F">闪卡复习</text>
+  <rect x="1028" y="95" width="76" height="26" rx="8" fill="#FFFFFF" stroke="#E2DBD0"/>
+  <text x="1066" y="112" text-anchor="middle" font-size="12" fill="#4A453F">专注计时</text>
+  <rect x="1112" y="95" width="108" height="26" rx="8" fill="#FBECE8" stroke="#E5B9AC"/>
+  <text x="1166" y="112" text-anchor="middle" font-size="12" font-weight="600" fill="#B5492F">笔记本（12）</text>
+
+  <!-- Left Sidebar: Course Shelf -->
+  <rect x="40" y="132" width="210" height="588" fill="#F6F3ED"/>
+  <line x1="250" y1="132" x2="250" y2="720" stroke="#E5DFD4" stroke-width="1"/>
+
+  <text x="60" y="164" font-size="12" font-weight="700" fill="#7D766D">当前课程</text>
+  <rect x="54" y="176" width="182" height="36" rx="8" fill="#FFFFFF" stroke="#E2DBD0"/>
+  <text x="68" y="199" font-size="13" font-weight="600" fill="#1F1E1C">信号与系统（2026 秋）</text>
+
+  <text x="60" y="240" font-size="12" font-weight="700" fill="#7D766D">讲义列表</text>
+  <rect x="54" y="252" width="182" height="34" rx="7" fill="none"/>
+  <text x="66" y="274" font-size="12.5" fill="#5A534B">03 · 傅里叶变换性质.pdf</text>
+  <rect x="54" y="290" width="182" height="34" rx="7" fill="#FBECE8"/>
+  <text x="66" y="312" font-size="12.5" font-weight="600" fill="#B5492F">04 · 采样与混叠.pdf</text>
+  <rect x="54" y="328" width="182" height="34" rx="7" fill="none"/>
+  <text x="66" y="350" font-size="12.5" fill="#5A534B">05 · Z 变换与稳定性.pptx</text>
+
+  <text x="60" y="400" font-size="12" font-weight="700" fill="#7D766D">本页历史讨论（3）</text>
+  <rect x="54" y="414" width="182" height="56" rx="8" fill="#FFFFFF" stroke="#D99B8B" stroke-width="1.2"/>
+  <text x="66" y="436" font-size="12" font-weight="600" fill="#1F1E1C">第 1 页 · 图表选区</text>
+  <text x="66" y="456" font-size="11.5" fill="#6B655D">为什么采样频率至少翻倍？</text>
+
+  <rect x="54" y="480" width="182" height="54" rx="8" fill="#FFFFFF" stroke="#E5DFD4"/>
+  <text x="66" y="502" font-size="12" font-weight="600" fill="#1F1E1C">第 4 页 · 公式选区</text>
+  <text x="66" y="522" font-size="11.5" fill="#6B655D">理想低通滤波器重建推导</text>
+
+  <rect x="54" y="652" width="182" height="44" rx="8" fill="#FFFFFF" stroke="#E5DFD4"/>
+  <text x="68" y="672" font-size="11.5" font-weight="600" fill="#1F1E1C">课程卡点记忆 · 4 项待巩固</text>
+  <text x="68" y="688" font-size="11" fill="#6B655D">已挂载：工科信号分析 Skill</text>
+
+  <!-- Center Stage: Lecture Sheet -->
+  <rect x="250" y="132" width="560" height="588" fill="#EFECE5"/>
+  <!-- Sheet Paper -->
+  <rect x="282" y="158" width="496" height="534" rx="8" fill="#FFFFFF" stroke="#DFD8CC" stroke-width="1"/>
+  <text x="314" y="190" font-size="11" fill="#8C857B">信号与系统 · 第 04 讲</text>
+  <text x="726" y="190" font-size="11" fill="#8C857B">01 / 24</text>
+  <line x1="314" y1="202" x2="746" y2="202" stroke="#ECE7DE"/>
+
+  <text x="314" y="238" font-size="22" font-weight="700" fill="#1F1E1C">采样与混叠（Sampling &amp; Aliasing）</text>
+  <text x="314" y="264" font-size="13" fill="#5A534B">当连续时间信号 x(t) 以周期 T_s 等间隔采样时，其频谱会在频域上周期延拓。</text>
+
+  <!-- Cropped Diagram Box -->
+  <rect x="314" y="284" width="432" height="176" rx="8" fill="#FFF9F7" stroke="#C85A3F" stroke-width="1.8" stroke-dasharray="6 4"/>
+  <text x="328" y="304" font-size="11" font-weight="600" fill="#C85A3F">已框选图表选区 · 第 1 页</text>
+  <!-- Axis & Sine Wave -->
+  <line x1="344" y1="382" x2="716" y2="382" stroke="#9C958B" stroke-width="1.2"/>
+  <line x1="344" y1="322" x2="344" y2="438" stroke="#9C958B" stroke-width="1.2"/>
+  <path d="M 344 382 Q 390 318 436 382 T 528 382 T 620 382 T 712 382" fill="none" stroke="#2D2A26" stroke-width="2"/>
+  <!-- Sample Stems -->
+  <g stroke="#C85A3F" stroke-width="1.5">
+    <line x1="368" y1="382" x2="368" y2="357"/><circle cx="368" cy="357" r="3" fill="#C85A3F"/>
+    <line x1="392" y1="382" x2="392" y2="350"/><circle cx="392" cy="350" r="3" fill="#C85A3F"/>
+    <line x1="416" y1="382" x2="416" y2="362"/><circle cx="416" cy="362" r="3" fill="#C85A3F"/>
+    <line x1="464" y1="382" x2="464" y2="408"/><circle cx="464" cy="408" r="3" fill="#C85A3F"/>
+    <line x1="488" y1="382" x2="488" y2="412"/><circle cx="488" cy="412" r="3" fill="#C85A3F"/>
+    <line x1="556" y1="382" x2="556" y2="357"/><circle cx="556" cy="357" r="3" fill="#C85A3F"/>
+    <line x1="580" y1="382" x2="580" y2="350"/><circle cx="580" cy="350" r="3" fill="#C85A3F"/>
+    <line x1="652" y1="382" x2="652" y2="410"/><circle cx="652" cy="410" r="3" fill="#C85A3F"/>
+  </g>
+
+  <!-- Floating Action Toolbar -->
+  <rect x="352" y="446" width="356" height="34" rx="17" fill="#1F1E1C"/>
+  <text x="398" y="467" text-anchor="middle" font-size="12" fill="#FFFFFF">推导公式</text>
+  <line x1="442" y1="455" x2="442" y2="471" stroke="#4D4944"/>
+  <text x="486" y="467" text-anchor="middle" font-size="12" fill="#FFFFFF">解读图表</text>
+  <line x1="530" y1="455" x2="530" y2="471" stroke="#4D4944"/>
+  <text x="578" y="467" text-anchor="middle" font-size="12" fill="#FFFFFF">出一道自测题</text>
+  <line x1="628" y1="455" x2="628" y2="471" stroke="#4D4944"/>
+  <text x="668" y="467" text-anchor="middle" font-size="12" font-weight="600" fill="#F4A58D">存入笔记</text>
+
+  <!-- Highlighted Theorem Box -->
+  <rect x="314" y="506" width="432" height="92" rx="8" fill="#FDF8E8" stroke="#E8D8A6"/>
+  <text x="332" y="532" font-size="14" font-weight="700" fill="#1F1E1C">奈奎斯特采样定理（Nyquist Criterion）</text>
+  <text x="332" y="556" font-size="13" fill="#4A453F">若带限信号最高频率为 f_max，无失真重建要求采样频率满足：</text>
+  <text x="332" y="582" font-size="15" font-weight="700" font-family="Georgia, serif" fill="#B5492F">f_s ≥ 2 · f_max</text>
+
+  <text x="314" y="644" font-size="12" fill="#8C857B">五色高亮条：🟡 重点  🟢 已懂  🔴 易错  🔵 定义  🟣 延伸</text>
+
+  <!-- Right Panel: Margin Discussion -->
+  <line x1="810" y1="132" x2="810" y2="720" stroke="#E5DFD4" stroke-width="1"/>
+  <rect x="810" y="132" width="430" height="588" fill="#FAF8F4"/>
+
+  <text x="834" y="164" font-size="14" font-weight="700" fill="#1F1E1C">页边讨论</text>
+  <rect x="1152" y="146" width="64" height="24" rx="12" fill="#F1ECE3"/>
+  <text x="1184" y="162" text-anchor="middle" font-size="11.5" fill="#5A534B">第 1 页</text>
+  <line x1="810" y1="182" x2="1240" y2="182" stroke="#EAE4D9"/>
+
+  <!-- User Question -->
+  <rect x="834" y="200" width="382" height="56" rx="10" fill="#F2EDE4"/>
+  <text x="850" y="222" font-size="11" fill="#8C857B">引用：图表选区 · 第 1 页</text>
+  <text x="850" y="242" font-size="13.5" font-weight="600" fill="#1F1E1C">为什么采样频率至少要大于最高频率的两倍？</text>
+
+  <!-- AI Answer -->
+  <rect x="834" y="272" width="382" height="202" rx="10" fill="#FFFFFF" stroke="#E5DFD4"/>
+  <text x="850" y="298" font-size="12.5" font-weight="700" fill="#B5492F">Pagewise · 解答</text>
+  <text x="850" y="324" font-size="13" fill="#2D2A26">时域乘以冲激串，对应频域上每隔 f_s 复制</text>
+  <text x="850" y="346" font-size="13" fill="#2D2A26">一份原始频谱。单个频谱带宽为 [-f_max, f_max]。</text>
+  <text x="850" y="376" font-size="13" fill="#2D2A26">如果 f_s &lt; 2f_max，相邻副本会互相重叠，</text>
+  <text x="850" y="398" font-size="13" fill="#2D2A26">高频分量会折叠进低频区间，这就是混叠。</text>
+
+  <!-- Save Note Action inside Answer -->
+  <rect x="850" y="424" width="118" height="30" rx="7" fill="#FBECE8" stroke="#E5B9AC"/>
+  <text x="909" y="443" text-anchor="middle" font-size="12" font-weight="600" fill="#B5492F">存入笔记（带页码）</text>
+  <rect x="978" y="424" width="96" height="30" rx="7" fill="#F5F2EC" stroke="#E2DBD0"/>
+  <text x="1026" y="443" text-anchor="middle" font-size="12" fill="#4A453F">生成复习闪卡</text>
+
+  <!-- Saved Note Receipt -->
+  <rect x="834" y="490" width="382" height="58" rx="10" fill="#EDF3EE" stroke="#C5DACB"/>
+  <text x="850" y="514" font-size="12.5" font-weight="600" fill="#2F6642">✓ 已保存至《信号与系统 · 笔记 #04》</text>
+  <text x="850" y="534" font-size="11.5" fill="#4A6B54">来源深链：采样与混叠.pdf · 第 1 页 · 点击随时回跳</text>
+
+  <!-- Composer -->
+  <rect x="834" y="574" width="382" height="122" rx="12" fill="#FFFFFF" stroke="#D9D1C5" stroke-width="1.2"/>
+  <text x="852" y="602" font-size="13" fill="#9C958B">继续对着第 1 页追问…</text>
+  <line x1="848" y1="648" x2="1202" y2="648" stroke="#EFEAE0"/>
+  <text x="852" y="676" font-size="11.5" fill="#5A534B">模型：qwen3-vl-plus（站点默认 · 1 积分） / 切个人 API</text>
+  <rect x="1158" y="658" width="44" height="26" rx="13" fill="#C85A3F"/>
+  <text x="1180" y="675" text-anchor="middle" font-size="12" font-weight="600" fill="#FFFFFF">发送</text>
+</svg>

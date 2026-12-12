@@ -1,0 +1,154 @@
+.focus-capsule {
+  position: fixed;
+  z-index: 75;
+  left: 16px;
+  right: auto;
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  top: auto;
+  max-width: calc(100vw - 32px);
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 5px 8px;
+  border-radius: 22px;
+  border: 1px solid var(--line-strong);
+  background: var(--paper);
+  color: var(--ink);
+  font: 500 12px var(--font-sans);
+  box-shadow: var(--shadow-2);
+  white-space: nowrap;
+}
+.focus-capsule[data-dock="bottom-left"] {
+  left: 16px;
+  right: auto;
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  top: auto;
+  transform: none;
+}
+.focus-capsule[data-dock="bottom-center"] {
+  left: 50%;
+  right: auto;
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  top: auto;
+  transform: translateX(-50%);
+  width: max-content;
+}
+.focus-capsule[data-dock="top-left"] {
+  top: calc(var(--masthead-h, 48px) + 6px + env(safe-area-inset-top));
+  left: 16px;
+  right: auto;
+  bottom: auto;
+  transform: none;
+}
+@media (min-width: 960px) {
+  .workspace:has(> .desk:not([hidden])) .focus-capsule[data-dock="bottom-center"] {
+    left: calc((100vw - 360px) / 2);
+  }
+}
+@media (min-width: 1170px) {
+  .workspace:has(> .desk[data-folded="false"]:not([hidden])) .focus-capsule[data-dock="bottom-left"] {
+    left: 224px;
+  }
+}
+@media (min-width: 901px) {
+  .workspace:has(.dev-clock) .focus-capsule[data-dock="bottom-left"] {
+    left: 96px;
+  }
+}
+@media (min-width: 1170px) {
+  .workspace:has(.dev-clock):has(> .desk[data-folded="false"]:not([hidden])) .focus-capsule[data-dock="bottom-left"] {
+    left: 224px;
+  }
+}
+
+/* Top-left dock reserves a clean strip above workspace content so it never covers tabs, heading, or reader toolbar. */
+.workspace:has(> .focus-capsule[data-dock="top-left"]) > :is(.desk, .home-surface) {
+  margin-top: 52px;
+  height: calc(100dvh - var(--masthead-h, 48px) - 52px);
+}
+.workspace:has(> .focus-capsule[data-dock="top-left"]) .desk > :is(.library.is-open, .margin-panel.is-open) {
+  top: calc(var(--masthead-h, 48px) + 52px);
+  max-height: calc(100dvh - var(--masthead-h, 48px) - 52px);
+}
+
+/* Bottom docks reserve safe clearance inside the reader column so pagination/hint stay clickable. */
+.workspace:has(> .focus-capsule:not([data-dock="top-left"])) {
+  --focus-bottom-clearance: calc(56px + env(safe-area-inset-bottom));
+}
+.workspace:has(> .focus-capsule:not([data-dock="top-left"])) .desk > .reader-column {
+  padding-bottom: var(--focus-bottom-clearance, 56px);
+}
+
+.focus-capsule strong { font: 650 16px var(--font-sans); font-variant-numeric: tabular-nums; margin: 0 5px; }
+.focus-capsule button, .focus-capsule select {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 32px; min-width: 30px; padding: 0 6px; border-radius: 16px;
+  background-color: var(--paper); color: inherit; gap: 4px; font: inherit; border: 0;
+}
+.focus-capsule .focus-grip { min-width: 26px; padding: 0; touch-action: none; cursor: grab; color: var(--muted); }
+.focus-capsule .focus-grip:active { cursor: grabbing; }
+.focus-capsule button:hover, .focus-capsule select { background-color: var(--wash); }
+.focus-capsule .focus-start, .focus-capsule .focus-start:hover { padding-inline: 11px; background: var(--ink); color: var(--paper); }
+.focus-afk { color: var(--warning); }
+.focus-pulse { width: 7px; height: 7px; background: var(--muted); border-radius: 50%; }
+.focus-pulse[data-active=true] { background: var(--success); }
+.focus-toast {
+  position: absolute; left: 0; right: auto; bottom: calc(100% + 6px);
+  padding: 7px 12px; width: max-content; max-width: min(260px, calc(100vw - 32px));
+  background: var(--paper); color: var(--ink); border: 1px solid var(--line); border-radius: 10px;
+}
+.focus-capsule[data-dock="bottom-center"] .focus-toast {
+  left: 50%;
+  transform: translateX(-50%);
+}
+.focus-capsule[data-dock="top-left"] .focus-toast {
+  top: calc(100% + 6px);
+  bottom: auto;
+}
+@media (max-width: 900px) {
+  .focus-capsule[data-dock="bottom-left"],
+  .focus-capsule[data-dock="bottom-center"] {
+    left: 50%;
+    right: auto;
+    bottom: max(10px, env(safe-area-inset-bottom));
+    top: auto;
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: calc(100vw - 16px);
+  }
+  .focus-capsule[data-dock="bottom-left"] .focus-toast {
+    left: 50%;
+    transform: translateX(-50%);
+  }
+  .workspace:has(.dev-clock) .focus-capsule:not([data-dock="top-left"]) {
+    bottom: calc(44px + env(safe-area-inset-bottom));
+  }
+  .workspace:has(.dev-clock):has(> .focus-capsule:not([data-dock="top-left"])) {
+    --focus-bottom-clearance: calc(90px + env(safe-area-inset-bottom));
+  }
+  .workspace:has(> .focus-capsule:not([data-dock="top-left"])) .desk > .margin-panel.is-open {
+    padding-bottom: var(--focus-bottom-clearance, 56px);
+  }
+}
+@media (max-width: 640px) {
+  .focus-capsule {
+    padding: 4px 6px;
+    gap: 2px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .focus-capsule::-webkit-scrollbar { display: none; }
+  .focus-capsule button { padding-inline: 5px; min-height: 30px; min-width: 28px; }
+  .focus-capsule select { min-height: 30px; padding-inline: 6px 22px; background-position: right 6px center; }
+  .focus-capsule strong { margin-inline: 3px; font-size: 14px; }
+  .focus-capsule[data-dock="top-left"] {
+    left: 8px;
+    max-width: calc(100vw - 16px);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .focus-pulse[data-active=true] { animation: focus-beat 700ms ease-out; }
+  @keyframes focus-beat { from { box-shadow: 0 0 0 5px color-mix(in srgb, var(--success) 30%, transparent); } }
+}

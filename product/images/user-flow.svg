@@ -1,0 +1,114 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 620" width="1200" height="620" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#6B655D"/>
+    </marker>
+    <marker id="arrow-accent" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#C85A3F"/>
+    </marker>
+    <filter id="card-shadow" x="-5%" y="-5%" width="110%" height="115%">
+      <feDropShadow dx="0" dy="2" stdDeviation="4" flood-color="#1F1E1C" flood-opacity="0.06"/>
+    </filter>
+  </defs>
+
+  <!-- Background -->
+  <rect width="1200" height="620" rx="16" fill="#FAF8F4"/>
+  <rect x="16" y="16" width="1168" height="588" rx="12" fill="none" stroke="#E8E2D7" stroke-width="1"/>
+
+  <!-- Header -->
+  <text x="48" y="64" font-size="24" font-weight="700" fill="#1F1E1C">Pagewise 核心用户流程图</text>
+  <text x="48" y="90" font-size="14" fill="#6B655D">从导入讲义、页边提问、沉淀可溯源笔记到跨讲义长期复习的完整学习闭环</text>
+
+  <!-- Stage Badges -->
+  <g font-size="12" font-weight="600">
+    <rect x="48" y="118" width="230" height="28" rx="14" fill="#F1ECE3"/>
+    <text x="163" y="136" text-anchor="middle" fill="#5A534B">01 · 导入与续读</text>
+
+    <rect x="336" y="118" width="250" height="28" rx="14" fill="#FBECE8"/>
+    <text x="461" y="136" text-anchor="middle" fill="#B5492F">02 · 原文划词 / 框选提问</text>
+
+    <rect x="644" y="118" width="230" height="28" rx="14" fill="#F1ECE3"/>
+    <text x="759" y="136" text-anchor="middle" fill="#5A534B">03 · 可溯源笔记沉淀</text>
+
+    <rect x="932" y="118" width="220" height="28" rx="14" fill="#EDF3EE"/>
+    <text x="1042" y="136" text-anchor="middle" fill="#2F6642">04 · 跨讲义长期复习</text>
+  </g>
+
+  <!-- Column 1: Import & Resume -->
+  <g filter="url(#card-shadow)">
+    <rect x="48" y="168" width="230" height="104" rx="12" fill="#FFFFFF" stroke="#E2DBD0" stroke-width="1.2"/>
+    <text x="68" y="198" font-size="15" font-weight="700" fill="#1F1E1C">进入学习首页</text>
+    <text x="68" y="222" font-size="13" fill="#5A534B">• 继续上次阅读（记忆页码）</text>
+    <text x="68" y="244" font-size="13" fill="#5A534B">• 搜索课程、讲义与历史提问</text>
+
+    <rect x="48" y="302" width="230" height="104" rx="12" fill="#FFFFFF" stroke="#E2DBD0" stroke-width="1.2"/>
+    <text x="68" y="332" font-size="15" font-weight="700" fill="#1F1E1C">导入课程资料</text>
+    <text x="68" y="356" font-size="13" fill="#5A534B">• 支持 PDF / PPTX（≤20 MB）</text>
+    <text x="68" y="378" font-size="13" fill="#5A534B">• 按课程项目统一归档管理</text>
+  </g>
+
+  <!-- Column 2: Margin Ask -->
+  <g filter="url(#card-shadow)">
+    <rect x="336" y="168" width="250" height="114" rx="12" fill="#FFFFFF" stroke="#D99B8B" stroke-width="1.5"/>
+    <text x="356" y="198" font-size="15" font-weight="700" fill="#1F1E1C">在讲义原文上直接选中</text>
+    <text x="356" y="222" font-size="13" fill="#5A534B">• 划选文字段落或五色高亮标记</text>
+    <text x="356" y="244" font-size="13" fill="#5A534B">• 拖拽框选波形图、示意图或公式</text>
+    <text x="356" y="266" font-size="12" fill="#B5492F">快捷动作：推导公式 · 解读图表 · 自测题</text>
+
+    <rect x="336" y="312" width="250" height="118" rx="12" fill="#FFFFFF" stroke="#E2DBD0" stroke-width="1.2"/>
+    <text x="356" y="342" font-size="15" font-weight="700" fill="#1F1E1C">页边流式 AI 讨论</text>
+    <text x="356" y="366" font-size="13" fill="#5A534B">• 保留当前页与选区上下文</text>
+    <text x="356" y="388" font-size="13" fill="#5A534B">• 站点默认模型 / 个人云端 API</text>
+    <text x="356" y="410" font-size="12" fill="#6B655D">多讨论独立并行，切页不打断生成</text>
+  </g>
+
+  <!-- Column 3: Traceable Notes -->
+  <g filter="url(#card-shadow)">
+    <rect x="644" y="168" width="230" height="120" rx="12" fill="#FFFFFF" stroke="#E2DBD0" stroke-width="1.2"/>
+    <text x="664" y="198" font-size="15" font-weight="700" fill="#1F1E1C">存入 Markdown 笔记</text>
+    <text x="664" y="222" font-size="13" fill="#5A534B">• 一键摘录原句或关键讲解</text>
+    <text x="664" y="244" font-size="13" fill="#5A534B">• 原生支持 KaTeX 数学公式</text>
+    <text x="664" y="266" font-size="13" fill="#5A534B">• 自动附带来源讲义与页码</text>
+
+    <rect x="644" y="318" width="230" height="112" rx="12" fill="#FFFFFF" stroke="#E2DBD0" stroke-width="1.2"/>
+    <text x="664" y="348" font-size="15" font-weight="700" fill="#1F1E1C">外部知识库双向同步</text>
+    <text x="664" y="372" font-size="13" fill="#5A534B">• Obsidian 双链 Markdown 同步</text>
+    <text x="664" y="394" font-size="13" fill="#5A534B">• Notion 页面与批注增量同步</text>
+    <text x="664" y="414" font-size="12" fill="#6B655D">导出内容同样保留原页深链</text>
+  </g>
+
+  <!-- Column 4: Long-term Review -->
+  <g filter="url(#card-shadow)">
+    <rect x="932" y="168" width="220" height="114" rx="12" fill="#FFFFFF" stroke="#B7D1BE" stroke-width="1.5"/>
+    <text x="952" y="198" font-size="15" font-weight="700" fill="#1F1E1C">知识网络与课程记忆</text>
+    <text x="952" y="222" font-size="13" fill="#5A534B">• 串联跨页、跨讲义概念关联</text>
+    <text x="952" y="244" font-size="13" fill="#5A534B">• 汇总同一课程的历史卡点</text>
+    <text x="952" y="266" font-size="12" fill="#2F6642">课程 Skill + 独立学习画像</text>
+
+    <rect x="932" y="312" width="220" height="118" rx="12" fill="#FFFFFF" stroke="#B7D1BE" stroke-width="1.5"/>
+    <text x="952" y="342" font-size="15" font-weight="700" fill="#1F1E1C">间隔复习与专注统计</text>
+    <text x="952" y="366" font-size="13" fill="#5A534B">• 艾宾豪斯 × FSRS 闪卡排程</text>
+    <text x="952" y="388" font-size="13" fill="#5A534B">• 防挂机专注计时与学习日报</text>
+    <text x="952" y="410" font-size="12" fill="#2F6642">四档回忆评分动态调度</text>
+  </g>
+
+  <!-- Arrows between columns -->
+  <path d="M 278 220 L 332 220" stroke="#6B655D" stroke-width="1.8" fill="none" marker-end="url(#arrow)"/>
+  <path d="M 278 354 L 306 354 L 306 238 L 332 238" stroke="#6B655D" stroke-width="1.8" fill="none" marker-end="url(#arrow)"/>
+  <path d="M 461 282 L 461 308" stroke="#6B655D" stroke-width="1.8" fill="none" marker-end="url(#arrow)"/>
+  <path d="M 586 225 L 640 225" stroke="#6B655D" stroke-width="1.8" fill="none" marker-end="url(#arrow)"/>
+  <path d="M 586 368 L 615 368 L 615 245 L 640 245" stroke="#6B655D" stroke-width="1.8" fill="none" marker-end="url(#arrow)"/>
+  <path d="M 759 288 L 759 314" stroke="#6B655D" stroke-width="1.6" stroke-dasharray="4 3" fill="none" marker-end="url(#arrow)"/>
+  <path d="M 874 225 L 928 225" stroke="#6B655D" stroke-width="1.8" fill="none" marker-end="url(#arrow)"/>
+  <path d="M 1042 282 L 1042 308" stroke="#6B655D" stroke-width="1.8" fill="none" marker-end="url(#arrow)"/>
+
+  <!-- Deep Link Return Loop -->
+  <rect x="48" y="476" width="1104" height="92" rx="12" fill="#FBECE8" stroke="#E5B9AC" stroke-width="1.2"/>
+  <text x="72" y="510" font-size="15" font-weight="700" fill="#B5492F">统一深链回跳闭环（Deep Link Provenance）</text>
+  <text x="72" y="536" font-size="13" fill="#5A3931">无论是站内笔记、知识网络节点、FSRS 闪卡，还是每日学习日报与 Obsidian/Notion 导出文件，点击来源页码即可一键跳回原始讲义页与历史讨论：</text>
+  <text x="72" y="556" font-size="12" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" fill="#8C3620">/?document=&lt;docId&gt;&amp;page=&lt;page&gt;[&amp;thread=&lt;threadId&gt;][&amp;highlight=&lt;highlightId&gt;]#reader</text>
+
+  <!-- Loop arrow from Column 4 & 3 down to Deep Link bar and back to Column 2 -->
+  <path d="M 1042 430 L 1042 472" stroke="#C85A3F" stroke-width="1.8" fill="none" marker-end="url(#arrow-accent)"/>
+  <path d="M 461 476 L 461 434" stroke="#C85A3F" stroke-width="1.8" fill="none" marker-end="url(#arrow-accent)"/>
+</svg>

@@ -1,5 +1,5 @@
 # Dependencies
-/node_modules/
+node_modules/
 /.pnp
 .pnp.*
 # Keep authored Yarn tooling if the project adopts Yarn.
@@ -11,16 +11,25 @@
 
 # Generated builds and framework state
 /dist/
+/src/dist/
 /.next/
+/src/.next/
 /.vinext/
+/src/.vinext/
+/.vite/
+/src/.vite/
 /out/
+/src/out/
 /public/pdfjs/
+/src/public/pdfjs/
 /public/pdf.worker.min.mjs
+/src/public/pdf.worker.min.mjs
 next-env.d.ts
 *.tsbuildinfo
 
 # Test output
 /coverage/
+/src/coverage/
 
 # Package-manager logs
 npm-debug.log*
@@ -37,7 +46,9 @@ key.txt
 
 # Checkout-local tool state
 /.wrangler/
+/src/.wrangler/
 /.sites-runtime/
+/src/.sites-runtime/
 
 # Workspace scaffolding and publication archives
 /.agents/

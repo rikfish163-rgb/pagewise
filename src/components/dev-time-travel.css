@@ -1,0 +1,40 @@
+.dev-clock {
+  position: fixed;
+  bottom: calc(8px + env(safe-area-inset-bottom));
+  left: 8px;
+  right: auto;
+  top: auto;
+  transform: none;
+  z-index: 76;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--ink-secondary);
+  font: 11px/1.4 var(--font-code, monospace);
+}
+.dev-clock > button, .dev-clock > div {
+  pointer-events: auto;
+  background-color: var(--paper);
+  border: 1px solid var(--control-line);
+  border-radius: 16px;
+  box-shadow: var(--shadow-1);
+}
+.dev-clock button { padding: 5px 8px; gap: 4px; min-height: 26px; font: inherit; }
+.dev-clock div { display: flex; width: min(250px, 88vw); padding: 10px; gap: 4px; flex-wrap: wrap; }
+.dev-clock strong { width: 100%; text-align: center; }
+.dev-clock div button { border-radius: 8px; background-color: var(--surface); flex: auto; }
+.dev-clock button:hover { color: var(--accent-ink); background-color: var(--accent-soft); }
+@media (max-width: 959px) {
+  .dev-clock {
+    bottom: calc(8px + env(safe-area-inset-bottom));
+    left: 8px;
+    transform: none;
+    top: auto;
+    right: auto;
+    flex-direction: column-reverse;
+    align-items: flex-start;
+  }
+}
+@media print { .dev-clock { display: none; } }
