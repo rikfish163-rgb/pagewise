@@ -10,6 +10,8 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
+import { spring } from 'motion';
+import { SPRING_CHECKMARK, SPRING_DRAWER, SPRING_SPOTLIGHT, SPRING_TACTILE, runViewTransition } from '../lib/motion-tokens';
 import {
   appearanceCookie,
   defaultAppearance,
@@ -87,6 +89,17 @@ export default function ThemeProvider({
   const theme = useSyncExternalStore(subscribeTheme, readTheme, serverTheme);
   const resolved = useMemo(() => resolvedAppearance(appearance), [appearance]);
 
+  // Sample once. Native CSS can then play the same springs on non-React controls.
+  useEffect(() => {
+    if (!window.CSS?.supports('animation-timing-function', 'linear(0, 1)')) return;
+    const style = document.documentElement.style;
+    for (const [name, preset] of Object.entries({
+      tactile: SPRING_TACTILE, drawer: SPRING_DRAWER, spotlight: SPRING_SPOTLIGHT, checkmark: SPRING_CHECKMARK,
+    })) {
+      style.setProperty(`--pw-spring-${name}`, String(spring({ ...preset, keyframes: [0, 1] })));
+    }
+  }, []);
+
   const setTheme = useCallback((next: ThemeChoice) => {
     try {
       window.localStorage.setItem('pagewise:theme', next);
@@ -101,9 +114,6 @@ export default function ThemeProvider({
     const next = normalizeAppearance(nextInput);
     const res = resolvedAppearance(next);
     current.current = next;
-    const root = document.documentElement;
-    root.dataset.background = res.background;
-    root.dataset.backgroundMotion = res.motion;
     try {
       window.localStorage.setItem('pagewise:background-motion', res.motion);
     } catch {
@@ -131,12 +141,6 @@ export default function ThemeProvider({
   }, [setAppearance, setTheme]);
 
   useEffect(() => {
-    const root = document.documentElement;
-    root.dataset.background = resolved.background;
-    root.dataset.backgroundMotion = resolved.motion;
-  }, [resolved]);
-
-  useEffect(() => {
     function sync() {
       if (document.hidden) return;
       try {
@@ -156,17 +160,29 @@ export default function ThemeProvider({
 
   useEffect(() => {
     const system = window.matchMedia('(prefers-color-scheme: dark)');
+    const root = document.documentElement;
+    let revision = 0;
     const syncTheme = () => {
+      const request = ++revision;
       const choice = readTheme();
       const effective: 'light' | 'dark' = choice === 'system' ? (system.matches ? 'dark' : 'light') : choice;
-      document.documentElement.dataset.theme = effective;
-      setResolvedTheme(effective);
+      const update = () => {
+        if (request !== revision) return;
+        root.dataset.theme = effective;
+        root.dataset.background = resolved.background;
+        root.dataset.backgroundMotion = resolved.motion;
+        setResolvedTheme(effective);
+      };
+      if (root.dataset.theme === effective && root.dataset.background === resolved.background) update();
+      else runViewTransition(update);
     };
     syncTheme();
-    if (theme !== 'system') return;
-    system.addEventListener('change', syncTheme);
-    return () => system.removeEventListener('change', syncTheme);
-  }, [theme]);
+    if (theme === 'system') system.addEventListener('change', syncTheme);
+    return () => {
+      revision++;
+      system.removeEventListener('change', syncTheme);
+    };
+  }, [theme, resolved.background, resolved.motion]);
 
   const value = useMemo<ThemeContextValue>(
     () => ({

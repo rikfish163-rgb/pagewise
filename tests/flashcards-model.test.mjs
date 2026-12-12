@@ -249,3 +249,19 @@ test('mastery sync targets the owning course after consecutive Good ratings only
   assert.equal(restored.schedules[card.id].goodStreak, 1);
   assert.equal(flashcardMasteryTarget(card, restored.schedules[card.id]), null);
 });
+
+test('v1 schedule migration preserves the deadline and keeps Easy separate from consecutive Good', () => {
+  const now = Date.UTC(2026, 11, 12);
+  const legacy = parseFlashcardStore(JSON.stringify({ schedules:{ card:{
+    intervalDays:3, reps:2, ease:2.4, streak:2, lastRating:'good', lastReviewedAt:now, nextReviewAt:now+259200000,
+  } } }), now);
+  assert.equal(legacy.schedules.card.nextReviewAt,now+259200000);
+  assert.equal(previewNextIntervalLabel(legacy.schedules.card,'card','good','zh-CN',now),'4 天后');
+  const next = applyFlashcardRating(legacy,'card','easy',now);
+  const saved = parseFlashcardStore(JSON.stringify(next),now);
+  assert.deepEqual(saved,next);
+  assert.equal(saved.daily.easyCount,1);
+  assert.equal(saved.daily.goodCount,0);
+  assert.equal(saved.schedules.card.goodStreak,0);
+  assert.ok(saved.schedules.card.scheduledDays > 4);
+});

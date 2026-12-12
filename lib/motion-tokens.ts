@@ -27,3 +27,35 @@ export function resolveMotionTransition<T extends Record<string, unknown>>(
 ): T | InstantTransition {
   return reduced ? INSTANT_TRANSITION : transition;
 }
+
+// Critical damping (2√km) keeps the key from bouncing above its resting height.
+export const SPRING_TACTILE = { type: 'spring', stiffness: 800, damping: 40, mass: 0.5 } as const;
+export const SPRING_DRAWER = { type: 'spring', stiffness: 400, damping: 36, mass: 0.81 } as const;
+export const SPRING_SPOTLIGHT = { type: 'spring', stiffness: 140, damping: 22, mass: 1 } as const;
+export const SPRING_CHECKMARK = { type: 'spring', stiffness: 560, damping: 26, mass: 0.6 } as const;
+
+export function prefersReducedMotion() {
+  return typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+}
+
+export function runViewTransition(update: () => void, reduced = prefersReducedMotion()): void {
+  if (reduced || typeof document === 'undefined' || typeof document.startViewTransition !== 'function') {
+    update();
+    return;
+  }
+
+  let applied = false;
+  const apply = () => {
+    if (applied) return;
+    applied = true;
+    update();
+  };
+  try {
+    const transition = document.startViewTransition(apply);
+    // Superseding an in-flight transition skips its animation, but still runs the update.
+    transition?.ready?.catch(() => {});
+  } catch (error) {
+    if (applied) throw error;
+    apply();
+  }
+}

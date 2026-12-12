@@ -96,22 +96,21 @@
   display: inline-flex;
   align-items: center;
   min-height: 34px;
-  border: 0;
+  border: 1px solid var(--pw-hairline, var(--control-line));
   color: var(--ink-secondary);
   cursor: pointer;
   white-space: nowrap;
   gap: 4px;
   padding: 0 9px;
   border-radius: 8px;
-  background: transparent;
+  background: var(--pw-control-rest, var(--elevated));
   font: 500 13px/1.45 var(--font-sans);
-  box-shadow: none;
+  box-shadow: var(--pw-raised, var(--shadow-1));
   transition: background-color 150ms cubic-bezier(0.25, 1, 0.5, 1), border-color 150ms cubic-bezier(0.25, 1, 0.5, 1), color 150ms cubic-bezier(0.25, 1, 0.5, 1), box-shadow 150ms cubic-bezier(0.25, 1, 0.5, 1), transform 80ms ease;
 }
 .ng-chip-btn:hover:not(:disabled) {
-  background: var(--wash);
+  background: var(--pw-control-hover, var(--wash));
   color: var(--ink);
-  transform: none;
 }
 .ng-chip-btn[aria-pressed="true"] {
   background: color-mix(in srgb, var(--ink) 10%, var(--paper));
@@ -128,7 +127,6 @@
   padding: 0 12px;
 }
 .ng-chip-btn.is-primary:hover:not(:disabled) {
-  transform: none;
   background: var(--accent-hover);
   color: var(--accent-foreground);
   border-color: transparent;
@@ -148,7 +146,7 @@
 
 .ng-toolbar .ng-filter-toggle {
   display: inline-flex;
-  border: 1px solid var(--line);
+  border: 1px solid var(--pw-hairline, var(--control-line));
   background: var(--paper);
 }
 .ng-toolbar .ng-filter-toggle[aria-expanded="true"] {
@@ -175,7 +173,7 @@
   background-color: var(--surface);
 }
 .ng-toolbar-filters > .ng-chip-btn {
-  border: 1px solid var(--line);
+  border: 1px solid var(--pw-hairline, var(--control-line));
   background: var(--surface);
 }
 .ng-filter-kinds {
@@ -470,6 +468,15 @@
   background: color-mix(in srgb, var(--error) 8%, var(--paper));
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .ng-preview-card, .ng-connect-panel, .ng-local-drawer[open] > .ng-local-body {
+    animation: pw-panel-enter var(--pw-spring-drawer);
+  }
+  @media (min-width: 768px) {
+    .ng-preview-card { --pw-enter-x: 12px; --pw-enter-y: 0px; }
+  }
+}
+
 /* Floating note inspector. */
 .ng-preview-card {
   position: absolute;
@@ -594,7 +601,7 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  border: 1px solid var(--line);
+  border: 1px solid var(--pw-hairline, var(--control-line));
   text-align: left;
   cursor: pointer;
   border-radius: 12px;
@@ -627,7 +634,7 @@
 .ng-preview-actions button {
   flex: 1;
   padding: 5px 12px;
-  border: 1px solid var(--line-strong, var(--line));
+  border: 1px solid var(--pw-hairline, var(--control-line));
   color: var(--ink);
   font: 550 12.5px/1 var(--font-sans);
   box-shadow: var(--bevel-pill, inset 0 1px 0 var(--edge-highlight, transparent));
@@ -642,7 +649,7 @@
   transition: background-color 150ms cubic-bezier(0.25, 1, 0.5, 1), border-color 150ms cubic-bezier(0.25, 1, 0.5, 1), color 150ms cubic-bezier(0.25, 1, 0.5, 1), box-shadow 150ms cubic-bezier(0.25, 1, 0.5, 1), transform 80ms ease;
 }
 .ng-preview-actions button:hover {
-  transform: none;
+  background: var(--pw-control-hover, var(--wash));
   border-color: var(--control-line);
 }
 .ng-preview-actions button.is-primary {
@@ -1327,7 +1334,7 @@
 
 .ng-search input { min-height: 32px; }
 
-.ng-chip-btn:active:not(:disabled), .ng-preview-actions button:active:not(:disabled) { transform: translateY(.5px); }
+.ng-chip-btn:active:not(:disabled), .ng-preview-actions button:active:not(:disabled) { transform: scale(0.97); }
 
 
 
@@ -1360,7 +1367,7 @@
   .ng-toolbar .ng-search > svg { flex: none; }
   .ng-toolbar .ng-filter-toggle {
     display: inline-flex;
-    border: 1px solid var(--line);
+    border: 1px solid var(--pw-hairline, var(--control-line));
     background: var(--surface);
   }
   .ng-filter-count {
@@ -1394,7 +1401,7 @@
   }
   .ng-toolbar-filters > .ng-chip-btn {
     justify-content: center;
-    border: 1px solid var(--line);
+    border: 1px solid var(--pw-hairline, var(--control-line));
     white-space: normal;
   }
   .ng-empty { padding: 36px 20px; }

@@ -1,0 +1,47 @@
+.focus-capsule {
+  position: fixed;
+  z-index: 75;
+  right: 12px;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  max-width: calc(100vw - 24px);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 5px 7px;
+  border-radius: 22px;
+  border: 1px solid var(--line-strong);
+  background: var(--paper);
+  color: var(--ink);
+  font: 500 12px var(--font-sans);
+  box-shadow: var(--shadow-1);
+}
+.focus-capsule[data-dock="top-right"] { top: max(8px, env(safe-area-inset-top)); bottom: auto; }
+.focus-capsule[data-dock="bottom-center"] { right: 50%; transform: translateX(50%); width: max-content; }
+.focus-capsule strong { font: 650 16px var(--font-sans); font-variant-numeric: tabular-nums; margin: 0 5px; }
+.focus-capsule button, .focus-capsule select {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 32px; min-width: 30px; padding: 0 6px; border-radius: 16px;
+  background: var(--paper); color: inherit; font: inherit; border: 0;
+}
+.focus-capsule .focus-grip { min-width: 18px; padding: 0; touch-action: none; cursor: grab; color: var(--muted); }
+.focus-capsule .focus-grip:active { cursor: grabbing; }
+.focus-capsule button:hover, .focus-capsule select { background: var(--wash); }
+.focus-capsule .focus-start, .focus-capsule .focus-start:hover { padding-inline: 11px; background: var(--ink); color: var(--paper); }
+.focus-afk { color: var(--warning); }
+.focus-pulse { width: 7px; height: 7px; background: var(--muted); border-radius: 50%; }
+.focus-pulse[data-active=true] { background: var(--success); }
+.focus-toast {
+  position: absolute; right: 0; bottom: calc(100% + 6px);
+  padding: 7px 12px; width: max-content; max-width: min(260px,100%);
+  background: var(--paper); color: var(--ink); border: 1px solid var(--line); border-radius: 10px;
+}
+.focus-capsule[data-dock="top-right"] .focus-toast { top: calc(100% + 6px); bottom: auto; }
+@media (max-width: 640px) {
+  body:has(.dev-clock) .focus-capsule:not([data-dock="top-right"]) { bottom: 62px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .focus-pulse[data-active=true] { animation: focus-beat 700ms ease-out; }
+  @keyframes focus-beat { from { box-shadow: 0 0 0 5px color-mix(in srgb, var(--success) 30%, transparent); } }
+}

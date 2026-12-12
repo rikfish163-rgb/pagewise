@@ -1,0 +1,203 @@
+/* Easing fallbacks before hydration and for browsers without linear(). */
+:root {
+  --pw-spring-tactile: 155ms var(--ease-out);
+  --pw-spring-drawer: 240ms var(--ease-out);
+  --pw-spring-spotlight: 420ms var(--ease-out);
+  --pw-spring-checkmark: 240ms var(--ease-out);
+  --pw-hairline: var(--control-line);
+  --pw-control-rest: var(--elevated);
+  --pw-control-hover: color-mix(in srgb, var(--ink) 5%, var(--elevated));
+  --pw-raised: inset 0 1px 0 var(--edge-highlight), 0 1px 2px rgb(0 0 0 / 9%);
+  --pw-lifted: inset 0 1px 0 var(--edge-highlight-strong), 0 3px 7px -3px rgb(0 0 0 / 26%);
+}
+
+:root[data-background="black"] {
+  --pw-hairline: #2a2c32;
+  --pw-control-rest: #101012;
+  --pw-control-hover: #212126;
+}
+
+.pw-button:where([data-variant="default"], [data-variant="destructive"]),
+.ws-send {
+  border: 1px solid var(--primary-border);
+  background: var(--primary-fill);
+  color: var(--accent-foreground);
+  box-shadow: var(--bevel-button), var(--shadow-1);
+}
+
+.pw-button:where([data-variant="default"]):hover:not(:disabled),
+.ws-send:hover:not(:disabled) {
+  background: var(--accent-hover);
+  color: var(--accent-foreground);
+}
+
+.pw-button[data-variant="destructive"] {
+  border-color: transparent;
+  background: #b82946;
+  color: white;
+}
+.pw-button[data-variant="destructive"]:hover:not(:disabled) { background: #9c203c; color: white; }
+
+.pw-button:where([data-variant="outline"], [data-variant="secondary"]),
+:is(.ws-action, .pw-reader-tool, .reader-selection-bar button, .sh-tab, .pw-nav-btn) {
+  border: 1px solid var(--pw-hairline);
+  background: var(--pw-control-rest);
+  color: var(--ink-secondary);
+  box-shadow: var(--pw-raised);
+}
+
+.pw-button:is([data-variant="outline"], [data-variant="secondary"], [data-variant="ghost"]):hover:not(:disabled),
+:is(.ws-action, .pw-reader-tool, .reader-selection-bar button, .sh-tab, .pw-nav-btn):hover:not(:disabled) {
+  background: var(--pw-control-hover);
+  color: var(--ink);
+}
+
+/* Limit feedback to controls. Document rows, canvas nodes and anchored tabs
+   use their own transforms for layout. */
+:root :is(
+  .pw-button, .ws-send, .ws-action, .pw-reader-tool, .reader-selection-bar button, .sh-tab, .pw-nav-btn,
+  .workspace-bar .bar-control, .workspace-bar .bar-wordmark, .composer-actions .send-button,
+  .thread-action-pill, .thread-add, .quick-actions button, .page-prompts button,
+  .ws-answer-actions button, .ws-multimodal-chip, .panel-tabs > button, .shelf-views button,
+  .reader-toolbar button, .reader-toolbar summary, .reader-selection-actions button,
+  .reader-crop-actions button, .hl-inspector-action, .hl-inspector-icon-btn,
+  .sh-primary, .sh-resume-button, .sh-search-trigger, .sh-nav-item, .sh-views button,
+  .sh-segmented button, .sh-review-mode-tabs button, .sh-review-actions button, .sh-weakness-drill,
+  .ng-chip-btn, .ng-preview-actions button, .ng-zoom-bar button, .ng-segmented button,
+  .ng-neighbor-jump, .ng-preview-close, .ng-local-link-btn
+) {
+  transition: transform var(--pw-spring-tactile), opacity 140ms ease, background-color 140ms ease,
+    border-color 140ms ease, box-shadow 140ms ease, color 140ms ease;
+
+  &:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  @media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    &:hover:not(:disabled, [aria-disabled="true"], :active, [data-variant="link"]) {
+      transform: translateY(-1px);
+      border-color: color-mix(in srgb, var(--ink) 24%, var(--pw-hairline));
+      box-shadow: var(--pw-lifted);
+    }
+  }
+
+  &:active:not(:disabled, [aria-disabled="true"]) {
+    scale: none;
+    transform: scale(0.97);
+    transition-duration: 65ms;
+    box-shadow: inset 0 1px 3px rgb(0 0 0 / 18%);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none !important;
+    &:is(:hover, :active) { transform: none !important; }
+  }
+}
+
+.pw-tactile { position: relative; isolation: isolate; overflow: hidden; }
+.pw-tactile-label { display: inline-flex; align-items: center; gap: inherit; }
+.pw-tactile:not([data-status="idle"]) .pw-tactile-label { opacity: 0; }
+.pw-tactile-icon {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.pw-tactile-ripple {
+  position: absolute;
+  border-radius: 50%;
+  background: currentColor;
+  pointer-events: none;
+  animation: pw-ripple 420ms var(--ease-out) both;
+}
+@keyframes pw-ripple {
+  from { transform: translate(-50%, -50%) scale(0); opacity: .22; }
+  to { transform: translate(-50%, -50%) scale(1); opacity: 0; }
+}
+
+button.pw-tactile[data-status="loading"] { opacity: 1; cursor: progress; }
+.pw-tactile[data-status="loading"] .pw-tactile-icon { animation: pw-spin .85s linear infinite; }
+.pw-tactile[data-status="loading"]::after {
+  content: "";
+  position: absolute;
+  inset: 1px;
+  border: 1px solid currentColor;
+  border-radius: inherit;
+  pointer-events: none;
+  animation: pw-stream 1.35s ease-out infinite;
+}
+@keyframes pw-spin { to { transform: rotate(1turn); } }
+@keyframes pw-stream {
+  from { opacity: .65; transform: scale(.92); }
+  to { opacity: 0; transform: scale(1); }
+}
+
+:root button.pw-button.pw-tactile:is([data-status="success"], [data-status="error"]) {
+  --pw-feedback: light-dark(#146246, #80e0b3);
+  border-color: var(--pw-feedback);
+  background: color-mix(in srgb, var(--pw-feedback) 12%, var(--paper));
+  color: var(--pw-feedback);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--pw-feedback) 17%, transparent);
+}
+.pw-tactile[data-status="success"] .pw-tactile-icon { animation: pw-confirm var(--pw-spring-checkmark); }
+@keyframes pw-confirm {
+  from { transform: rotate(-16deg) scale(.42); opacity: .3; }
+  to { transform: none; opacity: 1; }
+}
+:root button.pw-button.pw-tactile[data-status="error"] {
+  --pw-feedback: light-dark(#ad213e, #ff96a7);
+  animation: pw-shake 240ms ease-out;
+}
+@keyframes pw-shake {
+  20%, 60% { transform: translateX(-2px); }
+  40%, 80% { transform: translateX(2px); }
+}
+
+::view-transition-group(root),
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 240ms;
+  animation-timing-function: ease-in-out;
+}
+
+.pw-jump-spotlight-ring {
+  position: absolute;
+  z-index: 8;
+  border-radius: 5px;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 2px var(--accent), inset 0 0 14px var(--accent-soft);
+  animation: pw-jump-spotlight 2.2s ease-in-out both;
+}
+.pw-jump-spotlight-ring::before {
+  content: "";
+  position: absolute;
+  inset: 2px;
+  border-radius: inherit;
+  border: 1px solid white;
+  animation: pw-target-arrive var(--pw-spring-spotlight);
+}
+@keyframes pw-target-arrive { from { transform: scale(.96); } }
+@keyframes pw-jump-spotlight {
+  0%, 100% { opacity: 0; }
+  16%, 65% { opacity: 1; }
+  42% { opacity: .4; }
+}
+
+@keyframes pw-panel-enter {
+  from { opacity: 0; transform: translate3d(var(--pw-enter-x, 0px), var(--pw-enter-y, 12px), 0); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(root),
+  ::view-transition-old(root),
+  ::view-transition-new(root),
+  .pw-tactile, .pw-tactile-icon, .pw-tactile::after,
+  .pw-jump-spotlight-ring, .pw-jump-spotlight-ring::before {
+    animation: none !important;
+    transform: none !important;
+  }
+  .pw-tactile-ripple, .pw-tactile[data-status="loading"]::after { display: none; }
+}

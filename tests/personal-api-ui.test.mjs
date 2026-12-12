@@ -64,3 +64,27 @@ test('model settings have a named dialog trigger when the toolbar renders only i
  assert.match(html,/<button[^>]+aria-haspopup="dialog"[^>]+aria-label="模型来源"/);
  assert.match(html,/<span>模型来源<\/span>/);
 });
+
+test('saved provider controls and the encrypted sync panel keep secrets out of markup',async()=>{
+ const {VaultSync}=await import('../components/PersonalApi.tsx');
+ const html=render(saved);
+ for(const label of ['流式健康检查','TTFT','模型映射','故障转移顺序','保存路由'])assert.ok(html.includes(label));
+ assert.doesNotMatch(html,/本地网关|magpie/i);
+ const card=renderToStaticMarkup(React.createElement(VaultSync,{profiles:[{...saved,key:'hidden-secret'}],disabled:false,onBusyChange(){}}));
+ assert.match(card,/AES-256-GCM · PBKDF2 310k/);
+ assert.match(card,/拉取并解锁/);
+ assert.match(card,/type="password"/);
+ assert.doesNotMatch(card,/hidden-secret/);
+});
+
+test('English vault and gateway controls are localized',async()=>{
+ const {default:LocaleProvider}=await import('../components/LocaleProvider.tsx');
+ const {VaultSync}=await import('../components/PersonalApi.tsx');
+ const html=renderToStaticMarkup(React.createElement(LocaleProvider,{initialLocale:'en'},
+  React.createElement(VaultSync,{profiles:[],disabled:false}),
+  React.createElement(PersonalApiEditor,{profile:saved}),
+ ));
+ assert.match(html,/Download and unlock/);
+ assert.match(html,/Failover priority/);
+ assert.match(html,/Model map/);
+});

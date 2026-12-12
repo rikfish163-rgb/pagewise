@@ -208,17 +208,6 @@
   box-shadow: inset 0 1px 0 var(--edge-highlight), var(--shadow-1);
 }
 
-.local-preset-single {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
-  border: 1px solid var(--line-strong);
-  border-radius: 11px;
-  background: color-mix(in srgb, var(--surface) 78%, var(--paper));
-  margin-bottom: 10px;
-}
-
 /* cc-switch v7 Saved Providers List View */
 .vault-list-view {
   padding-bottom: 24px;
@@ -1591,117 +1580,6 @@
   margin-bottom: 24px;
 }
 
-/* Local Gateway Panel (Magpie & CC-Switch) */
-.magpie-fields {
-  margin-top: 14px;
-}
-.local-preset-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 8px;
-  margin-bottom: 10px;
-}
-.local-preset-card {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--paper);
-  text-align: left;
-  color: var(--ink);
-  box-shadow: var(--bevel-pill);
-  transition: border-color 150ms var(--ease-state, ease), box-shadow 160ms var(--ease-state, ease), transform 140ms var(--ease-out, ease), background-color 150ms var(--ease-state, ease);
-}
-.local-preset-card:hover:not(:disabled) {
-  border-color: var(--line-strong);
-  background: var(--elevated);
-  transform: none;
-  box-shadow: var(--bevel-pill), var(--shadow-1);
-}
-.local-preset-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  flex: 1;
-}
-.local-preset-card strong {
-  font-size: 12.5px;
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.local-preset-card code {
-  font: 11px/1.4 var(--font-code);
-  color: var(--muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.local-preset-card[aria-pressed="true"] {
-  background: var(--accent-soft);
-  border-color: var(--accent);
-  color: var(--ink);
-  box-shadow: var(--shadow-1);
-}
-.local-gateway-note {
-  margin-bottom: 10px;
-}
-.local-status-ok {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 9px 12px;
-  margin: 10px 0;
-  border: 1px solid color-mix(in srgb, var(--success) 26%, transparent);
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--success) 11%, var(--paper));
-  color: var(--success);
-  font-size: 12.5px;
-  font-weight: 500;
-}
-.local-model-select-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.local-model-select-row select {
-  flex: 1;
-  min-width: 0;
-}
-.local-discover-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-.local-troubleshoot {
-  margin: 8px 0 14px 98px;
-  padding: 10px 13px;
-  border: 1px solid var(--line);
-  border-radius: 11px;
-  background: color-mix(in srgb, var(--surface) 74%, transparent);
-  font-size: 12.5px;
-  color: var(--muted);
-}
-.local-troubleshoot summary {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  cursor: pointer;
-  color: var(--ink);
-  font-weight: 550;
-}
-.local-troubleshoot ul {
-  margin: 8px 0 0 18px;
-  padding: 0;
-  line-height: 1.7;
-}
-
 /* CC-Switch Config Importer — Sculpted Checklist Cards */
 .cc-import-intro {
   margin-bottom: 11px;
@@ -1914,7 +1792,6 @@
   .preset-tile:hover:not(:disabled),
   .vault-card:hover,
   .vault-add-btn:hover:not(:disabled),
-  .local-preset-card:hover:not(:disabled),
   .personal-primary:hover:not(:disabled) {
     transform: none !important;
   }
@@ -1961,8 +1838,7 @@
   .personal-results,
   .personal-vision,
   .personal-error,
-  .personal-progress,
-  .local-troubleshoot {
+  .personal-progress {
     margin-left: 0;
   }
   .personal-footer {
@@ -2015,9 +1891,6 @@
   .provider-oauth-actions .provider-oauth-code {
     flex-basis: 100%;
   }
-  .local-model-select-row {
-    flex-wrap: wrap;
-  }
   .vault-row-card {
     flex-wrap: wrap;
     gap: 10px;
@@ -2045,7 +1918,7 @@
 .personal-dialog .personal-model-chip { color: var(--ink-secondary); }
 .personal-dialog .personal-model-chip[aria-pressed="true"] { color: var(--ink); }
 @media (max-width: 600px) {
-  .vault-cards, .local-preset-grid { grid-template-columns: minmax(0, 1fr); }
+  .vault-cards { grid-template-columns: minmax(0, 1fr); }
   .personal-footer { padding-bottom: max(16px, env(safe-area-inset-bottom)); }
 }
 @media (pointer: coarse) {
@@ -2056,3 +1929,47 @@
 .personal-dialog :is(small, code, output, .personal-view span, .cc-tag, .vault-card-meta) {
   font-variant-numeric: tabular-nums lining-nums;
 }
+
+.pw-vault, .pw-routing {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+  padding: clamp(14px, 3vw, 22px);
+  margin: 0 0 20px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.pw-vault h3, .pw-vault p { margin: 0; }
+.pw-vault h3, .pw-routing legend { font-weight: 600; font-size: 15px; }
+.pw-vault-cipher, .pw-routing output { color: var(--accent); font: 12px/1.6 var(--font-code); }
+.pw-vault label, .pw-routing label, .pw-vault-entry { display: grid; gap: 6px; min-width: 0; }
+.pw-vault-entry { padding-block: 12px; border-top: 1px solid var(--line); }
+.pw-routing small { color: var(--muted); font-size: 12px; }
+.pw-routing textarea, .pw-routing input[type="number"], .pw-vault input {
+  width: 100%;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--line-strong);
+  background: var(--paper);
+  color: inherit;
+  font: 13px/1.5 var(--font-code);
+  resize: vertical;
+}
+.pw-vault-actions, .pw-routing .pw-backup { display: flex; gap: 8px; align-items: center; }
+.pw-vault-actions { flex-wrap: wrap; }
+.pw-vault button:not(.personal-primary), .pw-routing button {
+  justify-self: start;
+  padding: 8px 12px;
+  border-radius: 9px;
+  background: var(--elevated);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  box-shadow: var(--bevel-pill);
+}
+.pw-vault button:hover:enabled, .pw-routing button:hover:enabled { border-color: var(--accent); }

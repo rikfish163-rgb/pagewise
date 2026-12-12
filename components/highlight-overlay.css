@@ -92,7 +92,7 @@
 }
 
 .reader-hl-rect[data-focus="true"] {
-  animation: hl-focus-pulse 1100ms var(--ease-out) 2;
+  outline: 1px solid var(--hl-border);
 }
 
 .reader-highlights-anchors {
@@ -177,7 +177,7 @@
 }
 
 .reader-hl-area[data-focus="true"] {
-  animation: hl-focus-pulse 1100ms var(--ease-out) 2;
+  outline: 1px solid var(--hl-border);
 }
 
 .reader-hl-area-badge {
@@ -214,12 +214,6 @@
   border-color: var(--hl-border);
   background: var(--elevated);
   transform: none;
-}
-
-@keyframes hl-focus-pulse {
-  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--hl-border) 62%, transparent), inset 0 -2.5px 0 var(--hl-border); }
-  50% { box-shadow: 0 0 0 7px color-mix(in srgb, var(--hl-border) 20%, transparent), inset 0 -2.5px 0 var(--hl-border); }
-  100% { box-shadow: 0 0 0 0 transparent, inset 0 -2px 0 var(--hl-border); }
 }
 
 /* Jewel-like translucent ink orbs shared between selection popover & inspector */
@@ -273,11 +267,14 @@
   position: absolute;
   z-index: 16;
   width: min(318px, calc(100% - 16px));
+  max-height: min(68dvh, calc(100% - 56px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   gap: 12px;
   padding: 12px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--control-line);
   border-radius: 12px;
   background: color-mix(in srgb, var(--elevated) 98%, transparent);
   color: var(--ink);
@@ -463,7 +460,7 @@
   flex: 1;
   min-height: 36px;
   padding: 8px 12px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--pw-hairline, var(--control-line));
   border-radius: var(--radius-control);
   background: var(--paper);
   color: var(--ink-secondary);

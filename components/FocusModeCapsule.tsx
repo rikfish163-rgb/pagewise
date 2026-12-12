@@ -1,0 +1,171 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { GripVertical, Maximize2, Minimize2, Pause, Play, Square } from 'lucide-react';
+import { getClientLogicalNow, subscribeClientClock } from '../lib/dev-clock';
+import { advanceFocus, type FocusTelemetry } from '../lib/focus-telemetry';
+import type { FocusActivityKind, FocusModeKind } from '../lib/v3-contract';
+import './focus-mode.css';
+
+export type FocusModeCapsuleProps = {
+  course?:string; docId?:string; page?:number; immersiveFocus?:boolean;
+  onToggleImmersiveFocus?: () => void; afkThresholdMs?:number;
+};
+
+const docks = ['top-right','bottom-right','bottom-center'] as const;
+type Dock = typeof docks[number];
+const mmss = (seconds:number) => [Math.floor(seconds / 60),seconds % 60].map(n => String(n).padStart(2,'0')).join(':');
+
+export default function FocusModeCapsule({
+  course = '', docId, page, immersiveFocus, onToggleImmersiveFocus, afkThresholdMs,
+}:FocusModeCapsuleProps) {
+  const [dock,setDock] = useState<Dock>('top-right');
+  const [mode,setMode] = useState<FocusModeKind>('pomodoro');
+  const [target,setTarget] = useState(25);
+  const [now,setNow] = useState(getClientLogicalNow);
+  const [session,setSession] = useState<FocusTelemetry|null>(null);
+  const [today,setToday] = useState(0);
+  const [notice,setNotice] = useState('');
+  const [error,setError] = useState('');
+  const [busy,setBusy] = useState(false);
+  const serial = useRef(Promise.resolve());
+  const drag = useRef<{x:number;y:number}|null>(null);
+
+  const request = useCallback((action = '', data?:object) => {
+    serial.current = serial.current.then(async () => {
+      if (action && action !== 'heartbeat') setBusy(true);
+      try {
+        const response = await fetch('/api/study/focus' + (action && '/' + action), {
+          cache:'no-store', signal:AbortSignal.timeout(6000),
+          ...(action && {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}),
+        });
+        const result = await response.json() as {session:FocusTelemetry|null; error?:string; today?:{activeSeconds:number}};
+        if (!response.ok) throw new Error(result.error || '专注同步失败');
+        const next:FocusTelemetry|null = result.session;
+        setSession(next);
+        setNow(getClientLogicalNow());
+        setError('');
+        if (result.today) setToday(result.today.activeSeconds);
+        if (next?.resumed) setNotice('已恢复专注，欢迎回来');
+        if (next?.status === 'completed' && !next.breakUntil) setNotice('本轮专注 ' + mmss(next.activeSeconds));
+      } catch (err) {
+        setError(err instanceof Error ? err.message : '专注同步失败');
+      } finally {
+        if (action && action !== 'heartbeat') setBusy(false);
+      }
+    });
+  }, []);
+  useEffect(() => {
+    request();
+    const unsubscribe = subscribeClientClock(() => { setNow(getClientLogicalNow()); request(); });
+    const clock = setInterval(() => setNow(getClientLogicalNow()),1000);
+    return () => { clearInterval(clock); unsubscribe(); };
+  },[request]);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(''),3000);
+    return () => clearTimeout(timer);
+  },[notice]);
+
+  const running = session && session.status !== 'completed' ? session : null;
+  const sessionId = running?.id;
+  const previousPage = useRef({docId,page});
+  const lastSignal = useRef(0);
+  const signal = useCallback((activity:FocusActivityKind, sourcePage = page) => {
+    if (!sessionId || running?.status === 'paused_manual') return;
+    const time = performance.now();
+    if ((activity === 'scroll' || activity === 'note_edit') && time - lastSignal.current < Math.min(2000,(afkThresholdMs ?? 90000)/3)) return;
+    lastSignal.current = time;
+    request('heartbeat',{sessionId,activity,page:sourcePage});
+  },[sessionId,running?.status,page,request,afkThresholdMs]);
+
+  useEffect(() => {
+    const prev = previousPage.current;
+    previousPage.current = { docId,page };
+    if (page && docId === running?.docId && prev.docId === docId && page !== prev.page) signal('page_turn');
+  },[docId,page,signal,running?.docId]);
+
+  useEffect(() => {
+    if (!sessionId) return;
+    const timer = setInterval(() => request('heartbeat',{sessionId}),15000);
+    function activity(e:Event) {
+      if (document.hidden) return;
+      if (e instanceof CustomEvent) {
+        if (e.detail?.activity === 'flashcard_flip') signal('flashcard_flip',e.detail.docId === running?.docId ? e.detail.page : page);
+        return;
+      }
+      if (!e.isTrusted || !(e.target instanceof Element)) return;
+      const el = e.target;
+      if (e.type === 'input' && el.closest('.nb-editor,.nl-split-editor')) signal('note_edit');
+      if (e.type === 'submit' && el.matches('.composer:not(.is-generating)')) signal('ask');
+      if (running?.docId !== docId) return;
+      if (e.type === 'scroll' && el.matches('.reader-scroll')) signal('scroll');
+      if (e.type === 'pointerup' && el.closest('.reader-scroll') && window.getSelection()?.toString().trim()) signal('selection');
+      if (e.type === 'input' && el.closest('.hl-inspector')) signal('highlight');
+    }
+    const events = ['scroll','input','submit','pointerup','pagewise:study-activity'];
+    for (const event of events) window.addEventListener(event,activity,true);
+    return () => {
+      clearInterval(timer);
+      for (const event of events) window.removeEventListener(event,activity,true);
+    };
+  },[sessionId,running?.docId,docId,page,request,signal]);
+
+  const live = running && advanceFocus(running,now);
+  const finished = live?.status === 'completed';
+  useEffect(() => {
+    if (finished) request('heartbeat',{sessionId});
+  },[finished,sessionId,request]);
+  const rest = Math.max(0,Math.ceil(((live?.breakUntil ?? session?.breakUntil ?? 0) - now)/1000));
+  const paused = live && live.status !== 'active';
+  const elapsed = live?.activeSeconds ?? 0;
+  const seconds = (live?.mode ?? mode) === 'countup' ? elapsed : (live?.targetMinutes ?? target)*60 - elapsed;
+  const toggleLabel = immersiveFocus ? '退出沉浸专注模式' : '进入沉浸专注模式';
+  return <aside className="focus-capsule" data-dock={dock} aria-label="专注计时">
+    <button className="focus-grip" type="button" aria-label="拖动或切换停靠位置"
+      onPointerDown={e => {
+        e.currentTarget.setPointerCapture(e.pointerId);
+        drag.current = {x:e.clientX,y:e.clientY};
+      }}
+      onPointerMove={e => {
+        if (!drag.current) return;
+        e.currentTarget.parentElement!.style.translate = (e.clientX-drag.current.x)+'px '+(e.clientY-drag.current.y)+'px';
+      }}
+      onPointerCancel={e => { drag.current=null; e.currentTarget.parentElement!.style.translate=''; }}
+      onPointerUp={e => {
+        e.currentTarget.parentElement!.style.translate='';
+        const start = drag.current;
+        drag.current = null;
+        if (!start || Math.hypot(start.x-e.clientX,start.y-e.clientY)<5) return;
+        setDock(e.clientY < innerHeight/2 ? 'top-right' : e.clientX > innerWidth*.75 ? 'bottom-right' : 'bottom-center');
+      }}
+      onClick={e => { if (e.detail === 0) setDock(docks[(docks.indexOf(dock)+1)%3]); }}>
+      <GripVertical size={15}/>
+    </button>
+    {rest ? <><span>休息</span><strong>{mmss(rest)}</strong><button type="button" onClick={() => setSession(null)}>跳过</button></> :
+      <>
+        {!live && <>
+          <button type="button" onClick={() => setMode(mode === 'pomodoro' ? 'countup' : 'pomodoro')}
+            title="切换计时模式">{mode === 'pomodoro' ? '番茄钟' : '正计时'}</button>
+          {mode === 'pomodoro' && <select aria-label="番茄钟分钟数" value={target} onChange={e => setTarget(Number(e.target.value))}>
+            {[25,45,50].map(n => <option key={n} value={n}>{n} 分钟</option>)}
+          </select>}
+        </>}
+        {live && <i key={live.activityEvents} className="focus-pulse" data-active={!paused} aria-label={paused ? '暂停' : '专注中'}/>}
+        <strong role="timer" title={'今日有效专注 ' + mmss(today)}>{mmss(seconds)}</strong>
+        {live?.status === 'paused_afk' && <span className="focus-afk">离开暂停</span>}
+        {live ? <>
+          <button type="button" disabled={busy} title={paused ? '恢复专注' : '暂停专注'}
+            onClick={() => request(paused ? 'resume' : 'pause',{sessionId})}>
+            {paused ? <Play size={16}/> : <Pause size={16}/>}</button>
+          <button type="button" disabled={busy} title="结束专注" onClick={() => request('complete',{sessionId})}><Square size={14}/></button>
+        </> : <button className="focus-start" type="button" disabled={busy}
+          onClick={() => request('start',{course,docId,page,mode,targetMinutes:target,afkThresholdMs})}>开始</button>}
+      </>}
+    {onToggleImmersiveFocus && <button type="button" aria-label={toggleLabel} title={toggleLabel}
+      aria-pressed={immersiveFocus} onClick={onToggleImmersiveFocus}>{immersiveFocus ? <Minimize2 size={16}/> : <Maximize2 size={16}/>}</button>}
+    {(error || notice || live?.status === 'paused_afk') && <div role="status" className="focus-toast">
+      {error ? <button type="button" onClick={() => request()}>{error} · 刷新</button> : notice || '翻页或继续学习即可恢复计时'}
+    </div>}
+  </aside>;
+}

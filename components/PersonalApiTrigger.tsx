@@ -3,7 +3,6 @@
 import { lazy, Suspense, useState } from 'react';
 import { Plug } from 'lucide-react';
 import { useLocale } from './LocaleProvider';
-import type { Gateway } from './LocalGateway';
 import type { PublicProfile } from './PersonalApi';
 
 const loadPersonalApi = () => import('./PersonalApi');
@@ -17,10 +16,11 @@ function hostOf(base: string) {
   }
 }
 
-export default function PersonalApiTrigger(props: {
-  connection: Gateway | null;
-  gatewayActive: boolean;
-  onGateway: (connection: Gateway | null) => void;
+// Remove optional legacy props when Workspace stops passing the old connection state.
+export default function PersonalApiTrigger<Gateway>(props: {
+  connection?: Gateway | null;
+  gatewayActive?: boolean;
+  onGateway?: (connection: Gateway | null) => void;
   onApplyGateway?: (connection: Gateway | null) => void;
   active: PublicProfile | null;
   onChange: (profile: PublicProfile | null) => void;
@@ -38,14 +38,12 @@ export default function PersonalApiTrigger(props: {
           </button>
         }
       >
-        <LazyPersonalApi {...props} autoOpen />
+        <LazyPersonalApi active={props.active} onChange={props.onChange} autoOpen />
       </Suspense>
     );
   }
 
-  const activeSourceLabel = props.gatewayActive
-    ? props.connection?.name || 'Magpie'
-    : props.active
+  const activeSourceLabel = props.active
       ? props.active.name || hostOf(props.active.base)
       : '';
 

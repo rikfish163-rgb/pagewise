@@ -48,10 +48,10 @@
   height: 30px;
   min-height: 0;
   padding: 0 7px;
-  border: 1px solid transparent;
+  border: 1px solid var(--pw-hairline, var(--control-line));
   border-radius: 7px;
-  background: transparent;
-  box-shadow: none;
+  background: var(--pw-control-rest, var(--elevated));
+  box-shadow: var(--pw-raised, var(--shadow-1));
   color: var(--ink-secondary);
   font: inherit;
   list-style: none;
@@ -60,7 +60,7 @@
 }
 .reader-toolbar summary::-webkit-details-marker { display: none; }
 .document-reader .reader-toolbar :where(button:not(.reader-thumb-cell, .hl-dot), summary):hover:where(:not(:disabled)) {
-  background: var(--wash);
+  background: var(--pw-control-hover, var(--wash));
   color: var(--ink);
 }
 .document-reader .reader-toolbar :is(button:not(:where(.reader-thumb-cell, .hl-dot)), summary):active:not(:disabled) {
@@ -155,7 +155,6 @@
   border-radius: 2px;
   background: color-mix(in srgb, var(--accent) 18%, transparent);
   pointer-events: none;
-  animation: reader-reference-focus 600ms var(--ease-out);
 }
 
 .reader-cropping { cursor: crosshair; touch-action: none; user-select: none; }
@@ -182,22 +181,24 @@
 
 .reader-page-stack { scroll-margin-block: 12px; }
 
-/* Floating Frosted Glass Selection Popover ("Atelier Luminance") */
-.reader-selection-actions {
+/* Both toolbars are positioned against the visible reader, outside the zoomed page. */
+.document-reader > :is(.reader-selection-actions, .reader-crop-actions) {
   position: absolute;
   visibility: hidden;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--control-line);
+  border-radius: 12px;
+  background: var(--elevated);
+  box-shadow: inset 0 1px 0 var(--edge-highlight), var(--shadow-3);
+}
+.reader-selection-actions {
   z-index: 12;
   display: flex;
   flex-direction: column;
   align-items: stretch;
   gap: 8px;
-  padding: 8px 12px;
-  border: 1px solid var(--line-strong);
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--elevated) 98%, transparent);
-  box-shadow: var(--shadow-2);
-  -webkit-backdrop-filter: blur(20px) saturate(120%);
-  backdrop-filter: blur(20px) saturate(120%);
+  padding: 6px;
   animation: selection-arrive 140ms var(--ease-out);
 }
 
@@ -259,13 +260,15 @@
 .reader-selection-tier-actions button {
   min-height: 32px;
   padding: 4px 12px;
-  border: 1px solid transparent;
+  border: 1px solid var(--pw-hairline, var(--control-line));
   border-radius: var(--radius-control);
-  background: transparent;
+  background: var(--paper);
+  box-shadow: var(--pw-raised, var(--shadow-1));
   color: var(--ink-secondary);
   font-size: 13px;
   font-weight: 500;
-  white-space: nowrap;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   transition:
     transform var(--dur-press) var(--ease-state),
     color var(--dur-hover) var(--ease-state),
@@ -287,11 +290,10 @@
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.16), var(--shadow-1);
 }
 
-.reader-selection-tier-actions .reader-selection-primary:hover {
-  background: var(--primary-fill);
+.document-reader .reader-selection-tier-actions .reader-selection-primary:hover {
+  background: var(--accent-hover);
   color: var(--accent-foreground);
   box-shadow: var(--shadow-2);
-  transform: none;
 }
 
 .reader-selection-tier-actions .reader-selection-close {
@@ -300,7 +302,7 @@
   color: var(--muted);
 }
 
-.reader-selection-tier-actions button:active { transform: translateY(0.5px); }
+.reader-selection-tier-actions button:active { transform: scale(0.97); }
 
 .reader-crop-feedback {
   position: absolute;
@@ -525,11 +527,6 @@
 @keyframes selection-arrive {
   from { opacity: 0; transform: translateY(-3px); }
   to { opacity: 1; transform: translateY(0); }
-}
-
-@keyframes reader-reference-focus {
-  0% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 48%, transparent); }
-  100% { box-shadow: 0 0 0 14px transparent; }
 }
 
 .reader-page-stack > .reader-annotated-page + .reader-annotated-page { margin-top: 24px; }
@@ -987,15 +984,6 @@
 
 @media (max-width: 767px) {
   .reader-scroll { padding: 12px; }
-  .reader-selection-actions {
-    left: 8px !important;
-    right: 8px;
-    top: auto !important;
-    bottom: 52px;
-    width: auto !important;
-    max-width: none !important;
-    visibility: visible !important;
-  }
 
   .reader-quick::after { display: none; }
   .document-reader .reader-jump input { font-size: 16px; }
@@ -1065,7 +1053,7 @@
 @media (prefers-reduced-motion: reduce) {
   .reader-jump input, .reader-hl-list-item, .reader-page-annotation-tip { transition: none; }
 
-  .reader-highlight,
+  .reader-crop-actions,
   .reader-selection-actions { animation: none; }
 
   .reader-toolbar :is(button, summary),

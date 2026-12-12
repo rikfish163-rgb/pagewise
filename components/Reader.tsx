@@ -1,5 +1,6 @@
 'use client';
 
+import { prefersReducedMotion } from '../lib/motion-tokens';
 import { useLocale } from './LocaleProvider';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AlignLeft, BookOpen, ChevronLeft, ChevronRight, Eye, EyeOff, ListTree, MessageSquare, Scan, Search, StickyNote, TextSelect, X, ZoomIn, ZoomOut } from 'lucide-react';
@@ -20,6 +21,7 @@ import {
   createHighlightMutationCoordinator,
   highlightBounds,
   hitTestHighlights,
+  isValidNormalizedRect,
   resolveHighlightAutoFocusToken,
   type HighlightAutoFocusToken,
   type HighlightCreateInput,
@@ -81,6 +83,7 @@ export type Props = {
   onOpenHighlightThread?: (threadId: string) => void;
   onOpenHighlightNote?: (noteId: string) => void;
 };
+type JumpRequest = { page: number; rect?: NormalizedRect; highlightId?: string; sequence: number };
 type PdfDocument = import('pdfjs-dist').PDFDocumentProxy;
 type Deck = { pres: Awaited<ReturnType<typeof import('@office-kit/pptx').loadPresentation>>; slides: ReturnType<typeof import('@office-kit/pptx').getSlides> };
 
@@ -156,7 +159,10 @@ export default function Reader({
   const [autoFocusToken,setAutoFocusToken]=useState<HighlightAutoFocusToken|null>(null);
   const [optimisticHighlight,setOptimisticHighlight]=useState<StudyHighlight|null>(null);
   const [highlightScope,setHighlightScope]=useState<'page'|'doc'>('page');
-  const [focusPulseState,setFocusPulseState]=useState<{docId:string;id:string}|null>(null);
+  const [jumpRequest, setJumpRequest] = useState<JumpRequest | null>(null);
+  const jumpSequence = useRef(0);
+  const focusedId = useRef<string | null>(null);
+  const cropTools = useRef<HTMLDivElement>(null);
   const highlightPatchQueues=useRef(new Map<string, Promise<unknown>>());
   const highlightPatchSeqs=useRef(new Map<string, number>());
   const highlightCoordinator=useRef(createHighlightMutationCoordinator());
@@ -265,8 +271,10 @@ export default function Reader({
   function readScroll(){
     const reader=scroll.current,pages=stack.current;
     if(!scrollDriven||!reader||!pages||!count||pages.children.length!==count)return;
-    updateProgress(reader,pages);
     const programmatic=programmaticScroll.current;
+    // A smooth jump can cross hundreds of page shells. Measure progress once at arrival.
+    if(restoring.current && programmatic!==null && Math.abs(reader.scrollTop-programmatic)>1)return;
+    updateProgress(reader,pages);
     if(programmatic!==null&&Math.abs(reader.scrollTop-programmatic)<0.5)return;
     // A scroll produced by page shells changing height must not disconnect the
     // anchor observer. Explicit input ends the restore; scrollend catches a
@@ -293,6 +301,7 @@ export default function Reader({
 
   function goToPage(next:number){
     stopRestoring();
+    setJumpRequest(null);
     const reader=scroll.current,pages=stack.current;
     if(layout==='continuous'&&!textMode&&reader&&pages&&count&&pages.children.length===count){
       startRestoring({anchorPage:next,fraction:0},reader,pages);
@@ -353,7 +362,8 @@ export default function Reader({
   }
 
   function chooseOutlinePage(targetPage: number) {
-    goToPage(targetPage);
+    if (textMode) goToPage(targetPage);
+    else requestJump(targetPage);
     if (outlineMenu.current) {
       outlineMenu.current.open = false;
       outlineMenu.current.querySelector('summary')?.focus();
@@ -368,6 +378,64 @@ export default function Reader({
     setZoom(next);
   }
 
+  const mergedHighlights = useMemo(() => {
+    if (!optimisticHighlight || optimisticHighlight.docId !== documentId) return highlights;
+    return highlights.some(h => h.id === optimisticHighlight.id)
+      ? highlights
+      : [...highlights, optimisticHighlight];
+  }, [highlights, optimisticHighlight, documentId]);
+
+  const focusedHighlight = focusHighlightId
+    ? mergedHighlights.find(item => item.id === focusHighlightId)
+    : undefined;
+
+  const requestJump = useCallback((targetPage: number, rect?: NormalizedRect, highlightId?: string) => {
+    stopRestoring();
+    if (highlightId) setShowHighlights(true);
+    if (textMode) setTextReading(false);
+    reported.current = targetPage;
+    if (targetPage !== current) onPage(targetPage);
+    setJumpRequest({ page: targetPage, rect, highlightId, sequence: ++jumpSequence.current });
+    if (!navigation.temporary) saveProgress(documentId, { page: targetPage, anchorPage: targetPage, fraction: 0 });
+  }, [current, documentId, navigation.temporary, onPage, textMode]);
+
+  // Center in the reader's own scrollport. Keep the target anchored as lazy
+  // pages acquire real aspect ratios, without reporting intermediate pages.
+  useLayoutEffect(() => {
+    const reader = scroll.current, pages = stack.current;
+    if (!jumpRequest || !reader || !pages) return;
+    const surface = pages.querySelector<HTMLElement>(`.reader-page[data-page="${jumpRequest.page}"]`);
+    if (!surface) return;
+    const [x, y, width, height] = jumpRequest.rect ?? [0, 0, 1, 1];
+    restoring.current = { page: jumpRequest.page, anchorPage: jumpRequest.page, fraction: 0 };
+    let lastLeft: number | undefined;
+    const center = () => {
+      const pageBox = surface.getBoundingClientRect(), viewport = reader.getBoundingClientRect();
+      if (!pageBox.width || !pageBox.height || !reader.clientHeight) return;
+      const top = Math.max(0, Math.min(reader.scrollHeight - reader.clientHeight,
+        reader.scrollTop + pageBox.top - viewport.top + (y + height / 2) * pageBox.height - reader.clientHeight / 2));
+      const left = Math.max(0, Math.min(reader.scrollWidth - reader.clientWidth,
+        reader.scrollLeft + pageBox.left - viewport.left + (x + width / 2) * pageBox.width - reader.clientWidth / 2));
+      if (lastLeft !== undefined && Math.abs(left - lastLeft) < 1 && Math.abs(top - (programmaticScroll.current ?? 0)) < 1) return;
+      programmaticScroll.current = top;
+      lastLeft = left;
+      reader.scrollTo({ left, top, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+    };
+    center();
+    const resize = new ResizeObserver(center);
+    observer.current = resize;
+    resize.observe(reader);
+    resize.observe(pages);
+    resize.observe(surface);
+    return () => {
+      if (observer.current === resize) stopRestoring();
+    };
+  }, [jumpRequest]);
+
+  const clearJump = useCallback((sequence: number) => {
+    setJumpRequest(request => request?.sequence === sequence ? null : request);
+  }, []);
+
   useLayoutEffect(()=>{
     if(!navigation.temporary)recentReader(documentId);
   },[documentId,navigation.temporary]);
@@ -379,6 +447,17 @@ export default function Reader({
     const reader=scroll.current,pages=stack.current;
     if(!reader||!count)return;
     const explicit=navigationSeen.current!==navigation.revision;
+    const newHighlight = focusedHighlight && focusedHighlight.id !== focusedId.current;
+    const rect = (focusPage ?? current) === current && isValidNormalizedRect(focusRect) ? focusRect : undefined;
+    const target = newHighlight || (!rect && focusedHighlight?.page === current) ? focusedHighlight : undefined;
+    focusedId.current = focusedHighlight?.id ?? null;
+    const jump = explicit && !navigation.resume && (!textMode || rect || target);
+    if (!pendingRestore.current && (newHighlight || jump)) {
+      navigationSeen.current = navigation.revision;
+      layoutSeen.current = layout;
+      requestJump(target?.page ?? current, target ? highlightBounds(target.rects) ?? rect : rect, target?.id);
+      return;
+    }
     if(textMode){
       if(explicit||reported.current!==current){
         navigationSeen.current=navigation.revision;
@@ -404,12 +483,12 @@ export default function Reader({
       return;
     }
     const position=explicit&&navigation.resume?readProgress(documentId):null;
-    const target=position?pageWithin(position.anchorPage,count):current;
+    const anchorPage=position?pageWithin(position.anchorPage,count):current;
     reported.current=position?pageWithin(position.page,count):current;
-    startRestoring({anchorPage:target,fraction:position?.fraction??0},reader,pages);
+    startRestoring({anchorPage,fraction:position?.fraction??0},reader,pages);
     if(position){if(reported.current!==current)onPage(reported.current);}
     else if(!navigation.temporary){saveProgress(documentId,{page:current,anchorPage:current,fraction:0});}
-  },[count,current,documentId,navigation.revision,navigation.resume,navigation.temporary,layout,textMode,onPage,startRestoring]);
+  },[count,current,documentId,navigation.revision,navigation.resume,navigation.temporary,layout,textMode,onPage,startRestoring,focusedHighlight,focusPage,focusRect,requestJump]);
 
   useEffect(()=>{
     function flush(){if(scrollFrame.current){cancelAnimationFrame(scrollFrame.current);scrollFrame.current=0;readScroll();}}
@@ -461,17 +540,9 @@ export default function Reader({
   }, [textMode, mode]);
 
   const activeHighlightId = activeHighlightState?.docId === documentId ? activeHighlightState.id : null;
-  const focusPulseId = focusPulseState?.docId === documentId ? focusPulseState.id : null;
   const setActiveHighlightId = useCallback((id: string | null) => {
     setActiveHighlightState(id ? { docId: documentId, id } : null);
   }, [documentId]);
-
-  const mergedHighlights = useMemo(() => {
-    if (!optimisticHighlight || optimisticHighlight.docId !== documentId) return highlights;
-    return highlights.some(h => h.id === optimisticHighlight.id)
-      ? highlights
-      : [...highlights, optimisticHighlight];
-  }, [highlights, optimisticHighlight, documentId]);
 
   const currentPageHighlights = useMemo(
     () => mergedHighlights.filter(h => h.page === current),
@@ -487,38 +558,6 @@ export default function Reader({
     () => (highlightScope === 'page' ? currentPageHighlights : mergedHighlights),
     [highlightScope, currentPageHighlights, mergedHighlights],
   );
-
-  const navStateRef = useRef({ current, count, goToPage });
-  useEffect(() => {
-    navStateRef.current = { current, count, goToPage };
-  });
-
-  // Respond to external focusHighlightId deep links (?highlight=<id>).
-  useEffect(() => {
-    if (!focusHighlightId) return;
-    const target = mergedHighlights.find(h => h.id === focusHighlightId);
-    if (!target) return;
-    const frame = window.requestAnimationFrame(() => {
-      setShowHighlights(true);
-      setFocusPulseState({ docId: documentId, id: target.id });
-      const nav = navStateRef.current;
-      if (target.page !== nav.current && nav.count > 0) {
-        nav.goToPage(target.page);
-      }
-    });
-    const scrollTimer = window.setTimeout(() => {
-      const el = scroll.current?.querySelector<HTMLElement>(`[data-highlight-id="${CSS.escape(target.id)}"]`);
-      el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    }, 120);
-    const clearPulse = window.setTimeout(() => {
-      setFocusPulseState(prev => (prev?.id === target.id ? null : prev));
-    }, 2600);
-    return () => {
-      window.cancelAnimationFrame(frame);
-      window.clearTimeout(scrollTimer);
-      window.clearTimeout(clearPulse);
-    };
-  }, [focusHighlightId, mergedHighlights, documentId]);
 
   function finishSelection(action?: 'ask' | 'add' | 'save') {
     setSelectionAction(null);
@@ -623,16 +662,9 @@ export default function Reader({
   }
 
   function jumpToHighlight(target: StudyHighlight) {
-    setShowHighlights(true);
-    setFocusPulseState({ docId: documentId, id: target.id });
     setActiveHighlightId(target.id);
     if (highlightsMenu.current) highlightsMenu.current.open = false;
-    if (target.page !== current && count > 0) goToPage(target.page);
-    window.setTimeout(() => {
-      const el = scroll.current?.querySelector<HTMLElement>(`[data-highlight-id="${CSS.escape(target.id)}"]`);
-      el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    }, 80);
-    window.setTimeout(() => setFocusPulseState(prev => (prev?.id === target.id ? null : prev)), 2400);
+    requestJump(target.page, highlightBounds(target.rects) ?? undefined, target.id);
   }
 
   const handleUpdateHighlight = useCallback((id: string, patch: HighlightUpdateInput) => {
@@ -883,6 +915,7 @@ export default function Reader({
         :{anchorPage:current,fraction:0};
       return {page:current,scrollTop:reader?.scrollTop??0,anchorPage:live.anchorPage,fraction:live.fraction,layout,zoom,textReading:textMode};
     },restoreLocation:(location:ReaderLocation)=>{
+      setJumpRequest(null);
       pendingRestore.current=location;
       setTextReading(!!location.textReading);
       setLayout(location.layout);setZoom(location.zoom);
@@ -983,31 +1016,66 @@ export default function Reader({
     observer.observe(pages);
     return ()=>observer.disconnect();
   },[layout,count,textMode,zoom,updateProgress]);
-  useLayoutEffect(()=>{
-    const tools=selectionTools.current;
-    const viewport=scroll.current;
-    const root=tools?.parentElement;
-    if(!tools||!viewport||!root||!selectionAction)return;
-    const position=()=>{
-      const parent=root.getBoundingClientRect();
-      const visible=viewport.getBoundingClientRect();
-      const lines=Array.from(selectionAction.range.getClientRects()).filter(line=>
-        line.width>0 && line.height>0 && line.right>visible.left && line.left<visible.right &&
-        line.bottom>visible.top && line.top<visible.bottom);
-      const line=selectionAction.backwards?lines[0]:lines.at(-1);
-      tools.style.visibility=line?'visible':'hidden';
-      if(!line)return;
-      const {left,top}=selectionMenuPosition(line,visible,{width:tools.offsetWidth,height:tools.offsetHeight});
-      tools.style.top=(top-parent.top)+'px';
-      tools.style.left=(left-parent.left)+'px';
+  const acceptedCrop = cropFeedback?.acceptedCaptureId
+    ? { page: cropFeedback.page, rect: cropFeedback.rect, captureId: cropFeedback.acceptedCaptureId }
+    : null;
+
+  useLayoutEffect(() => {
+    const viewport = scroll.current;
+    const tools = selectionAction ? selectionTools.current : cropTools.current;
+    const root = tools?.parentElement;
+    if (!tools || !viewport || !root) return;
+    const page = cropFeedback && viewport.querySelector<HTMLElement>(`.reader-page[data-page="${cropFeedback.page}"]`);
+    const visual = window.visualViewport;
+    const position = () => {
+      const parent = root.getBoundingClientRect();
+      const box = viewport.getBoundingClientRect();
+      const left = Math.max(box.left, visual?.offsetLeft ?? 0);
+      const top = Math.max(box.top, visual?.offsetTop ?? 0);
+      const right = Math.min(box.left + viewport.clientWidth, visual ? visual.offsetLeft + visual.width : window.innerWidth);
+      const bottom = Math.min(box.top + viewport.clientHeight, visual ? visual.offsetTop + visual.height : window.innerHeight);
+      let anchor = selectionAction?.range.getBoundingClientRect();
+      if (!selectionAction && page && cropFeedback) {
+        const surface = page.getBoundingClientRect();
+        const [x, y, w, h] = cropFeedback.rect;
+        anchor = new DOMRect(surface.left + x * surface.width, surface.top + y * surface.height,
+          w * surface.width, h * surface.height);
+      }
+      if (!anchor?.width || !anchor.height || anchor.right <= left || anchor.left >= right ||
+          anchor.bottom <= top || anchor.top >= bottom || right - left <= 8 || bottom - top <= 8) {
+        tools.style.visibility = 'hidden';
+        return;
+      }
+      // Use the whole passage, including wrapped lines, for both flip decisions.
+      const room = Math.max(anchor.top - top, bottom - anchor.bottom) - 12;
+      const side = Math.max(anchor.left - left, right - anchor.right) - 12;
+      const beside = room < 62 && side >= 180;
+      tools.style.maxWidth = Math.min(selectionAction ? 384 : 360, beside ? side : right - left - 8) + 'px';
+      tools.style.maxHeight = (beside ? bottom - top - 8 : Math.min(bottom - top - 8, Math.max(62, room))) + 'px';
+      const pos = selectionMenuPosition(anchor, { top, left, right, bottom },
+        { width: tools.offsetWidth, height: tools.offsetHeight });
+      if (beside) {
+        pos.left = anchor.left - left > right - anchor.right ? anchor.left - 8 - tools.offsetWidth : anchor.right + 8;
+      }
+      tools.style.top = (pos.top - parent.top) + 'px';
+      tools.style.left = (pos.left - parent.left) + 'px';
+      tools.style.visibility = 'visible';
     };
     position();
-    const observer=new ResizeObserver(position);
-    observer.observe(viewport);
-    observer.observe(tools);
-    viewport.addEventListener('scroll',position,{passive:true});
-    return ()=>{observer.disconnect();viewport.removeEventListener('scroll',position);};
-  },[selectionAction]);
+    const resize = new ResizeObserver(position);
+    resize.observe(viewport);
+    resize.observe(tools);
+    if (page) resize.observe(page);
+    viewport.addEventListener('scroll', position, { passive: true });
+    visual?.addEventListener('resize', position);
+    visual?.addEventListener('scroll', position);
+    return () => {
+      resize.disconnect();
+      viewport.removeEventListener('scroll', position);
+      visual?.removeEventListener('resize', position);
+      visual?.removeEventListener('scroll', position);
+    };
+  }, [selectionAction, cropFeedback, layout, current]);
 
   return <section className="document-reader" aria-label={t("文档阅读器")}>
     <div className="reader-toolbar" onKeyDown={event=>{
@@ -1023,7 +1091,9 @@ export default function Reader({
         const raw=input.value.trim();
         if(!count||!/^\d+$/.test(raw)){input.value=String(current);return;}
         const target=pageWithin(Number(raw),count);
-        input.value=String(target);goToPage(target);
+        input.value=String(target);
+        if (textMode) goToPage(target);
+        else requestJump(target);
       }}>
         <label><input key={current} name="page" aria-label={t("目标页码")} inputMode="numeric" enterKeyHint="go" pattern="[0-9]*" maxLength={9} defaultValue={current} disabled={!count} onFocus={e=>e.currentTarget.select()}/></label>
         <span className="reader-page-total">{t("/ {0} 页", { 0: count || '—' })}</span>
@@ -1147,20 +1217,40 @@ export default function Reader({
         ? <TextReading key={current} pdf={pdf!} page={current} count={count} onExit={()=>{alignAfterText.current=true;setTextReading(false);}}/>
         : <div ref={stack} className="reader-page-stack">{visiblePages.map(pageNumber=><div className="reader-annotated-page" key={pageNumber}><ContinuousPage current={pageNumber} pdf={pdf} deck={deck}
         kind={kind} zoom={zoom} defaultRatio={pageRatio} mode={mode} onCrop={acceptCrop}
-        onCropStart={startCrop} onCropState={onCropState} feedback={cropFeedback?.page===pageNumber?cropFeedback:null}
-        onDismissFeedback={dismissCropFeedback}
-        onCropPreset={onCropPreset ? runCropPreset : undefined}
-        onExitCropMode={exitCropMode}
-        onHighlightArea={onCreateHighlight?createAreaHighlight:undefined}
+        onCropStart={startCrop} onCropState={onCropState}
         priority={Math.abs(pageNumber-current)<=1}
         onPageRendered={pageNumber===current?recordFirstPage:undefined}
         focusRect={(focusPage??current)===pageNumber?focusRect:undefined}
         annotations={annotations.filter(item=>item.page===pageNumber)} onOpenAnnotation={onOpenAnnotation}
         highlights={showHighlights?mergedHighlights.filter(h=>h.page===pageNumber):[]}
         activeHighlightId={activeHighlightId}
-        focusHighlightId={focusPulseId}
+        jumpRequest={jumpRequest?.page===pageNumber?jumpRequest:null}
+        onJumpEnd={clearJump}
         onInspectHighlight={h=>setActiveHighlightId(h.id)}/></div>)}</div>}
     </div>
+    {cropFeedback&&!selectionAction&&<div ref={cropTools} className="reader-crop-actions" role="status" aria-live="polite">
+      <div className="reader-crop-actions-head">
+        <strong>{cropFeedback.message}</strong>
+        <button type="button" className="icon-button" aria-label={t("关闭")} onClick={dismissCropFeedback}>
+          <X size={13} aria-hidden="true" />
+        </button>
+      </div>
+      <div className="reader-crop-cmd-row">
+        {onCropPreset && acceptedCrop && MULTIMODAL_CROP_PRESETS.map((preset, idx) => (
+          <button
+            key={preset.id}
+            type="button"
+            className={`reader-crop-cmd ${idx === 0 ? 'is-primary' : ''}`}
+            onClick={() => runCropPreset(preset.id, acceptedCrop)}
+          >
+            {preset.id === 'save_figure_card' && <BookOpen size={12} aria-hidden="true" />}
+            {t(preset.shortLabel)}
+          </button>
+        ))}
+        {onCreateHighlight&&cropFeedback.rect.length===4&&<button type="button" className="reader-crop-cmd" onClick={()=>createAreaHighlight(cropFeedback.page,cropFeedback.rect)}><StickyNote size={12} aria-hidden="true"/>{t("写页面批注")}</button>}
+        <button type="button" className="reader-crop-cmd" onClick={exitCropMode}><TextSelect size={12} aria-hidden="true" />{t("回到选文字")}</button>
+      </div>
+    </div>}
     {selectionAction&&<div ref={selectionTools} className="reader-selection-actions" role="group" aria-label={t("选区操作")}>
       <div className="reader-selection-tier-actions">
         <button type="button" className="reader-selection-primary" title={t("围绕这段内容新建一个问题")} onClick={()=>{finishSelection('ask');}}>{t("提问")}</button>
@@ -1330,21 +1420,29 @@ function ReaderThumbnails({ pdf, deck, count, current, onChoose }: {
   );
 }
 
+function JumpSpotlight({ request, onEnd }: { request: JumpRequest; onEnd: (sequence: number) => void }) {
+  const [x, y, width, height] = request.rect ?? [0, 0, 1, 1];
+  useEffect(() => {
+    // A static cue needs the same lifetime even when animation events are disabled.
+    const timer = window.setTimeout(() => onEnd(request.sequence), 2200);
+    return () => window.clearTimeout(timer);
+  }, [request.sequence, onEnd]);
+  return <div className="pw-jump-spotlight-ring" aria-hidden="true"
+    style={{ left: `${x * 100}%`, top: `${y * 100}%`, width: `${width * 100}%`, height: `${height * 100}%` }} />;
+}
+
 type ContinuousPageProps=Pick<Props,'kind'|'focusRect'|'annotations'|'onOpenAnnotation'> & {
-  onCrop:(selection:ReaderSelection & { captureId: string; rect: number[] })=>void;onCropStart:()=>string;onCropState:(pending:boolean,captureId:string)=>void;feedback:CropFeedback|null;
-  onDismissFeedback?:()=>void;
-  onCropPreset?: Props['onCropPreset'];
-  onExitCropMode?:()=>void;
-  onHighlightArea?:(page:number,rect:number[])=>void;
+  onCrop:(selection:ReaderSelection & { captureId: string; rect: number[] })=>void;onCropStart:()=>string;onCropState:(pending:boolean,captureId:string)=>void;
   current:number;zoom:number;mode:'text'|'crop';pdf:PdfDocument|null;deck:Deck|null;priority:boolean;defaultRatio:number;
   onPageRendered?:(startedAt:number)=>void;
   highlights?:StudyHighlight[];
   activeHighlightId?:string|null;
-  focusHighlightId?:string|null;
+  jumpRequest: JumpRequest | null;
+  onJumpEnd: (sequence: number) => void;
   onInspectHighlight?:(highlight:StudyHighlight)=>void;
 };
 
-function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,defaultRatio,onCrop,onCropStart,onCropState,feedback,onDismissFeedback,onCropPreset,onExitCropMode,onHighlightArea,focusRect,annotations=[],onOpenAnnotation,onPageRendered,highlights=[],activeHighlightId=null,focusHighlightId=null,onInspectHighlight}:ContinuousPageProps){
+function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,defaultRatio,onCrop,onCropStart,onCropState,focusRect,annotations=[],onOpenAnnotation,onPageRendered,highlights=[],activeHighlightId=null,jumpRequest,onJumpEnd,onInspectHighlight}:ContinuousPageProps){
   const { t } = useLocale();
   const [busy,setBusy]=useState(true),[error,setError]=useState('');
   const [hasText,setHasText]=useState(kind!=='pdf'),[attempt,setAttempt]=useState(0);
@@ -1499,9 +1597,6 @@ function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,defaultRatio,o
     finally {onCropState(false,captureId);}
   }
 
-  const acceptedCrop = feedback?.acceptedCaptureId
-    ? { page: feedback.page, rect: feedback.rect, captureId: feedback.acceptedCaptureId }
-    : null;
   const highlight=(mode==='crop'?drag:null)??focusRect;
   return <div ref={surface} data-page={current} className={`reader-page ${kind==='pdf'?'reader-pdf':'reader-pptx'} ${mode==='crop'?'reader-cropping':''}`} style={{width:`${zoom*100}%`,aspectRatio:ratio}}
         onPointerDown={event=>{
@@ -1563,39 +1658,17 @@ function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,defaultRatio,o
           <PageHighlightLayer
             highlights={highlights}
             activeHighlightId={activeHighlightId}
-            focusHighlightId={focusHighlightId}
+            focusHighlightId={jumpRequest?.highlightId}
             onInspectHighlight={onInspectHighlight}
           />
+        )}
+        {jumpRequest && annotationsVisible(renderState) && (
+          <JumpSpotlight key={jumpRequest.sequence} request={jumpRequest} onEnd={onJumpEnd} />
         )}
         {nearby&&renderState==='loading'&&<div className="reader-page-status" role="status">{t("正在渲染第 {0} 页…", { 0: current })}</div>}
         {nearby&&renderState==='empty-text'&&<div className="reader-page-status is-empty" role="status">{t("本页没有可选择的文字，可用文字阅读或框选图片。")}</div>}
         {error&&nearby&&<div className="reader-error" role="alert" title={error}>{/[一-鿿]/.test(error)?t(error):t("第 {0} 页渲染失败，请重试。", { 0: current })}<button type="button" onClick={()=>setAttempt(n=>n+1)}>{t("重试")}</button></div>}
         {(highlight&&annotationsVisible(renderState)) && <div className="reader-highlight" style={{left:`${highlight[0]*100}%`,top:`${highlight[1]*100}%`,width:`${highlight[2]*100}%`,height:`${highlight[3]*100}%`}}/>}
-        {feedback&&<div className="reader-crop-actions" role="status" aria-live="polite" style={{left:`clamp(8px, ${feedback.rect[0]*100}%, max(8px, 100% - 368px))`,top:`${Math.min(76,Math.max(4,(feedback.rect[1]+feedback.rect[3])*100+2))}%`}} onPointerDown={event=>event.stopPropagation()}>
-          <div className="reader-crop-actions-head">
-            <strong>{feedback.message}</strong>
-            {onDismissFeedback && (
-              <button type="button" className="icon-button" aria-label={t("关闭")} onClick={onDismissFeedback}>
-                <X size={13} aria-hidden="true" />
-              </button>
-            )}
-          </div>
-          <div className="reader-crop-cmd-row">
-            {onCropPreset && acceptedCrop && MULTIMODAL_CROP_PRESETS.map((preset, idx) => (
-              <button
-                key={preset.id}
-                type="button"
-                className={`reader-crop-cmd ${idx === 0 ? 'is-primary' : ''}`}
-                onClick={() => onCropPreset(preset.id, acceptedCrop)}
-              >
-                {preset.id === 'save_figure_card' && <BookOpen size={12} aria-hidden="true" />}
-                {t(preset.shortLabel)}
-              </button>
-            ))}
-            {onHighlightArea&&feedback.rect.length===4&&<button type="button" className="reader-crop-cmd" onClick={()=>onHighlightArea(feedback.page,feedback.rect)}><StickyNote size={12} aria-hidden="true"/>{t("写页面批注")}</button>}
-            {onExitCropMode && <button type="button" className="reader-crop-cmd" onClick={() => { onDismissFeedback?.(); onExitCropMode(); }}><TextSelect size={12} aria-hidden="true" />{t("回到选文字")}</button>}
-          </div>
-        </div>}
         {annotationsVisible(renderState)&&annotations.length===1&&(()=>{
           const annotation=annotations[0];
           const topPercent=annotation.rect?Math.min(86,Math.max(11,annotation.rect[1]*100)):11;

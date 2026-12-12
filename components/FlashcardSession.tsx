@@ -18,6 +18,7 @@ import {
   emptyFlashcardStore,
   filterFlashcardQueue,
   loadFlashcardStore,
+  mergeRemoteSchedules,
   previewNextIntervalLabel,
   flashcardMasteryTarget,
   flashcardStorageKey,
@@ -30,6 +31,8 @@ import {
   type FlashcardStoreState,
   type StudyFlashcard,
 } from '../lib/flashcards-model';
+import { getClientLogicalNow, subscribeClientClock } from '../lib/dev-clock';
+import type { HybridCardSchedule } from '../lib/v3-contract';
 import { bandLabels } from '../lib/learning-memory';
 import type { StudyNote } from '../lib/notebook-model';
 import type { ReviewDocument } from '../lib/review-model';
@@ -55,6 +58,20 @@ export type FlashcardSessionProps = {
   onPractice?: (doc: StudyDoc, threadId: string, round?: { page: number; question: string }) => void;
   onMarkTopicMastered?: (course: string, topicKey: string, mastered: boolean) => Promise<void>;
 };
+
+const endpoint = '/api/study/review/fsrs';
+const grades = [
+  ['again','忘记','Again'], ['hard','吃力','Hard'], ['good','良好','Good'], ['easy','轻松','Easy'],
+] as const;
+
+async function postReview(data: unknown, suffix = '') {
+  const response = await fetch(endpoint + suffix, {
+    method: 'POST', headers: { 'Content-Type':'application/json' }, body: JSON.stringify(data),
+    signal: AbortSignal.timeout(5000),
+  });
+  if (!response.ok) throw new Error('Review sync failed');
+  return response;
+}
 
 const EMPTY_TOPICS: readonly CourseTopicCard[] = [];
 const NO_LEGACY_IDS = new Map<string, string>();
@@ -85,11 +102,14 @@ export default function FlashcardSession({
   const [hintId, setHintId] = useState<string | null>(null);
   const [sessionDoneIds, setSessionDoneIds] = useState<string[]>([]);
   const [requeueIds, setRequeueIds] = useState<string[]>([]);
-  const [sessionStats, setSessionStats] = useState({ good: 0, hard: 0, again: 0 });
-  const [clock, setClock] = useState(() => Date.now());
+  const [sessionStats, setSessionStats] = useState({ good: 0, hard: 0, again: 0, easy: 0 });
+  const [clock, setClock] = useState(() => getClientLogicalNow());
 
+  const [offline, setOffline] = useState(false);
   const [ratingPending, setRatingPending] = useState(false);
   const ratingInFlight = useRef(false);
+  const pendingWrites = useRef(Promise.resolve());
+  const accountScope = useRef<AbortSignal | null>(null);
   const masteryInFlight = useRef(new Set<string>());
   const revealBtnRef = useRef<HTMLButtonElement>(null);
   const firstRateBtnRef = useRef<HTMLButtonElement>(null);
@@ -101,19 +121,48 @@ export default function FlashcardSession({
     const key = flashcardStorageKey(accountKey);
     function refresh(event: StorageEvent) {
       if (event.key !== key && event.key !== null) return;
-      const now = Date.now();
+      const now = getClientLogicalNow();
       setStore(loadFlashcardStore(accountKey, now));
       setClock(now);
     }
     // eslint-disable-next-line react-hooks/set-state-in-effect -- Hydrate client-only localStorage review schedules after mount.
     setStore(loadFlashcardStore(accountKey));
     setHydrated(true);
-    setClock(Date.now());
+    setClock(getClientLogicalNow());
+    const controller = new AbortController();
+    accountScope.current = controller.signal;
+    async function hydrate() {
+      try {
+        const local = loadFlashcardStore(accountKey);
+        const response = await fetch(endpoint, { cache:'no-store', signal:controller.signal });
+        if (!response.ok) throw new Error('Review sync failed');
+        const { schedules }: { schedules:HybridCardSchedule[] } = await response.json();
+        if (controller.signal.aborted) return;
+        const remote = new Map(schedules.map(s => [s.cardId,s]));
+        setStore(current => mergeRemoteSchedules(current, schedules));
+        const pending = Object.values(local.schedules).filter(s => {
+          const server = remote.get(s.cardId);
+          return !server || server.reps < s.reps;
+        });
+        for (let i = 0; i < pending.length && !controller.signal.aborted; i += 100) {
+          await postReview({ schedules:pending.slice(i,i + 100) }, '/sync');
+        }
+        if (!controller.signal.aborted) setOffline(false);
+      } catch {
+        if (!controller.signal.aborted) setOffline(true);
+      }
+    }
+    void hydrate();
+    window.addEventListener('online', hydrate);
     window.addEventListener('storage', refresh);
-    return () => window.removeEventListener('storage', refresh);
+    return () => {
+      controller.abort();
+      window.removeEventListener('online', hydrate);
+      window.removeEventListener('storage', refresh);
+    };
   }, [accountKey]);
 
-  const topicIndex = useMemo(() => indexFlashcardTopics(topicCards), [topicCards]);
+  const topicIndex = useMemo(() => indexFlashcardTopics(topicCards, clock), [topicCards, clock]);
   const legacyIds = topicCatalogLoaded ? topicIndex.legacyIds : NO_LEGACY_IDS;
   const sessionStore = useMemo(() => migrateLegacyFlashcardSchedules(store, legacyIds), [store, legacyIds]);
   const allCards = useMemo(
@@ -176,17 +225,34 @@ export default function FlashcardSession({
   const revealCurrentCard = useCallback(() => {
     if (!currentCard || disabled) return;
     pendingFocusRef.current = 'rate';
+    window.dispatchEvent(new CustomEvent('pagewise:study-activity', {
+      detail:{ activity:'flashcard_flip', docId:currentCard.docId, page:currentCard.page },
+    }));
     setRevealedId(currentCard.id);
   }, [currentCard, disabled]);
 
   const rateCard = useCallback(async (rating: FlashcardRating) => {
     if (!active || disabled || !currentCard || ratingInFlight.current) return;
     const { id } = currentCard;
-    const now = Date.now();
+    const now = getClientLogicalNow();
     ratingInFlight.current = true;
     setRatingPending(true);
     try {
-      const nextStore = await persistFlashcardRating(accountKey, store, id, rating, now, legacyIds);
+      const scope = accountScope.current;
+      const nextStore = await persistFlashcardRating(accountKey, store, id, rating, now, legacyIds, currentCard);
+      if (scope?.aborted) return;
+      const { course, docId, page, threadId, noteId, front } = nextStore.schedules[id];
+      const previous = currentCard.schedule;
+      pendingWrites.current = pendingWrites.current.then(async () => {
+        if (scope?.aborted) return;
+        const response = await postReview({ cardId:id, course, docId, page, threadId, noteId, front, rating,
+          previous:previous.reps ? previous : undefined,
+        });
+        const { schedule } = await response.json() as { schedule:HybridCardSchedule };
+        if (scope?.aborted) return;
+        setStore(current => mergeRemoteSchedules(current, [schedule]));
+        setOffline(false);
+      }).catch(() => { if (!scope?.aborted) setOffline(true); });
       pendingFocusRef.current = 'next';
       setStore(nextStore);
       setClock(now);
@@ -211,11 +277,26 @@ export default function FlashcardSession({
     if (nextFilter) setFilter(nextFilter);
     setSessionDoneIds([]);
     setRequeueIds([]);
-    setSessionStats({ good: 0, hard: 0, again: 0 });
+    setSessionStats({ good: 0, hard: 0, again: 0, easy: 0 });
     setRevealedId(null);
     setHintId(null);
-    setClock(Date.now());
+    setClock(getClientLogicalNow());
   }, []);
+
+  useEffect(() => subscribeClientClock(() => resetSession('due')), [resetSession]);
+
+  useEffect(() => {
+    if (!active) return;
+    const nextDue = Math.min(...allCards.filter(card => !card.due).map(card => card.schedule.nextReviewAt));
+    if (!Number.isFinite(nextDue)) return;
+    const timer = setTimeout(() => {
+      const now = getClientLogicalNow();
+      setClock(now);
+      const due = new Set(allCards.filter(card => !card.due && card.schedule.nextReviewAt <= now).map(card => card.id));
+      setSessionDoneIds(ids => ids.filter(id => !due.has(id)));
+    }, Math.min(86400000,Math.max(0,nextDue - getClientLogicalNow())));
+    return () => clearTimeout(timer);
+  }, [active,allCards]);
 
   useEffect(() => {
     if (!active) {
@@ -235,7 +316,7 @@ export default function FlashcardSession({
     }
   }, [active, disabled, revealed, currentCard]);
 
-  // Keyboard shortcuts: Space to flip, 1/2/3 to rate
+  // Keyboard shortcuts: Space to flip, 1/2/3/4 to rate
   useEffect(() => {
     if (!active || disabled || !currentCard) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -247,10 +328,11 @@ export default function FlashcardSession({
         revealCurrentCard();
         return;
       }
-      if (!revealed) return;
+      if (!revealed || event.repeat) return;
       if (event.key === '1') { event.preventDefault(); void rateCard('again'); }
       else if (event.key === '2') { event.preventDefault(); void rateCard('hard'); }
       else if (event.key === '3') { event.preventDefault(); void rateCard('good'); }
+      else if (event.key === '4') { event.preventDefault(); void rateCard('easy'); }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -270,6 +352,7 @@ export default function FlashcardSession({
 
   return (
     <section className="fc-shell" aria-label={t('主动回忆闪卡自测')}>
+      {offline && <small role="status">{t('云端暂不可用，已切换到本地复习。')}</small>}
       {[...masteryFailures].map(([key, target]) => (
         <div className="fc-sync-error" role="alert" key={key}>
           <span>{t('掌握状态同步失败，请重试')} · {target.course}</span>
@@ -336,13 +419,8 @@ export default function FlashcardSession({
           <span className="fc-summary-icon" aria-hidden="true"><CheckCircle2 size={24} /></span>
           <h3>{t('本轮主动回忆已完成')}</h3>
           <p>
-            {sessionStats.good + sessionStats.hard + sessionStats.again > 0
-              ? t('本次共复习 {0} 次：掌握 {1} · 模糊 {2} · 重练 {3}。间隔调度已自动更新。', {
-                  0: sessionStats.good + sessionStats.hard + sessionStats.again,
-                  1: sessionStats.good,
-                  2: sessionStats.hard,
-                  3: sessionStats.again,
-                })
+            {Object.values(sessionStats).some(Boolean)
+              ? grades.map(([grade,zh,en]) => (locale === 'en' ? en : zh) + ' ' + sessionStats[grade]).join(' · ')
               : t('当前筛选下暂无待复习卡片，可以切换「全部卡片」自由巩固。')}
           </p>
           <div className="fc-summary-actions">
@@ -370,6 +448,8 @@ export default function FlashcardSession({
           <div className="fc-card-head">
             <div className="fc-card-badges">
               <span className="fc-badge" data-source={currentCard.source}>{currentCard.badge}</span>
+              <span className="fc-badge fc-anchor">{currentCard.milestoneBadge}</span>
+              <span className="fc-badge fc-risk">{t('遗忘风险')} {Math.round(currentCard.forgettingRisk * 100)}%</span>
               {currentCard.band && (
                 <span className="fc-badge">{t(bandLabels[currentCard.band])}</span>
               )}
@@ -457,18 +537,13 @@ export default function FlashcardSession({
               </div>
 
               <div className="fc-rate-bar" role="group" aria-label={t('自评掌握程度')}>
-                <button ref={firstRateBtnRef} type="button" className="fc-rate-btn" data-rating="again" disabled={disabled} onClick={() => void rateCard('again')}>
-                  <strong>{t('遗忘')} <kbd className="fc-kbd">1</kbd></strong>
-                  <small>{t('本轮重练 · {0}', { 0: previewNextIntervalLabel(currentCard.schedule, currentCard.id, 'again', locale, clock) })}</small>
-                </button>
-                <button type="button" className="fc-rate-btn" data-rating="hard" disabled={disabled} onClick={() => void rateCard('hard')}>
-                  <strong>{t('模糊')} <kbd className="fc-kbd">2</kbd></strong>
-                  <small>{previewNextIntervalLabel(currentCard.schedule, currentCard.id, 'hard', locale, clock)}</small>
-                </button>
-                <button type="button" className="fc-rate-btn" data-rating="good" disabled={disabled} onClick={() => void rateCard('good')}>
-                  <strong>{t('掌握')} <kbd className="fc-kbd">3</kbd></strong>
-                  <small>{previewNextIntervalLabel(currentCard.schedule, currentCard.id, 'good', locale, clock)}</small>
-                </button>
+                {grades.map(([grade, zh, en], index) => (
+                  <button key={grade} ref={index === 0 ? firstRateBtnRef : undefined} type="button" className="fc-rate-btn"
+                    aria-keyshortcuts={String(index + 1)} data-rating={grade} disabled={disabled} onClick={() => void rateCard(grade)}>
+                    <strong><kbd className="fc-kbd">{index + 1}</kbd>{locale === 'en' ? en : zh}</strong>
+                    <small>{previewNextIntervalLabel(currentCard.schedule, currentCard.id, grade, locale, clock)}</small>
+                  </button>
+                ))}
               </div>
             </m.div>
           )}

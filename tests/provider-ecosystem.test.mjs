@@ -36,7 +36,6 @@ registerHooks({
 register();
 
 const {
-  LocalGateway,
   localAnswer,
   localModelTask,
   discoverLocalModels,
@@ -91,11 +90,12 @@ async function callSettings(bucket, owner, subPath, method = 'GET', body, overri
     owner,
     probe: overrides.probe ?? (async () => false),
     diagnose: overrides.diagnose,
+    send: overrides.send, verify: overrides.verify,
   });
   return { status: res.status, data: await res.json(), headers: res.headers };
 }
 
-test('curated provider presets & local gateway presets cover all major global, Chinese Coding/Token Plans, and dev allowlist', () => {
+test('curated provider presets cover all major global, Chinese Coding/Token Plans, and dev allowlist', () => {
   const ids = PROVIDER_PRESETS.map((p) => p.id);
   for (const required of [
     'openai',
@@ -148,14 +148,15 @@ test('curated provider presets & local gateway presets cover all major global, C
   assert.equal(findPresetForBase('https://api.z.ai/api/coding/paas/v4')?.id, 'glm');
   assert.equal(findPresetForBase('https://api.minimax.io/anthropic/v1')?.id, 'minimax');
 
-  // Local gateway presets (Magpie only)
-  assert.deepEqual(
-    LOCAL_GATEWAY_PRESETS.map((p) => p.id),
-    ['magpie'],
-  );
-  for (const local of LOCAL_GATEWAY_PRESETS) {
-    assert.doesNotThrow(() => normalizeLocalBase(local.base));
+  assert.deepEqual(LOCAL_GATEWAY_PRESETS, []);
+  const remote=PROVIDER_PRESETS.filter(p=>p.id!=='custom');
+  assert.ok(remote.length>=50);
+  for(const p of remote){
+    assert.equal(new URL(p.websiteUrl).protocol,'https:');
+    assert.ok(p.suggestedModels.length);
+    assert.ok(['chat','responses','anthropic','gemini'].includes(p.protocol));
   }
+
 });
 
 test('CC-Switch importer parses format (a) config.json with multi-app providers and routes loopback vs remote safely', () => {
@@ -266,7 +267,7 @@ BEGIN TRANSACTION;
 INSERT INTO "providers" (id, app_type, name, settings_config, website_url, category, meta, is_current)
 VALUES
   ('ds-1', 'claude', 'DeepSeek''s Anthropic', '${claudeSettings}', 'https://deepseek.com', 'third_party', '{"apiFormat":"anthropic"}', 1),
-  ('magpie-1', 'codex', 'Magpie Local', '${localSettings}', NULL, 'third_party', '{"apiFormat":"openai_responses"}', 0);
+  ('loopback-1', 'codex', 'Loopback', '${localSettings}', NULL, 'third_party', '{"apiFormat":"openai_responses"}', 0);
 COMMIT;
 `;
 
@@ -643,16 +644,10 @@ test('LocalGateway enforces loopback-only, supports responses/chat/anthropic pro
     assert.equal(typeof GatewayExports[name], 'function');
   }
 
-  // SSR render smoke tests for LocalGateway (Magpie only) & PersonalApiEditor presets
-  const localHtml = renderToStaticMarkup(React.createElement(LocalGateway, { connection: null, change() {} }));
-  assert.ok(localHtml.includes('Magpie'));
-  assert.ok(!localHtml.includes('CC-Switch'));
-  assert.ok(localHtml.includes('Anthropic Messages'));
-  assert.ok(localHtml.includes('手填模型 ID'));
-
   const editorHtml = renderToStaticMarkup(
     React.createElement(PersonalApiEditor, { profile: null, onSave() {}, onProfileChange() {}, onRemove() {} }),
   );
+  assert.doesNotMatch(editorHtml,/magpie|本地网关|127\.0\.0\.1/i);
   assert.ok(editorHtml.includes('Kimi / Moonshot'));
   assert.ok(editorHtml.includes('通义千问 / DashScope'));
   assert.ok(editorHtml.includes('智谱 GLM'));
@@ -722,4 +717,33 @@ wire_api = "openai-responses"
 `);
   assert.equal(tomlResult.localGateways.length, 1);
   assert.equal(tomlResult.localGateways[0].protocol, 'responses');
+});
+
+test('routing settings enforce revision, preserve credentials, and probe only the saved destination', async()=>{
+ const bucket=memoryBucket(),owner='routing';
+ const call=(action,body,ctx)=>callSettings(bucket,owner,action,'POST',body,ctx);
+ const saved=await call('',{name:'A',key:'secret-only',model:'alias',base:'https://api.openai.com',protocol:'responses'});
+ const {id:profileId,revision}=saved.data.profiles[0];
+ const update={profileId,revision,modelMap:{alias:'mapped'},backupEnabled:true,failoverPriority:2};
+ const changed=await call('failover',update);
+ assert.equal(changed.status,200);
+ assert.equal(changed.data.profile.backupEnabled,true);
+ assert.equal(changed.data.profile.failoverPriority,2);
+ assert.doesNotMatch(JSON.stringify(changed.data),/secret-only/);
+ assert.equal((await call('failover',update)).status,409);
+ const current=changed.data.profile.revision;
+ assert.equal((await call('activate',{profileId,targetRevision:revision})).status,409);
+ assert.equal((await call('activate',{profileId,targetRevision:current})).status,200);
+ await assert.rejects(call('failover',{...update,revision:current,modelMap:{'*':'bad model'}}),/模型/);
+ const result=await call('stream-check',{revision:current,profileId,base:'https://evil.example.org'},{
+  verify:async h=>assert.equal(h,'api.openai.com'),
+  send:async(url,init)=>{
+   assert.equal(url,'https://api.openai.com/v1/responses');
+   assert.equal(init.headers.Authorization,'Bearer secret-only');
+   assert.equal(JSON.parse(init.body).model,'mapped');
+   return new Response('data: {"type":"response.output_text.delta","delta":"OK"}\n\ndata: {"type":"response.completed"}\n\n',{headers:{'Content-Type':'text/event-stream'}});
+  },
+ });
+ assert.equal(result.data.ok,true);
+ assert.equal(result.data.profileId,profileId);
 });

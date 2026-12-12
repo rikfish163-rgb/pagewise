@@ -1,5 +1,7 @@
+import {streamHealthCheck} from './gateway-rectifier.ts';
 import {
  profilePath,
+ gatewaySettings,
  profileFrom,
  personalModels,
  probePersonal,
@@ -17,7 +19,7 @@ import {ensureFreshOAuthProfile} from './oauth-refresh.ts';
 import {probeVision} from './vision-probe.ts';
 import {decodeVaultBytes,encodeVaultBytes,VaultDecryptionError} from './vault-crypto.ts';
 
-type Dependencies={bucket:R2Bucket;owner:string;probe?:typeof probeVision;diagnose?:typeof probePersonal;vaultSecrets?:readonly string[]};
+type Dependencies={db?:D1Database;send?:typeof fetch;verify?:Parameters<typeof streamHealthCheck>[2];bucket:R2Bucket;owner:string;probe?:typeof probeVision;diagnose?:typeof probePersonal;vaultSecrets?:readonly string[]};
 const reply=(value:unknown,status=200)=>Response.json(value,{status,headers:{'Cache-Control':'private, no-store'}});
 const conflict=()=>reply({error:'配置已更新，请重新打开模型来源。'},409);
 const verified=(p:PersonalProfile)=>p.visionModels??(p.vision?[p.model]:[]);
@@ -93,7 +95,7 @@ export async function handleProviderSettings(request:Request,path:string[],ctx:D
   return writeVault(buildVault(remaining,nextActiveId));
  }
 
- if(request.method!=='POST'||!['','models','probe','vision','reveal','activate','import'].includes(action)) {
+ if(request.method!=='POST'||!['','models','probe','vision','reveal','activate','import','stream-check','failover'].includes(action)) {
   return reply({error:'不存在的配置操作。'},404);
  }
 
@@ -107,6 +109,7 @@ export async function handleProviderSettings(request:Request,path:string[],ctx:D
   const profileId=typeof v.profileId==='string'?v.profileId.trim():'';
   const target=vault.profiles.find(p=>p.id===profileId);
   if(!target)return reply({error:'找不到指定的配置。'},404);
+  if(v.targetRevision!==undefined&&target.revision!==v.targetRevision)return conflict();
   return writeVault(buildVault(vault.profiles,target.id));
  }
 
@@ -121,6 +124,8 @@ export async function handleProviderSettings(request:Request,path:string[],ctx:D
    if(!rawEntry||typeof rawEntry!=='object'||Array.isArray(rawEntry))throw new PersonalError('导入列表中存在无效配置。');
    const entry=rawEntry as Record<string,unknown>;
    const parsed=profileFrom(entry);
+   // Imported files cannot authorize a destination for automatic failover.
+   delete parsed.backupEnabled;
    checkRuntimeEndpoint(parsed,request.url);
    const requestedId=typeof entry.id==='string'&&/^[-\w]{1,40}$/.test(entry.id.trim())?entry.id.trim():'';
    const matchIndex=existing.findIndex(item=>(requestedId&&item.id===requestedId)||(item.name===parsed.name&&item.base===parsed.base&&item.protocol===parsed.protocol));
@@ -141,6 +146,22 @@ export async function handleProviderSettings(request:Request,path:string[],ctx:D
 
  const requestedProfileId=typeof v.profileId==='string'&&v.profileId.trim()?v.profileId.trim():undefined;
  const targetProfile=requestedProfileId&&vault?vault.profiles.find(p=>p.id===requestedProfileId)??null:active;
+
+ if(action==='stream-check'||action==='failover'){
+  if(!vault||!targetProfile)return reply({error:'找不到指定的配置。'},404);
+  if(v.revision!==targetProfile.revision)return conflict();
+  if(action==='stream-check'){
+   const stored=await refreshStored(targetProfile,false);
+   const chosen=selectedPersonalModel(stored,v.model);
+   checkRuntimeEndpoint(chosen,request.url);
+   return reply(await streamHealthCheck(chosen,ctx.send,ctx.verify,{db:ctx.db,owner:ctx.owner}));
+  }
+  const settings=gatewaySettings(v);
+  if(!Object.keys(settings).length)throw new PersonalError('请设置模型映射或故障转移顺序。');
+  const changed=settings.modelMap&&JSON.stringify(settings.modelMap)!==JSON.stringify(targetProfile.modelMap??{});
+  const updated={...targetProfile,...settings,revision:crypto.randomUUID(),...(changed?{vision:false,visionModels:[]}:{})};
+  return writeVault(buildVault(vault.profiles.map(p=>p.id===updated.id?updated:p),vault.activeProfileId));
+ }
 
  if((action==='vision'||action==='reveal')&&!targetProfile)return reply({error:'尚未配置自带 API。'},404);
 
@@ -173,7 +194,7 @@ export async function handleProviderSettings(request:Request,path:string[],ctx:D
  if(reuse&&(!editing||v.revision!==editing.revision))throw new PersonalError('请输入当前服务商的 API Key。');
  if(reuse&&editing?.authType==='oauth')editing=await refreshStored(editing,action==='');
  const copilotBase=reuse&&editing?.authType==='oauth'&&editing.oauth?.provider==='github_copilot'?editing.base:undefined;
- const p=profileFrom({...v,base:copilotBase??v.base,model:action==='models'||(action==='probe'&&v.kind==='connect'&&!v.model)?'list':v.model,key:reuse?editing!.key:v.key});
+ const p=profileFrom({...(editing&&editing.base===v.base?gatewaySettings(editing):{}),...v,base:copilotBase??v.base,model:action==='models'||(action==='probe'&&v.kind==='connect'&&!v.model)?'list':v.model,key:reuse?editing!.key:v.key});
  if(reuse&&p.base!==editing!.base)throw new PersonalError('Base URL 已改变，请为新地址重新输入 API Key。');
  if(reuse&&editing?.authType==='oauth') {
   p.authType='oauth';
@@ -189,7 +210,7 @@ export async function handleProviderSettings(request:Request,path:string[],ctx:D
   return reply(await (ctx.diagnose??probePersonal)(p,v.kind));
  }
 
- const set=new Set(editing&&editing.base===p.base&&editing.key===p.key&&editing.protocol===p.protocol?verified(editing).filter(m=>(p.models??[p.model]).includes(m)):[]);
+ const set=new Set(editing&&editing.base===p.base&&editing.key===p.key&&editing.protocol===p.protocol&&JSON.stringify(editing.modelMap)===JSON.stringify(p.modelMap)?verified(editing).filter(m=>(p.models??[p.model]).includes(m)):[]);
  p.vision=await (ctx.probe??probeVision)(p);
  if(p.vision)set.add(p.model);else set.delete(p.model);
 

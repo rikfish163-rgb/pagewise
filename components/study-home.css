@@ -99,9 +99,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.study-home button.sh-nav-item:active:not(:disabled) {
-  transform: none;
-}
 .study-home .sh-nav-pill {
   position: absolute;
   inset: 0;
@@ -280,7 +277,7 @@
   gap: 7px;
   min-height: 38px;
   padding: 0 16px;
-  border: 1px solid transparent;
+  border: 1px solid var(--primary-border);
   border-radius: 10px;
   background: var(--primary-fill);
   color: var(--accent-foreground);
@@ -289,12 +286,11 @@
   line-height: 1;
   letter-spacing: 0;
   white-space: nowrap;
-  box-shadow: var(--bevel-button);
+  box-shadow: var(--bevel-button), var(--shadow-1);
   transition: background-color 150ms var(--ease-state), transform 150ms var(--ease-state);
   --primary-fill: light-dark(#18181b, #fafafa);
   --accent-foreground: light-dark(#fff, #09090b);
   --accent-hover: color-mix(in srgb, var(--primary-fill) 90%, var(--paper));
-  --primary-border: transparent;
 }
 .study-home :is(.sh-primary, .sh-resume-button):hover:not(:disabled) {
   color: var(--accent-foreground);
@@ -310,12 +306,12 @@
   gap: 8px;
   min-height: 38px;
   padding: 4px 7px 4px 11px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--pw-hairline, var(--control-line));
   border-radius: 9px;
-  background: var(--surface);
+  background: var(--pw-control-rest, var(--elevated));
   color: var(--ink-secondary);
   font-size: 12.5px;
-  box-shadow: none;
+  box-shadow: var(--pw-raised, var(--shadow-1));
   transition:
     color var(--dur-hover) var(--ease-state),
     background-color var(--dur-hover) var(--ease-state),
@@ -323,10 +319,9 @@
 }
 .study-home .sh-search-trigger:hover {
   border-color: var(--control-line);
-  background: var(--elevated);
+  background: var(--pw-control-hover, var(--wash));
   color: var(--ink);
 }
-.study-home .sh-search-trigger:active { transform: none; }
 .study-home kbd {
   display: inline-flex;
   align-items: center;
@@ -391,9 +386,6 @@
   font-weight: 500;
   transition: background-color 150ms var(--ease-state), color 150ms var(--ease-state);
 }
-.study-home .sh-review-mode-tabs button:active:not(:disabled) {
-  transform: none;
-}
 .study-home .sh-review-mode-tabs button:hover:not([aria-pressed="true"]) {
   background: var(--wash);
   color: var(--ink);
@@ -433,9 +425,6 @@
   position: relative;
   border-radius: 7px;
   transition: background-color 150ms var(--ease-state), color 150ms var(--ease-state);
-}
-.study-home .sh-views button:active:not(:disabled) {
-  transform: none;
 }
 .study-home .sh-view-label {
   position: relative;
@@ -782,9 +771,6 @@
 .study-home .sh-segmented.has-spring-pill button {
   position: relative;
 }
-.study-home .sh-segmented.has-spring-pill button:active:not(:disabled) {
-  transform: none;
-}
 .study-home .sh-segmented button[aria-pressed="true"] {
   background: var(--elevated);
   color: var(--ink);
@@ -1116,6 +1102,12 @@
   background: var(--paper);
   color: var(--ink);
   box-shadow: var(--shadow-3);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .study-home dialog.sh-project-dialog[open] {
+    --pw-enter-y: 20px;
+    animation: pw-panel-enter var(--pw-spring-drawer);
+  }
 }
 .study-home .sh-project-dialog::backdrop {
  background: rgba(9, 9, 11, 0.32);
@@ -1449,7 +1441,7 @@
   gap: 5px;
   min-height: 32px;
   padding: 4px 10px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--pw-hairline, var(--control-line));
   border-radius: 8px;
   background: color-mix(in srgb, var(--surface) 60%, var(--paper));
   color: var(--ink-secondary);
@@ -1716,7 +1708,7 @@
   gap: 6px;
   min-height: 36px;
   padding: 8px 16px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--pw-hairline, var(--control-line));
   border-radius: var(--radius-control);
   background: var(--paper);
   color: var(--ink);
@@ -1734,7 +1726,7 @@
   background: var(--elevated);
   border-color: var(--control-line);
 }
-.study-home .sh-weakness-drill:active { transform: translateY(0.5px); }
+.study-home .sh-weakness-drill:active { transform: scale(0.97); }
 .study-home .sh-topic-list li[data-band="weak"] .sh-topic-stage {
   background: color-mix(in oklab, var(--error) 14%, var(--paper));
   color: var(--error);

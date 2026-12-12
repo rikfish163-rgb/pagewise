@@ -44,7 +44,8 @@ test('selected models preserve current model, deduplicate safely, and never trus
  assert.throws(()=>profileFrom({...input,models:['bad model']}));
 });
 
-const q={question:'为什么',history:[{role:'assistant',content:'上一条'}],memories:['相关'],text:'波形',image:'data:image/png;base64,AAAA'};
+const pngCrop='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6zHkAAAAASUVORK5CYII=';
+const q={question:'为什么',history:[{role:'assistant',content:'上一条'}],memories:['相关'],text:'波形',image:'data:image/png;base64,'+pngCrop};
 test('native Anthropic and Gemini encode images, history and only their documented authentication',async()=>{
  for(const protocol of ['anthropic','gemini']) {
   const p={...profileFrom({...input,protocol}),vision:true};
@@ -52,11 +53,11 @@ test('native Anthropic and Gemini encode images, history and only their document
    const body=JSON.parse(req.body);assert.equal(req.redirect,'error');assert.ok(!url.includes('test-only'));
    if(protocol==='anthropic') {
     assert.equal(url,p.base+'/messages');assert.equal(req.headers['x-api-key'],'test-only');assert.equal(req.headers.Authorization,undefined);assert.equal(req.headers['anthropic-version'],'2023-06-01');
-    assert.equal(body.max_tokens,1800);assert.equal(body.messages[1].content[1].source.data,'AAAA');assert.equal(body.messages[1].content[1].source.media_type,'image/png');
+    assert.equal(body.max_tokens,1800);assert.equal(body.messages[1].content[1].source.data,pngCrop);assert.equal(body.messages[1].content[1].source.media_type,'image/png');
     return Response.json({content:[{type:'text',text:'回答'}],stop_reason:'end_turn'});
    }
    assert.equal(url,p.base+'/models/my-model:generateContent');assert.equal(req.headers['x-goog-api-key'],'test-only');assert.equal(req.headers.Authorization,undefined);
-   assert.equal(body.contents[0].role,'model');assert.equal(body.contents[1].parts[1].inlineData.data,'AAAA');assert.equal(body.contents[1].parts[1].inlineData.mimeType,'image/png');
+   assert.equal(body.contents[0].role,'model');assert.equal(body.contents[1].parts[1].inlineData.data,pngCrop);assert.equal(body.contents[1].parts[1].inlineData.mimeType,'image/png');
    return Response.json({candidates:[{finishReason:'STOP',content:{parts:[{text:'回答'}]}}]});
   },async()=>{});assert.equal(answer,'回答');
  }

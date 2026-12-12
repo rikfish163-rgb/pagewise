@@ -1,3 +1,6 @@
+import { getClientLogicalNow } from './dev-clock.ts';
+import { atReviewTime, bandBoost as BAND_BOOST, duePriority, milestoneBadge, reviewCard, EBBINGHAUS_MILESTONE_DAYS } from './fsrs-ebbinghaus.ts';
+import type { HybridCardSchedule, HybridFlashcardRating } from './v3-contract.ts';
 import { translate, type Locale } from './i18n.ts';
 import type { MasteryBand, TopicCard } from './learning-memory.ts';
 import { computeTopicDiagnostics } from './learning-memory.ts';
@@ -6,20 +9,14 @@ import type { ReviewDocument } from './review-model.ts';
 import { docTitle } from './study-search.ts';
 
 export type FlashcardSourceKind = 'qa' | 'note' | 'weakness';
-export type FlashcardRating = 'again' | 'hard' | 'good';
+export type FlashcardRating = HybridFlashcardRating;
 export type FlashcardFilter = 'all' | 'due' | 'weak' | 'qa' | 'note';
 
-export type FlashcardSchedule = {
-  cardId: string;
+export type FlashcardSchedule = HybridCardSchedule & {
+  /** v1 serialized interval for older clients. Use scheduledDays for scheduling and previews. */
   intervalDays: number;
-  ease: number;
-  streak: number;
   goodStreak: number;
-  lapses: number;
-  reps: number;
-  lastRating?: FlashcardRating;
-  lastReviewedAt?: number;
-  nextReviewAt: number;
+  milestoneBadge: string;
 };
 
 export type StudyFlashcard = {
@@ -41,6 +38,8 @@ export type StudyFlashcard = {
   priority: number;
   schedule: FlashcardSchedule;
   due: boolean;
+  milestoneBadge: string;
+  forgettingRisk: number;
 };
 
 export type CourseTopicCard = { course: string; card: TopicCard };
@@ -49,6 +48,7 @@ export type DailyReviewRecord = {
   dateKey: string;
   reviewedIds: string[];
   goodCount: number;
+  easyCount: number;
   hardCount: number;
   againCount: number;
   goal: number;
@@ -68,15 +68,14 @@ export type DailyReviewStats = {
   masteredCount: number;
   totalCards: number;
   goodCount: number;
+  easyCount: number;
   hardCount: number;
   againCount: number;
 };
 
-const MINUTE_MS = 60 * 1000;
-const DAY_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_DAILY_GOAL = 12;
 
-function todayDateKey(now: number = Date.now()): string {
+function todayDateKey(now: number = getClientLogicalNow()): string {
   const date = new Date(now);
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, '0');
@@ -84,13 +83,14 @@ function todayDateKey(now: number = Date.now()): string {
   return `${y}-${m}-${d}`;
 }
 
-export function emptyFlashcardStore(now: number = Date.now(), goal = DEFAULT_DAILY_GOAL): FlashcardStoreState {
+export function emptyFlashcardStore(now: number = getClientLogicalNow(), goal = DEFAULT_DAILY_GOAL): FlashcardStoreState {
   return {
     schedules: {},
     daily: {
       dateKey: todayDateKey(now),
       reviewedIds: [],
       goodCount: 0,
+      easyCount: 0,
       hardCount: 0,
       againCount: 0,
       goal,
@@ -102,7 +102,7 @@ export function flashcardStorageKey(accountKey = ''): string {
   return `pagewise:flashcards:v1:${accountKey || 'local'}`;
 }
 
-export function parseFlashcardStore(raw: string | null | undefined, now: number = Date.now()): FlashcardStoreState {
+export function parseFlashcardStore(raw: string | null | undefined, now: number = getClientLogicalNow()): FlashcardStoreState {
   const fallback = emptyFlashcardStore(now);
   if (!raw) return fallback;
   try {
@@ -112,9 +112,26 @@ export function parseFlashcardStore(raw: string | null | undefined, now: number 
       for (const [id, entry] of Object.entries(parsed.schedules)) {
         if (!entry || typeof entry !== 'object') continue;
         if (typeof entry.nextReviewAt !== 'number' || !Number.isFinite(entry.nextReviewAt)) continue;
+        const interval = Number.isFinite(entry.intervalDays) ? Math.max(0, entry.intervalDays) : 0;
+        const step = Number.isInteger(entry.ebbinghausStep)
+          ? Math.max(0, Math.min(6, entry.ebbinghausStep))
+          : EBBINGHAUS_MILESTONE_DAYS.filter(day => day <= interval).length;
         schedules[id] = {
+          ...(typeof entry.docId === 'string' ? { docId:entry.docId } : {}),
+          ...(typeof entry.noteId === 'string' ? { noteId:entry.noteId } : {}),
+          ...(typeof entry.threadId === 'string' ? { threadId:entry.threadId } : {}),
+          ...(typeof entry.front === 'string' ? { front:entry.front } : {}),
+          ...(entry.page && entry.page > 0 ? { page:entry.page } : {}),
+          course: typeof entry.course === 'string' ? entry.course : '',
+          stability: Number.isFinite(entry.stability) && entry.stability > 0 ? entry.stability : Math.max(1, interval),
+          difficulty: Number.isFinite(entry.difficulty) ? Math.max(1, Math.min(10, entry.difficulty)) : 5,
+          scheduledDays: Number.isFinite(entry.scheduledDays) ? Math.max(0, entry.scheduledDays) : interval,
+          elapsedDays: Number.isFinite(entry.elapsedDays) ? Math.max(0, entry.elapsedDays) : 0,
+          forgettingRisk: Number.isFinite(entry.forgettingRisk) ? Math.max(0, Math.min(1, entry.forgettingRisk)) : 0,
+          ebbinghausStep: step, milestoneBadge: milestoneBadge(step),
+          updatedAt: Number.isFinite(entry.updatedAt) ? entry.updatedAt : Number.isFinite(entry.lastReviewedAt) ? entry.lastReviewedAt! : 0,
           cardId: id,
-          intervalDays: Number.isFinite(entry.intervalDays) ? Math.max(0, entry.intervalDays) : 0,
+          intervalDays: interval,
           ease: Number.isFinite(entry.ease) ? Math.max(1.3, Math.min(3.0, entry.ease)) : 2.3,
           streak: Number.isFinite(entry.streak) ? Math.max(0, Math.floor(entry.streak)) : 0,
           goodStreak: Number.isFinite(entry.goodStreak)
@@ -122,7 +139,7 @@ export function parseFlashcardStore(raw: string | null | undefined, now: number 
             : Number(entry.lastRating === 'good'),
           lapses: Number.isFinite(entry.lapses) ? Math.max(0, Math.floor(entry.lapses)) : 0,
           reps: Number.isFinite(entry.reps) ? Math.max(0, Math.floor(entry.reps)) : 0,
-          ...(entry.lastRating === 'again' || entry.lastRating === 'hard' || entry.lastRating === 'good'
+          ...(entry.lastRating === 'again' || entry.lastRating === 'hard' || entry.lastRating === 'good' || entry.lastRating === 'easy'
             ? { lastRating: entry.lastRating }
             : {}),
           ...(typeof entry.lastReviewedAt === 'number' && Number.isFinite(entry.lastReviewedAt)
@@ -140,6 +157,7 @@ export function parseFlashcardStore(raw: string | null | undefined, now: number 
             ? [...new Set(parsed.daily.reviewedIds.filter((item): item is string => typeof item === 'string'))]
             : [],
           goodCount: Number.isFinite(parsed.daily.goodCount) ? Math.max(0, Math.floor(parsed.daily.goodCount)) : 0,
+          easyCount: Number.isFinite(parsed.daily.easyCount) ? Math.max(0, Math.floor(parsed.daily.easyCount)) : 0,
           hardCount: Number.isFinite(parsed.daily.hardCount) ? Math.max(0, Math.floor(parsed.daily.hardCount)) : 0,
           againCount: Number.isFinite(parsed.daily.againCount) ? Math.max(0, Math.floor(parsed.daily.againCount)) : 0,
           goal: Number.isFinite(parsed.daily.goal) && parsed.daily.goal > 0
@@ -153,7 +171,7 @@ export function parseFlashcardStore(raw: string | null | undefined, now: number 
   }
 }
 
-export function loadFlashcardStore(accountKey = '', now: number = Date.now()): FlashcardStoreState {
+export function loadFlashcardStore(accountKey = '', now: number = getClientLogicalNow()): FlashcardStoreState {
   try {
     if (typeof localStorage !== 'undefined') {
       return parseFlashcardStore(localStorage.getItem(flashcardStorageKey(accountKey)), now);
@@ -164,6 +182,16 @@ export function loadFlashcardStore(accountKey = '', now: number = Date.now()): F
   return emptyFlashcardStore(now);
 }
 
+export function mergeRemoteSchedules(store: FlashcardStoreState, remote: HybridCardSchedule[]) {
+  const schedules = { ...store.schedules };
+  for (const card of remote) {
+    const previous = schedules[card.cardId];
+    if (previous && (previous.reps > card.reps || (previous.reps === card.reps && previous.updatedAt >= card.updatedAt))) continue;
+    schedules[card.cardId] = fromHybridSchedule(card, previous);
+  }
+  return { ...store, schedules };
+}
+
 export async function persistFlashcardRating(
   accountKey: string,
   fallback: FlashcardStoreState,
@@ -171,15 +199,22 @@ export async function persistFlashcardRating(
   rating: FlashcardRating,
   now: number,
   legacyIds: ReadonlyMap<string, string>,
+  source?: Pick<StudyFlashcard, 'project'|'front'|'docId'|'threadId'|'noteId'|'page'>,
 ): Promise<FlashcardStoreState> {
   const key = flashcardStorageKey(accountKey);
-  const apply = (state: FlashcardStoreState) =>
-    applyFlashcardRating(migrateLegacyFlashcardSchedules(state, legacyIds), cardId, rating, now);
+  const apply = (state: FlashcardStoreState) => {
+    const next = applyFlashcardRating(migrateLegacyFlashcardSchedules(state, legacyIds), cardId, rating, now);
+    if (source) {
+      const { project, front, docId, threadId, noteId, page } = source;
+      Object.assign(next.schedules[cardId], { course:project, front:front.slice(0,8192), docId, threadId, noteId, page });
+    }
+    return next;
+  };
   const commit = () => {
     try {
       if (typeof localStorage !== 'undefined') {
         const raw = localStorage.getItem(key);
-        const next = apply(raw === null ? fallback : parseFlashcardStore(raw, now));
+        const next = apply(raw === null ? fallback : mergeRemoteSchedules(parseFlashcardStore(raw, now), Object.values(fallback.schedules)));
         localStorage.setItem(key, JSON.stringify(next));
         return next;
       }
@@ -199,82 +234,37 @@ export async function persistFlashcardRating(
   return commit();
 }
 
-function defaultScheduleForCard(cardId: string, now: number = Date.now()): FlashcardSchedule {
+export function fromHybridSchedule(card: HybridCardSchedule, previous?: FlashcardSchedule): FlashcardSchedule {
+  const same = previous?.reps === card.reps && previous.lastRating === card.lastRating;
   return {
-    cardId,
-    intervalDays: 0,
-    ease: 2.3,
-    streak: 0,
-    goodStreak: 0,
-    lapses: 0,
-    reps: 0,
-    nextReviewAt: now,
+    ...card, milestoneBadge: milestoneBadge(card.ebbinghausStep),
+    goodStreak: same ? previous.goodStreak : Number(card.lastRating === 'good'),
+    intervalDays: same ? previous.intervalDays : card.lastRating === 'again' ? 0 : card.scheduledDays,
   };
 }
 
-/**
- * Deterministic 3-tier spaced repetition scheduler (SM-2 / FSRS inspired):
- * - again (遗忘): resets streak, schedules 10 minutes later & flags immediate in-session retry
- * - hard  (模糊): gentle interval expansion (1d -> 2d -> 4d...), slightly trims ease
- * - good  (掌握): exponential growth (1d -> 3d -> 7d -> ...), rewards ease & streak
- */
+function scheduleAt(store: FlashcardStoreState, cardId: string, now: number) {
+  const current = store.schedules[cardId];
+  return fromHybridSchedule(atReviewTime(current ?? { cardId }, now), current);
+}
+
 export function scheduleFlashcardReview(
   current: FlashcardSchedule | undefined,
   cardId: string,
   rating: FlashcardRating,
-  now: number = Date.now(),
+  now: number = getClientLogicalNow(),
 ): FlashcardSchedule {
-  const base = current ?? defaultScheduleForCard(cardId, now);
-  if (rating === 'again') {
-    return {
-      cardId,
-      intervalDays: 0,
-      ease: Math.max(1.3, Math.round((base.ease - 0.2) * 100) / 100),
-      streak: 0,
-      goodStreak: 0,
-      lapses: base.lapses + 1,
-      reps: base.reps + 1,
-      lastRating: 'again',
-      lastReviewedAt: now,
-      nextReviewAt: now + 10 * MINUTE_MS,
-    };
-  }
+  const base = current ?? fromHybridSchedule(atReviewTime({ cardId }, now));
+  const next = fromHybridSchedule(reviewCard(base, rating, now));
+  // Preserve the v1 SM-2 projection until v1 storage readers are retired.
   if (rating === 'hard') {
-    const nextInterval = base.intervalDays <= 0
-      ? 1
-      : Math.max(1, Math.min(30, Math.round(base.intervalDays * 1.35 * 10) / 10));
-    return {
-      cardId,
-      intervalDays: nextInterval,
-      ease: Math.max(1.3, Math.round((base.ease - 0.08) * 100) / 100),
-      streak: Math.max(1, base.streak),
-      goodStreak: 0,
-      lapses: base.lapses,
-      reps: base.reps + 1,
-      lastRating: 'hard',
-      lastReviewedAt: now,
-      nextReviewAt: now + Math.round(nextInterval * DAY_MS),
-    };
+    next.intervalDays = Math.max(1, Math.min(30, Math.round(base.intervalDays * 13.5) / 10));
+  } else if (rating === 'good') {
+    next.goodStreak = base.goodStreak + 1;
+    next.intervalDays = !base.intervalDays ? 1 : next.streak === 2 ? 3 : next.streak === 3 ? 7
+      : Math.min(90, Math.max(Math.ceil(base.intervalDays * base.ease), base.intervalDays + 2));
   }
-  const nextStreak = base.streak + 1;
-  let nextInterval: number;
-  if (base.reps === 0 || base.intervalDays <= 0) nextInterval = 1;
-  else if (nextStreak === 2) nextInterval = 3;
-  else if (nextStreak === 3) nextInterval = 7;
-  else nextInterval = Math.min(90, Math.max(Math.ceil(base.intervalDays * base.ease), base.intervalDays + 2));
-  const nextEase = Math.min(2.9, Math.round((base.ease + 0.08) * 100) / 100);
-  return {
-    cardId,
-    intervalDays: nextInterval,
-    ease: nextEase,
-    streak: nextStreak,
-    goodStreak: (base.goodStreak ?? Number(base.lastRating === 'good')) + 1,
-    lapses: base.lapses,
-    reps: base.reps + 1,
-    lastRating: 'good',
-    lastReviewedAt: now,
-    nextReviewAt: now + Math.round(nextInterval * DAY_MS),
-  };
+  return next;
 }
 
 export function flashcardMasteryTarget(
@@ -293,11 +283,12 @@ export function previewNextIntervalLabel(
   cardId: string,
   rating: FlashcardRating,
   locale: Locale = 'zh-CN',
-  now: number = Date.now(),
+  now: number = getClientLogicalNow(),
 ): string {
   const next = scheduleFlashcardReview(current, cardId, rating, now);
   if (rating === 'again') return translate(locale, '10 分钟后');
-  const days = Math.max(1, Math.round(next.intervalDays));
+  if (next.scheduledDays === .5) return locale === 'en' ? 'in 12 hours' : '12 小时后';
+  const days = next.scheduledDays;
   return translate(locale, '{0} 天后', { 0: days });
 }
 
@@ -305,12 +296,12 @@ export function applyFlashcardRating(
   state: FlashcardStoreState,
   cardId: string,
   rating: FlashcardRating,
-  now: number = Date.now(),
+  now: number = getClientLogicalNow(),
 ): FlashcardStoreState {
   const today = todayDateKey(now);
   const daily = state.daily.dateKey === today
     ? state.daily
-    : { dateKey: today, reviewedIds: [], goodCount: 0, hardCount: 0, againCount: 0, goal: state.daily.goal };
+    : { dateKey: today, reviewedIds: [], goodCount: 0, easyCount: 0, hardCount: 0, againCount: 0, goal: state.daily.goal };
   const nextSchedule = scheduleFlashcardReview(state.schedules[cardId], cardId, rating, now);
   const reviewedIds = daily.reviewedIds.includes(cardId)
     ? daily.reviewedIds
@@ -320,7 +311,8 @@ export function applyFlashcardRating(
     daily: {
       ...daily,
       reviewedIds,
-      goodCount: daily.goodCount + (rating === 'good' ? 1 : 0),
+      goodCount: daily.goodCount + Number(rating === 'good'),
+      easyCount: (daily.easyCount ?? 0) + Number(rating === 'easy'),
       hardCount: daily.hardCount + (rating === 'hard' ? 1 : 0),
       againCount: daily.againCount + (rating === 'again' ? 1 : 0),
     },
@@ -386,16 +378,9 @@ export function extractNoteFlashcardPairs(note: StudyNote): Array<{ front: strin
   return pairs;
 }
 
-const BAND_BOOST: Record<MasteryBand, number> = {
-  weak: 45,
-  shaky: 30,
-  developing: 12,
-  mastered: -25,
-};
-
 type IndexedTopic = CourseTopicCard & { diagnostics: ReturnType<typeof computeTopicDiagnostics> };
 
-export function indexFlashcardTopics(topicCards: readonly CourseTopicCard[], now = Date.now()) {
+export function indexFlashcardTopics(topicCards: readonly CourseTopicCard[], now = getClientLogicalNow()) {
   const topics = new Map<string, IndexedTopic>();
   const byCourse = new Map<string, Map<string, IndexedTopic>>();
   const legacyOwners = new Map<string, string | null>();
@@ -456,12 +441,8 @@ function computeCardPriority(
   source: FlashcardSourceKind,
   now: number,
 ): number {
-  const overdueDays = Math.max(0, (now - schedule.nextReviewAt) / DAY_MS);
-  const dueBoost = now >= schedule.nextReviewAt ? 40 + Math.min(30, overdueDays * 8) : -35;
-  const bandScore = band ? BAND_BOOST[band] : 10;
-  const lapseBoost = Math.min(25, schedule.lapses * 10);
   const sourceBoost = source === 'weakness' ? 14 : source === 'qa' ? 8 : 4;
-  return Math.round(dueBoost + bandScore + lapseBoost + sourceBoost);
+  return duePriority(schedule, now, band) + sourceBoost;
 }
 
 export function buildFlashcards({
@@ -471,7 +452,7 @@ export function buildFlashcards({
   store,
   project = null,
   locale = 'zh-CN',
-  now = Date.now(),
+  now = getClientLogicalNow(),
 }: {
   reviewDocs: readonly ReviewDocument[];
   notes: readonly StudyNote[];
@@ -491,7 +472,7 @@ export function buildFlashcards({
     const focusEv = topicCard.evidence.find(ev => ev.kind === 'gap') ?? topicCard.evidence[0];
     if (!focusEv) continue;
 
-    const schedule = store.schedules[id] ?? defaultScheduleForCard(id, now);
+    const schedule = scheduleAt(store, id, now);
     const due = now >= schedule.nextReviewAt;
     const front = diag.latestMisconception
       ? translate(locale, '关于「{topic}」：如何避免以下误区？\n{detail}', {
@@ -522,7 +503,7 @@ export function buildFlashcards({
       topicKey: topicCard.key,
       topicCard,
       priority: computeCardPriority(schedule, diag.band, 'weakness', now),
-      schedule,
+      milestoneBadge: schedule.milestoneBadge, forgettingRisk: schedule.forgettingRisk, schedule,
       due,
     });
   }
@@ -539,7 +520,7 @@ export function buildFlashcards({
 
       const matched = matches?.get(entry.threadId);
       const band = matched?.diagnostics.band;
-      const schedule = store.schedules[id] ?? defaultScheduleForCard(id, now);
+      const schedule = scheduleAt(store, id, now);
       const due = now >= schedule.nextReviewAt;
       cards.push({
         id,
@@ -557,7 +538,7 @@ export function buildFlashcards({
         topicKey: matched?.card.key,
         topicCard: matched?.card,
         priority: computeCardPriority(schedule, band, 'qa', now),
-        schedule,
+        milestoneBadge: schedule.milestoneBadge, forgettingRisk: schedule.forgettingRisk, schedule,
         due,
       });
     }
@@ -573,7 +554,7 @@ export function buildFlashcards({
       const id = `fc:note:${note.id}:${pair.suffix}`;
       if (seenIds.has(id)) continue;
       seenIds.add(id);
-      const schedule = store.schedules[id] ?? defaultScheduleForCard(id, now);
+      const schedule = scheduleAt(store, id, now);
       const due = now >= schedule.nextReviewAt;
       cards.push({
         id,
@@ -594,7 +575,7 @@ export function buildFlashcards({
         noteId: note.id,
         page: primarySource?.page,
         priority: computeCardPriority(schedule, undefined, 'note', now),
-        schedule,
+        milestoneBadge: schedule.milestoneBadge, forgettingRisk: schedule.forgettingRisk, schedule,
         due,
       });
     }
@@ -625,18 +606,18 @@ export function filterFlashcardQueue(
 export function computeDailyReviewStats(
   cards: readonly StudyFlashcard[],
   store: FlashcardStoreState,
-  now: number = Date.now(),
+  now: number = getClientLogicalNow(),
 ): DailyReviewStats {
   const today = todayDateKey(now);
   const daily = store.daily.dateKey === today
     ? store.daily
-    : { dateKey: today, reviewedIds: [], goodCount: 0, hardCount: 0, againCount: 0, goal: store.daily.goal };
+    : { dateKey: today, reviewedIds: [], goodCount: 0, easyCount: 0, hardCount: 0, againCount: 0, goal: store.daily.goal };
   const reviewedToday = daily.reviewedIds.length;
   const goal = Math.max(1, daily.goal);
   const progressPct = Math.min(100, Math.round((reviewedToday / goal) * 100));
   const dueCount = cards.filter(c => c.due).length;
   const weakCount = cards.filter(c => c.source === 'weakness' || c.band === 'weak' || c.band === 'shaky').length;
-  const masteredCount = cards.filter(c => c.schedule.goodStreak >= 2 && c.schedule.intervalDays >= 3).length;
+  const masteredCount = cards.filter(c => c.schedule.goodStreak >= 2 && c.schedule.scheduledDays >= 2).length;
   return {
     reviewedToday,
     goal,
@@ -646,6 +627,7 @@ export function computeDailyReviewStats(
     masteredCount,
     totalCards: cards.length,
     goodCount: daily.goodCount,
+    easyCount: daily.easyCount,
     hardCount: daily.hardCount,
     againCount: daily.againCount,
   };

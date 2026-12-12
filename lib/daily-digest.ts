@@ -1,0 +1,137 @@
+import { buildStudyDeepLink, type DailyDigestItem, type DailyDigestPayload } from './v3-contract.ts';
+import { focusForDay, logicalDay, type FocusRow } from './focus-telemetry.ts';
+import { normalizeLoginEmail } from './password-form.ts';
+
+export type DigestTransport = 'auto' | 'gmail_api' | 'resend' | 'local_eml';
+export type DigestSettings = {
+  enabled: boolean; recipientEmail: string; sendHour: number; timezone: string;
+  gmailTransport: DigestTransport; hasGmailToken: boolean; lastSentDate?: string;
+};
+export type DigestDelivery = {
+  id: string; digestDate: string; recipientEmail: string; transport: Exclude<DigestTransport,'auto'>;
+  status: 'sent' | 'failed' | 'queued'; providerMessageId: string | null; sentAt: number;
+  subject: string; htmlBody: string; deepLinkCount: number; errorMessage?: string; rawMime?: string;
+};
+export type StudyDigest = DailyDigestPayload & { reviewedFlashcardsCount: number };
+type Source = { id:string; title:string; detail:string; course:string; docId:string; page:number; threadId?:string; highlightId?:string };
+
+function traceable(rows: Source[], origin: string) {
+  const items = new Map<string,DailyDigestItem>();
+  for (const row of rows) {
+    if (items.has(row.id) || !row.docId || row.page < 1) continue;
+    items.set(row.id, { ...row, deepLink: buildStudyDeepLink(row, origin) });
+  }
+  return [...items.values()];
+}
+
+export async function generateDailyDigest(db:D1Database, owner:string, origin:string, now:number, timezone = 'Asia/Shanghai'): Promise<StudyDigest> {
+  const { start, end, digestDate } = logicalDay(now, timezone);
+  const day = (sql:string) => db.prepare(sql).bind(owner,start,end);
+  const [sessions, reading, topics, notes, logs, due, mastery] = await Promise.all([
+    db.prepare('SELECT * FROM study_focus_sessions WHERE owner=? AND started_at<? AND (ended_at IS NULL OR ended_at>=?)')
+      .bind(owner,end,start).all<FocusRow>(),
+    day(`SELECT doc_id,page FROM threads WHERE owner=?1 AND created>=?2 AND created<?3
+      UNION SELECT doc_id,page FROM study_highlights WHERE owner=?1 AND created_at>=?2 AND created_at<?3`)
+      .all<{ doc_id:string; page:number }>(),
+    day(`SELECT m.course || ':' || m.topic_key id, COALESCE(e.topic,m.topic_key) title,
+      COALESCE(m.summary,e.detail,'已掌握') detail, m.course,t.doc_id docId,
+      COALESCE(json_extract(t.messages,'$['||(e.turn-1)||'].page'),t.page) page,t.id threadId
+      FROM memory_topic_state m JOIN memory_evidence e ON e.owner=m.owner AND e.topic_key=m.topic_key
+      JOIN threads t ON t.owner=m.owner AND t.id=e.thread_id
+      JOIN documents d ON d.owner=m.owner AND d.id=t.doc_id AND d.course=m.course
+      WHERE m.owner=? AND e.turn>0 AND m.mastery_score>=90
+      AND COALESCE(m.last_reviewed_at,m.updated_at)>=? AND COALESCE(m.last_reviewed_at,m.updated_at)<?
+      ORDER BY e.asked_at DESC`).all<Source>(),
+    day(`SELECT n.id,n.title,substr(COALESCE(n.summary,n.body),1,140) detail,d.course,d.id docId,
+      COALESCE(s.page,t.page,h.page,1) page,t.id threadId,h.id highlightId
+      FROM study_notes n JOIN study_note_sources s ON n.id=s.note_id AND s.owner=n.owner
+      LEFT JOIN threads t ON t.owner=n.owner AND t.id=s.thread_id AND (s.doc_id IS NULL OR s.doc_id=t.doc_id)
+      JOIN documents d ON d.owner=n.owner AND d.id=COALESCE(s.doc_id,t.doc_id)
+      LEFT JOIN study_highlights h ON h.owner=n.owner AND h.note_id=n.id AND h.doc_id=d.id
+        AND h.page=COALESCE(s.page,t.page,h.page)
+      WHERE n.owner=? AND n.created_at>=? AND n.created_at<? ORDER BY n.created_at DESC,h.id IS NULL,s.source_key`).all<Source>(),
+    day(`SELECT COUNT(*) reviewed, COALESCE(SUM(first_at>=?2),0) fresh FROM (
+      SELECT card_id,MIN(reviewed_at) first_at FROM study_review_logs
+      WHERE owner=?1 AND kind='flashcard' AND reviewed_at<?3 GROUP BY card_id HAVING MAX(reviewed_at)>=?2)`)
+      .first<{ reviewed:number; fresh:number }>(),
+    db.prepare(`SELECT s.card_id id,COALESCE(NULLIF(s.front,''),d.name) title,d.course,d.id docId,
+      COALESCE(s.page,t.page,src.page,1) page,t.id threadId,'间隔 ' || round(s.scheduled_days,2) || ' 天' detail
+      FROM study_flashcard_schedules s
+      LEFT JOIN threads t ON t.id=s.thread_id AND t.owner=s.owner AND (s.doc_id IS NULL OR t.doc_id=s.doc_id)
+      LEFT JOIN study_note_sources src ON src.owner=s.owner AND src.note_id=s.note_id AND s.doc_id IS NULL
+      JOIN documents d ON d.owner=s.owner AND d.id=COALESCE(s.doc_id,t.doc_id,src.doc_id)
+      WHERE s.owner=? AND s.next_review_at>=? AND s.next_review_at<? ORDER BY s.next_review_at,s.card_id`)
+      .bind(owner,end,end+86400000).all<Source>(),
+    db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='study_mastery'").first(),
+  ]);
+  // study_mastery is created lazily and has no timestamp. Only same-day
+  // threads prove that the question was mastered during this day.
+  if (mastery) {
+    const questions = await day(`SELECT t.id || ':' || m.question id,m.question title,'已掌握' detail,
+      d.course,d.id docId,t.page,t.id threadId FROM study_mastery m
+      JOIN threads t ON t.owner=m.owner AND t.id=m.thread_id JOIN documents d ON d.owner=m.owner AND d.id=t.doc_id
+      WHERE m.owner=? AND t.created>=? AND t.created<? ORDER BY t.created DESC`).all<Source>();
+    topics.results.push(...questions.results);
+  }
+  const { pages, activeSeconds, afkPausedSeconds } = focusForDay(sessions.results,start,end,now);
+  for (const {doc_id,page} of reading.results) pages.add(doc_id + ':' + page);
+  const conqueredWeakSpots = traceable(topics.results, origin);
+  const newTraceableNotes = traceable(notes.results, origin);
+  const tomorrowDueQueue = traceable(due.results, origin);
+  const digest: StudyDigest = {
+    digestDate, generatedAt:now, pagesReadCount:pages.size, validFocusMinutes:Math.floor(activeSeconds/60),
+    afkPausedMinutes:Math.floor(afkPausedSeconds/60), conqueredWeakSpots, newTraceableNotes, tomorrowDueQueue,
+    newFlashcardsCount:logs?.fresh ?? 0, reviewedFlashcardsCount:logs?.reviewed ?? 0,
+    subject:'页边学习日报 · ' + digestDate, htmlBody:'',
+    deepLinkCount:conqueredWeakSpots.length + newTraceableNotes.length + tomorrowDueQueue.length,
+  };
+  digest.htmlBody = renderDigestEmail(digest);
+  return digest;
+}
+
+const escapeHtml = (text:string) => text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+
+export function renderDigestEmail(d:StudyDigest) {
+  const section = (heading:string, items:DailyDigestItem[]) => `
+    <h2 style="margin:28px 0 8px;font-size:18px">${heading} · ${items.length}</h2>
+    ${items.map(item => `<div style="padding:14px 0;border-top:1px solid #dedbd4;overflow-wrap:anywhere">
+      <strong>${escapeHtml(item.title)}</strong>
+      <p style="margin:5px 0 10px;color:#57534e">${escapeHtml(item.detail)}</p>
+      <a style="display:inline-block;padding:9px 14px;border-radius:8px;background:#234f48;color:#fff;text-decoration:none"
+        href="${escapeHtml(item.deepLink)}">${escapeHtml(item.course)} · 第 ${item.page} 页 ↗</a></div>`).join('') || '<p>暂无记录</p>'}`;
+  const metric = (name:string,n:number) => `<td style="width:33%;padding:12px 4px;background:#f5f5f4;text-align:center;border-radius:8px">
+    <strong style="display:block;font-size:24px">${n}</strong><span style="font-size:12px">${name}</span></td>`;
+  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1"><title>${d.subject}</title></head>
+    <body style="margin:0;background:#edece8;color:#242321;font:15px/1.6 system-ui,sans-serif">
+    <div style="max-width:580px;margin:auto;padding:28px 18px;background:#fff">
+    <div style="color:#57534e">页边 Pagewise · ${d.digestDate}</div>
+    <h1 style="font:600 28px serif">今日学习日报</h1>
+    <table role="presentation" width="100%"><tr>${metric('阅读页数',d.pagesReadCount)}${metric('专注分钟',d.validFocusMinutes)}${metric('离开分钟',d.afkPausedMinutes)}</tr></table>
+    <p>今日复习 ${d.reviewedFlashcardsCount} 张，其中新卡 ${d.newFlashcardsCount} 张。</p>
+    ${section('攻克薄弱点',d.conqueredWeakSpots)}${section('新增笔记',d.newTraceableNotes)}${section('明日复习',d.tomorrowDueQueue)}
+    </div></body></html>`;
+}
+
+function base64(text:string) {
+  const bytes = new TextEncoder().encode(text);
+  let binary = '';
+  for (let i=0; i<bytes.length; i+=8192) binary += String.fromCharCode(...bytes.subarray(i,i+8192));
+  return btoa(binary);
+}
+
+export function buildDigestMime(d:StudyDigest, recipient:string, from:string, id:string) {
+  if (!normalizeLoginEmail(recipient) || !normalizeLoginEmail(from) || /[\r\n]/.test(from+recipient) ||
+    !/^[\w-]+$/.test(id)) throw new Error('Invalid mail header');
+  const encoded = base64(d.htmlBody);
+  const lines = encoded.match(/.{1,76}/g) ?? [];
+  const mime = [
+    'Date: ' + new Date(d.generatedAt).toUTCString().replace('GMT','+0000'),
+    'From: ' + from, 'To: ' + recipient, 'Message-ID: <' + id + '@' + from.split('@')[1] + '>',
+    'Subject: =?UTF-8?B?' + base64(d.subject) + '?=', 'MIME-Version: 1.0',
+    'Content-Type: text/html; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', ...lines, '',
+  ].join('\r\n');
+  const decoded = atob(mime.split('\r\n\r\n')[1]);
+  if (new TextDecoder().decode(Uint8Array.from(decoded, c => c.charCodeAt(0))) !== d.htmlBody) throw new Error('Invalid MIME payload');
+  return { mime, raw:base64(mime).replaceAll('+','-').replaceAll('/','_').replace(/=+$/, '') };
+}

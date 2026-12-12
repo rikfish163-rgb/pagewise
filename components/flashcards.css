@@ -384,7 +384,7 @@
 
 .fc-rate-bar {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
   padding-top: 6px;
 }
@@ -423,13 +423,13 @@
   text-align: center;
   overflow-wrap: anywhere;
 }
-.fc-rate-btn[data-rating="again"] {
+.fc-shell button.fc-rate-btn[data-rating="again"] {
   --fc-rating-tone: var(--error);
 }
-.fc-rate-btn[data-rating="hard"] {
+.fc-shell button.fc-rate-btn[data-rating="hard"] {
   --fc-rating-tone: var(--warning);
 }
-.fc-rate-btn[data-rating="good"] {
+.fc-shell button.fc-rate-btn[data-rating="good"] {
   --fc-rating-tone: var(--success);
 }
 
@@ -516,4 +516,18 @@
   .fc-shell :is(.fc-progress-fill, .fc-rate-btn, .fc-reveal-btn) { transition: none; }
   .fc-shell .fc-rate-btn:hover:not(:disabled),
   .fc-shell :is(.fc-rate-btn, .fc-reveal-btn):active:not(:disabled) { transform: none; }
+}
+
+.fc-shell .fc-anchor { background: var(--ink); color: var(--paper); font-weight: 650; }
+.fc-shell .fc-risk { border: 1px solid var(--line-strong); color: var(--ink); }
+.fc-shell button.fc-rate-btn[data-rating="easy"] { --fc-rating-tone: #537cc9; }
+.fc-shell button.fc-rate-btn {
+  border-block-end: 3px solid var(--fc-rating-tone);
+  background: color-mix(in srgb, var(--fc-rating-tone) 12%, var(--paper));
+}
+.fc-shell button.fc-rate-btn:active:not(:disabled) {
+  box-shadow: inset 0 2px 5px color-mix(in srgb, var(--fc-rating-tone) 30%, transparent);
+}
+@media (max-width: 540px) {
+  .fc-rate-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

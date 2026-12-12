@@ -1,0 +1,21 @@
+.dev-clock {
+  position: fixed;
+  bottom: max(10px, env(safe-area-inset-bottom));
+  left: 10px;
+  z-index: 76;
+  max-width: calc(100vw - 20px);
+  color: var(--ink);
+  background: var(--paper);
+  box-shadow: var(--shadow-1);
+  border: 1px dashed var(--line-strong);
+  border-radius: 10px;
+  padding: 3px;
+  font: 12px/1.3 var(--font-code, monospace);
+  font-variant-numeric: tabular-nums;
+}
+.dev-clock div { display: flex; gap: 3px; flex-wrap: wrap; }
+.dev-clock button { padding: 7px; gap: 6px; border-radius: 6px; color: inherit; font: inherit; }
+.dev-clock div button { background: var(--surface); }
+.dev-clock button:hover { color: var(--accent-ink); background: var(--accent-soft); }
+.dev-clock button:disabled { opacity: .55; }
+@media print { .dev-clock { display: none; } }

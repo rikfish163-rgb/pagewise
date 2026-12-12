@@ -42,7 +42,7 @@ export type ProviderPreset = {
 };
 
 export type LocalGatewayPreset = {
-  id: 'magpie';
+  id: string;
   name: string;
   base: string;
   protocol: 'responses' | 'chat' | 'anthropic';
@@ -4850,16 +4850,8 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
   }
 ];
 
-export const LOCAL_GATEWAY_PRESETS: readonly LocalGatewayPreset[] = [
-  {
-    id: 'magpie',
-    name: 'Magpie',
-    base: 'http://127.0.0.1:3425/v1',
-    protocol: 'responses',
-    authStyle: 'bearer',
-    note: '在 Magpie 的「允许调用 magpie 的网页」中添加本站域名，再读取模型。',
-  },
-];
+// Remove with the remaining workspace import of the legacy picker.
+export const LOCAL_GATEWAY_PRESETS: readonly LocalGatewayPreset[] = [];
 
 export const DEV_ALLOWED_PROVIDER_HOSTS: readonly string[] = [
   "9527.codes",
