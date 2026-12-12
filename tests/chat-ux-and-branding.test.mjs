@@ -92,6 +92,12 @@ test('PagewiseThinking shows falling-leaf logo, Pagewise wordmark, kinetic anima
   );
   assert.match(en, />Pagewise</);
   assert.match(en, />Stop</);
+  assert.doesNotMatch(zh, /class="thinking\b/);
+
+  // Regression: legacy globals.css dot rules must not crush PagewiseThinking spans or box user action bars.
+  const globalsCss = fs.readFileSync(new URL('../app/globals.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(globalsCss, /\.thinking\s+span\s*\{/);
+  assert.doesNotMatch(globalsCss, /\.user-message>div\{/);
 });
 
 test('threads/:id/ask and local-answer support replaceFromIndex for clean edit-resend and regenerate', async (t) => {

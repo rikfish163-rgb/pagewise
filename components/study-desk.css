@@ -398,11 +398,16 @@
   overflow-wrap: anywhere;
 }
 
-.workspace .user-message-actions {
+.workspace .user-message > .user-message-actions {
   display: inline-flex;
   align-items: center;
   gap: 2px;
   margin-top: 5px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
   opacity: 0;
   transform: translateY(2px);
   transition: opacity 150ms var(--ease-state), transform 150ms var(--ease-state);
@@ -471,11 +476,12 @@
 }
 
 /* Flagship Pagewise thinking indicator */
-.workspace .thinking.pw-thinking {
+.workspace .pw-thinking {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 5px;
+  width: 100%;
   margin-top: 22px;
   padding: 8px 0 6px;
   color: var(--muted);
@@ -483,9 +489,10 @@
 .workspace .pw-thinking-head {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 8px;
   width: 100%;
+  min-width: 0;
 }
 .workspace .pw-thinking-emblem {
   position: relative;
@@ -504,6 +511,8 @@
   pointer-events: none;
 }
 .workspace .pw-thinking-brand {
+  flex-shrink: 0;
+  white-space: nowrap;
   color: var(--ink);
   font: 640 13.5px/1 var(--font-sans);
   letter-spacing: -0.02em;
@@ -514,6 +523,7 @@
   gap: 2.5px;
   height: 14px;
   padding-inline: 2px;
+  flex-shrink: 0;
 }
 .workspace .pw-thinking-activity > i {
   display: block;
@@ -527,6 +537,10 @@
 .workspace .pw-thinking-activity > i:nth-child(2) { animation-delay: 0.16s; }
 .workspace .pw-thinking-activity > i:nth-child(3) { animation-delay: 0.32s; }
 .workspace .pw-thinking-phase {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font: 500 12.5px/1.3 var(--font-sans);
   background: linear-gradient(
     105deg,
@@ -541,12 +555,16 @@
   animation: pw-shimmer-sweep 2.1s linear infinite;
 }
 .workspace .pw-thinking-timer {
+  flex-shrink: 0;
+  white-space: nowrap;
   color: var(--faint);
   font: 500 11.5px/1 var(--font-sans);
   font-variant-numeric: tabular-nums;
 }
 .workspace .pw-thinking-stop {
   margin-left: auto;
+  flex-shrink: 0;
+  white-space: nowrap;
   min-height: 24px;
   padding: 2px 10px;
   border: 1px solid var(--line-strong);
@@ -562,7 +580,12 @@
   color: var(--ink);
 }
 .workspace .pw-thinking-model {
+  display: block;
+  max-width: 100%;
   padding-left: 32px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--faint);
   font: 450 11px/1.3 var(--font-sans);
   letter-spacing: 0.01em;

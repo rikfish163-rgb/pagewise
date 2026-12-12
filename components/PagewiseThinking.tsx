@@ -35,7 +35,7 @@ export default function PagewiseThinking({ modelLabel, onStop }: PagewiseThinkin
 
   return (
     <m.div
-      className="thinking pw-thinking"
+      className="pw-thinking"
       role="status"
       aria-live="polite"
       initial={reducedMotion ? false : { opacity: 0, y: 6 }}
