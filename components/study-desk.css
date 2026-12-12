@@ -1407,8 +1407,8 @@
 
 .workspace .reader-return {
   position: absolute;
-  z-index: 20;
-  top: 54px;
+  z-index: 62;
+  top: 108px;
   left: 50%;
   min-height: 36px;
   padding: 7px 13px;

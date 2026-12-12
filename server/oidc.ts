@@ -159,7 +159,15 @@ function transactionMatchesProvider(config: OidcConfig, transaction: LoginTransa
 }
 
 export function authRequestOrigin(bindings: OidcBindings, request: Request): string | undefined {
-  const origin = new URL(request.url).origin;
+  const url = new URL(request.url);
+  const origin = url.origin;
+  if (
+    process.env.NODE_ENV !== "production" &&
+    url.protocol === "http:" &&
+    (url.hostname === "localhost" || url.hostname === "127.0.0.1")
+  ) {
+    return origin;
+  }
   const expected = siteOrigin(bindings.SITE_AUTH_ORIGIN ?? origin);
   return origin === expected ? origin : undefined;
 }

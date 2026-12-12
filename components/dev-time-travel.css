@@ -1,12 +1,13 @@
 .dev-clock {
   position: fixed;
-  bottom: calc(56px + env(safe-area-inset-bottom));
-  right: 16px;
+  bottom: calc(48px + env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
   z-index: 76;
   pointer-events: none;
   display: flex;
   flex-direction: column-reverse;
-  align-items: end;
+  align-items: center;
   gap: 6px;
   color: var(--ink-secondary);
   font: 11px/1.4 var(--font-code, monospace);
@@ -24,7 +25,14 @@
 .dev-clock div button { border-radius: 8px; background-color: var(--surface); flex: auto; }
 .dev-clock button:hover { color: var(--accent-ink); background-color: var(--accent-soft); }
 @media (max-width: 959px) {
-  .dev-clock { top: calc(var(--masthead-h, 52px) + 8px + env(safe-area-inset-top)); right: 12px; bottom: auto; flex-direction: column; }
-  .workspace:has(.focus-capsule[data-dock="top-right"]) .dev-clock { top: 146px; }
+  .dev-clock {
+    bottom: calc(52px + env(safe-area-inset-bottom));
+    left: 50%;
+    transform: translateX(-50%);
+    top: auto;
+    right: auto;
+    flex-direction: column-reverse;
+    align-items: center;
+  }
 }
 @media print { .dev-clock { display: none; } }

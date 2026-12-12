@@ -204,6 +204,9 @@ button.pw-tactile[data-status="loading"] { opacity: 1; cursor: progress; }
 }
 
 :root .workspace select {
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
   background-repeat: no-repeat !important;
   background-position: right 10px center !important;
   padding-inline-end: 30px;

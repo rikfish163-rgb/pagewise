@@ -821,7 +821,9 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
    if(result.status==='saved'&&result.noteId){
      setError('');
      if(verbatimInserts.current.delete(result.id)){
-       setProviderNotice('当前未配置 AI 模型，已按原文溯源快速存入笔记');
+       const msg='当前未配置 AI 模型，已按原文溯源快速存入笔记';
+       setProviderNotice(msg);
+       window.setTimeout(()=>setProviderNotice(cur=>cur===msg?'':cur),4200);
      }
      const linkedHighlight=pendingHighlightNotes.current[result.id];
      if(linkedHighlight){

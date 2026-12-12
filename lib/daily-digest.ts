@@ -21,6 +21,8 @@ export function stripSourceLinks(text: string) {
     .replace(/^#{1,6}[ \t]*(?:来源锚点|本轮引用|参考来源)[ \t]*\r?$/gm, ' ')
     .replace(/!?\[[^\[\]\n]*\]\((?:[^()\n]|\([^()\n]*\))*\)/g, ' ')
     .replace(/https?:\/\/[^\s<>"，。；！？、）]+/gi, ' ')
+    .replace(/(?:^|\n)[ \t]*>+[ \t]*/g, ' ')
+    .replace(/[^\n]*[·•][ \t]*第[ \t]*\d+[ \t]*页/g, ' ')
     .replace(/^[ \t]*[-*][ \t]*\r?$/gm, ' ')
     .replace(/\s+/g, ' ').trim();
 }
