@@ -1,9 +1,10 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Check, Copy, Download, FileCode2, FileText, History, Sparkles, Trash2, Upload } from 'lucide-react';
+import { Check, Cloud, Copy, Download, FileCode2, FileText, History, Sparkles, Trash2, Upload } from 'lucide-react';
 import MarkdownAnswer from '../MarkdownAnswer';
 import { buildExamPdf, triggerBlobDownload } from '../../lib/academic-pdf-builder';
+import { downloadCloudXelatexPdf } from '../../lib/cloud-latex-client';
 import { extractPdfPagesForAi, parsePageRange } from '../../lib/pdf-purify';
 import type { ExamPreset, StoredExamPaper, StoredExamPaperSummary } from '../../lib/study-tools-contract';
 import type { ToolAiParams } from './FormulaOcrTool';
@@ -254,6 +255,48 @@ export function SmartExamTool({
     }
   };
 
+  const downloadCloudPdf = async (mode: 'blank' | 'solution') => {
+    if (!activeExam) return;
+    setBusy(true);
+    setStatus(
+      mode === 'blank'
+        ? en
+          ? 'Compiling Blank Exam vector PDF via Cloud XeLaTeX (first compile ~5–10s, cached instant)…'
+          : '正在调用云端 XeLaTeX 容器精编空白试卷矢量 PDF（含标准装订密封线与得分栏，命中 R2 缓存秒下）…'
+        : en
+          ? 'Compiling Solutions & Rubric vector PDF via Cloud XeLaTeX…'
+          : '正在调用云端 XeLaTeX 容器精编答案解析矢量 PDF（支持文字复制选中，命中 R2 缓存秒下）…',
+    );
+    try {
+      const suffix = mode === 'blank' ? `XeLaTeX模拟试卷_${activeExam.paper.paperCode}卷` : `XeLaTeX答案解析_${activeExam.paper.paperCode}卷`;
+      const res = await downloadCloudXelatexPdf(
+        activeExam.id
+          ? { kind: 'exam', examId: activeExam.id, mode }
+          : { kind: 'exam_doc', paper: activeExam.paper, mode },
+        `${activeExam.title}_${suffix}.pdf`,
+      );
+      const detail =
+        res.cache === 'HIT'
+          ? en ? 'R2 cache hit · 0s' : '命中 R2 缓存 · 0 算力秒下'
+          : res.compileMs
+            ? `${(res.compileMs / 1000).toFixed(1)}s`
+            : 'XeLaTeX';
+      setStatus(
+        mode === 'blank'
+          ? en
+            ? `Cloud XeLaTeX Blank Exam PDF downloaded (${detail}, ${(res.bytes / 1024).toFixed(0)} KB).`
+            : `云端 XeLaTeX 空白模拟卷矢量 PDF 已下载（${detail} · ${(res.bytes / 1024).toFixed(0)} KB，严格无答案泄露）！`
+          : en
+            ? `Cloud XeLaTeX Solutions PDF downloaded (${detail}, ${(res.bytes / 1024).toFixed(0)} KB).`
+            : `云端 XeLaTeX 答案解析矢量 PDF 已下载（${detail} · ${(res.bytes / 1024).toFixed(0)} KB）！`,
+      );
+    } catch (err) {
+      setStatus(err instanceof Error ? err.message : '云端 XeLaTeX 编译失败，请先使用本地即时 PDF 导出。');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const downloadTex = (mode: 'blank' | 'solution') => {
     if (!activeExam) return;
     const src = mode === 'blank' ? activeExam.texBlank : activeExam.texSolution;
@@ -456,6 +499,22 @@ export function SmartExamTool({
               </button>
               <button type="button" disabled={busy} onClick={() => void downloadPdf('solution')}>
                 <FileText size={14} /> {en ? 'Solutions PDF' : '下载答案解析 PDF'}
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                title={en ? 'Native Cloud XeLaTeX Blank Exam PDF (ctexart + TikZ seal line, R2 cached)' : '云端原生 XeLaTeX 空白模拟卷矢量 PDF（真 ctexart + TikZ 装订密封线，R2 缓存复用）'}
+                onClick={() => void downloadCloudPdf('blank')}
+              >
+                <Cloud size={14} /> {en ? 'Cloud XeLaTeX Blank' : '云端 XeLaTeX 空白卷'}
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                title={en ? 'Native Cloud XeLaTeX Solutions PDF (selectable text, R2 cached)' : '云端原生 XeLaTeX 答案解析矢量 PDF（文字可复制选中，R2 缓存复用）'}
+                onClick={() => void downloadCloudPdf('solution')}
+              >
+                <Cloud size={14} /> {en ? 'Cloud XeLaTeX Solutions' : '云端 XeLaTeX 解析卷'}
               </button>
               <button type="button" onClick={() => downloadTex('blank')}>
                 <FileCode2 size={14} /> {en ? 'Blank .tex' : '空白卷 .tex'}

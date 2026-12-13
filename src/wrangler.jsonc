@@ -28,6 +28,31 @@
       "bucket_name": "pagewise-bucket"
     }
   ],
+  "containers": [
+    {
+      "name": "pagewise-latex-compiler",
+      "class_name": "LatexCompilerContainer",
+      "image": "./containers/latex-compiler/Dockerfile",
+      "image_build_context": "./containers/latex-compiler",
+      "instance_type": "basic",
+      "max_instances": 3,
+      "rollout_step_percentage": 100
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "LATEX_COMPILER",
+        "class_name": "LatexCompilerContainer"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["LatexCompilerContainer"]
+    }
+  ],
   "vars": {
     "SITE_AUTH_ORIGIN": "https://pagewise.htsjustin.com",
     "OPENAI_BASE_URL": "https://api.ppio.com/openai/v1",

@@ -1,9 +1,10 @@
 'use client';
 
 import { useState } from 'react';
-import { Check, Copy, Download, Eye, FileCode2, FileText, ShieldCheck, Sparkles, Upload } from 'lucide-react';
+import { Check, Cloud, Copy, Download, Eye, FileCode2, FileText, ShieldCheck, Sparkles, Upload } from 'lucide-react';
 import MarkdownAnswer from '../MarkdownAnswer';
 import { buildHandoutPdf, triggerBlobDownload } from '../../lib/academic-pdf-builder';
+import { downloadCloudXelatexPdf } from '../../lib/cloud-latex-client';
 import {
   DEFAULT_PURIFY_OPTIONS,
   extractPdfPagesForAi,
@@ -221,6 +222,37 @@ export function HandoutPurifierTool({
       setStatus(en ? 'Standard Handout PDF downloaded!' : '标准版 LaTeX 排版 A4 PDF 已下载！');
     } catch (err) {
       setStatus(err instanceof Error ? err.message : 'PDF 构建失败。');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDownloadCloudXelatexPdf = async () => {
+    if (!latexOutput) return;
+    setBusy(true);
+    setStatus(
+      en
+        ? 'Compiling vector PDF via Cloud XeLaTeX container (first compile ~5–10s, cached instant)…'
+        : '正在调用云端 XeLaTeX 容器精编可复制矢量 PDF（首次冷启动约 5–10 秒，命中 R2 缓存秒下）…',
+    );
+    try {
+      const res = await downloadCloudXelatexPdf(
+        { kind: 'handout', doc: latexOutput.doc },
+        `${latexOutput.doc.title}_XeLaTeX标准讲义.pdf`,
+      );
+      const detail =
+        res.cache === 'HIT'
+          ? en ? 'R2 cache hit · 0s' : '命中 R2 缓存 · 0 算力秒下'
+          : res.compileMs
+            ? `${(res.compileMs / 1000).toFixed(1)}s`
+            : 'XeLaTeX';
+      setStatus(
+        en
+          ? `Cloud XeLaTeX vector PDF downloaded (${detail}, ${(res.bytes / 1024).toFixed(0)} KB).`
+          : `云端 XeLaTeX 精编矢量 PDF 已下载（${detail} · ${(res.bytes / 1024).toFixed(0)} KB，支持文字复制选中）！`,
+      );
+    } catch (err) {
+      setStatus(err instanceof Error ? err.message : '云端 XeLaTeX 编译失败，请使用本地即时 PDF 导出。');
     } finally {
       setBusy(false);
     }
@@ -469,6 +501,14 @@ export function HandoutPurifierTool({
                 <div className="pw-export-group">
                   <button type="button" className="primary" disabled={busy} onClick={() => void handleDownloadLatexPdf()}>
                     <Download size={14} /> {en ? 'Download Standard PDF' : '下载标准版 A4 PDF'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    title={en ? 'Native Cloud XeLaTeX vector PDF (selectable text, R2 cached)' : '云端原生 XeLaTeX 精编矢量 PDF（文字可选中复制，R2 哈希缓存复用）'}
+                    onClick={() => void handleDownloadCloudXelatexPdf()}
+                  >
+                    <Cloud size={14} /> {en ? 'Cloud XeLaTeX PDF' : '云端 XeLaTeX 精编 PDF'}
                   </button>
                   <button type="button" onClick={handleDownloadTex}>
                     <FileCode2 size={14} /> {en ? 'Download .tex' : '下载 .tex 源码'}

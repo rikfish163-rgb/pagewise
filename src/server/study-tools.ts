@@ -24,6 +24,7 @@ import {
   UnpricedSiteUsage,
 } from './site-billing.ts';
 import { toolPricing } from './site-pricing.ts';
+import { handleLatexCompile, handleLatexCompileStatus } from './latex-compile.ts';
 import type { TutorAnswer, TutorInput } from './tutor.ts';
 
 const json = (data: unknown, status = 200) =>
@@ -105,6 +106,9 @@ export type StudyToolsContext = {
   requestUrl: string;
   answer: (input: TutorInput) => Promise<string | TutorAnswer>;
   personalFor: (source: unknown, revision: unknown, model: unknown) => Promise<PersonalProfile | null>;
+  latexCompiler?: DurableObjectNamespace;
+  latexCompilerUrl?: string;
+  latexCompilerSecret?: string;
 };
 
 async function ensureExamTable(db: D1Database) {
@@ -627,6 +631,22 @@ export async function handleStudyTools(
     }
     if (path.length === 2 && path[1] === 'exam-generate' && request.method === 'POST') {
       return await handleExamGenerate(request, ctx);
+    }
+    if (path.length === 3 && path[1] === 'latex-compile' && path[2] === 'status' && request.method === 'GET') {
+      return handleLatexCompileStatus({
+        latexCompiler: ctx.latexCompiler,
+        latexCompilerUrl: ctx.latexCompilerUrl,
+      });
+    }
+    if (path.length === 2 && path[1] === 'latex-compile' && request.method === 'POST') {
+      return await handleLatexCompile(request, {
+        db: ctx.db,
+        bucket: ctx.bucket,
+        owner: ctx.owner,
+        latexCompiler: ctx.latexCompiler,
+        latexCompilerUrl: ctx.latexCompilerUrl,
+        latexCompilerSecret: ctx.latexCompilerSecret,
+      });
     }
     if (path[1] === 'exams') {
       await ensureExamTable(ctx.db);

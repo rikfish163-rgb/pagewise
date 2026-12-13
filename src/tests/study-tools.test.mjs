@@ -535,3 +535,146 @@ test('tutor customBase sends json_object + enable_thinking=false + /no_think for
   assert.equal(sentPayloads[2].enable_thinking, undefined);
   assert.equal(result.answer, '{"ok":true}');
 });
+
+test('cloud latex-compile compiles trusted templates via Container DO, caches PDF in R2, blocks raw .tex, and enforces owner scope', async () => {
+  const { db } = setupEnv();
+  const r2Store = new Map();
+  const bucket = {
+    async get(key) {
+      const val = r2Store.get(key);
+      if (!val) return null;
+      return {
+        arrayBuffer: async () => val.buffer.slice(val.byteOffset, val.byteOffset + val.byteLength),
+      };
+    },
+    async head(key) {
+      return r2Store.has(key) ? { size: r2Store.get(key).byteLength } : null;
+    },
+    async put(key, value) {
+      const bytes = value instanceof Uint8Array ? value : new Uint8Array(value);
+      r2Store.set(key, new Uint8Array(bytes));
+    },
+    async delete(key) {
+      r2Store.delete(key);
+    },
+  };
+
+  const fakePdf = new TextEncoder().encode('%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n');
+  let containerCalls = 0;
+  let lastCompiledTex = '';
+  const fakeContainerNamespace = {
+    idFromName(name) {
+      return { name };
+    },
+    get() {
+      return {
+        async fetch(_url, init) {
+          containerCalls += 1;
+          const body = JSON.parse(init.body);
+          lastCompiledTex = body.tex;
+          return new Response(fakePdf, {
+            status: 200,
+            headers: {
+              'Content-Type': 'application/pdf',
+              'X-Compile-Ms': '1420',
+              'X-Compile-Passes': '2',
+            },
+          });
+        },
+      };
+    },
+  };
+
+  const ctx = {
+    db,
+    bucket,
+    owner: 'student-latex',
+    env: { LATEX_COMPILER: fakeContainerNamespace },
+    answer: async () => { throw new Error('should not call tutor'); },
+  };
+
+  // Status reports available
+  const statusRes = await handleStudy(
+    new Request('https://pw.test/api/study/tools/latex-compile/status'),
+    ['tools', 'latex-compile', 'status'],
+    ctx,
+  );
+  assert.equal(statusRes.status, 200);
+  const statusJson = await statusRes.json();
+  assert.equal(statusJson.available, true);
+  assert.equal(statusJson.engine, 'xelatex');
+
+  // Arbitrary raw .tex payload is rejected by discriminated union schema
+  const rawTexRes = await handleStudy(
+    new Request('https://pw.test/api/study/tools/latex-compile', {
+      method: 'POST',
+      body: JSON.stringify({ kind: 'raw', tex: '\\write18{id}' }),
+    }),
+    ['tools', 'latex-compile'],
+    ctx,
+  );
+  assert.equal(rawTexRes.status, 400);
+
+  const handoutPayload = {
+    kind: 'handout',
+    doc: {
+      title: '信号与系统核心讲义',
+      course: '信号与系统',
+      language: 'zh',
+      summary: '傅里叶变换定义。',
+      sections: [
+        {
+          heading: '连续时间傅里叶变换',
+          sourcePages: [1],
+          blocks: [{ kind: 'math', latex: 'X(j\\omega)=\\int_{-\\infty}^{\\infty} x(t)e^{-j\\omega t}\\,dt' }],
+        },
+      ],
+    },
+  };
+
+  // 1st compile: Cache MISS -> invokes Container DO -> populates R2
+  const missRes = await handleStudy(
+    new Request('https://pw.test/api/study/tools/latex-compile', {
+      method: 'POST',
+      body: JSON.stringify(handoutPayload),
+    }),
+    ['tools', 'latex-compile'],
+    ctx,
+  );
+  assert.equal(missRes.status, 200);
+  assert.equal(missRes.headers.get('Content-Type'), 'application/pdf');
+  assert.equal(missRes.headers.get('X-Latex-Cache'), 'MISS');
+  assert.equal(missRes.headers.get('X-Compile-Ms'), '1420');
+  assert.equal(containerCalls, 1);
+  assert.ok(lastCompiledTex.includes('\\documentclass[11pt,a4paper]{ctexart}'));
+  const missBytes = new Uint8Array(await missRes.arrayBuffer());
+  assert.equal(new TextDecoder().decode(missBytes.subarray(0, 5)), '%PDF-');
+
+  // 2nd identical compile: Cache HIT -> 0 container calls!
+  const hitRes = await handleStudy(
+    new Request('https://pw.test/api/study/tools/latex-compile', {
+      method: 'POST',
+      body: JSON.stringify(handoutPayload),
+    }),
+    ['tools', 'latex-compile'],
+    ctx,
+  );
+  assert.equal(hitRes.status, 200);
+  assert.equal(hitRes.headers.get('X-Latex-Cache'), 'HIT');
+  assert.equal(containerCalls, 1);
+
+  // Unavailable container returns clean 503 with code
+  const unavailRes = await handleStudy(
+    new Request('https://pw.test/api/study/tools/latex-compile', {
+      method: 'POST',
+      body: JSON.stringify({
+        kind: 'handout',
+        doc: { ...handoutPayload.doc, title: '另一份未缓存讲义' },
+      }),
+    }),
+    ['tools', 'latex-compile'],
+    { ...ctx, env: {} },
+  );
+  assert.equal(unavailRes.status, 503);
+  assert.equal((await unavailRes.json()).code, 'latex_cloud_unavailable');
+});

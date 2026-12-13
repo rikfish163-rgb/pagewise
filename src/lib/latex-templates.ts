@@ -198,7 +198,7 @@ function renderExamQuestionBlankTex(
   zh: boolean,
 ): string {
   const pts = zh ? `（${q.points} 分）` : `[${q.points} pts]`;
-  const stem = `${num}. ${pts} ${escapeLatexProsePreservingMath(q.stem)}`;
+  const stem = `\\noindent ${num}. ${pts} ${escapeLatexProsePreservingMath(q.stem)}`;
   const lines = [stem];
 
   if (q.options && q.options.length > 0) {
@@ -210,10 +210,10 @@ function renderExamQuestionBlankTex(
     lines.push('\\begin{itemize}[leftmargin=2em,itemsep=2pt,topsep=3pt]', ...optLines, '\\end{itemize}');
   } else if (q.type === 'calculation' || q.type === 'proof' || q.type === 'short') {
     const spaceCm = Math.max(2.2, Math.min(8.5, (q.blankLines ?? 6) * 0.65));
-    lines.push(zh ? '\\noindent\\textbf{解：}' : '\\noindent\\textbf{Solution:}');
+    lines.push('', zh ? '\\noindent\\textbf{解：}' : '\\noindent\\textbf{Solution:}');
     lines.push(`\\vspace{${spaceCm.toFixed(1)}cm}`);
   } else {
-    lines.push('\\vspace{0.35cm}');
+    lines.push('', '\\vspace{0.35cm}');
   }
 
   return lines.join('\n') + '\n';

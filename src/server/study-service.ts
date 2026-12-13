@@ -215,6 +215,9 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
       db,bucket,owner,key:ctx.key,baseUrl:ctx.baseUrl,defaultModel:ctx.defaultModel,
       siteModelPause:ctx.siteModelPause,siteUsagePricing:ctx.siteUsagePricing,
       vaultSecrets:ctx.vaultSecrets,requestUrl:request.url,answer:ctx.answer,personalFor,
+      latexCompiler:ctx.env?.LATEX_COMPILER,
+      latexCompilerUrl:ctx.env?.LATEX_COMPILER_URL,
+      latexCompilerSecret:ctx.env?.LATEX_COMPILER_SECRET,
     });
     if(path[0]==='sync')return await handleExternalSync(request,path,{db,owner,origin});
     if(path[0]==='review'&&path[1]==='fsrs')return await handleFsrsReview(request,path,{db,owner});

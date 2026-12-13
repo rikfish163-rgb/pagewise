@@ -2,6 +2,9 @@ declare namespace Cloudflare {
   interface Env {
     DB?: D1Database;
     BUCKET?: R2Bucket;
+    LATEX_COMPILER?: DurableObjectNamespace;
+    LATEX_COMPILER_URL?: string;
+    LATEX_COMPILER_SECRET?: string;
     OPENAI_API_KEY?: string;
     OPENAI_BASE_URL?: string;
     SITE_DEFAULT_MODEL?: string;

@@ -1,0 +1,8 @@
+% Pagewise hardened TeX sandbox overrides (loaded before system texmf.cnf via TEXMFCNF=/app/texmf:)
+shell_escape = f
+openin_any = p
+openout_any = p
+parse_first_line = f
+max_print_line = 1000
+error_line = 254
+half_error_line = 238
