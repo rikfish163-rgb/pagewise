@@ -165,7 +165,7 @@ export function HandoutPurifierTool({
 
       const extracted = await extractPdfPagesForAi(bytes, desiredPages, {
         includeImages: true,
-        maxImages: 6,
+        maxImages: 4,
         purifyBeforeVision: true,
       });
       if (!extracted.pages.length) throw new Error(en ? 'No readable pages in selected range.' : '所选页码超出该 PDF 总页数。');

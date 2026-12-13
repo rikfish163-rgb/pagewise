@@ -22,6 +22,8 @@ node_modules/
 /src/out/
 /public/pdfjs/
 /src/public/pdfjs/
+/public/mathjax/
+/src/public/mathjax/
 /public/pdf.worker.min.mjs
 /src/public/pdf.worker.min.mjs
 next-env.d.ts

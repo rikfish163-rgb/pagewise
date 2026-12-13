@@ -74,23 +74,35 @@ export async function answerSelectionWithMetadata(q: TutorInput, send: typeof fe
     const historyTurns = q.history.slice(-10)
       .filter(m => m.role === 'user' || m.role === 'assistant')
       .map(m => ({ role: m.role, content: m.content.slice(0, 2400) }));
-    let res: Response;
-    try {
-      res = await send(`${customBase}/chat/completions`, {
+    const basePayload: Record<string, unknown> = {
+      model,
+      max_tokens: budget.tokens,
+      messages: [
+        { role: 'system', content: systemInstructions },
+        ...historyTurns,
+        { role: 'user', content: userContent },
+      ],
+    };
+    const isQwenModel = /qwen/i.test(model);
+    const enhancedPayload: Record<string, unknown> = {
+      ...basePayload,
+      ...(task?.jsonMode ? { response_format: { type: 'json_object' } } : {}),
+      ...(task?.disableThinking && isQwenModel ? { enable_thinking: false } : {}),
+    };
+    const postChat = (bodyObj: Record<string, unknown>) =>
+      send(`${customBase}/chat/completions`, {
         method: 'POST',
         redirect: 'manual',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
         signal: AbortSignal.timeout(budget.timeout),
-        body: JSON.stringify({
-          model,
-          max_tokens: budget.tokens,
-          messages: [
-            { role: 'system', content: systemInstructions },
-            ...historyTurns,
-            { role: 'user', content: userContent },
-          ],
-        }),
+        body: JSON.stringify(bodyObj),
       });
+    let res: Response;
+    try {
+      res = await postChat(enhancedPayload);
+      if ((res.status === 400 || res.status === 422) && (task?.jsonMode || task?.disableThinking)) {
+        res = await postChat(basePayload);
+      }
     } catch {
       throw new Error('暂时无法连接站点模型服务，请稍后重试。');
     }
@@ -104,7 +116,7 @@ export async function answerSelectionWithMetadata(q: TutorInput, send: typeof fe
     }
     const data = await res.json() as {
       model?: string;
-      choices?: { message?: { content?: unknown }; finish_reason?: string }[];
+      choices?: { message?: { content?: unknown; reasoning_content?: unknown }; finish_reason?: string }[];
       usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number; cost_usd?: number };
     };
     const rawContent = data.choices?.[0]?.message?.content;
@@ -113,7 +125,13 @@ export async function answerSelectionWithMetadata(q: TutorInput, send: typeof fe
       : Array.isArray(rawContent)
         ? rawContent.map(p => (p && typeof p === 'object' && 'text' in p && typeof p.text === 'string' ? p.text : '')).join('\n').trim()
         : '';
-    if (!answer) throw new ModelResponseError('未收到可显示的讲解，请重试。', {});
+    if (!answer) {
+      const truncated = data.choices?.[0]?.finish_reason === 'length';
+      throw new ModelResponseError(
+        truncated ? '模型思考或输出超过长度上限，请减少页码或题量后重试。' : '未收到可显示的讲解，请重试。',
+        {},
+      );
+    }
     const duration = Date.now() - startedAt;
     const inputTokens = typeof data.usage?.prompt_tokens === 'number' ? data.usage.prompt_tokens : undefined;
     const outputTokens = typeof data.usage?.completion_tokens === 'number' ? data.usage.completion_tokens : undefined;

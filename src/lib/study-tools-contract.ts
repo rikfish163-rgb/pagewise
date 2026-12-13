@@ -24,6 +24,112 @@ export function stripJsonCodeFence(raw: string): string {
   return trimmed;
 }
 
+/**
+ * Repairs common LLM JSON syntax flaws when embedding LaTeX math inside JSON strings:
+ * - Unescaped single backslashes for TeX commands (\alpha, \epsilon, \sum, \, , \{, etc.)
+ * - Ambiguous single escapes preceding TeX command words (\frac, \bar, \begin, \text, \theta, \tau, \right, \rho, \nabla)
+ * - Raw control newlines/tabs inside JSON string literals
+ * - Trailing commas before } or ] outside strings
+ */
+export function repairLatexJson(raw: string): string {
+  const src = stripJsonCodeFence(raw);
+  let out = '';
+  let inString = false;
+
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i];
+    if (!inString) {
+      if (ch === '"') {
+        inString = true;
+        out += ch;
+        continue;
+      }
+      if (ch === ',') {
+        // Drop trailing comma before closing } or ] outside strings
+        let j = i + 1;
+        while (j < src.length && /\s/.test(src[j])) j++;
+        if (src[j] === '}' || src[j] === ']') {
+          continue;
+        }
+      }
+      out += ch;
+      continue;
+    }
+
+    // Inside JSON string literal
+    if (ch === '"') {
+      inString = false;
+      out += ch;
+      continue;
+    }
+    if (ch === '\n') {
+      out += '\\n';
+      continue;
+    }
+    if (ch === '\r') {
+      out += '\\r';
+      continue;
+    }
+    if (ch === '\t') {
+      out += '\\t';
+      continue;
+    }
+    if (ch === '\\') {
+      const next = src[i + 1];
+      if (next === undefined) {
+        out += '\\\\';
+        continue;
+      }
+      if (next === '\\' || next === '"' || next === '/') {
+        out += '\\' + next;
+        i += 1;
+        continue;
+      }
+      if (next === 'u' && /^[0-9a-fA-F]{4}$/.test(src.slice(i + 2, i + 6))) {
+        out += src.slice(i, i + 6);
+        i += 5;
+        continue;
+      }
+      if (next === 'n' || next === 'r' || next === 't' || next === 'b' || next === 'f') {
+        // Distinguish real JSON escapes (\n before prose) from unescaped LaTeX commands (\frac, \bar, \begin, \text, \right, \nabla)
+        const tail = src.slice(i + 2, i + 16);
+        const looksLikeLatexCommand =
+          ((next === 'f' || next === 'b') && /^[a-zA-Z]/.test(tail))
+          || (next === 't'
+            && /^(?:ext(?:bf|it|rm|tt|sf|sc|style)?|heta|au|imes|ilde|riangle|frac|binom|iny|hick|hin|o|op|an|anh)\b/.test(tail))
+          || (next === 'r' && /^(?:ight|ho|angle|ceil|floor|ef|eg|m|e|es)\b/.test(tail))
+          || (next === 'n'
+            && /^(?:abla|eq|e|u|ot|i|ewline|orm|limits|mid|less|gtr|subset|supset|approx|cong|sim|equiv|parallel|perp|vdash|models|exists)\b/.test(tail));
+        if (looksLikeLatexCommand) {
+          out += '\\\\' + next;
+          i += 1;
+          continue;
+        }
+        out += '\\' + next;
+        i += 1;
+        continue;
+      }
+      // Any other single backslash inside JSON string (e.g. \alpha, \sigma, \left, \, , \{) is invalid JSON -> double-escape it
+      out += '\\\\' + next;
+      i += 1;
+      continue;
+    }
+    out += ch;
+  }
+
+  return out;
+}
+
+export function parseRelaxedLatexJson(raw: string): unknown {
+  const cleaned = stripJsonCodeFence(raw);
+  const repaired = repairLatexJson(cleaned);
+  try {
+    return JSON.parse(repaired);
+  } catch {
+    return JSON.parse(cleaned);
+  }
+}
+
 /* ==================== 1. Formula OCR Contract ==================== */
 
 export const formulaOcrItemSchema = z.object({

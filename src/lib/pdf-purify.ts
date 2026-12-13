@@ -528,6 +528,7 @@ export async function extractPdfPagesForAi(
   opts: {
     includeImages?: boolean;
     maxImages?: number;
+    onlyImagesForSparseText?: boolean;
     purifyBeforeVision?: boolean;
     maxCharsPerPage?: number;
   } = {},
@@ -540,10 +541,11 @@ export async function extractPdfPagesForAi(
   const cleanPages = [...new Set(pageNumbers.filter((n) => Number.isInteger(n) && n >= 1 && n <= totalPages))]
     .sort((a, b) => a - b)
     .slice(0, 24);
-  const maxImages = opts.includeImages ? Math.min(opts.maxImages ?? 6, 8) : 0;
+  const maxImages = opts.includeImages ? Math.min(opts.maxImages ?? 4, 6) : 0;
   const maxChars = opts.maxCharsPerPage ?? 2200;
 
   const results: ExtractedPdfPagePayload[] = [];
+  let attachedImageCount = 0;
   try {
     for (let i = 0; i < cleanPages.length; i++) {
       const pageNum = cleanPages[i];
@@ -556,16 +558,20 @@ export async function extractPdfPagesForAi(
         .trim()
         .slice(0, maxChars);
 
+      const shouldAttachImage =
+        attachedImageCount < maxImages
+        && (!opts.onlyImagesForSparseText || text.length < 300 || attachedImageCount === 0);
+
       let imageDataUrl: string | undefined;
-      if (i < maxImages) {
-        const vp = page.getViewport({ scale: 1.35 });
+      if (shouldAttachImage) {
+        const vp = page.getViewport({ scale: 1.25 });
         const canvas = document.createElement('canvas');
-        canvas.width = Math.min(1280, Math.ceil(vp.width));
-        canvas.height = Math.min(1800, Math.ceil(vp.height * (canvas.width / vp.width)));
+        canvas.width = Math.min(960, Math.ceil(vp.width));
+        canvas.height = Math.min(1440, Math.ceil(vp.height * (canvas.width / vp.width)));
         const ctx = canvas.getContext('2d')!;
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(0, 0, canvas.width, canvas.height);
-        const adjVp = page.getViewport({ scale: 1.35 * (canvas.width / vp.width) });
+        const adjVp = page.getViewport({ scale: 1.25 * (canvas.width / vp.width) });
         await page.render({ canvasContext: ctx, canvas, viewport: adjVp }).promise;
         if (opts.purifyBeforeVision) {
           const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
@@ -578,9 +584,10 @@ export async function extractPdfPagesForAi(
           });
           ctx.putImageData(imgData, 0, 0);
         }
-        imageDataUrl = canvas.toDataURL('image/jpeg', 0.82);
+        imageDataUrl = canvas.toDataURL('image/jpeg', 0.76);
         canvas.width = 1;
         canvas.height = 1;
+        attachedImageCount += 1;
       }
 
       results.push({ page: pageNum, text, ...(imageDataUrl ? { imageDataUrl } : {}) });

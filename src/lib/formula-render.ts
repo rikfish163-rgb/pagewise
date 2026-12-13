@@ -12,40 +12,116 @@ type MathJaxEngine = {
   convert: (latex: string, display: boolean) => string;
 };
 
+type BrowserMathJaxGlobal = {
+  tex?: Record<string, unknown>;
+  svg?: Record<string, unknown>;
+  startup?: {
+    typeset?: boolean;
+    promise?: Promise<void>;
+  };
+  tex2svg?: (latex: string, options?: { display?: boolean }) => HTMLElement;
+};
+
 let mathJaxPromise: Promise<MathJaxEngine> | null = null;
+
+async function getBrowserMathJaxEngine(): Promise<MathJaxEngine> {
+  const win = window as Window & { MathJax?: BrowserMathJaxGlobal };
+  if (typeof win.MathJax?.tex2svg !== 'function') {
+    win.MathJax = {
+      tex: {
+        inlineMath: [['$', '$']],
+        displayMath: [['$$', '$$']],
+      },
+      svg: {
+        fontCache: 'none',
+      },
+      startup: {
+        typeset: false,
+      },
+    };
+    await new Promise<void>((resolve, reject) => {
+      const existing = document.querySelector<HTMLScriptElement>('script[data-pw-mathjax="1"]');
+      if (existing) {
+        if (typeof win.MathJax?.tex2svg === 'function') {
+          resolve();
+          return;
+        }
+        existing.addEventListener('load', () => resolve(), { once: true });
+        existing.addEventListener('error', () => reject(new Error('无法加载公式渲染引擎，请刷新后重试。')), { once: true });
+        return;
+      }
+      const script = document.createElement('script');
+      script.src = '/mathjax/tex-svg.js';
+      script.async = true;
+      script.dataset.pwMathjax = '1';
+      script.onload = () => resolve();
+      script.onerror = () => {
+        script.remove();
+        reject(new Error('无法加载公式渲染引擎，请刷新后重试。'));
+      };
+      document.head.appendChild(script);
+    });
+    if (win.MathJax?.startup?.promise) {
+      await win.MathJax.startup.promise;
+    }
+  }
+  const tex2svg = win.MathJax?.tex2svg;
+  if (typeof tex2svg !== 'function') {
+    throw new Error('公式矢量引擎初始化失败，请刷新页面重试。');
+  }
+  return {
+    convert(latex: string, display: boolean) {
+      const container = tex2svg(latex, { display });
+      const svgEl = container.querySelector('svg');
+      if (!svgEl) throw new Error('公式语法无法渲染为矢量图，请检查 LaTeX 语法。');
+      return svgEl.outerHTML;
+    },
+  };
+}
+
+async function getNodeMathJaxEngine(): Promise<MathJaxEngine> {
+  // Keep Node-only mathjax-full/js imports invisible to Vite's browser bundler
+  // so mathjax-full/js/components/version.js never emits eval('require') in browser bundles.
+  const base = 'mathjax-full/js';
+  const [
+    { mathjax },
+    { TeX },
+    { SVG },
+    { liteAdaptor },
+    { RegisterHTMLHandler },
+    { AllPackages },
+  ] = await Promise.all([
+    import(/* @vite-ignore */ `${base}/mathjax.js`),
+    import(/* @vite-ignore */ `${base}/input/tex.js`),
+    import(/* @vite-ignore */ `${base}/output/svg.js`),
+    import(/* @vite-ignore */ `${base}/adaptors/liteAdaptor.js`),
+    import(/* @vite-ignore */ `${base}/handlers/html.js`),
+    import(/* @vite-ignore */ `${base}/input/tex/AllPackages.js`),
+  ]);
+  const adaptor = liteAdaptor();
+  RegisterHTMLHandler(adaptor);
+  const safePackages = AllPackages.filter((pkg: string) => pkg !== 'require' && pkg !== 'configmacros');
+  const doc = mathjax.document('', {
+    InputJax: new TeX({ packages: safePackages }),
+    OutputJax: new SVG({ fontCache: 'none' }),
+  });
+  return {
+    convert(latex: string, display: boolean) {
+      const node = doc.convert(latex, { display });
+      return adaptor.innerHTML(node);
+    },
+  };
+}
 
 async function getMathJaxEngine(): Promise<MathJaxEngine> {
   if (!mathJaxPromise) {
-    mathJaxPromise = (async () => {
-      const [
-        { mathjax },
-        { TeX },
-        { SVG },
-        { liteAdaptor },
-        { RegisterHTMLHandler },
-        { AllPackages },
-      ] = await Promise.all([
-        import('mathjax-full/js/mathjax.js'),
-        import('mathjax-full/js/input/tex.js'),
-        import('mathjax-full/js/output/svg.js'),
-        import('mathjax-full/js/adaptors/liteAdaptor.js'),
-        import('mathjax-full/js/handlers/html.js'),
-        import('mathjax-full/js/input/tex/AllPackages.js'),
-      ]);
-      const adaptor = liteAdaptor();
-      RegisterHTMLHandler(adaptor);
-      const safePackages = AllPackages.filter((pkg: string) => pkg !== 'require' && pkg !== 'configmacros');
-      const doc = mathjax.document('', {
-        InputJax: new TeX({ packages: safePackages }),
-        OutputJax: new SVG({ fontCache: 'none' }),
-      });
-      return {
-        convert(latex: string, display: boolean) {
-          const node = doc.convert(latex, { display });
-          return adaptor.innerHTML(node);
-        },
-      };
-    })();
+    mathJaxPromise = (typeof window !== 'undefined' && typeof document !== 'undefined'
+      ? getBrowserMathJaxEngine()
+      : getNodeMathJaxEngine()
+    ).catch((err) => {
+      mathJaxPromise = null;
+      throw err;
+    });
   }
   return mathJaxPromise;
 }

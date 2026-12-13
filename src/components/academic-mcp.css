@@ -425,7 +425,11 @@
   border-radius: 10px;
   border: 1px solid var(--line);
   background: #ffffff;
+  color: #141414;
   overflow-x: auto;
+}
+.pw-academic .pw-formula-render-box :is(.markdown-answer, .katex, .katex-display, p, span) {
+  color: #141414;
 }
 .pw-academic .pw-formula-render-box.is-checker {
   background-image:
@@ -615,7 +619,27 @@
   padding: 12px;
   border-radius: 10px;
   background: #ffffff;
+  color: #141414;
   border: 1px solid var(--line);
+}
+.pw-academic :is(.pw-handout-preview, .pw-exam-preview) :is(h4, p, li, strong, .markdown-answer, .katex) {
+  color: #141414;
+}
+.pw-academic :is(.pw-handout-preview, .pw-exam-preview) small {
+  color: #4b5563;
+}
+.pw-academic :is(.pw-handout-preview, .pw-exam-preview) .pw-exam-q {
+  background: #faf9f6;
+  border-color: #e5e7eb;
+  color: #141414;
+}
+.pw-academic :is(.pw-handout-preview, .pw-exam-preview) .pw-handout-summary {
+  background: #f3f4f6;
+  color: #1f2937;
+}
+.pw-academic :is(.pw-handout-preview, .pw-exam-preview) .pw-handout-callout,
+.pw-academic :is(.pw-handout-preview, .pw-exam-preview) .pw-exam-sol {
+  color: #141414;
 }
 .pw-academic .pw-handout-summary {
   padding: 8px 10px;

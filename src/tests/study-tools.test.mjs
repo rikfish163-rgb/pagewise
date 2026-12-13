@@ -7,12 +7,14 @@ import { renderLatexToSvg, renderLatexToWordMathML, latexToVerifierExpression } 
 import { generateExamLatex, generateHandoutLatex } from '../lib/latex-templates.ts';
 import {
   normalizeExamPaper,
+  parseRelaxedLatexJson,
   sanitizeLatexBody,
   sumExamPoints,
 } from '../lib/study-tools-contract.ts';
 import { parsePageRange, purifyImageData, stripStructuralPdfWatermarks } from '../lib/pdf-purify.ts';
 import { handleStudy } from '../server/study-service.ts';
 import { pricePpioUsage } from '../server/ppio-usage-pricing.ts';
+import { answerSelectionWithMetadata } from '../server/tutor.ts';
 
 function setupEnv() {
   const sql = new DatabaseSync(':memory:');
@@ -400,4 +402,76 @@ test('backend study tools APIs: formula-ocr, handout-latex, exam-generate + pers
   assert.ok(labels.includes('公式提取'));
   assert.ok(labels.includes('讲义标准 LaTeX 净化'));
   assert.ok(labels.includes('智能资料组卷'));
+});
+
+test('parseRelaxedLatexJson repairs unescaped LaTeX backslashes without corrupting valid JSON or math braces', () => {
+  // Single-escaped LaTeX commands (\frac, \bar, \begin, \text, \right, \nabla, \alpha, \epsilon, \, , \{) + raw newline + trailing comma
+  const messy = [
+    '```json',
+    '{',
+    '  "latex": "A_i(r)=\\frac{r_i-\\bar{r}}{s(r)+\\epsilon} + \\alpha \\left( \\nabla f \\right) + \\text{ok}\\,dx + \\{a_{i,}\\}",',
+    '  "doubleEscaped": "\\\\frac{1}{2} + \\\\bar{x}",',
+    '  "prose": "first line\\nother line',
+    'second raw line",',
+    '  "items": ["\\begin{pmatrix}1\\\\2\\end{pmatrix}",],',
+    '}',
+    '```',
+  ].join('\n');
+
+  const parsed = parseRelaxedLatexJson(messy);
+  assert.equal(
+    parsed.latex,
+    'A_i(r)=\\frac{r_i-\\bar{r}}{s(r)+\\epsilon} + \\alpha \\left( \\nabla f \\right) + \\text{ok}\\,dx + \\{a_{i,}\\}',
+  );
+  assert.equal(parsed.doubleEscaped, '\\frac{1}{2} + \\bar{x}');
+  assert.equal(parsed.prose, 'first line\nother line\nsecond raw line');
+  assert.deepEqual(parsed.items, ['\\begin{pmatrix}1\\2\\end{pmatrix}']);
+
+  // Silently valid JSON with \frac / \bar / \text (otherwise corrupted to \f / \b / \t control chars by raw JSON.parse)
+  const silentControlTrap = '{"latex":"\\frac{1}{2} + \\bar{x} + \\text{Hz} + \\rho"}';
+  const safeParsed = parseRelaxedLatexJson(silentControlTrap);
+  assert.equal(safeParsed.latex, '\\frac{1}{2} + \\bar{x} + \\text{Hz} + \\rho');
+});
+
+test('tutor customBase sends json_object + enable_thinking=false for Qwen tasks and falls back cleanly on HTTP 400', async () => {
+  const sentPayloads = [];
+  const mockFetch = async (_url, init) => {
+    const body = JSON.parse(init.body);
+    sentPayloads.push(body);
+    if (sentPayloads.length === 1) {
+      return new Response(JSON.stringify({ error: 'unsupported parameter' }), { status: 400 });
+    }
+    return Response.json({
+      model: 'qwen/qwen3-vl-plus',
+      choices: [{ message: { content: '{"ok":true}' }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 },
+    });
+  };
+
+  const result = await answerSelectionWithMetadata(
+    {
+      question: 'handout_latex',
+      history: [],
+      memories: [],
+      key: 'test-key',
+      baseUrl: 'https://api.ppio.com/openai/v1',
+      model: 'qwen/qwen3-vl-plus',
+      modelTask: {
+        instructions: 'return json',
+        input: 'hello',
+        tokenBudget: 1000,
+        timeoutMs: 10000,
+        jsonMode: true,
+        disableThinking: true,
+      },
+    },
+    mockFetch,
+  );
+
+  assert.equal(sentPayloads.length, 2);
+  assert.deepEqual(sentPayloads[0].response_format, { type: 'json_object' });
+  assert.equal(sentPayloads[0].enable_thinking, false);
+  assert.equal(sentPayloads[1].response_format, undefined);
+  assert.equal(sentPayloads[1].enable_thinking, undefined);
+  assert.equal(result.answer, '{"ok":true}');
 });

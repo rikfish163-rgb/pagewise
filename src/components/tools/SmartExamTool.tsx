@@ -125,7 +125,7 @@ export function SmartExamTool({
     setStatus(en ? 'Extracting course materials and drafting exam paper…' : '正在解析所选上传资料并智能命制标准模拟试卷…');
     try {
       const aggregatedPages: Array<{ docName: string; page: number; text: string; imageDataUrl?: string }> = [];
-      let remainingImageBudget = 6;
+      let remainingImageBudget = 2;
 
       const sources: Array<{ id?: string; name: string; bytes: Uint8Array }> = [];
       for (const id of selectedDocIds.slice(0, 4)) {
@@ -142,7 +142,8 @@ export function SmartExamTool({
         const wanted = parsePageRange(pageRange, 2000).slice(0, perDocMaxPages);
         const extracted = await extractPdfPagesForAi(src.bytes, wanted, {
           includeImages: remainingImageBudget > 0,
-          maxImages: Math.min(3, remainingImageBudget),
+          maxImages: Math.min(2, remainingImageBudget),
+          onlyImagesForSparseText: true,
           purifyBeforeVision: true,
           maxCharsPerPage: 1800,
         });
