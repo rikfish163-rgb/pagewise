@@ -417,3 +417,22 @@ export const devClockOffsets = sqliteTable('dev_clock_offsets', {
   offsetMs: integer('offset_ms').notNull().default(0),
   updatedAt: integer('updated_at').notNull(),
 });
+
+export const studyExamPapers = sqliteTable('study_exam_papers', {
+  id: text('id').primaryKey(),
+  owner: text('owner').notNull(),
+  course: text('course').notNull().default(''),
+  title: text('title').notNull(),
+  preset: text('preset').notNull().default('cn_university'),
+  totalPoints: integer('total_points').notNull().default(100),
+  durationMinutes: integer('duration_minutes').notNull().default(120),
+  paperJson: text('paper_json').notNull(),
+  texBlank: text('tex_blank').notNull(),
+  texSolution: text('tex_solution').notNull(),
+  sourceDocIds: text('source_doc_ids').notNull().default('[]'),
+  createdAt: integer('created_at').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+}, t => [
+  index('study_exam_papers_owner_created').on(t.owner, t.createdAt),
+  index('study_exam_papers_owner_course').on(t.owner, t.course),
+]);

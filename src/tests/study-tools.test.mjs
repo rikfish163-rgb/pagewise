@@ -1,0 +1,403 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import { PDFDocument, PDFName } from 'pdf-lib';
+import { applyMigrations } from './sqlite-migrations.mjs';
+import { renderLatexToSvg, renderLatexToWordMathML, latexToVerifierExpression } from '../lib/formula-render.ts';
+import { generateExamLatex, generateHandoutLatex } from '../lib/latex-templates.ts';
+import {
+  normalizeExamPaper,
+  sanitizeLatexBody,
+  sumExamPoints,
+} from '../lib/study-tools-contract.ts';
+import { parsePageRange, purifyImageData, stripStructuralPdfWatermarks } from '../lib/pdf-purify.ts';
+import { handleStudy } from '../server/study-service.ts';
+import { pricePpioUsage } from '../server/ppio-usage-pricing.ts';
+
+function setupEnv() {
+  const sql = new DatabaseSync(':memory:');
+  applyMigrations(sql);
+  const db = {
+    prepare(query) {
+      const statement = sql.prepare(query);
+      return {
+        run: async () => ({ meta: statement.run() }),
+        first: async () => statement.get() ?? null,
+        all: async () => ({ results: statement.all() }),
+        bind: (...args) => ({
+          first: async () => statement.get(...args) ?? null,
+          all: async () => ({ results: statement.all(...args) }),
+          run: async () => ({ meta: statement.run(...args) }),
+        }),
+      };
+    },
+    async batch(stmts) {
+      const results = [];
+      sql.exec('BEGIN');
+      try {
+        for (const s of stmts) {
+          results.push(await s.run());
+        }
+        sql.exec('COMMIT');
+        return results;
+      } catch (err) {
+        sql.exec('ROLLBACK');
+        throw err;
+      }
+    },
+  };
+  const bucket = {
+    async get() { return null; },
+    async head() { return null; },
+    async put() {},
+    async delete() {},
+  };
+  return { sql, db, bucket };
+}
+
+test('formula-render compiles complex LaTeX to standalone vector SVG, Word MathML, and verifier bridge', async () => {
+  const svgRes = await renderLatexToSvg('\\int_{0}^{\\infty} \\frac{e^{-x^2}}{1+x^2}\\,dx', { display: true });
+  assert.ok(svgRes.svg.startsWith('<svg'));
+  assert.ok(svgRes.svg.includes('<path'));
+  assert.ok(svgRes.widthEx > 2 && svgRes.heightEx > 1);
+
+  const mathml = renderLatexToWordMathML('\\frac{-b \\pm \\sqrt{b^2-4ac}}{2a}', true);
+  assert.ok(mathml.startsWith('<math'));
+  assert.ok(!mathml.includes('<annotation'));
+
+  const okBridge = latexToVerifierExpression('\\frac{x^2-1}{x-1} = x + 1');
+  assert.equal(okBridge.ok, true);
+  if (okBridge.ok) assert.ok(okBridge.expression.includes('/'));
+
+  const nonScalar = latexToVerifierExpression('\\int_0^1 x^2\\,dx = \\frac{1}{3}');
+  assert.equal(nonScalar.ok, false);
+});
+
+test('latex-templates neutralizes dangerous TeX, guarantees blank exam zero answer leakage, and reconciles points', () => {
+  assert.ok(!sanitizeLatexBody('\\write18{ls} + \\input{/etc/passwd}').includes('\\write18'));
+
+  const rawPaper = {
+    title: '信号与系统期末模拟试卷',
+    course: '信号与系统',
+    term: '2026—2027 学年第一学期',
+    paperCode: 'A',
+    preset: 'cn_university',
+    closedBook: true,
+    showSealLine: true,
+    durationMinutes: 120,
+    totalPoints: 100,
+    sections: [
+      {
+        title: '单项选择题',
+        type: 'single',
+        questions: [
+          {
+            id: 'x1',
+            type: 'single',
+            points: 20,
+            difficulty: 2,
+            stem: '若带限信号最高频率为 $f_m=100\\text{ Hz}$，则奈奎斯特采样率为（ ）。',
+            options: ['A. 100 Hz', 'B. 200 Hz', 'C. 50 Hz', 'D. 400 Hz'],
+            answer: 'UNIQUE_SECRET_ANSWER_B_200HZ',
+            explanation: 'UNIQUE_SECRET_EXPLANATION_NYQUIST',
+            rubric: [{ step: '选对 B', points: 20 }],
+            sourcePages: [4],
+            sourceDocName: 'Lecture04.pdf',
+          },
+        ],
+      },
+      {
+        title: '计算题',
+        type: 'calculation',
+        questions: [
+          {
+            id: 'x2',
+            type: 'calculation',
+            points: 30,
+            difficulty: 3,
+            stem: '求 $x(t)=e^{-2t}u(t)$ 的傅里叶变换 $X(j\\omega)$。',
+            answer: 'UNIQUE_SECRET_FT_RESULT',
+            explanation: 'UNIQUE_SECRET_FT_STEPS',
+            rubric: [{ step: '正确积分求解', points: 30 }],
+            sourcePages: [7],
+          },
+        ],
+      },
+    ],
+  };
+
+  const normalized = normalizeExamPaper(rawPaper, 100);
+  assert.equal(sumExamPoints(normalized), 100);
+  assert.equal(normalized.totalPoints, 100);
+
+  const blankTex = generateExamLatex(normalized, 'blank');
+  const solTex = generateExamLatex(normalized, 'solution');
+
+  assert.ok(blankTex.includes('\\documentclass[11pt,a4paper]{ctexart}'));
+  assert.ok(blankTex.includes('密\\quad 封\\quad 线'));
+  assert.ok(!blankTex.includes('UNIQUE\\_SECRET\\_ANSWER\\_B\\_200HZ'));
+  assert.ok(!blankTex.includes('UNIQUE\\_SECRET\\_EXPLANATION\\_NYQUIST'));
+  assert.ok(!blankTex.includes('UNIQUE\\_SECRET\\_FT\\_RESULT'));
+
+  assert.ok(solTex.includes('UNIQUE\\_SECRET\\_ANSWER\\_B\\_200HZ'));
+  assert.ok(solTex.includes('UNIQUE\\_SECRET\\_FT\\_STEPS'));
+  assert.ok(solTex.includes('P.4'));
+
+  const handout = {
+    title: '傅里叶变换核心讲义',
+    course: '信号与系统',
+    language: 'zh',
+    summary: '涵盖连续时间傅里叶变换定义与性质。',
+    sections: [
+      {
+        heading: '连续时间傅里叶变换',
+        sourcePages: [1, 2],
+        blocks: [
+          { kind: 'paragraph', text: '对于绝对可积信号 $x(t)$，其频谱定义为：' },
+          { kind: 'math', latex: 'X(j\\omega)=\\int_{-\\infty}^{\\infty} x(t)e^{-j\\omega t}\\,dt' },
+          { kind: 'callout', variant: 'theorem', title: '帕塞瓦尔定理', body: '时域能量等于频域能量密度积分。' },
+        ],
+      },
+    ],
+  };
+  const handoutTex = generateHandoutLatex(handout);
+  assert.ok(handoutTex.includes('\\begin{pwbox}{定理：帕塞瓦尔定理}'));
+  assert.ok(handoutTex.includes('X(j\\omega)'));
+});
+
+test('pdf-purify removes light watermarks, inverts dark slides, preserves dark math ink & protected rects, and strips non-Sig annots', async () => {
+  assert.deepEqual(parsePageRange('1-3, 5, 7-8', 10), [1, 2, 3, 5, 7, 8]);
+
+  // Build 4x4 synthetic page: white background, light-gray watermark (215,215,215), dark math ink (18,18,18), blue pen ink (30,80,220)
+  const buf = new Uint8ClampedArray(4 * 4 * 4).fill(255);
+  const setPx = (x, y, r, g, b) => {
+    const i = (y * 4 + x) * 4;
+    buf[i] = r; buf[i + 1] = g; buf[i + 2] = b; buf[i + 3] = 255;
+  };
+  setPx(0, 0, 215, 215, 215); // light gray watermark
+  setPx(1, 0, 18, 18, 18);    // dark math minus sign
+  setPx(2, 0, 30, 80, 220);   // blue pen handwriting
+  setPx(3, 3, 215, 215, 215); // inside protected rect
+
+  const res = purifyImageData(
+    buf,
+    4,
+    4,
+    {
+      removePixelWatermarks: true,
+      watermarkStrength: 62,
+      invertDarkSlides: true,
+      removeHandwriting: true,
+      protectColorCharts: true,
+    },
+    [[0.75, 0.75, 0.25, 0.25]],
+  );
+
+  assert.equal(res.wasDarkInverted, false);
+  assert.equal(buf[0], 255); // watermark cleaned to white
+  assert.equal(buf[4], 18);  // dark math ink preserved untouched
+  assert.equal(buf[8], 255); // blue handwriting erased to white
+  assert.equal(buf[(3 * 4 + 3) * 4], 215); // protected rect preserved verbatim
+
+  // Structural annotation strip test: Watermark removed, Sig preserved
+  const pdf = await PDFDocument.create();
+  const page = pdf.addPage([400, 400]);
+  const wmAnnot = pdf.context.obj({ Type: PDFName.of('Annot'), Subtype: PDFName.of('Watermark'), Rect: [0, 0, 100, 100] });
+  const sigAnnot = pdf.context.obj({ Type: PDFName.of('Annot'), Subtype: PDFName.of('Sig'), Rect: [0, 0, 50, 50] });
+  page.node.set(PDFName.of('Annots'), pdf.context.obj([pdf.context.register(wmAnnot), pdf.context.register(sigAnnot)]));
+  const bytes = await pdf.save();
+
+  const stripped = await stripStructuralPdfWatermarks(bytes);
+  assert.equal(stripped.removedCount, 1);
+  const reloaded = await PDFDocument.load(stripped.bytes);
+  const remainingAnnots = reloaded.getPage(0).node.lookup(PDFName.of('Annots'));
+  assert.equal(remainingAnnots.size(), 1);
+});
+
+test('backend study tools APIs: formula-ocr, handout-latex, exam-generate + persistence + PPIO credit metering', async () => {
+  const { db, bucket } = setupEnv();
+  const pricing = pricePpioUsage('qwen/qwen3-vl-plus', { inputTokens: 1500, outputTokens: 250 });
+  assert.ok(pricing && pricing.usd > 0);
+
+  let lastTutorInput = null;
+  const ctx = {
+    db,
+    bucket,
+    owner: 'student-1',
+    key: 'test-ppio-key',
+    baseUrl: 'https://api.ppio.com/openai/v1',
+    defaultModel: 'qwen/qwen3-vl-plus',
+    siteUsagePricing: false,
+    answer: async (input) => {
+      lastTutorInput = input;
+      if (input.question === 'formula_ocr') {
+        return {
+          model: 'qwen/qwen3-vl-plus',
+          usage: { inputTokens: 1500, outputTokens: 250, totalTokens: 1750 },
+          answer: JSON.stringify({
+            formulas: [{ id: 'f1', label: '二次求根公式', latex: 'x=\\frac{-b\\pm\\sqrt{b^2-4ac}}{2a}', display: true, uncertainty: [] }],
+          }),
+          processing: { requestedSpeed: 'auto', serviceTier: 'default', fallback: false, message: 'ok' },
+        };
+      }
+      if (input.question === 'handout_latex') {
+        return {
+          model: 'qwen/qwen3-vl-plus',
+          usage: { inputTokens: 3000, outputTokens: 1200, totalTokens: 4200 },
+          answer: JSON.stringify({
+            title: '线性代数特征值精编',
+            course: '线性代数',
+            language: 'zh',
+            summary: '特征值与特征向量定义。',
+            sections: [
+              {
+                heading: '特征值定义',
+                sourcePages: [1],
+                blocks: [
+                  { kind: 'paragraph', text: '设 $A$ 为 $n$ 阶方阵，若存在非零向量 $x$ 满足：' },
+                  { kind: 'math', latex: 'Ax = \\lambda x' },
+                ],
+              },
+            ],
+          }),
+          processing: { requestedSpeed: 'auto', serviceTier: 'default', fallback: false, message: 'ok' },
+        };
+      }
+      if (input.question === 'exam_generate') {
+        return {
+          model: 'qwen/qwen3-vl-plus',
+          usage: { inputTokens: 5000, outputTokens: 2500, totalTokens: 7500 },
+          answer: JSON.stringify({
+            title: '线性代数期末模拟卷',
+            course: '线性代数',
+            paperCode: 'A',
+            preset: 'cn_university',
+            closedBook: true,
+            showSealLine: true,
+            durationMinutes: 120,
+            totalPoints: 100,
+            sections: [
+              {
+                title: '单项选择题',
+                type: 'single',
+                questions: [
+                  {
+                    id: 'q1',
+                    type: 'single',
+                    points: 40,
+                    difficulty: 2,
+                    stem: '若 $Ax=\\lambda x$ 且 $x\\ne 0$，则 $\\det(A-\\lambda I)$ 等于（ ）。',
+                    options: ['A. 0', 'B. 1', 'C. -1', 'D. \\lambda'],
+                    answer: 'A',
+                    explanation: '由齐次线性方程组有非零解充要条件得系数行列式为 0。',
+                    rubric: [{ step: '选 A', points: 40 }],
+                    sourcePages: [1],
+                    sourceDocName: 'LA_Ch4.pdf',
+                  },
+                ],
+              },
+              {
+                title: '计算题',
+                type: 'calculation',
+                questions: [
+                  {
+                    id: 'q2',
+                    type: 'calculation',
+                    points: 60,
+                    difficulty: 3,
+                    stem: '求矩阵 $A=\\begin{pmatrix}2&0\\\\0&3\\end{pmatrix}$ 的全部特征值。',
+                    answer: '$\\lambda_1=2, \\lambda_2=3$',
+                    explanation: '对角矩阵特征值即主对角元。',
+                    rubric: [{ step: '写出特征多项式并求解', points: 60 }],
+                    sourcePages: [2],
+                  },
+                ],
+              },
+            ],
+          }),
+          processing: { requestedSpeed: 'auto', serviceTier: 'default', fallback: false, message: 'ok' },
+        };
+      }
+      throw new Error('unexpected call');
+    },
+  };
+
+  const tinyPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+
+  // 1. Formula OCR
+  const ocrRes = await handleStudy(
+    new Request('https://pw.test/api/study/tools/formula-ocr', {
+      method: 'POST',
+      body: JSON.stringify({ requestId: crypto.randomUUID(), image: tinyPng, maxCredits: 0.5 }),
+    }),
+    ['tools', 'formula-ocr'],
+    ctx,
+  );
+  assert.equal(ocrRes.status, 200);
+  const ocrData = await ocrRes.json();
+  assert.equal(ocrData.data.formulas[0].latex, 'x=\\frac{-b\\pm\\sqrt{b^2-4ac}}{2a}');
+  assert.equal(lastTutorInput.modelTask.allowImage, true);
+  assert.equal(lastTutorInput.image, tinyPng);
+  assert.ok(ocrData.receipt.creditsCharged > 0 && ocrData.receipt.creditsCharged <= 0.5);
+
+  // 2. Handout LaTeX Reconstruction
+  const handoutRes = await handleStudy(
+    new Request('https://pw.test/api/study/tools/handout-latex', {
+      method: 'POST',
+      body: JSON.stringify({
+        requestId: crypto.randomUUID(),
+        title: '线性代数特征值精编',
+        course: '线性代数',
+        language: 'zh',
+        pages: [{ page: 1, text: '特征值定义 Ax = lambda x', imageDataUrl: tinyPng }],
+        maxCredits: 4,
+      }),
+    }),
+    ['tools', 'handout-latex'],
+    ctx,
+  );
+  assert.equal(handoutRes.status, 200);
+  const handoutData = await handoutRes.json();
+  assert.ok(handoutData.data.tex.includes('Ax = \\lambda x'));
+
+  // 3. Smart Exam Generate + Snapshot Persistence + Free Reload
+  const examRes = await handleStudy(
+    new Request('https://pw.test/api/study/tools/exam-generate', {
+      method: 'POST',
+      body: JSON.stringify({
+        requestId: crypto.randomUUID(),
+        course: '线性代数',
+        title: '线性代数期末模拟卷',
+        totalPoints: 100,
+        counts: { single: 1, blank: 0, calculation: 1, short: 0, proof: 0 },
+        pages: [{ docName: 'LA_Ch4.pdf', page: 1, text: 'Ax=lambda x, det(A-lambda I)=0' }],
+        maxCredits: 4,
+      }),
+    }),
+    ['tools', 'exam-generate'],
+    ctx,
+  );
+  assert.equal(examRes.status, 200);
+  const examData = await examRes.json();
+  assert.equal(examData.exam.totalPoints, 100);
+  assert.ok(examData.exam.texBlank.includes('线性代数期末模拟卷'));
+  assert.ok(!examData.exam.texBlank.includes('对角矩阵特征值即主对角元'));
+  assert.ok(examData.exam.texSolution.includes('对角矩阵特征值即主对角元'));
+
+  const listRes = await handleStudy(new Request('https://pw.test/api/study/tools/exams?course=%E7%BA%BF%E6%80%A7%E4%BB%A3%E6%95%B0'), ['tools', 'exams'], ctx);
+  assert.equal(listRes.status, 200);
+  const listData = await listRes.json();
+  assert.equal(listData.exams.length, 1);
+
+  const getRes = await handleStudy(new Request(`https://pw.test/api/study/tools/exams/${examData.exam.id}`), ['tools', 'exams', examData.exam.id], ctx);
+  assert.equal(getRes.status, 200);
+  assert.equal((await getRes.json()).exam.id, examData.exam.id);
+
+  // Check ledger displays clean Chinese tool labels
+  const accRes = await handleStudy(new Request('https://pw.test/api/study/account'), ['account'], ctx);
+  const accData = await accRes.json();
+  const labels = accData.ledger.map((row) => row.label);
+  assert.ok(labels.includes('公式提取'));
+  assert.ok(labels.includes('讲义标准 LaTeX 净化'));
+  assert.ok(labels.includes('智能资料组卷'));
+});

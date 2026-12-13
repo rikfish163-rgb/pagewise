@@ -1,0 +1,279 @@
+import { z } from 'zod';
+
+/* ==================== Dangerous TeX Primitive Guard ==================== */
+
+const DANGEROUS_TEX_PATTERN =
+  /\\(?:write18|immediate|openin|openout|read|closein|closeout|input|include|catcode|csname|endcsname|def|edef|gdef|xdef|let|special|directlua|luaexec|shellescape|pdfliteral)\b/gi;
+
+export function sanitizeLatexBody(raw: string): string {
+  return raw
+    .replace(/\r\n/g, '\n')
+    .replace(DANGEROUS_TEX_PATTERN, (match) => `\\text{${match.slice(1)}}`)
+    .trim();
+}
+
+export function stripJsonCodeFence(raw: string): string {
+  const trimmed = raw.trim();
+  const fenced = /^```(?:json|JSON)?\s*\n([\s\S]*?)\n```\s*$/m.exec(trimmed);
+  if (fenced) return fenced[1].trim();
+  const firstBrace = trimmed.indexOf('{');
+  const lastBrace = trimmed.lastIndexOf('}');
+  if (firstBrace >= 0 && lastBrace > firstBrace) {
+    return trimmed.slice(firstBrace, lastBrace + 1);
+  }
+  return trimmed;
+}
+
+/* ==================== 1. Formula OCR Contract ==================== */
+
+export const formulaOcrItemSchema = z.object({
+  id: z.string().trim().min(1).max(64).default('f1'),
+  label: z.string().trim().max(120).optional(),
+  latex: z.string().trim().min(1).max(4000),
+  display: z.boolean().default(true),
+  uncertainty: z.array(z.string().trim().max(200)).max(8).default([]),
+});
+
+export const formulaOcrResultSchema = z.object({
+  formulas: z.array(formulaOcrItemSchema).min(1).max(16),
+  notes: z.string().trim().max(600).optional(),
+});
+
+export type FormulaOcrItem = z.infer<typeof formulaOcrItemSchema>;
+export type FormulaOcrResult = z.infer<typeof formulaOcrResultSchema>;
+
+export function normalizeFormulaLatex(raw: string): string {
+  let s = sanitizeLatexBody(raw);
+  if (s.startsWith('$$') && s.endsWith('$$') && s.length > 4) {
+    s = s.slice(2, -2).trim();
+  } else if (s.startsWith('\\[') && s.endsWith('\\]') && s.length > 4) {
+    s = s.slice(2, -2).trim();
+  } else if (s.startsWith('$') && s.endsWith('$') && s.length > 2 && !s.slice(1, -1).includes('$')) {
+    s = s.slice(1, -1).trim();
+  }
+  return s;
+}
+
+/* ==================== 2. Standard LaTeX Handout Contract ==================== */
+
+export const handoutBlockSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('paragraph'),
+    text: z.string().trim().min(1).max(4000),
+  }),
+  z.object({
+    kind: z.literal('math'),
+    latex: z.string().trim().min(1).max(3000),
+    label: z.string().trim().max(80).optional(),
+  }),
+  z.object({
+    kind: z.literal('callout'),
+    variant: z.enum(['definition', 'theorem', 'example', 'note', 'proof']).default('note'),
+    title: z.string().trim().max(160).optional(),
+    body: z.string().trim().min(1).max(4000),
+  }),
+  z.object({
+    kind: z.literal('list'),
+    ordered: z.boolean().default(false),
+    items: z.array(z.string().trim().min(1).max(1000)).min(1).max(24),
+  }),
+  z.object({
+    kind: z.literal('table'),
+    headers: z.array(z.string().trim().max(200)).min(1).max(8),
+    rows: z.array(z.array(z.string().trim().max(400)).min(1).max(8)).min(1).max(20),
+  }),
+]);
+
+export const handoutSectionSchema = z.object({
+  heading: z.string().trim().min(1).max(200),
+  sourcePages: z.array(z.number().int().min(1).max(2000)).max(20).optional(),
+  blocks: z.array(handoutBlockSchema).min(1).max(30),
+});
+
+export const standardHandoutSchema = z.object({
+  title: z.string().trim().min(1).max(200),
+  subtitle: z.string().trim().max(240).optional(),
+  course: z.string().trim().max(120).optional(),
+  summary: z.string().trim().max(1200).optional(),
+  language: z.enum(['zh', 'en']).default('zh'),
+  sections: z.array(handoutSectionSchema).min(1).max(24),
+});
+
+export type HandoutBlock = z.infer<typeof handoutBlockSchema>;
+export type HandoutSection = z.infer<typeof handoutSectionSchema>;
+export type StandardHandoutDoc = z.infer<typeof standardHandoutSchema>;
+
+/* ==================== 3. Smart Exam Generator Contract ==================== */
+
+export const examQuestionTypeSchema = z.enum(['single', 'blank', 'calculation', 'short', 'proof']);
+export type ExamQuestionType = z.infer<typeof examQuestionTypeSchema>;
+
+export const examPresetSchema = z.enum(['cn_university', 'en_university']);
+export type ExamPreset = z.infer<typeof examPresetSchema>;
+
+export const examRubricStepSchema = z.object({
+  step: z.string().trim().min(1).max(300),
+  points: z.number().min(0).max(100),
+});
+
+export const examQuestionSchema = z.object({
+  id: z.string().trim().min(1).max(64),
+  type: examQuestionTypeSchema,
+  points: z.number().int().min(1).max(100),
+  difficulty: z.number().int().min(1).max(5).default(3),
+  stem: z.string().trim().min(1).max(3000),
+  options: z.array(z.string().trim().min(1).max(500)).max(6).optional(),
+  answer: z.string().trim().min(1).max(3000),
+  explanation: z.string().trim().min(1).max(4000),
+  rubric: z.array(examRubricStepSchema).max(10).default([]),
+  sourcePages: z.array(z.number().int().min(1).max(2000)).max(8).default([]),
+  sourceDocName: z.string().trim().max(200).optional(),
+  blankLines: z.number().int().min(1).max(18).optional(),
+});
+
+export const examSectionSchema = z.object({
+  title: z.string().trim().min(1).max(160),
+  type: examQuestionTypeSchema,
+  instructions: z.string().trim().max(300).optional(),
+  questions: z.array(examQuestionSchema).min(1).max(30),
+});
+
+export const examPaperSchema = z.object({
+  title: z.string().trim().min(1).max(200),
+  subtitle: z.string().trim().max(200).optional(),
+  course: z.string().trim().max(120).default(''),
+  term: z.string().trim().max(120).optional(),
+  paperCode: z.enum(['A', 'B', 'C']).default('A'),
+  preset: examPresetSchema.default('cn_university'),
+  closedBook: z.boolean().default(true),
+  showSealLine: z.boolean().default(true),
+  durationMinutes: z.number().int().min(15).max(300).default(120),
+  totalPoints: z.number().int().min(10).max(300).default(100),
+  sections: z.array(examSectionSchema).min(1).max(8),
+});
+
+export type ExamRubricStep = z.infer<typeof examRubricStepSchema>;
+export type ExamQuestion = z.infer<typeof examQuestionSchema>;
+export type ExamSection = z.infer<typeof examSectionSchema>;
+export type ExamPaper = z.infer<typeof examPaperSchema>;
+
+export type StoredExamPaperSummary = {
+  id: string;
+  course: string;
+  title: string;
+  preset: ExamPreset;
+  totalPoints: number;
+  durationMinutes: number;
+  questionCount: number;
+  createdAt: number;
+  updatedAt: number;
+};
+
+export type StoredExamPaper = StoredExamPaperSummary & {
+  paper: ExamPaper;
+  texBlank: string;
+  texSolution: string;
+  sourceDocIds: string[];
+};
+
+/**
+ * Reconciles question points so the sum across all sections strictly equals totalPoints,
+ * guarantees unique sequential IDs, and sanitizes dangerous TeX primitives.
+ */
+export function normalizeExamPaper(raw: ExamPaper, targetTotalPoints?: number): ExamPaper {
+  const desiredTotal = targetTotalPoints && targetTotalPoints >= 10 ? targetTotalPoints : raw.totalPoints;
+  let seq = 1;
+  const sections: ExamSection[] = raw.sections.map((section) => ({
+    ...section,
+    title: sanitizeLatexBody(section.title),
+    instructions: section.instructions ? sanitizeLatexBody(section.instructions) : undefined,
+    questions: section.questions.map((q) => {
+      const id = `q${seq++}`;
+      const blankLines =
+        q.blankLines
+        ?? (q.type === 'proof' ? 9 : q.type === 'calculation' ? 7 : q.type === 'short' ? 5 : 1);
+      return {
+        ...q,
+        id,
+        stem: sanitizeLatexBody(q.stem),
+        options: q.options?.map((opt) => sanitizeLatexBody(opt)),
+        answer: sanitizeLatexBody(q.answer),
+        explanation: sanitizeLatexBody(q.explanation),
+        rubric: q.rubric.map((r) => ({ ...r, step: sanitizeLatexBody(r.step) })),
+        blankLines,
+      };
+    }),
+  }));
+
+  const allQuestions = sections.flatMap((s) => s.questions);
+  const currentSum = allQuestions.reduce((acc, q) => acc + q.points, 0);
+  let totalPoints = currentSum;
+
+  if (desiredTotal > 0 && currentSum > 0 && currentSum !== desiredTotal && allQuestions.length > 0) {
+    // Scale proportionally while keeping positive integers and applying remainder to the last heavy question.
+    const scaled = allQuestions.map((q) => Math.max(1, Math.round((q.points / currentSum) * desiredTotal)));
+    const scaledSum = scaled.reduce((a, b) => a + b, 0);
+    const diff = desiredTotal - scaledSum;
+    let adjustIdx = allQuestions.length - 1;
+    for (let i = allQuestions.length - 1; i >= 0; i--) {
+      if (scaled[i] + diff >= 1) {
+        adjustIdx = i;
+        break;
+      }
+    }
+    if (scaled[adjustIdx] + diff >= 1) {
+      scaled[adjustIdx] += diff;
+      allQuestions.forEach((q, idx) => {
+        q.points = scaled[idx];
+      });
+      totalPoints = desiredTotal;
+    } else {
+      totalPoints = currentSum;
+    }
+  }
+
+  return {
+    ...raw,
+    title: sanitizeLatexBody(raw.title),
+    subtitle: raw.subtitle ? sanitizeLatexBody(raw.subtitle) : undefined,
+    course: sanitizeLatexBody(raw.course),
+    totalPoints,
+    sections,
+  };
+}
+
+/**
+ * Strips answers, explanations, and grading rubrics to produce a guaranteed answer-free blank exam projection.
+ */
+export function stripExamAnswers(paper: ExamPaper): Omit<ExamPaper, 'sections'> & {
+  sections: Array<Omit<ExamSection, 'questions'> & {
+    questions: Array<Omit<ExamQuestion, 'answer' | 'explanation' | 'rubric'>>;
+  }>;
+} {
+  return {
+    ...paper,
+    sections: paper.sections.map((section) => ({
+      title: section.title,
+      type: section.type,
+      instructions: section.instructions,
+      questions: section.questions.map((q) => ({
+      id: q.id,
+      type: q.type,
+      points: q.points,
+      difficulty: q.difficulty,
+      stem: q.stem,
+      ...(q.options ? { options: q.options } : {}),
+      sourcePages: q.sourcePages,
+      ...(q.sourceDocName ? { sourceDocName: q.sourceDocName } : {}),
+      ...(q.blankLines !== undefined ? { blankLines: q.blankLines } : {}),
+    })),
+    })),
+  };
+}
+
+export function sumExamPoints(paper: ExamPaper): number {
+  return paper.sections.reduce(
+    (secSum, sec) => secSum + sec.questions.reduce((qSum, q) => qSum + q.points, 0),
+    0,
+  );
+}

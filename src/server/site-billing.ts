@@ -1,5 +1,6 @@
 import {priceOpenAiUsage} from './openai-usage-pricing.ts';
-import {sitePricing} from './site-pricing.ts';
+import {isPpioBaseUrl, pricePpioUsage} from './ppio-usage-pricing.ts';
+import {sitePricing, toolPricing} from './site-pricing.ts';
 import {claimCreditRequest,requestFingerprint,reserveSiteBudget,validRequestId} from './learning-credits.ts';
 import {meterModelCall,ModelResponseError} from './model-usage.ts';
 import type {TutorAnswer,TutorInput} from './tutor.ts';
@@ -16,9 +17,15 @@ export type SiteOperation={id:string;token:string;calls:Call[];cap:number};
 type Result={operation:SiteOperation;reply?:never}|{reply:Response;operation?:never};
 const json=(body:unknown,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'private, no-store'}});
 
-export async function openSiteOperation(db:D1Database,owner:string,id:unknown,requestParts:unknown[],quoted:unknown,kind:'answer'|'index'):Promise<Result>{
+export async function openSiteOperation(db:D1Database,owner:string,id:unknown,requestParts:unknown[],quoted:unknown,kind:'answer'|'index'|'formula_ocr'|'tool'):Promise<Result>{
   if(!validRequestId(id))return {reply:json({error:'请求标识无效，请刷新后重试。'},400)};
-  const maximum=kind==='answer'?sitePricing.answerCap:sitePricing.memoryCap;
+  const maximum=kind==='answer'
+    ? sitePricing.answerCap
+    : kind==='formula_ocr'
+      ? toolPricing.formulaOcrCap
+      : kind==='tool'
+        ? toolPricing.toolCap
+        : sitePricing.memoryCap;
   if(quoted!==undefined&&(typeof quoted!=='number'||!Number.isFinite(quoted)||quoted<=0||quoted>maximum||Math.abs(quoted*1000-Math.round(quoted*1000))>1e-8))
     return {reply:json({error:'积分上限无效，请刷新报价。'},400)};
   // Without a quote only pre-migration receipts can be replayed under the original fingerprint.
@@ -43,8 +50,11 @@ export async function runSiteCall(db:D1Database,owner:string,op:SiteOperation,pu
   const provider=input.baseUrl?(siteProviderNameFromBaseUrl(input.baseUrl)?.toLowerCase()??'custom'):'openai';
   function describe(result:Parameters<typeof meterModelCall>[0],success:boolean):Call {
     const call=meterModelCall(result,model,purpose);
-    const pricing=input.siteUsagePricing&&call.modelSource==='reported'
+    const openAiPricing=input.siteUsagePricing&&call.modelSource==='reported'
       ?priceOpenAiUsage(call.model,call.serviceTier,call):undefined;
+    const ppioPricing=!openAiPricing&&call.costUsd===undefined&&isPpioBaseUrl(input.baseUrl)
+      ?pricePpioUsage(call.model,call):undefined;
+    const pricing=openAiPricing??ppioPricing;
     return {...call,
       ...(pricing?{usagePricing:pricing,meteredCredits:pricing.usd*sitePricing.creditsPerUsd}:{}),
       chargeable:success};

@@ -2012,5 +2012,6 @@ export const englishMessages: Readonly<Record<string, string>> = {
   "已离开（分钟）": "Away (minutes)",
   "导出本地提醒邮件 (.eml)": "Export local digest email (.eml)",
   "深色护眼页": "Dark eye-care pages",
-  "退出深色护眼页": "Original page colors"
+  "退出深色护眼页": "Original page colors",
+  "提取公式 (图+TeX)": "Extract formula (PNG + TeX)"
 };

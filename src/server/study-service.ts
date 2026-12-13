@@ -2,6 +2,7 @@ import { handleE2EEVault } from './e2ee-vault-service.ts';
 import { handleCourseSkills } from './course-skills-service.ts';
 import { handleLearnerProfile, buildDecoupledPromptContext, recordFollowUp } from './learner-profile-service.ts';
 import { handleAcademicMcp } from './academic-mcp.ts';
+import { handleStudyTools } from './study-tools.ts';
 import { handleExternalSync } from './external-sync-service.ts';
 import { handleFsrsReview } from './fsrs-review-service.ts';
 import { handleFocus } from './focus-service.ts';
@@ -189,7 +190,9 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
           ?MAX_FILE+128*1024
           :path[0]==='personal-api'
             ?(path[1]==='import'?512*1024:64*1024)
-            :3_100_000;
+            :path[0]==='tools'
+              ?6_500_000
+              :3_100_000;
       const body=await boundedBody(request,maxBody);
       if(!body)return json({error:'请求过大，请缩小文件或选区。'},413);
       if(isDocumentUpload)bodyReceivedAt=performance.now();
@@ -208,6 +211,11 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
     if(path[0]==='skills')return await handleCourseSkills(request,path,{db,owner});
     if(path[0]==='profile')return await handleLearnerProfile(request,path,{db,owner});
     if(path[0]==='mcp')return await handleAcademicMcp(request,path,{db,owner,origin});
+    if(path[0]==='tools')return await handleStudyTools(request,path,{
+      db,bucket,owner,key:ctx.key,baseUrl:ctx.baseUrl,defaultModel:ctx.defaultModel,
+      siteModelPause:ctx.siteModelPause,siteUsagePricing:ctx.siteUsagePricing,
+      vaultSecrets:ctx.vaultSecrets,requestUrl:request.url,answer:ctx.answer,personalFor,
+    });
     if(path[0]==='sync')return await handleExternalSync(request,path,{db,owner,origin});
     if(path[0]==='review'&&path[1]==='fsrs')return await handleFsrsReview(request,path,{db,owner});
     if(path[0]==='focus')return await handleFocus(request,path,{db,owner});

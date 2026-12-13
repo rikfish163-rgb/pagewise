@@ -16,7 +16,7 @@ function withSecurityHeaders(response: Response): Response {
     headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
   }
   if (!headers.has("Permissions-Policy")) {
-    headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+    headers.set("Permissions-Policy", "camera=(self), microphone=(), geolocation=()");
   }
   return new Response(response.body, {
     status: response.status,

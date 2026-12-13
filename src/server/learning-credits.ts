@@ -189,6 +189,22 @@ export async function learningAccount(db:D1Database,owner:string,now=Date.now(),
     totalEarned:toPoints(snapshot?.totalEarned??0),totalSpent:toPoints(snapshot?.totalSpent??0),pricing:sitePricing,
     today:{date,earned:toPoints(snapshot?.today??0),dailyLimit:7},timezone:'Asia/Shanghai',modelAccess:'credits',freeSources:['personal'],
     rules:creditRules.map(rule=>({...rule,earnedToday:!!(rule.kind==='note_saved'?snapshot?.note:snapshot?.discussion)})),
-    ledger:page.map(row=>({...row,credits:toPoints(row.credits),label:row.kind==='initial_grant'?'首次登录赠送':row.kind==='site_answer'?'站点模型问答':row.kind==='site_memory'?'站点记忆索引':row.kind==='admin_adjustment'?'管理员调整':creditRules.find(rule=>rule.kind===row.kind)?.label??'学习奖励'})),ledgerLimit:50,
+    ledger:page.map(row=>{
+      const op = row.detail && typeof row.detail === 'object' && 'operation' in row.detail
+        ? String((row.detail as {operation?: unknown}).operation ?? '')
+        : '';
+      const opLabel = op === 'formula_ocr'
+        ? '公式提取'
+        : op === 'handout_latex'
+          ? '讲义标准 LaTeX 净化'
+          : op === 'exam_generate'
+            ? '智能资料组卷'
+            : op === 'note_synthesize'
+              ? '笔记智能整理'
+              : op === 'note_graph'
+                ? '知识网络发现'
+                : undefined;
+      return {...row,credits:toPoints(row.credits),label:row.kind==='initial_grant'?'首次登录赠送':row.kind==='site_answer'?'站点模型问答':row.kind==='site_memory'?(opLabel??'站点记忆索引'):row.kind==='admin_adjustment'?'管理员调整':creditRules.find(rule=>rule.kind===row.kind)?.label??'学习奖励'};
+    }),ledgerLimit:50,
     ...(more&&last?{nextCursor:btoa(JSON.stringify({createdAt:last.createdAt,id:last.id}))}:{}),};
 }

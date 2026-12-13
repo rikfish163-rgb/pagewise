@@ -65,6 +65,7 @@ export type Props = {
   page: number;
   canAppendToCurrent?: boolean;
   onVerifyFormula?: (formulaText: string) => void;
+  onExtractFormula?: (page: number) => void;
   onSelect: (s:ReaderSelection,action?:'ask'|'add'|'save')=>void;
   onCrop: (s:ReaderSelection)=>boolean | void;
   onCropPreset?: (presetId: MultimodalPresetId, selection: CropPresetSelection) => void;
@@ -210,7 +211,7 @@ function areaText(viewport:HTMLElement|null,page:number,rect:number[]) {
 }
 
 export default function Reader({
-  documentId,navigation,lookup:lookupRef,url,localFile,kind,page,canAppendToCurrent=false,onPage,onSelect,onVerifyFormula,onCrop,onCropPreset,onCropStart,onCropState,onDismiss,onReady,focusRect,focusPage,annotations=[],onOpenAnnotation,
+  documentId,navigation,lookup:lookupRef,url,localFile,kind,page,canAppendToCurrent=false,onPage,onSelect,onVerifyFormula,onExtractFormula,onCrop,onCropPreset,onCropStart,onCropState,onDismiss,onReady,focusRect,focusPage,annotations=[],onOpenAnnotation,
   highlights=[],focusHighlightId=null,onCreateHighlight,onUpdateHighlight,onDeleteHighlight,onAskHighlight,onSaveHighlightToNote,onOpenHighlightThread,onOpenHighlightNote,
 }: Props) {
   const { t, locale } = useLocale();
@@ -1405,6 +1406,11 @@ export default function Reader({
       </div>
       {swatches}
       <div className="reader-crop-cmd-row">
+        {onExtractFormula&&acceptedCrop&&<button type="button" className="reader-crop-cmd is-primary" onClick={()=>{
+          const p=acceptedCrop.page;
+          exitCropMode();
+          onExtractFormula(p);
+        }}>{t('提取公式 (图+TeX)')}</button>}
         {onVerifyFormula&&<button type="button" className="reader-crop-cmd" onClick={()=>{
           const text=areaText(scroll.current,cropFeedback.page,cropFeedback.rect);
           exitCropMode();

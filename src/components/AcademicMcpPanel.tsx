@@ -5,6 +5,9 @@ import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } fro
 import { useLocale } from './LocaleProvider';
 import MarkdownAnswer from './MarkdownAnswer';
 import { refreshObsidianMarkdown, contentHash, parseObsidianMarkdownUpdate } from '../lib/external-sync-mcp';
+import { FormulaOcrTool, type ToolAiParams } from './tools/FormulaOcrTool';
+import { HandoutPurifierTool, type ToolboxDocSummary } from './tools/HandoutPurifierTool';
+import { SmartExamTool } from './tools/SmartExamTool';
 import './academic-mcp.css';
 
 type BundleFile = { filename: string; markdown: string; title?: string; course?: string; page?: number };
@@ -255,16 +258,50 @@ async function syncVault(dir: FileSystemDirectoryHandle, course: string, load: (
   }
   return files;
 }
+export type ToolboxTabId =
+  | 'formula_ocr'
+  | 'handout_purify'
+  | 'smart_exam'
+  | 'verify'
+  | 'graph'
+  | 'quiz'
+  | 'sync';
+
 type AcademicProps = {
-  course:string; docId?:string; page?:number;
+  course: string;
+  docId?: string;
+  page?: number;
+  docs?: ToolboxDocSummary[];
+  initialTab?: ToolboxTabId;
   initialFormula?: string;
   autoRunFormulaKey?: number;
-  onNavigateDeepLink?:(docId:string,page:number,threadId?:string,highlightId?:string)=>void;
+  initialFormulaImage?: string;
+  autoRunOcrKey?: number;
+  isPersonalModel?: boolean;
+  getToolAiParams?: (cap: number) => Promise<ToolAiParams>;
+  onCreditsChanged?: () => void;
+  onSaveFormulaToNote?: (title: string, markdown: string) => void;
+  onNavigateDeepLink?: (docId: string, page: number, threadId?: string, highlightId?: string) => void;
 };
 export function AcademicMcpPanel(props:AcademicProps) {
   return <Tools key={props.course} {...props} />;
 }
-function Tools({ course,docId,page,onNavigateDeepLink,initialFormula,autoRunFormulaKey }: AcademicProps) {
+function Tools({
+  course,
+  docId,
+  page,
+  docs = [],
+  initialTab,
+  onNavigateDeepLink,
+  initialFormula,
+  autoRunFormulaKey,
+  initialFormulaImage,
+  autoRunOcrKey,
+  isPersonalModel = false,
+  getToolAiParams,
+  onCreditsChanged,
+  onSaveFormulaToNote,
+}: AcademicProps) {
   function openSource(event:React.MouseEvent<HTMLAnchorElement>) {
     if (!onNavigateDeepLink || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const route = parseWorkspaceRoute(new URL(event.currentTarget.href).search);
@@ -275,8 +312,8 @@ function Tools({ course,docId,page,onNavigateDeepLink,initialFormula,autoRunForm
   const { t, locale: activeLocale } = useLocale();
   const en = activeLocale === 'en';
   const hasCourse = Boolean(course.trim());
-  const tabs = en ? ['Formula check', 'Related notes', 'Quick quiz', 'Note sync'] : ['公式验算', '关联笔记', '薄弱点自测', '笔记同步'];
-  const [tab, setTab] = useState(0);
+  const defaultTab: ToolboxTabId = initialTab ?? (initialFormula !== undefined ? 'verify' : 'formula_ocr');
+  const [activeTab, setActiveTab] = useState<ToolboxTabId>(defaultTab);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [invariant, setInvariant] = useState('n > 0');
@@ -296,6 +333,8 @@ function Tools({ course,docId,page,onNavigateDeepLink,initialFormula,autoRunForm
   const [files, setFiles] = useState<BundleFile[]>([]);
   const [token, setToken] = useState('');
   const [targetRef, setTarget] = useState('');
+  const fallbackAiParams = async (cap: number): Promise<ToolAiParams> => ({ maxCredits: cap });
+  const resolveAiParams = getToolAiParams ?? fallbackAiParams;
   const canPickDirectory = useSyncExternalStore(
     () => () => {},
     () => typeof (window as PickerWindow).showDirectoryPicker === 'function',
@@ -319,7 +358,7 @@ function Tools({ course,docId,page,onNavigateDeepLink,initialFormula,autoRunForm
         setMessage(en ? 'The source changed. Reload and review before retrying.' : '来源或版本已变化，请刷新并核对内容后再试。');
       else if (e instanceof SyntaxError || /Obsidian|Markdown|metadata|note title|bundle/i.test(error))
         setMessage(en ? 'Choose a valid Pagewise Markdown file or JSON bundle.' : '请选择有效的 Pagewise Markdown 文件或 JSON 文件包，请保留页首信息和正文标记。');
-      else if (tab === 0) {
+      else if (activeTab === 'verify') {
         const unsupported = /Unsupported symbol "([^"]+)"/.exec(error);
         const unknownFn = /Unknown function "([^"]+)"/.exec(error);
         const unexpected = /Unexpected token "([^"]+)"/.exec(error);
@@ -358,7 +397,7 @@ function Tools({ course,docId,page,onNavigateDeepLink,initialFormula,autoRunForm
     });
   }
   const prefill = useEffectEvent((value: string) => {
-    setTab(0);
+    setActiveTab('verify');
     setMode('identity');
     setFormula(value);
     verify(value, 'identity');
@@ -369,6 +408,42 @@ function Tools({ course,docId,page,onNavigateDeepLink,initialFormula,autoRunForm
     const frame = requestAnimationFrame(() => prefill(initialFormula));
     return () => cancelAnimationFrame(frame);
   }, [initialFormula, autoRunFormulaKey]);
+
+  const openOcrFromCrop = useEffectEvent(() => {
+    setActiveTab('formula_ocr');
+    setMessage('');
+  });
+  useEffect(() => {
+    if (!initialFormulaImage || autoRunOcrKey === undefined) return;
+    const frame = requestAnimationFrame(() => openOcrFromCrop());
+    return () => cancelAnimationFrame(frame);
+  }, [initialFormulaImage, autoRunOcrKey]);
+
+  const primaryTabs: { id: ToolboxTabId; label: string }[] = en
+    ? [
+        { id: 'formula_ocr', label: 'Formula Capture (PNG + TeX)' },
+        { id: 'handout_purify', label: 'Purify & LaTeX PDF' },
+        { id: 'smart_exam', label: 'Smart Exam Builder' },
+      ]
+    : [
+        { id: 'formula_ocr', label: '拍照/框选公式 (图+TeX)' },
+        { id: 'handout_purify', label: '讲义去水印 & LaTeX PDF' },
+        { id: 'smart_exam', label: '资料智能组卷' },
+      ];
+
+  const classicTabs: { id: ToolboxTabId; label: string }[] = en
+    ? [
+        { id: 'verify', label: 'Formula check' },
+        { id: 'graph', label: 'Related notes' },
+        { id: 'quiz', label: 'Quick quiz' },
+        { id: 'sync', label: 'Note sync' },
+      ]
+    : [
+        { id: 'verify', label: '公式验算' },
+        { id: 'graph', label: '关联笔记' },
+        { id: 'quiz', label: '薄弱点自测' },
+        { id: 'sync', label: '笔记同步' },
+      ];
 
   async function search() {
     if (!hasCourse) return t('请先导入资料或创建笔记后再查询概念溯源。');
@@ -401,23 +476,84 @@ function Tools({ course,docId,page,onNavigateDeepLink,initialFormula,autoRunForm
     });
   return (
     <section className="pw-academic" aria-busy={busy}>
-      <nav aria-label={en ? 'Study toolkit' : '学习工具箱'}>
-        {tabs.map((title, i) => (
-          <button
-            key={title}
-            disabled={busy}
-            aria-pressed={tab === i}
-            onClick={() => {
-              setTab(i);
-              setMessage('');
-            }}
-          >
-            {title}
-          </button>
-        ))}
-      </nav>
+      <div className="pw-nav-group">
+        <nav className="pw-nav-primary" aria-label={en ? 'Core study tools' : '核心效率工具'}>
+          {primaryTabs.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              disabled={busy}
+              aria-pressed={activeTab === item.id}
+              onClick={() => {
+                setActiveTab(item.id);
+                setMessage('');
+              }}
+            >
+              {item.label}
+            </button>
+          ))}
+        </nav>
+        <nav className="pw-nav-secondary" aria-label={en ? 'Course review tools' : '学术核验与同步'}>
+          {classicTabs.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              disabled={busy}
+              aria-pressed={activeTab === item.id}
+              onClick={() => {
+                setActiveTab(item.id);
+                setMessage('');
+              }}
+            >
+              {item.label}
+            </button>
+          ))}
+        </nav>
+      </div>
       <fieldset disabled={busy}>
-        {tab === 0 && (
+        {activeTab === 'formula_ocr' && (
+          <FormulaOcrTool
+            en={en}
+            course={course}
+            docId={docId}
+            page={page}
+            initialImage={initialFormulaImage}
+            autoRunKey={autoRunOcrKey}
+            isPersonalModel={isPersonalModel}
+            getAiParams={resolveAiParams}
+            onCreditsChanged={onCreditsChanged}
+            onSendToVerifier={(expr) => {
+              setActiveTab('verify');
+              setMode('identity');
+              setFormula(expr);
+              verify(expr, 'identity');
+            }}
+            onSaveToNote={onSaveFormulaToNote}
+          />
+        )}
+        {activeTab === 'handout_purify' && (
+          <HandoutPurifierTool
+            en={en}
+            course={course}
+            docs={docs}
+            activeDocId={docId}
+            isPersonalModel={isPersonalModel}
+            getAiParams={resolveAiParams}
+            onCreditsChanged={onCreditsChanged}
+          />
+        )}
+        {activeTab === 'smart_exam' && (
+          <SmartExamTool
+            en={en}
+            course={course}
+            docs={docs}
+            activeDocId={docId}
+            isPersonalModel={isPersonalModel}
+            getAiParams={resolveAiParams}
+            onCreditsChanged={onCreditsChanged}
+          />
+        )}
+        {activeTab === 'verify' && (
           <>
             <select
               aria-label={en ? 'Mode' : '验算方式'}
@@ -471,7 +607,7 @@ function Tools({ course,docId,page,onNavigateDeepLink,initialFormula,autoRunForm
             {result && <FormulaCard result={result} en={en} />}
           </>
         )}
-        {tab === 1 && (
+        {activeTab === 'graph' && (
           !hasCourse ? (
             <aside className="academic-empty">
               <p>{t('请先导入资料或创建笔记后再查询概念溯源。')}</p>
@@ -546,7 +682,7 @@ function Tools({ course,docId,page,onNavigateDeepLink,initialFormula,autoRunForm
           </>
           )
         )}
-        {tab === 2 && (
+        {activeTab === 'quiz' && (
           !hasCourse ? (
             <aside className="academic-empty">
               <p>{t('请先导入资料或创建笔记后再生成薄弱点自测。')}</p>
@@ -615,7 +751,7 @@ function Tools({ course,docId,page,onNavigateDeepLink,initialFormula,autoRunForm
           </>
           )
         )}
-        {tab === 3 && (
+        {activeTab === 'sync' && (
           !hasCourse ? (
             <aside className="academic-empty">
               <p>{en ? 'Import a document or save a note first to sync notes.' : '请先导入资料或创建笔记后再同步笔记。'}</p>

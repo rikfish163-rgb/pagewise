@@ -377,6 +377,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
  const [digestOpen,setDigestOpen]=useState(false);
  const [formula,setFormula]=useState<string|null>(null);
  const [formulaImage,setFormulaImage]=useState('');
+ const [ocrRunKey,setOcrRunKey]=useState<number|undefined>(undefined);
  // Older panels open on Verify but ignore initialFormula. Drop this one-time
  // adapter when all deployments accept the expression prop.
  const prefillFormula=useCallback((node:HTMLDivElement|null)=>{
@@ -388,9 +389,22 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
    field.dispatchEvent(new Event('input',{bubbles:true}));
    field.focus();
  },[formula]);
+ function extractFormulaFromCrop(image?:string){
+   const targetImage=image??acceptedCrop.current?.image??'';
+   setFormula(null);
+   setFormulaImage(targetImage);
+   setOcrRunKey(Date.now());
+   setPanelCourse(doc.course);
+   setPanel('mcp');
+ }
  function verifyFormula(text:string){
-   setFormula(text.trim());
-   setFormulaImage(text.trim()?'':acceptedCrop.current?.image??'');
+   const trimmed=text.trim();
+   if(!trimmed&&acceptedCrop.current?.image){
+     extractFormulaFromCrop(acceptedCrop.current.image);
+     return;
+   }
+   setFormula(trimmed);
+   setFormulaImage(trimmed?'':acceptedCrop.current?.image??'');
    setPanelCourse(doc.course);
    setPanel('mcp');
  }
@@ -2405,7 +2419,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
  </header>
  <FocusModeCapsule course={currentCourse} docId={activeDoc?.id} page={activeDoc?page:undefined}
    open={focusOpen} immersiveFocus={immersive} onToggleImmersiveFocus={reading?toggleFocus:undefined}/>
- {panel&&<dialog ref={panelDialog} className="study-tool-dialog" aria-label={t('学习工具')} onCancel={()=>setPanel(null)}>
+ {panel&&<dialog ref={panelDialog} className={panel==='mcp'?'study-tool-dialog is-toolbox':'study-tool-dialog'} aria-label={t('学习工具')} onCancel={()=>setPanel(null)}>
    <header><div className="study-actions">{panelButtons}</div>
      <button type="button" aria-label={t('关闭')} onClick={()=>setPanel(null)}><X size={18}/></button>
    </header>
@@ -2423,8 +2437,33 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
        {formulaImage&&<div role="img" aria-label={t('选区截图')} style={{backgroundImage:'url('+formulaImage+')'}}/>}
        <p role="status">{t('选区没有可提取的公式文字，请对照原文输入表达式。')}</p>
      </div>}
-     {panel==='mcp'&&<div ref={prefillFormula}><AcademicMcpPanel {...(formula?{initialFormula:formula}:{})} course={panelCourse} docId={activeDoc?.course===panelCourse?activeDoc.id:undefined}
-       page={page} onNavigateDeepLink={handleNavigateDeepLink}/></div>}
+     {panel==='mcp'&&<div ref={prefillFormula}><AcademicMcpPanel
+       {...(formula?{initialFormula:formula}:{})}
+       course={panelCourse}
+       docId={activeDoc?.course===panelCourse?activeDoc.id:undefined}
+       page={page}
+       docs={allDocs.filter(d=>!panelCourse||d.course===panelCourse).map(d=>({id:d.id,name:d.name,kind:d.kind,course:d.course}))}
+       initialFormulaImage={formulaImage||undefined}
+       autoRunOcrKey={ocrRunKey}
+       isPersonalModel={Boolean(personal)}
+       getToolAiParams={async (cap)=>{
+         if(personal)return {source:'personal' as const,revision:personal.revision,model:personalModel};
+         const fresh=await refreshQuote();
+         const available=fresh?.availableBalance??credits.account?.availableBalance??0;
+         const limit=Math.min(cap,Math.max(0,Math.floor(available*1000)/1000));
+         if(limit<=0)throw new Error('当前可用积分不足，请在「模型来源」切换个人 API。');
+         return {model:settings.model,maxCredits:limit};
+       }}
+       onCreditsChanged={()=>{if(!freeQuestion)void credits.refresh();}}
+       onSaveFormulaToNote={(noteTitle,md)=>{
+         void request('/notes',json({
+           title:noteTitle,
+           body:md,
+           origin:'manual',
+           sources:activeDoc&&activeDoc.id!=='sample'?[{project:panelCourse||activeDoc.course,docId:activeDoc.id,documentName:activeDoc.name,page}]:[],
+         })).catch(()=>{});
+       }}
+       onNavigateDeepLink={handleNavigateDeepLink}/></div>}
    </Suspense>
  </dialog>}
  {digestOpen&&<Suspense fallback={null}><DailyDigestModal open={digestOpen} onClose={()=>setDigestOpen(false)}
@@ -2495,7 +2534,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
        setFocusHighlightId(null);
        setSourceFocus(null);
      }
-     setPage(next);if(temporarySource)return;try{localStorage.setItem('pagewise:page:'+doc.id,String(next))}catch{}}} onVerifyFormula={verifyFormula} onSelect={select} onCrop={attachCrop} onCropPreset={handleCropPreset} onCropStart={beginCrop} onCropState={updateCropPending} onDismiss={()=>{setThreads(v=>dismissSelection(v,active,currentPending,question));newQuestion();setMobilePanel(false);}} onReady={onReaderReady} focusPage={sourceFocus?.page??thread?.page} focusRect={sourceFocus?sourceFocus.rect:thread?.docId===doc.id&&!omitImage[active]?thread.rect:undefined} annotations={items.filter(item=>item.messages.length>0).map(item=>({id:item.id,page:item.page,label:discussionTitle(item),rect:item.rect}))} onOpenAnnotation={(id,sourcePage)=>{const annotation=items.find(item=>item.id===id);if(annotation)openThread(annotation,sourcePage)}} highlights={docHighlights} focusHighlightId={focusHighlightId} onCreateHighlight={handleCreateHighlight} onUpdateHighlight={handleUpdateHighlight} onDeleteHighlight={handleDeleteHighlight} onAskHighlight={handleAskHighlight} onSaveHighlightToNote={handleSaveHighlightToNote} onOpenHighlightThread={handleOpenHighlightThread} onOpenHighlightNote={handleOpenHighlightNote}/></Suspense>}</div>
+     setPage(next);if(temporarySource)return;try{localStorage.setItem('pagewise:page:'+doc.id,String(next))}catch{}}} onVerifyFormula={verifyFormula} onExtractFormula={()=>{extractFormulaFromCrop();}} onSelect={select} onCrop={attachCrop} onCropPreset={handleCropPreset} onCropStart={beginCrop} onCropState={updateCropPending} onDismiss={()=>{setThreads(v=>dismissSelection(v,active,currentPending,question));newQuestion();setMobilePanel(false);}} onReady={onReaderReady} focusPage={sourceFocus?.page??thread?.page} focusRect={sourceFocus?sourceFocus.rect:thread?.docId===doc.id&&!omitImage[active]?thread.rect:undefined} annotations={items.filter(item=>item.messages.length>0).map(item=>({id:item.id,page:item.page,label:discussionTitle(item),rect:item.rect}))} onOpenAnnotation={(id,sourcePage)=>{const annotation=items.find(item=>item.id===id);if(annotation)openThread(annotation,sourcePage)}} highlights={docHighlights} focusHighlightId={focusHighlightId} onCreateHighlight={handleCreateHighlight} onUpdateHighlight={handleUpdateHighlight} onDeleteHighlight={handleDeleteHighlight} onAskHighlight={handleAskHighlight} onSaveHighlightToNote={handleSaveHighlightToNote} onOpenHighlightThread={handleOpenHighlightThread} onOpenHighlightNote={handleOpenHighlightNote}/></Suspense>}</div>
  </section>
  <DeskDivider/>
  {discussionOverlay&&<button className="discussion-backdrop" type="button" tabIndex={-1} aria-label={t("返回讲义")} onClick={closeDiscussion}/>}

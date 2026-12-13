@@ -518,6 +518,10 @@ dialog::backdrop {
   box-shadow: var(--shadow-2);
   overscroll-behavior: contain;
 }
+.study-tool-dialog.is-toolbox {
+  width: min(980px, 96vw);
+  max-height: 92dvh;
+}
 .study-tool-dialog::backdrop { background: var(--backdrop); }
 .formula-reference { font-size: 13px; color: var(--ink-secondary); padding: 8px; }
 .formula-reference [role="img"] {

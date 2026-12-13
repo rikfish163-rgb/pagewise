@@ -94,6 +94,7 @@ export type ModelTask = {
   input: string;
   tokenBudget: number;
   timeoutMs: number;
+  allowImage?: boolean;
 };
 
 export type IndexJob = { token: string; task: ModelTask };
