@@ -1,14 +1,29 @@
 import http from 'node:http';
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 
 const PORT = Number(process.env.PORT || 8080);
+const COMPILER_SECRET = (process.env.LATEX_COMPILER_SECRET || '').trim();
+const REQUIRE_AUTH = process.env.REQUIRE_AUTH === '1' || process.env.REQUIRE_AUTH === 'true';
 const MAX_BODY_BYTES = 350 * 1024; // 350 KB max .tex JSON payload
 const COMPILE_TIMEOUT_MS = 20_000;
 const MAX_CONCURRENT = 2;
 const MAX_QUEUE = 8;
+
+function isAuthorized(req) {
+  if (!COMPILER_SECRET) {
+    return !REQUIRE_AUTH;
+  }
+  const auth = req.headers.authorization || '';
+  if (!auth.startsWith('Bearer ')) return false;
+  const provided = Buffer.from(auth.slice(7).trim(), 'utf8');
+  const expected = Buffer.from(COMPILER_SECRET, 'utf8');
+  if (provided.length !== expected.length) return false;
+  return crypto.timingSafeEqual(provided, expected);
+}
 
 const FORBIDDEN_TEX_PRIMITIVES =
   /\\(?:write18|immediate|openin|openout|read|closein|closeout|input|include|catcode|directlua|luaexec|shellescape|pdfliteral)\b/i;
@@ -175,6 +190,11 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (req.method === 'POST' && url.pathname === '/compile') {
+    if (!isAuthorized(req)) {
+      res.writeHead(401, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Unauthorized' }));
+      return;
+    }
     let acquired = false;
     try {
       const body = await readJsonBody(req);

@@ -29,7 +29,7 @@ import {sanitizeMessageSources} from '../lib/workspace-sources.ts';
 import type {MessageSource} from '../lib/workspace-model.ts';
 
 type Message = { requestId?:string; role: string; content: string; processing?:TutorProcessing; createdAt?:number; page?:number; excerpt?:string; memorySources?:MemorySourceRef[]; sources?:MessageSource[] };
-type Context = { origin?:string; env?:Cloudflare.Env; waitUntil?:(task:Promise<unknown>)=>void; diagnose?:typeof probePersonal; probe?:typeof probeVision; db:D1Database|undefined; bucket:R2Bucket|undefined; owner:string; displayName?:string|null; key?:string; baseUrl?:string; defaultModel?:string; siteModelPause?:string; siteUsagePricing?:boolean; vaultSecrets?:readonly string[]; answer:(input:TutorInput)=>Promise<string|TutorAnswer>; models?:(key:string)=>Promise<TutorModelDiscovery> };
+type Context = { origin?:string; env?:Cloudflare.Env; waitUntil?:(task:Promise<unknown>)=>void; diagnose?:typeof probePersonal; probe?:typeof probeVision; db:D1Database|undefined; bucket:R2Bucket|undefined; owner:string; displayName?:string|null; key?:string; baseUrl?:string; defaultModel?:string; siteModelPause?:string; siteUsagePricing?:boolean; vaultSecrets?:readonly string[]; answer:(input:TutorInput)=>Promise<string|TutorAnswer>; models?:(key:string)=>Promise<TutorModelDiscovery>; latexCompilerFetch?:typeof fetch };
 type Doc = {id:string; owner:string; name:string; kind:string; course:string; object_key:string};
 type Thread = {mastered?:string;id:string; created:number; owner:string; doc_id:string; page:number; selection_text:string|null; image:string|null; rect:string|null; messages:string; refs:string};
 const json=(data:unknown,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
@@ -215,9 +215,9 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
       db,bucket,owner,key:ctx.key,baseUrl:ctx.baseUrl,defaultModel:ctx.defaultModel,
       siteModelPause:ctx.siteModelPause,siteUsagePricing:ctx.siteUsagePricing,
       vaultSecrets:ctx.vaultSecrets,requestUrl:request.url,answer:ctx.answer,personalFor,
-      latexCompiler:ctx.env?.LATEX_COMPILER,
       latexCompilerUrl:ctx.env?.LATEX_COMPILER_URL,
       latexCompilerSecret:ctx.env?.LATEX_COMPILER_SECRET,
+      latexCompilerFetch:ctx.latexCompilerFetch,
     });
     if(path[0]==='sync')return await handleExternalSync(request,path,{db,owner,origin});
     if(path[0]==='review'&&path[1]==='fsrs')return await handleFsrsReview(request,path,{db,owner});

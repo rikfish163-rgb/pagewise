@@ -261,11 +261,11 @@ export function SmartExamTool({
     setStatus(
       mode === 'blank'
         ? en
-          ? 'Compiling Blank Exam vector PDF via Cloud XeLaTeX (first compile ~5–10s, cached instant)…'
-          : '正在调用云端 XeLaTeX 容器精编空白试卷矢量 PDF（含标准装订密封线与得分栏，命中 R2 缓存秒下）…'
+          ? 'Compiling Blank Exam vector PDF via Cloud XeLaTeX (~1–3s, R2 cached instant)…'
+          : '正在调用云端 XeLaTeX 服务精编空白试卷矢量 PDF（含标准装订密封线与得分栏，命中 R2 缓存秒下）…'
         : en
           ? 'Compiling Solutions & Rubric vector PDF via Cloud XeLaTeX…'
-          : '正在调用云端 XeLaTeX 容器精编答案解析矢量 PDF（支持文字复制选中，命中 R2 缓存秒下）…',
+          : '正在调用云端 XeLaTeX 服务精编答案解析矢量 PDF（支持文字复制选中，命中 R2 缓存秒下）…',
     );
     try {
       const suffix = mode === 'blank' ? `XeLaTeX模拟试卷_${activeExam.paper.paperCode}卷` : `XeLaTeX答案解析_${activeExam.paper.paperCode}卷`;

@@ -536,7 +536,7 @@ test('tutor customBase sends json_object + enable_thinking=false + /no_think for
   assert.equal(result.answer, '{"ok":true}');
 });
 
-test('cloud latex-compile compiles trusted templates via Container DO, caches PDF in R2, blocks raw .tex, and enforces owner scope', async () => {
+test('cloud latex-compile compiles trusted templates via VPS HTTP endpoint with Bearer auth, caches PDF in R2, blocks raw .tex', async () => {
   const { db } = setupEnv();
   const r2Store = new Map();
   const bucket = {
@@ -560,36 +560,35 @@ test('cloud latex-compile compiles trusted templates via Container DO, caches PD
   };
 
   const fakePdf = new TextEncoder().encode('%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n');
-  let containerCalls = 0;
+  let compilerCalls = 0;
   let lastCompiledTex = '';
-  const fakeContainerNamespace = {
-    idFromName(name) {
-      return { name };
-    },
-    get() {
-      return {
-        async fetch(_url, init) {
-          containerCalls += 1;
-          const body = JSON.parse(init.body);
-          lastCompiledTex = body.tex;
-          return new Response(fakePdf, {
-            status: 200,
-            headers: {
-              'Content-Type': 'application/pdf',
-              'X-Compile-Ms': '1420',
-              'X-Compile-Passes': '2',
-            },
-          });
-        },
-      };
-    },
+  let lastAuthHeader = '';
+  let lastEndpoint = '';
+  const mockCompilerFetch = async (url, init) => {
+    compilerCalls += 1;
+    lastEndpoint = String(url);
+    lastAuthHeader = init.headers?.Authorization ?? '';
+    const body = JSON.parse(init.body);
+    lastCompiledTex = body.tex;
+    return new Response(fakePdf, {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/pdf',
+        'X-Compile-Ms': '840',
+        'X-Compile-Passes': '2',
+      },
+    });
   };
 
   const ctx = {
     db,
     bucket,
     owner: 'student-latex',
-    env: { LATEX_COMPILER: fakeContainerNamespace },
+    env: {
+      LATEX_COMPILER_URL: 'https://latex.example.com',
+      LATEX_COMPILER_SECRET: 'super-secret-token',
+    },
+    latexCompilerFetch: mockCompilerFetch,
     answer: async () => { throw new Error('should not call tutor'); },
   };
 
@@ -632,7 +631,7 @@ test('cloud latex-compile compiles trusted templates via Container DO, caches PD
     },
   };
 
-  // 1st compile: Cache MISS -> invokes Container DO -> populates R2
+  // 1st compile: Cache MISS -> invokes VPS endpoint with Bearer secret -> populates R2
   const missRes = await handleStudy(
     new Request('https://pw.test/api/study/tools/latex-compile', {
       method: 'POST',
@@ -644,13 +643,15 @@ test('cloud latex-compile compiles trusted templates via Container DO, caches PD
   assert.equal(missRes.status, 200);
   assert.equal(missRes.headers.get('Content-Type'), 'application/pdf');
   assert.equal(missRes.headers.get('X-Latex-Cache'), 'MISS');
-  assert.equal(missRes.headers.get('X-Compile-Ms'), '1420');
-  assert.equal(containerCalls, 1);
+  assert.equal(missRes.headers.get('X-Compile-Ms'), '840');
+  assert.equal(compilerCalls, 1);
+  assert.equal(lastEndpoint, 'https://latex.example.com/compile');
+  assert.equal(lastAuthHeader, 'Bearer super-secret-token');
   assert.ok(lastCompiledTex.includes('\\documentclass[11pt,a4paper]{ctexart}'));
   const missBytes = new Uint8Array(await missRes.arrayBuffer());
   assert.equal(new TextDecoder().decode(missBytes.subarray(0, 5)), '%PDF-');
 
-  // 2nd identical compile: Cache HIT -> 0 container calls!
+  // 2nd identical compile: Cache HIT -> 0 VPS calls!
   const hitRes = await handleStudy(
     new Request('https://pw.test/api/study/tools/latex-compile', {
       method: 'POST',
@@ -661,9 +662,9 @@ test('cloud latex-compile compiles trusted templates via Container DO, caches PD
   );
   assert.equal(hitRes.status, 200);
   assert.equal(hitRes.headers.get('X-Latex-Cache'), 'HIT');
-  assert.equal(containerCalls, 1);
+  assert.equal(compilerCalls, 1);
 
-  // Unavailable container returns clean 503 with code
+  // Unconfigured endpoint returns clean 503 with code
   const unavailRes = await handleStudy(
     new Request('https://pw.test/api/study/tools/latex-compile', {
       method: 'POST',

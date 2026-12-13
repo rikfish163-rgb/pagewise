@@ -1,6 +1,5 @@
 import { dispatchDueDigests } from "../server/daily-digest-service";
 import handler from "vinext/server/fetch-handler";
-export { LatexCompilerContainer } from "./latex-compiler-container";
 
 function withSecurityHeaders(response: Response): Response {
   const headers = new Headers(response.headers);

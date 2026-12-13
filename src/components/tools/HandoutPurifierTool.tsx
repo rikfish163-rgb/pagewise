@@ -232,8 +232,8 @@ export function HandoutPurifierTool({
     setBusy(true);
     setStatus(
       en
-        ? 'Compiling vector PDF via Cloud XeLaTeX container (first compile ~5–10s, cached instant)…'
-        : '正在调用云端 XeLaTeX 容器精编可复制矢量 PDF（首次冷启动约 5–10 秒，命中 R2 缓存秒下）…',
+        ? 'Compiling vector PDF via Cloud XeLaTeX service (~1–3s, R2 cached instant)…'
+        : '正在调用云端 XeLaTeX 服务精编可复制矢量 PDF（约 1–3 秒，命中 R2 缓存秒下）…',
     );
     try {
       const res = await downloadCloudXelatexPdf(

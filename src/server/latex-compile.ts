@@ -13,7 +13,6 @@ const MAX_TEX_BYTES = 300_000;
 const MAX_PDF_BYTES = 25 * 1024 * 1024;
 const COMPILE_RATE_WINDOW_MS = 10 * 60 * 1000;
 const COMPILE_RATE_LIMIT = 15;
-const CONTAINER_POOL_SIZE = 2;
 
 const json = (data: unknown, status = 200) =>
   Response.json(data, { status, headers: { 'Cache-Control': 'private, no-store' } });
@@ -39,7 +38,6 @@ export type LatexCompileBackend = {
   db: D1Database;
   bucket: R2Bucket;
   owner: string;
-  latexCompiler?: DurableObjectNamespace;
   latexCompilerUrl?: string;
   latexCompilerSecret?: string;
   fetchImpl?: typeof fetch;
@@ -111,12 +109,12 @@ async function checkAndRecordCompileRate(db: D1Database, owner: string): Promise
   return true;
 }
 
-export function isCloudLatexAvailable(ctx: Pick<LatexCompileBackend, 'latexCompiler' | 'latexCompilerUrl'>): boolean {
-  return Boolean(ctx.latexCompiler || ctx.latexCompilerUrl?.trim());
+export function isCloudLatexAvailable(ctx: Pick<LatexCompileBackend, 'latexCompilerUrl'>): boolean {
+  return Boolean(ctx.latexCompilerUrl?.trim());
 }
 
 export function handleLatexCompileStatus(
-  ctx: Pick<LatexCompileBackend, 'latexCompiler' | 'latexCompilerUrl'>,
+  ctx: Pick<LatexCompileBackend, 'latexCompilerUrl'>,
 ): Response {
   return json({
     ok: true,
@@ -172,38 +170,32 @@ async function resolveTrustedLatexSource(
 async function invokeCompilerService(
   ctx: LatexCompileBackend,
   tex: string,
-  hashHex: string,
 ): Promise<{ pdfBytes: Uint8Array; compileMs?: string; passes?: string }> {
-  const payload = JSON.stringify({ tex, passes: 2 });
-  let res: Response;
-
-  if (ctx.latexCompiler) {
-    // Route across a small deterministic shard pool to reuse warm container instances while bounding concurrency
-    const shard = parseInt(hashHex.slice(0, 2), 16) % CONTAINER_POOL_SIZE;
-    const id = ctx.latexCompiler.idFromName(`latex-pool-${shard}`);
-    const stub = ctx.latexCompiler.get(id);
-    res = await stub.fetch('http://container/compile', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: payload,
+  const baseUrl = ctx.latexCompilerUrl?.trim().replace(/\/+$/, '');
+  if (!baseUrl) {
+    throw Object.assign(new Error('云端 XeLaTeX 编译服务尚未接入（未配置 LATEX_COMPILER_URL），请先使用本地即时 PDF 导出。'), {
+      statusCode: 503,
+      code: 'latex_cloud_unavailable',
     });
-  } else if (ctx.latexCompilerUrl?.trim()) {
-    const endpoint = `${ctx.latexCompilerUrl.trim().replace(/\/+$/, '')}/compile`;
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    if (ctx.latexCompilerSecret?.trim()) {
-      headers.Authorization = `Bearer ${ctx.latexCompilerSecret.trim()}`;
-    }
-    const fetchFn = ctx.fetchImpl ?? fetch;
+  }
+
+  const endpoint = `${baseUrl}/compile`;
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (ctx.latexCompilerSecret?.trim()) {
+    headers.Authorization = `Bearer ${ctx.latexCompilerSecret.trim()}`;
+  }
+  const fetchFn = ctx.fetchImpl ?? fetch;
+  let res: Response;
+  try {
     res = await fetchFn(endpoint, {
       method: 'POST',
       headers,
-      body: payload,
+      body: JSON.stringify({ tex, passes: 2 }),
       signal: AbortSignal.timeout(45_000),
     });
-  } else {
-    throw Object.assign(new Error('云端 XeLaTeX 编译容器尚未启用，请使用本地即时 PDF 导出。'), {
-      statusCode: 503,
-      code: 'latex_cloud_unavailable',
+  } catch {
+    throw Object.assign(new Error('暂时无法连接云端 XeLaTeX 编译节点，请稍后重试或使用本地即时 PDF 导出。'), {
+      statusCode: 502,
     });
   }
 
@@ -212,11 +204,13 @@ async function invokeCompilerService(
     const detail = errPayload?.error?.trim();
     throw Object.assign(
       new Error(
-        res.status === 503
-          ? '云端 XeLaTeX 编译队列繁忙，请稍候几秒重试，或先使用本地即时 PDF 导出。'
-          : detail
-            ? `云端 XeLaTeX 编译未通过：${detail}`
-            : `云端 XeLaTeX 编译失败（HTTP ${res.status}），请重试或下载 .tex 源码。`,
+        res.status === 401 || res.status === 403
+          ? '云端 XeLaTeX 编译节点鉴权失败，请检查 LATEX_COMPILER_SECRET 配置。'
+          : res.status === 503
+            ? '云端 XeLaTeX 编译队列繁忙，请稍候几秒重试，或先使用本地即时 PDF 导出。'
+            : detail
+              ? `云端 XeLaTeX 编译未通过：${detail}`
+              : `云端 XeLaTeX 编译失败（HTTP ${res.status}），请重试或下载 .tex 源码。`,
       ),
       { statusCode: res.status === 422 ? 422 : 502 },
     );
@@ -287,9 +281,9 @@ export async function handleLatexCompile(request: Request, ctx: LatexCompileBack
     return json({ error: '云端 XeLaTeX 编译过于频繁（每 10 分钟限 15 次新编译），请稍后再试或使用本地即时 PDF。' }, 429);
   }
 
-  // 3. Compile inside isolated Cloudflare Container & populate R2 cache
+  // 3. Compile via VPS XeLaTeX service & populate R2 cache
   try {
-    const { pdfBytes, compileMs, passes } = await invokeCompilerService(ctx, source.tex, hashHex);
+    const { pdfBytes, compileMs, passes } = await invokeCompilerService(ctx, source.tex);
     await ctx.bucket
       .put(cacheKey, pdfBytes, {
         httpMetadata: { contentType: 'application/pdf' },
