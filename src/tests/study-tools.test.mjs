@@ -6,6 +6,7 @@ import { applyMigrations } from './sqlite-migrations.mjs';
 import { renderLatexToSvg, renderLatexToWordMathML, latexToVerifierExpression } from '../lib/formula-render.ts';
 import { generateExamLatex, generateHandoutLatex } from '../lib/latex-templates.ts';
 import {
+  examPaperSchema,
   normalizeExamPaper,
   parseRelaxedLatexJson,
   sanitizeLatexBody,
@@ -433,12 +434,66 @@ test('parseRelaxedLatexJson repairs unescaped LaTeX backslashes without corrupti
   assert.equal(safeParsed.latex, '\\frac{1}{2} + \\bar{x} + \\text{Hz} + \\rho');
 });
 
-test('tutor customBase sends json_object + enable_thinking=false for Qwen tasks and falls back cleanly on HTTP 400', async () => {
+test('examPaperSchema accepts blankLines=0, null optional fields, and string/float points cleanly', () => {
+  const parsed = examPaperSchema.parse({
+    title: '概率论测试卷',
+    subtitle: null,
+    course: null,
+    term: null,
+    paperCode: null,
+    preset: null,
+    sections: [
+      {
+        title: '单项选择题',
+        type: 'single',
+        instructions: null,
+        questions: [
+          {
+            id: null,
+            type: 'single',
+            points: '25',
+            difficulty: null,
+            stem: '方差性质测试',
+            options: ['A. 1', 'B. 2', 'C. 3', 'D. 4'],
+            answer: 'A',
+            explanation: '由定义得。',
+            rubric: null,
+            sourcePages: [1],
+            sourceDocName: null,
+            blankLines: 0,
+          },
+        ],
+      },
+      {
+        title: '计算题',
+        type: 'calculation',
+        questions: [
+          {
+            id: 'q2',
+            type: 'calculation',
+            points: 75,
+            stem: '求方差',
+            options: null,
+            answer: '1',
+            explanation: '计算过程。',
+            blankLines: 0,
+          },
+        ],
+      },
+    ],
+  });
+  const normalized = normalizeExamPaper(parsed, 100);
+  assert.equal(normalized.sections[0].questions[0].blankLines, 0);
+  assert.equal(normalized.sections[1].questions[0].blankLines, 7);
+  assert.equal(sumExamPoints(normalized), 100);
+});
+
+test('tutor customBase sends json_object + enable_thinking=false + /no_think for Qwen tasks and falls back step-by-step on HTTP 400', async () => {
   const sentPayloads = [];
   const mockFetch = async (_url, init) => {
     const body = JSON.parse(init.body);
     sentPayloads.push(body);
-    if (sentPayloads.length === 1) {
+    if (sentPayloads.length <= 2) {
       return new Response(JSON.stringify({ error: 'unsupported parameter' }), { status: 400 });
     }
     return Response.json({
@@ -468,10 +523,15 @@ test('tutor customBase sends json_object + enable_thinking=false for Qwen tasks 
     mockFetch,
   );
 
-  assert.equal(sentPayloads.length, 2);
+  assert.equal(sentPayloads.length, 3);
+  assert.ok(sentPayloads[0].messages[0].content.endsWith('/no_think'));
   assert.deepEqual(sentPayloads[0].response_format, { type: 'json_object' });
   assert.equal(sentPayloads[0].enable_thinking, false);
-  assert.equal(sentPayloads[1].response_format, undefined);
+  // Step 2 keeps json_object while dropping enable_thinking
+  assert.deepEqual(sentPayloads[1].response_format, { type: 'json_object' });
   assert.equal(sentPayloads[1].enable_thinking, undefined);
+  // Step 3 falls back to plain basePayload
+  assert.equal(sentPayloads[2].response_format, undefined);
+  assert.equal(sentPayloads[2].enable_thinking, undefined);
   assert.equal(result.answer, '{"ok":true}');
 });

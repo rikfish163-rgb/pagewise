@@ -132,17 +132,38 @@ export function parseRelaxedLatexJson(raw: string): unknown {
 
 /* ==================== 1. Formula OCR Contract ==================== */
 
+const optionalTrimmedString = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .nullish()
+    .transform((v) => (v && v.length > 0 ? v : undefined))
+    .optional();
+
 export const formulaOcrItemSchema = z.object({
-  id: z.string().trim().min(1).max(64).default('f1'),
-  label: z.string().trim().max(120).optional(),
+  id: z
+    .string()
+    .trim()
+    .max(64)
+    .nullish()
+    .transform((v) => (v && v.length > 0 ? v : 'f1')),
+  label: optionalTrimmedString(120),
   latex: z.string().trim().min(1).max(4000),
-  display: z.boolean().default(true),
-  uncertainty: z.array(z.string().trim().max(200)).max(8).default([]),
+  display: z
+    .boolean()
+    .nullish()
+    .transform((v) => v ?? true),
+  uncertainty: z
+    .array(z.string().trim().max(200))
+    .max(8)
+    .nullish()
+    .transform((v) => v ?? []),
 });
 
 export const formulaOcrResultSchema = z.object({
   formulas: z.array(formulaOcrItemSchema).min(1).max(16),
-  notes: z.string().trim().max(600).optional(),
+  notes: optionalTrimmedString(600),
 });
 
 export type FormulaOcrItem = z.infer<typeof formulaOcrItemSchema>;
@@ -170,17 +191,23 @@ export const handoutBlockSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('math'),
     latex: z.string().trim().min(1).max(3000),
-    label: z.string().trim().max(80).optional(),
+    label: optionalTrimmedString(80),
   }),
   z.object({
     kind: z.literal('callout'),
-    variant: z.enum(['definition', 'theorem', 'example', 'note', 'proof']).default('note'),
-    title: z.string().trim().max(160).optional(),
+    variant: z
+      .enum(['definition', 'theorem', 'example', 'note', 'proof'])
+      .nullish()
+      .transform((v) => v ?? 'note'),
+    title: optionalTrimmedString(160),
     body: z.string().trim().min(1).max(4000),
   }),
   z.object({
     kind: z.literal('list'),
-    ordered: z.boolean().default(false),
+    ordered: z
+      .boolean()
+      .nullish()
+      .transform((v) => v ?? false),
     items: z.array(z.string().trim().min(1).max(1000)).min(1).max(24),
   }),
   z.object({
@@ -192,16 +219,24 @@ export const handoutBlockSchema = z.discriminatedUnion('kind', [
 
 export const handoutSectionSchema = z.object({
   heading: z.string().trim().min(1).max(200),
-  sourcePages: z.array(z.number().int().min(1).max(2000)).max(20).optional(),
+  sourcePages: z
+    .array(z.coerce.number().int().min(1).max(2000))
+    .max(20)
+    .nullish()
+    .transform((v) => (v && v.length > 0 ? v : undefined))
+    .optional(),
   blocks: z.array(handoutBlockSchema).min(1).max(30),
 });
 
 export const standardHandoutSchema = z.object({
   title: z.string().trim().min(1).max(200),
-  subtitle: z.string().trim().max(240).optional(),
-  course: z.string().trim().max(120).optional(),
-  summary: z.string().trim().max(1200).optional(),
-  language: z.enum(['zh', 'en']).default('zh'),
+  subtitle: optionalTrimmedString(240),
+  course: optionalTrimmedString(120),
+  summary: optionalTrimmedString(1200),
+  language: z
+    .enum(['zh', 'en'])
+    .nullish()
+    .transform((v) => v ?? 'zh'),
   sections: z.array(handoutSectionSchema).min(1).max(24),
 });
 
@@ -219,42 +254,102 @@ export type ExamPreset = z.infer<typeof examPresetSchema>;
 
 export const examRubricStepSchema = z.object({
   step: z.string().trim().min(1).max(300),
-  points: z.number().min(0).max(100),
+  points: z.coerce.number().min(0).max(100),
 });
 
 export const examQuestionSchema = z.object({
-  id: z.string().trim().min(1).max(64),
+  id: z
+    .string()
+    .trim()
+    .max(64)
+    .nullish()
+    .transform((v) => (v && v.length > 0 ? v : 'q1')),
   type: examQuestionTypeSchema,
-  points: z.number().int().min(1).max(100),
-  difficulty: z.number().int().min(1).max(5).default(3),
+  points: z.coerce
+    .number()
+    .min(1)
+    .max(100)
+    .transform((n) => Math.max(1, Math.round(n))),
+  difficulty: z.coerce
+    .number()
+    .min(1)
+    .max(5)
+    .nullish()
+    .transform((n) => (n == null ? 3 : Math.min(5, Math.max(1, Math.round(n))))),
   stem: z.string().trim().min(1).max(3000),
-  options: z.array(z.string().trim().min(1).max(500)).max(6).optional(),
+  options: z
+    .array(z.string().trim().min(1).max(500))
+    .max(6)
+    .nullish()
+    .transform((v) => (v && v.length > 0 ? v : undefined))
+    .optional(),
   answer: z.string().trim().min(1).max(3000),
   explanation: z.string().trim().min(1).max(4000),
-  rubric: z.array(examRubricStepSchema).max(10).default([]),
-  sourcePages: z.array(z.number().int().min(1).max(2000)).max(8).default([]),
-  sourceDocName: z.string().trim().max(200).optional(),
-  blankLines: z.number().int().min(1).max(18).optional(),
+  rubric: z
+    .array(examRubricStepSchema)
+    .max(10)
+    .nullish()
+    .transform((v) => v ?? []),
+  sourcePages: z
+    .array(z.coerce.number().int().min(1).max(2000))
+    .max(12)
+    .nullish()
+    .transform((v) => v ?? []),
+  sourceDocName: optionalTrimmedString(200),
+  blankLines: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(24)
+    .nullish()
+    .transform((v) => (v == null ? undefined : v))
+    .optional(),
 });
 
 export const examSectionSchema = z.object({
   title: z.string().trim().min(1).max(160),
   type: examQuestionTypeSchema,
-  instructions: z.string().trim().max(300).optional(),
+  instructions: optionalTrimmedString(300),
   questions: z.array(examQuestionSchema).min(1).max(30),
 });
 
 export const examPaperSchema = z.object({
   title: z.string().trim().min(1).max(200),
-  subtitle: z.string().trim().max(200).optional(),
-  course: z.string().trim().max(120).default(''),
-  term: z.string().trim().max(120).optional(),
-  paperCode: z.enum(['A', 'B', 'C']).default('A'),
-  preset: examPresetSchema.default('cn_university'),
-  closedBook: z.boolean().default(true),
-  showSealLine: z.boolean().default(true),
-  durationMinutes: z.number().int().min(15).max(300).default(120),
-  totalPoints: z.number().int().min(10).max(300).default(100),
+  subtitle: optionalTrimmedString(200),
+  course: z
+    .string()
+    .trim()
+    .max(120)
+    .nullish()
+    .transform((v) => v ?? ''),
+  term: optionalTrimmedString(120),
+  paperCode: z
+    .enum(['A', 'B', 'C'])
+    .nullish()
+    .transform((v) => v ?? 'A'),
+  preset: examPresetSchema.nullish().transform((v) => v ?? 'cn_university'),
+  closedBook: z
+    .boolean()
+    .nullish()
+    .transform((v) => v ?? true),
+  showSealLine: z
+    .boolean()
+    .nullish()
+    .transform((v) => v ?? true),
+  durationMinutes: z.coerce
+    .number()
+    .int()
+    .min(15)
+    .max(300)
+    .nullish()
+    .transform((v) => v ?? 120),
+  totalPoints: z.coerce
+    .number()
+    .int()
+    .min(10)
+    .max(300)
+    .nullish()
+    .transform((v) => v ?? 100),
   sections: z.array(examSectionSchema).min(1).max(8),
 });
 
@@ -295,9 +390,12 @@ export function normalizeExamPaper(raw: ExamPaper, targetTotalPoints?: number): 
     instructions: section.instructions ? sanitizeLatexBody(section.instructions) : undefined,
     questions: section.questions.map((q) => {
       const id = `q${seq++}`;
-      const blankLines =
-        q.blankLines
-        ?? (q.type === 'proof' ? 9 : q.type === 'calculation' ? 7 : q.type === 'short' ? 5 : 1);
+      const isLongForm = q.type === 'proof' || q.type === 'calculation' || q.type === 'short';
+      const blankLines = isLongForm
+        ? (q.blankLines && q.blankLines >= 1
+            ? q.blankLines
+            : q.type === 'proof' ? 9 : q.type === 'calculation' ? 7 : 5)
+        : (q.blankLines ?? 0);
       return {
         ...q,
         id,

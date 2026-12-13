@@ -74,19 +74,25 @@ export async function answerSelectionWithMetadata(q: TutorInput, send: typeof fe
     const historyTurns = q.history.slice(-10)
       .filter(m => m.role === 'user' || m.role === 'assistant')
       .map(m => ({ role: m.role, content: m.content.slice(0, 2400) }));
+    const isQwenModel = /qwen/i.test(model);
+    const effectiveSystem = task?.disableThinking && isQwenModel
+      ? `${systemInstructions}\n/no_think`
+      : systemInstructions;
     const basePayload: Record<string, unknown> = {
       model,
       max_tokens: budget.tokens,
       messages: [
-        { role: 'system', content: systemInstructions },
+        { role: 'system', content: effectiveSystem },
         ...historyTurns,
         { role: 'user', content: userContent },
       ],
     };
-    const isQwenModel = /qwen/i.test(model);
-    const enhancedPayload: Record<string, unknown> = {
+    const jsonOnlyPayload: Record<string, unknown> = {
       ...basePayload,
       ...(task?.jsonMode ? { response_format: { type: 'json_object' } } : {}),
+    };
+    const enhancedPayload: Record<string, unknown> = {
+      ...jsonOnlyPayload,
       ...(task?.disableThinking && isQwenModel ? { enable_thinking: false } : {}),
     };
     const postChat = (bodyObj: Record<string, unknown>) =>
@@ -100,6 +106,9 @@ export async function answerSelectionWithMetadata(q: TutorInput, send: typeof fe
     let res: Response;
     try {
       res = await postChat(enhancedPayload);
+      if ((res.status === 400 || res.status === 422) && task?.disableThinking && isQwenModel && task?.jsonMode) {
+        res = await postChat(jsonOnlyPayload);
+      }
       if ((res.status === 400 || res.status === 422) && (task?.jsonMode || task?.disableThinking)) {
         res = await postChat(basePayload);
       }
