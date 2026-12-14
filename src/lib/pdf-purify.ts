@@ -1,4 +1,5 @@
 import { PDFArray, PDFDict, PDFDocument, PDFName } from 'pdf-lib';
+import { withChunkReload } from './chunk-reload.ts';
 
 export type ProtectedRect = [x: number, y: number, w: number, h: number];
 
@@ -249,7 +250,7 @@ export function purifyImageData(
 }
 
 async function loadPdfJsDocument(pdfBytes: Uint8Array) {
-  const pdfjs = await import('pdfjs-dist');
+  const pdfjs = await withChunkReload(() => import('pdfjs-dist'));
   pdfjs.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
   const task = pdfjs.getDocument({
     data: pdfBytes.slice(),

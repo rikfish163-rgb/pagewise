@@ -1,6 +1,7 @@
 'use client';
 
 import { getClientLogicalNow } from '../lib/dev-clock';
+import { withChunkReload } from '../lib/chunk-reload';
 import { useLocale } from './LocaleProvider';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { AlignLeft, BookOpen, ChevronLeft, ChevronRight, Eye, EyeOff, ListTree, MessageSquare, Moon, Scan, Search, StickyNote, TextSelect, X, ZoomIn, ZoomOut } from 'lucide-react';
@@ -973,7 +974,7 @@ export default function Reader({
         : null;
       if (kind === 'pdf') {
         const [lib, localBytes, persistedBytes] = await Promise.all([
-          import('pdfjs-dist'),
+          withChunkReload(() => import('pdfjs-dist')),
           localRead,
           revision === 0 && !localFile && fetchUrl ? getCachedDocumentBytesAsync(fetchUrl) : Promise.resolve(null),
         ]);
@@ -1044,7 +1045,7 @@ export default function Reader({
           if(stopped)return;
           performance.measure('pagewise:document-download',{start,detail:{kind,bytes:bytes.byteLength}});
         }
-        const lib = await import('@office-kit/pptx');
+        const lib = await withChunkReload(() => import('@office-kit/pptx'));
         if (stopped) return;
         const parseStartedAt=performance.now();
         const pres = await lib.loadPresentation(new Uint8Array(bytes)), slides = lib.getSlides(pres);
@@ -1701,7 +1702,7 @@ function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,defaultRatio,d
     const layer=text.current;
     (async()=> {
       if(pdf) {
-        const lib = await import('pdfjs-dist'), p = await pdf.getPage(current);
+        const lib = await withChunkReload(() => import('pdfjs-dist')), p = await pdf.getPage(current);
         if(stopped)return;
         const baseViewport = p.getViewport({scale:1});
         baseWidthRef.current = baseViewport.width;

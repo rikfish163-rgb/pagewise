@@ -2,8 +2,9 @@
 
 import { useLocale } from './LocaleProvider';
 import {lazy, Suspense} from 'react';
+import { withChunkReload } from '../lib/chunk-reload';
 
-const Notebook=lazy(()=>import('./Notebook'));
+const Notebook=lazy(()=>withChunkReload(()=>import('./Notebook')));
 
 export default function NotebookBoundary(props:Parameters<typeof import('./Notebook').default>[0]){
   const { t } = useLocale();

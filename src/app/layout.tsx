@@ -5,6 +5,7 @@ import '@fontsource-variable/noto-serif-sc/index.css';
 import './absolutely-fonts.css';
 import ThemeProvider from '@/components/ThemeProvider';
 import LocaleProvider from '@/components/LocaleProvider';
+import ChunkReloadGuard from '@/components/ChunkReloadGuard';
 import { localeCookieName, resolveLocale, translate } from '@/lib/i18n';
 import { appearanceCookie, readAppearance, resolvedAppearance } from '@/lib/appearance';
 import './workspace-theme.css';
@@ -52,6 +53,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
         <script dangerouslySetInnerHTML={{ __html: initializeTheme }} />
       </head>
       <body>
+        <ChunkReloadGuard />
         <LocaleProvider initialLocale={locale}>
           <ThemeProvider initialAppearance={appearance}>{children}</ThemeProvider>
         </LocaleProvider>
