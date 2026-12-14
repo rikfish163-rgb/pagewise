@@ -10,7 +10,7 @@ const COMPILER_SECRET = (process.env.LATEX_COMPILER_SECRET || '').trim();
 const REQUIRE_AUTH = process.env.REQUIRE_AUTH === '1' || process.env.REQUIRE_AUTH === 'true';
 const MAX_BODY_BYTES = 350 * 1024; // 350 KB max .tex JSON payload
 const COMPILE_TIMEOUT_MS = 20_000;
-const MAX_CONCURRENT = 2;
+const MAX_CONCURRENT = Math.max(1, Number(process.env.MAX_CONCURRENT || 2));
 const MAX_QUEUE = 8;
 
 function isAuthorized(req) {

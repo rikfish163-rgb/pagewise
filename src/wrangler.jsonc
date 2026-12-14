@@ -41,6 +41,7 @@
   "vars": {
     "SITE_AUTH_ORIGIN": "https://pagewise.htsjustin.com",
     "OPENAI_BASE_URL": "https://api.ppio.com/openai/v1",
-    "SITE_DEFAULT_MODEL": "qwen/qwen3-vl-plus"
+    "SITE_DEFAULT_MODEL": "qwen/qwen3-vl-plus",
+    "LATEX_COMPILER_URL": "https://latex.htsjustin.com"
   }
 }
