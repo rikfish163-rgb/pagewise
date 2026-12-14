@@ -490,3 +490,36 @@ test('workspace route supports optional ?highlight=<id> while ignoring hostile v
     { document: 'doc-1' },
   );
 });
+
+test('highlights persist and update Obsidian pen styles (penType, strokeWidth, 8-color palette, freehand points)', async t => {
+  const s = setup();
+  t.after(() => s.sql.close());
+  const docId = await s.createDoc();
+
+  const created = await s.req('highlights', 'POST', {
+    docId,
+    page: 1,
+    kind: 'area',
+    color: 'amber',
+    style: {
+      penType: 'freehand',
+      strokeWidth: 'thick',
+      paletteColor: 'terracotta',
+      points: [[0.1, 0.2], [0.25, 0.28], [0.4, 0.35]],
+    },
+    rects: [[0.09, 0.19, 0.32, 0.17]],
+  });
+  assert.equal(created.status, 200);
+  assert.equal(created.data.highlight.style?.penType, 'freehand');
+  assert.equal(created.data.highlight.style?.strokeWidth, 'thick');
+  assert.equal(created.data.highlight.style?.paletteColor, 'terracotta');
+  assert.equal(created.data.highlight.style?.points?.length, 3);
+
+  const patched = await s.req(`highlights/${created.data.highlight.id}`, 'PATCH', {
+    style: { penType: 'squiggly', strokeWidth: 'thin', paletteColor: 'teal' },
+  });
+  assert.equal(patched.status, 200);
+  assert.equal(patched.data.highlight.style?.penType, 'squiggly');
+  assert.equal(patched.data.highlight.style?.strokeWidth, 'thin');
+  assert.equal(patched.data.highlight.style?.paletteColor, 'teal');
+});

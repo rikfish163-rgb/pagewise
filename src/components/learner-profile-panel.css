@@ -3,7 +3,7 @@
   gap: 12px;
   min-width: 0;
   grid-template-columns: minmax(0, 1fr);
-  padding: clamp(12px, 3vw, 20px);
+  padding: clamp(12px, 3vw, 18px);
   border: 1px solid var(--line);
   border-radius: var(--radius-hero, 16px);
   background: var(--paper);
@@ -12,7 +12,7 @@
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
-.pw-profile :is(header, form, div) {
+.pw-profile :is(header, form, .profile-actions, .profile-chip-row) {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -26,8 +26,9 @@
   gap: 5px;
 }
 .pw-profile :is(article, aside) {
-  padding: 12px;
+  padding: 11px 12px;
   background: var(--wash);
+  border: 1px solid var(--line);
   border-radius: 12px;
   min-width: 0;
 }
@@ -45,6 +46,12 @@
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-control, 8px);
   padding: 6px 10px;
+}
+.pw-profile textarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 68px;
+  line-height: 1.5;
 }
 .pw-profile :is(button, summary) {
   cursor: pointer;
@@ -73,7 +80,7 @@
 .pw-profile fieldset {
   border: 0;
   display: grid;
-  gap: 14px;
+  gap: 12px;
   margin: 0;
   padding: 0;
   min-width: 0;
@@ -91,11 +98,99 @@
 .pw-profile button.save {
   background: var(--primary-fill);
   color: var(--accent-foreground);
+  border-color: var(--accent);
 }
 .pw-profile ul {
   padding-inline-start: 20px;
   margin: 6px 0;
   color: var(--ink-secondary);
+}
+
+.pw-profile .profile-section {
+  display: grid;
+  gap: 7px;
+}
+
+.pw-profile .profile-section-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
+.pw-profile .profile-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.pw-profile .profile-preset-btn {
+  display: grid;
+  gap: 2px;
+  text-align: left;
+  padding: 8px 10px;
+  min-height: 0;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+}
+
+.pw-profile .profile-preset-btn strong {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink);
+  line-height: 1.3;
+}
+
+.pw-profile .profile-preset-btn small {
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--ink-muted, var(--ink-secondary));
+}
+
+.pw-profile .profile-preset-btn.is-active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 11%, var(--paper));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 26%, transparent);
+}
+
+.pw-profile .profile-preset-btn.is-active strong {
+  color: var(--accent-ink, var(--accent));
+}
+
+.pw-profile .profile-custom-field > span {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pw-profile .profile-char-count {
+  font-size: 11px;
+  color: var(--ink-muted, var(--ink-secondary));
+}
+
+.pw-profile .profile-select-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.pw-profile .profile-fingerprint {
+  display: grid;
+  gap: 6px;
+}
+
+.pw-profile .profile-trait-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--accent-ink, #9a5418);
+  background: color-mix(in srgb, var(--accent) 14%, var(--paper));
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
 }
 
 .pw-profile .profile-dirty {

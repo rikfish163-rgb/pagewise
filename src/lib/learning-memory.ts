@@ -40,6 +40,14 @@ export type TopicDiagnostics = {
   latestMisconception?: string;
   latestErrorType?: MemoryErrorType;
   recommendedAction: RecommendedAction;
+  /** FSRS-inspired estimated memory retrievability percentage (0..100). */
+  retrievability?: number;
+  /** Estimated memory stability in days derived from verified recovery vs gap lapses. */
+  stabilityDays?: number;
+  /** Most frequent error category observed on gap turns for this topic. */
+  dominantErrorType?: MemoryErrorType;
+  /** Concise human-readable reason explaining the weakness/stability diagnosis. */
+  diagnosticSummary?: string;
 };
 
 export type TopWeakness = {
@@ -115,6 +123,14 @@ export type IndexSample = {
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HALF_LIFE_MS = 14 * DAY_MS;
 
+const ERROR_TYPE_SEVERITY: Record<MemoryErrorType, number> = {
+  concept: 1.22,
+  derivation: 1.18,
+  boundary: 1.14,
+  application: 1.04,
+  recall: 0.9,
+};
+
 function clampScore(value: number): number {
   if (!Number.isFinite(value)) return 0;
   return Math.max(0, Math.min(100, Math.round(value)));
@@ -126,8 +142,15 @@ function recencyWeight(askedAt: number, now: number): number {
   return Math.max(0.4, Math.pow(0.5, ageMs / HALF_LIFE_MS));
 }
 
+function confidenceFactor(confidence?: number): number {
+  if (typeof confidence !== 'number' || !Number.isFinite(confidence)) return 1;
+  const clamped = Math.max(0, Math.min(100, confidence));
+  return 0.72 + 0.32 * (clamped / 100);
+}
+
 /**
- * Pure deterministic scoring of a topic's mastery, weakness, and spaced-repetition schedule.
+ * Pure deterministic multi-signal scoring of a topic's mastery, weakness,
+ * memory retrievability (FSRS power-law decay), and spaced-repetition schedule.
  * Preserves the evidence-grounded invariant: practice turns alone never reach mastered.
  */
 export function computeTopicDiagnostics(
@@ -148,30 +171,72 @@ export function computeTopicDiagnostics(
   let practiceBonus = 0;
   const gapThreads = new Set<string>();
   const gapDocs = new Set<string>();
+  const errorTypeCounts = new Map<MemoryErrorType, number>();
   let latestGapIndex = -1;
 
   for (let i = 0; i < sorted.length; i++) {
     const item = sorted[i];
     const weight = recencyWeight(item.askedAt, now);
+    const conf = confidenceFactor(item.confidence);
     if (item.kind === 'gap') {
       gapCount++;
       if (latestGapIndex < 0) latestGapIndex = i;
-      rawWeakness += 28 * weight;
-      masteryDelta -= 14 * weight;
+      const severity = item.errorType ? ERROR_TYPE_SEVERITY[item.errorType] : 1;
+      rawWeakness += 28 * weight * severity * conf;
+      masteryDelta -= 14 * weight * severity;
       if (item.threadId) gapThreads.add(item.threadId);
       if (item.documentId) gapDocs.add(item.documentId);
+      if (item.errorType) errorTypeCounts.set(item.errorType, (errorTypeCounts.get(item.errorType) ?? 0) + 1);
     } else if (item.kind === 'progress') {
       progressCount++;
-      masteryDelta += 16 * weight;
+      masteryDelta += 16 * weight * conf;
     } else {
       practiceCount++;
       practiceBonus = Math.min(10, practiceBonus + 3);
     }
   }
 
+  // Consecutive unresolved gap streak (newest turns first)
+  let gapStreak = 0;
+  for (const item of sorted) {
+    if (item.kind === 'gap') gapStreak++;
+    else if (item.kind === 'progress') break;
+  }
+
+  // Cross-context recurrence & consecutive streak multipliers
   if (gapCount >= 2) rawWeakness += 18;
   if (gapThreads.size >= 2 || gapDocs.size >= 2) rawWeakness += 12;
+  if (gapDocs.size >= 2) rawWeakness += 4;
+  if (gapStreak >= 2) rawWeakness += Math.min(16, (gapStreak - 1) * 8);
 
+  // Chronological FSRS-inspired memory stability (oldest -> newest)
+  let stabilityDays = sorted.length === 0 ? 7 : 3;
+  const chronological = [...sorted].reverse();
+  for (let i = 0; i < chronological.length; i++) {
+    const item = chronological[i];
+    if (i === 0) {
+      stabilityDays = item.kind === 'gap' ? 1.8 : item.kind === 'progress' ? 6.5 : 5;
+      continue;
+    }
+    if (item.kind === 'gap') {
+      stabilityDays = Math.max(0.8, stabilityDays * 0.55);
+    } else if (item.kind === 'progress') {
+      stabilityDays = Math.min(45, stabilityDays * 1.7 + 1.5);
+    } else {
+      stabilityDays = Math.min(20, stabilityDays * 1.12);
+    }
+  }
+  if (manuallyMastered) {
+    stabilityDays = Math.max(21, stabilityDays);
+  }
+
+  const lastActivity = sorted[0]?.askedAt ?? now;
+  const elapsedDays = Math.max(0, (now - lastActivity) / DAY_MS);
+  // FSRS power-law retrievability: R(t, S) = (1 + t / (9 * S))^-1
+  const retrievabilityRatio = 1 / (1 + elapsedDays / (9 * Math.max(0.5, stabilityDays)));
+  const retrievability = clampScore(retrievabilityRatio * 100);
+
+  // Verified recovery dampening after latest gap
   let progressAfterLatestGap = 0;
   if (latestGapIndex > 0) {
     const latestGapAt = sorted[latestGapIndex].askedAt;
@@ -181,7 +246,12 @@ export function computeTopicDiagnostics(
       }
     }
   }
-  rawWeakness -= progressAfterLatestGap * 15;
+  if (progressAfterLatestGap > 0) {
+    rawWeakness = rawWeakness * Math.pow(0.66, progressAfterLatestGap) - progressAfterLatestGap * 9;
+  } else if (gapCount > 0 && !manuallyMastered) {
+    // Unresolved gaps grow more urgent as retrievability decays over time
+    rawWeakness += (1 - retrievabilityRatio) * 14;
+  }
 
   let weaknessScore = clampScore(rawWeakness);
   let masteryScore = clampScore(45 + masteryDelta + (progressCount === 0 ? practiceBonus : 0));
@@ -202,7 +272,6 @@ export function computeTopicDiagnostics(
         ? 'shaky'
         : 'developing';
 
-  const lastActivity = sorted[0]?.askedAt ?? now;
   const reviewIntervalDays = band === 'weak' ? 1 : band === 'shaky' ? 3 : band === 'developing' ? 7 : 21;
   const nextReviewAt = lastActivity + reviewIntervalDays * DAY_MS;
   const dueForReview = sorted.length > 0 && now >= nextReviewAt;
@@ -213,6 +282,8 @@ export function computeTopicDiagnostics(
   const latestErrorType =
     sorted.find(item => item.kind === 'gap' && item.errorType)?.errorType
     ?? sorted.find(item => item.errorType)?.errorType;
+  const dominantErrorType = [...errorTypeCounts.entries()]
+    .sort((a, b) => b[1] - a[1])[0]?.[0] ?? latestErrorType;
 
   const recommendedAction: RecommendedAction = band === 'mastered'
     ? 'verify_mastery'
@@ -221,6 +292,15 @@ export function computeTopicDiagnostics(
       : band === 'shaky'
         ? (latestErrorType === 'concept' || latestErrorType === 'recall' ? 'revisit_source' : 'drill')
         : (progressCount > 0 ? 'verify_mastery' : 'drill');
+
+  const summaryParts: string[] = [];
+  if (gapDocs.size >= 2) summaryParts.push(`跨 ${gapDocs.size} 份讲义反复卡壳`);
+  else if (gapThreads.size >= 2) summaryParts.push(`跨 ${gapThreads.size} 次讨论反复出现`);
+  else if (gapCount >= 1) summaryParts.push(`出现 ${gapCount} 次卡点`);
+  if (dominantErrorType) summaryParts.push(`主因：${errorTypeLabels[dominantErrorType]}`);
+  if (progressAfterLatestGap > 0) summaryParts.push(`最近已有 ${progressAfterLatestGap} 次有效推进`);
+  else if (gapCount > 0 && !manuallyMastered) summaryParts.push(`记忆保持率 ${retrievability}%`);
+  const diagnosticSummary = summaryParts.join(' · ') || undefined;
 
   return {
     band,
@@ -234,6 +314,10 @@ export function computeTopicDiagnostics(
     ...(latestMisconception ? { latestMisconception } : {}),
     ...(latestErrorType ? { latestErrorType } : {}),
     recommendedAction,
+    retrievability,
+    stabilityDays: Math.round(stabilityDays * 10) / 10,
+    ...(dominantErrorType ? { dominantErrorType } : {}),
+    ...(diagnosticSummary ? { diagnosticSummary } : {}),
   };
 }
 
@@ -425,6 +509,9 @@ export function memoryPromptData(cards: TopicCard[]) {
   return cards.map(card => ({
     主题: card.topic,
     状态: stageLabels[card.stage],
+    ...(card.stage !== 'mastered' && card.diagnostics?.diagnosticSummary
+      ? { 诊断: card.diagnostics.diagnosticSummary }
+      : {}),
     用途: card.stage === 'mastered' ? '仅用于串联知识；用户明确要求时才可出题' : undefined,
     线索: card.evidence.slice(0, 2).map(evidence => ({
       讲义: evidence.file,

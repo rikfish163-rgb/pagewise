@@ -57,6 +57,7 @@ export type NoteSaveDialogProps = {
   onRunNoteAiTask?: (task: ModelTask, style: NoteSynthesisStyle, rawLength: number) => Promise<string>;
   onAiSynthesize?: (input: NoteSynthesisInput, options: { attempt: NoteAiAttempt }) => Promise<SynthesizedNoteDraft>;
   modelLabel?: string;
+  defaultRefineStyle?: NoteSynthesisStyle;
 };
 
 const dateLabel = (value: number, locale: Locale) =>
@@ -101,6 +102,7 @@ export default function NoteSaveDialog({
   onRunNoteAiTask,
   onAiSynthesize,
   modelLabel,
+  defaultRefineStyle = 'structured',
 }: NoteSaveDialogProps) {
   const { t, locale } = useLocale();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -119,7 +121,7 @@ export default function NoteSaveDialog({
   const [mode, setMode] = useState<'create' | 'append'>('create');
   const [targetId, setTargetId] = useState('');
   const [query, setQuery] = useState('');
-  const [refineStyle, setRefineStyle] = useState<NoteSynthesisStyle>('structured');
+  const [refineStyle, setRefineStyle] = useState<NoteSynthesisStyle>(defaultRefineStyle);
   const [aiDraftsByKey, setAiDraftsByKey] = useState<Record<string, SynthesizedNoteDraft>>({});
   const [aiBusy, setAiBusy] = useState(false);
   const [aiSaving, setAiSaving] = useState(false);
@@ -136,7 +138,7 @@ export default function NoteSaveDialog({
     setMode('create');
     setTargetId('');
     setQuery('');
-    setRefineStyle('structured');
+    setRefineStyle(defaultRefineStyle);
     setAiDraftsByKey({});
     setAiBusy(false);
     setAiSaving(false);

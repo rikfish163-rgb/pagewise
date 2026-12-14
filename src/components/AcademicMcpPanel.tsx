@@ -598,8 +598,8 @@ function Tools({
             )}
             <small>
               {en
-                ? 'Real scalar sampling (supports x², 6xy, (x-1)(x+1), sin/cos/ln/sqrt). Does not replace a formal proof; matrix products are non-commutative.'
-                : '按实数标量数值抽样（支持 x²、6xy、(x-1)(x+1)、sin/cos/ln/sqrt），不能代替严格证明；矩阵乘法一般不满足交换律。'}
+                ? 'Real scalar sampling (not a formal proof).'
+                : '实数标量数值抽样（支持 sin/cos/ln/sqrt，不替代严格证明）。'}
             </small>
             <button className="primary" onClick={() => verify(formula,mode)}>
               {en ? 'Check' : '开始验算'}
@@ -761,12 +761,8 @@ function Tools({
             <strong>Obsidian</strong>
             <small>
               {canPickDirectory
-                ? (en
-                    ? 'Only Pagewise files in the selected folder are synced. Edit below the body marker.'
-                    : '只同步所选文件夹内的 Pagewise 文件，请在正文标记下编辑。')
-                : (en
-                    ? 'Export a Pagewise note bundle or import Markdown files below. Folder sync requires a desktop Chromium browser.'
-                    : '可通过下方导出笔记包或导入 Markdown 进行同步（直接挂载本地文件夹仅支持桌面端 Chromium 浏览器）。')}
+                ? (en ? 'Sync Pagewise Markdown files with a local folder.' : '同步本地文件夹内的 Pagewise 笔记。')
+                : (en ? 'Export a note bundle or import Markdown files below.' : '支持导出笔记包或导入 Markdown 双向同步。')}
             </small>
             {canPickDirectory && (
               <button

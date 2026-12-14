@@ -7,14 +7,16 @@ import {
   createLearnerProfileState,
   distillLearnerProfile,
   estimateProfileTokens,
+  normalizeSlots,
   resetLearnerProfile,
+  sanitizeBlindSpotTopic,
   learnerProfileInstructionText,
   type StudySignal,
 } from '../lib/learner-profile.ts';
 import type { LearnerProfileState, LearnerInteractionSignal } from '../lib/v3-contract.ts';
 import { getCourseSkill } from './course-skills-service.ts';
 import { skillInstructionText } from '../lib/course-skills.ts';
-import { isQuickAskTemplate, lowInformationQuestion } from '../lib/workspace-model.ts';
+import { isQuickAskTemplate } from '../lib/workspace-model.ts';
 
 export type LearnerProfileContext = { db: D1Database; owner: string };
 const json = (body: unknown, status = 200) =>
@@ -29,6 +31,8 @@ const overrides = z
     stepGranularity: z.enum(['compact', 'balanced', 'micro_steps']),
     noteFormattingStyle: style,
     crossCourseBlindSpots: z.array(z.string().trim().min(1).max(100)).max(4),
+    customPreference: z.string().trim().max(240),
+    tutoringPresetId: z.string().trim().max(48),
   })
   .partial()
   .refine((value) => Object.keys(value).length > 0);
@@ -50,6 +54,7 @@ const signal = z.strictObject({
   timestamp: z.number().optional(),
   dwellSeconds: z.number().nonnegative().optional(),
   noteStyleHint: style.optional(),
+  errorType: z.enum(['concept', 'derivation', 'boundary', 'application', 'recall']).optional(),
 });
 
 type ProfileRow = {
@@ -66,7 +71,7 @@ type ProfileRow = {
 function rowToState(row: ProfileRow): LearnerProfileState {
   const state: LearnerProfileState = {
     owner: row.owner,
-    slots: JSON.parse(row.slots_json),
+    slots: normalizeSlots(JSON.parse(row.slots_json)),
     directives: JSON.parse(row.directives_json),
     summary: row.summary || '',
     tokenCount: row.token_count,
@@ -144,19 +149,10 @@ export async function buildDecoupledPromptContext(
 }
 
 function extractFollowUpTopic(question: string, explicitTopic?: string): string | undefined {
-  const provided = explicitTopic?.trim().replace(/\s+/g, ' ');
-  if (provided && !isQuickAskTemplate(provided) && !lowInformationQuestion(provided)) {
-    return provided.slice(0, 42);
-  }
-  const cleaned = question
-    .trim()
-    .replace(/\s+/g, ' ')
-    .replace(/^(?:请问|请帮我|能不能|可以|为什么|为啥|怎么推导|如何推导|请解释|解释一下|why\s+(?:is|are|does|do|can)\s+)/i, '')
-    .replace(/[？?!！。.\s]+$/, '')
-    .trim();
-  if (cleaned.length >= 2 && !isQuickAskTemplate(cleaned) && !lowInformationQuestion(cleaned)) {
-    return cleaned.slice(0, 42);
-  }
+  const provided = explicitTopic ? sanitizeBlindSpotTopic(explicitTopic) : null;
+  if (provided) return provided;
+  const cleaned = sanitizeBlindSpotTopic(question);
+  if (cleaned) return cleaned;
   return undefined;
 }
 

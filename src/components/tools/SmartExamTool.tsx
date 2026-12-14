@@ -311,23 +311,16 @@ export function SmartExamTool({
   return (
     <div className="pw-tool-pane">
       <div className="pw-tool-banner">
-        <div>
-          <strong>{en ? 'Smart Exam Generator (From Uploaded Materials)' : '智能根据上传资料组卷（标准试卷三件套）'}</strong>
-          <small>
-            {en
-              ? 'Directly reads your uploaded lecture PDFs + optional weak spots to deliver Blank Exam PDF, Worked Solutions PDF, and Overleaf-ready .tex.'
-              : '直接读取你上传的讲义 PDF（可选融合课程笔记与薄弱点），一键生成「空白标准试卷 PDF + 独立答案解析 PDF + 可编译 .tex 源码」。'}
-          </small>
-        </div>
+        <strong>{en ? 'Smart Exam Generator' : '资料智能组卷'}</strong>
         <span className={`pw-cost-badge ${isPersonalModel ? 'is-local' : 'is-ai'}`}>
           {isPersonalModel
-            ? en ? 'Personal API · 0 credits' : '个人 API · 0 站内积分'
-            : en ? 'Exam AI · ≤4 credits (re-download free)' : 'AI 组卷 · ≤4 分（重下载 0 分）'}
+            ? en ? 'Personal API · 0 credits' : '个人 API · 0 积分'
+            : en ? 'Exam AI ≤4 credits' : 'AI 组卷 ≤4 分 · 重下免费'}
         </span>
       </div>
 
       <div className="pw-exam-source-box">
-        <span className="pw-col-label">{en ? '1. Select Uploaded Course Materials' : '① 选择命题资料来源（支持多份上传讲义）'}</span>
+        <span className="pw-col-label">{en ? '1. Source PDFs' : '① 命题资料'}</span>
         <div className="pw-doc-chips">
           {pdfDocs.map((d) => {
             const checked = selectedDocIds.includes(d.id);
@@ -426,7 +419,7 @@ export function SmartExamTool({
 
       <div className="pw-question-counts">
         <span className="pw-col-label">
-          {en ? `2. Question Mix (Total ${totalQuestions})` : `② 题型与题量配置（当前共 ${totalQuestions} 题）`}
+          {en ? `2. Question Mix (${totalQuestions})` : `② 题型题量（共 ${totalQuestions} 题）`}
         </span>
         <div className="pw-count-grid">
           {(

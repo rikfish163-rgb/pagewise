@@ -12,7 +12,9 @@ export type CourseSkillId =
   | 'stem_waveform_counterexample'
   | 'cs_systems_trace'
   | 'circuits_hardware_analysis'
+  | 'econ_mgmt_modeling'
   | 'humanities_medical_recall'
+  | 'research_paper_reading'
   | 'exam_cram_distiller';
 
 export type CourseSkillFeedback = {
@@ -166,6 +168,39 @@ const TEMPLATES: Record<CourseSkillId, SkillTemplate> = {
     ],
     markers: ['Ω', 'VCC', 'GND', 'Vin', 'Vout', 'v_out', 'v_in', 'I=', 'R=', 'C=', 'L=', '⊕'],
   },
+  econ_mgmt_modeling: {
+    skillId: 'econ_mgmt_modeling',
+    discipline: 'general_academic',
+    title: '经管金融·模型与案例',
+    description: '先阐明经济直觉与前提假设，再推导一阶条件与计量/估值模型，结合政策和市场案例对比辨析。',
+    baseDirectives: [
+      '先说清经济含义与模型假设，再推导均衡或最优化一阶条件。',
+      '区分内生性、因果识别与相关性，指明模型在现实中的失效边界。',
+      '用真实市场、财报或政策案例对照核心结论，避免死背曲线。',
+    ],
+    keywords: [
+      '宏观经济',
+      '微观经济',
+      '计量经济',
+      '公司金融',
+      '博弈论',
+      '纳什均衡',
+      '效用函数',
+      '边际效用',
+      '供需均衡',
+      '资产定价',
+      'CAPM',
+      'NPV',
+      'OLS',
+      '回归分析',
+      '内生性',
+      'econometrics',
+      'microeconomics',
+      'macroeconomics',
+      'corporate finance',
+    ],
+    markers: ['均衡', '边际', '弹性', '折现', '内生性', 'NPV', 'CAPM', 'OLS'],
+  },
   humanities_medical_recall: {
     skillId: 'humanities_medical_recall',
     discipline: 'humanities_medical',
@@ -195,6 +230,34 @@ const TEMPLATES: Record<CourseSkillId, SkillTemplate> = {
       'mechanism',
     ],
     markers: ['鉴别诊断', '病因', '证据', '原文', '作者', '症状'],
+  },
+  research_paper_reading: {
+    skillId: 'research_paper_reading',
+    discipline: 'general_academic',
+    title: '科研精读·三遍拆论文',
+    description: '按三遍读论文法拆解顶会论文与文献综述：提炼研究问题、核心创新、实验消融与方法局限性。',
+    baseDirectives: [
+      '先概括论文要解决的痛点、核心假设与相对前人的关键增量。',
+      '精读方法部分时对齐公式、算法流程与图表结论，拆清每个模块作用。',
+      '批判性审视消融实验、评估基准与失效边界，提出可延展的思考问题。',
+    ],
+    keywords: [
+      'abstract',
+      'ablation',
+      'benchmark',
+      'baseline',
+      'methodology',
+      'related work',
+      'preprint',
+      'arxiv',
+      '消融实验',
+      '论文精读',
+      '文献综述',
+      '研究贡献',
+      '实验设置',
+      '顶会',
+    ],
+    markers: ['Abstract', 'Ablation', 'Table 1', 'Figure 1', 'arXiv', '消融实验'],
   },
   exam_cram_distiller: {
     skillId: 'exam_cram_distiller',

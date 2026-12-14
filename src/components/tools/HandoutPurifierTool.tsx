@@ -270,29 +270,22 @@ export function HandoutPurifierTool({
   return (
     <div className="pw-tool-pane">
       <div className="pw-tool-banner">
-        <div>
-          <strong>{en ? 'Auto Watermark Removal & Standard LaTeX PDF Handout' : '讲义自动去水印 + 净化重构标准版 LaTeX PDF'}</strong>
-          <small>
-            {en
-              ? 'Mode 1 cleans watermarks/dark backgrounds 100% locally (0 credits). Mode 2 restructures cluttered slides into a crisp Standard LaTeX PDF + .tex.'
-              : '模式一：纯浏览器本地 0 积分自动去水印/反色省墨/拼版；模式二：先去水印再重构为学术标准版 LaTeX 排版 PDF + .tex 源码。'}
-          </small>
-        </div>
+        <strong>{en ? 'Handout Purifier & LaTeX PDF' : '讲义去水印与标准 LaTeX PDF'}</strong>
         <span className={`pw-cost-badge ${subMode === 'local' || isPersonalModel ? 'is-local' : 'is-ai'}`}>
           {subMode === 'local'
-            ? en ? '100% Local · 0 credits' : '纯本地处理 · 0 积分'
+            ? en ? 'Local · Free' : '本地处理 · 0 积分'
             : isPersonalModel
-              ? en ? 'Personal API · 0 credits' : '个人 API · 0 站内积分'
-              : en ? 'LaTeX Rebuild · ≤4 credits' : '标准重构 · ≤4 分（重下载 0 分）'}
+              ? en ? 'Personal API · 0 credits' : '个人 API · 0 积分'
+              : en ? 'Rebuild ≤4 credits' : '重构 ≤4 分'}
         </span>
       </div>
 
       <div className="pw-submode-tabs" role="tablist">
         <button type="button" role="tab" aria-selected={subMode === 'local'} onClick={() => setSubMode('local')}>
-          <Sparkles size={14} /> {en ? '1. Local Watermark & Print Cleanup (Free)' : '① 本地自动去水印 & 打印净化（0 积分）'}
+          <Sparkles size={14} /> {en ? 'Local Cleanup (Free)' : '本地去水印 & 拼版'}
         </button>
         <button type="button" role="tab" aria-selected={subMode === 'latex'} onClick={() => setSubMode('latex')}>
-          <FileText size={14} /> {en ? '2. Rebuild as Standard LaTeX PDF + .tex' : '② 净化重构为标准版 LaTeX PDF + .tex'}
+          <FileText size={14} /> {en ? 'Standard LaTeX PDF' : '重构标准 LaTeX PDF'}
         </button>
       </div>
 
@@ -337,8 +330,8 @@ export function HandoutPurifierTool({
         <ShieldCheck size={14} aria-hidden="true" />
         <span>
           {en
-            ? 'I confirm this document is my own or authorized course material for personal study & printing.'
-            : '本人确认所处理文件为自有或已获合法授权的学习讲义，仅用于个人学习与打印净化（不支持破密或规避版权保护）。'}
+            ? 'Authorized personal study material'
+            : '确认本文件为个人合法学习资料'}
         </span>
       </label>
 

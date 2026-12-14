@@ -154,3 +154,42 @@ test('crossCourseBlindSpots retains real course topics and filters out quick-ask
   assert.equal(after.interactionCount, 1);
   assert.ok(after.slots.crossCourseBlindSpots.some(item => item.includes('雅可比矩阵乘法不满足交换律')));
 });
+
+test('customPreference, 985/211 presets, note format alignment, blind-spot scrubbing, and error fingerprint work within 480 tokens', async () => {
+  const {
+    UNIVERSITY_TUTOR_PRESETS,
+    noteFormatToSynthesisStyle,
+    sanitizeBlindSpotTopic,
+  } = await import('../lib/learner-profile.ts');
+  assert.ok(UNIVERSITY_TUTOR_PRESETS.length >= 6);
+  assert.equal(noteFormatToSynthesisStyle('structured_outline'), 'structured');
+  assert.equal(noteFormatToSynthesisStyle('formula_sheet'), 'weakness_review');
+  assert.equal(noteFormatToSynthesisStyle('cornell_qa'), 'feynman');
+  assert.equal(noteFormatToSynthesisStyle('concise_bullets'), 'flashcards');
+
+  // Truncated English prose with prompt prefix must be scrubbed out completely
+  assert.equal(sanitizeBlindSpotTopic('请对比辨析：Recent RLVR work also allocates supe需要再次辨析'), null);
+  assert.equal(sanitizeBlindSpotTopic('请对比辨析：特征值与奇异值'), '特征值与奇异值');
+
+  let p = createLearnerProfileState('alice');
+  p = applyLearnerProfileOverride(p, {
+    ...UNIVERSITY_TUTOR_PRESETS[0].patch,
+    tutoringPresetId: UNIVERSITY_TUTOR_PRESETS[0].id,
+    crossCourseBlindSpots: [
+      '请对比辨析：Recent RLVR work also allocates supe需要再次辨析',
+      '特征值与奇异值需要再次辨析',
+    ],
+  }, 100);
+  assert.ok(p.tokenCount <= 480);
+  assert.match(learnerProfileInstructionText(p), /Custom tutoring preference/);
+  assert.deepEqual(p.slots.crossCourseBlindSpots, ['特征值与奇异值需要再次辨析']);
+
+  // Repeated errorType signals build cross-course cognitive fingerprint directives
+  p = distillLearnerProfile(p, [
+    { kind: 'followup_why', course: '信号与系统', topic: '采样边界', errorType: 'boundary' },
+    { kind: 'followup_why', course: '微积分', topic: '积分上下限', errorType: 'boundary' },
+  ], 200);
+  assert.equal(p.slots.errorTypeCounts?.boundary, 2);
+  assert.ok(p.directives.some(d => d.includes('边界')));
+  assert.ok(p.tokenCount <= 480);
+});

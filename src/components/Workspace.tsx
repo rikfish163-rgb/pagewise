@@ -10,6 +10,8 @@ import { resolveMotionTransition, SPRING_GENTLE, SPRING_SNAPPY } from '../lib/mo
 import type {NoteAiRequestParams, NotebookSurfaceMode, NotebookView} from './Notebook';
 import {currentNoteSource, noteNumber, noteSaveSources, type NotebookInsert, type NotebookInsertResult, type NoteSaveChoice, type NoteSaveIntent, type NoteSource, type NoteSourceInput, type StudyNote} from '@/lib/notebook-model';
 import {type NoteSynthesisInput, type NoteSynthesisStyle, type SynthesizedNoteDraft} from '@/lib/note-synthesis';
+import {noteFormatToSynthesisStyle} from '@/lib/learner-profile';
+import type {LearnerProfileState} from '@/lib/v3-contract';
 import {
   buildNoteAiRouteKey,
   resolveNoteAiRoute,
@@ -350,6 +352,30 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
   }, [resolvedTheme, setTheme, resolved.background, setAppearance]);
   const [commandOpen, setCommandOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [askWholeDeck, setAskWholeDeck] = useState(false);
+  const [profileNoteStyle, setProfileNoteStyle] = useState<NoteSynthesisStyle>('structured');
+  useEffect(() => {
+    let alive = true;
+    fetch('/api/study/profile')
+      .then((res) => (res.ok ? res.json<{ profile?: LearnerProfileState }>() : null))
+      .then((data) => {
+        if (alive && data?.profile?.slots?.noteFormattingStyle) {
+          setProfileNoteStyle(noteFormatToSynthesisStyle(data.profile.slots.noteFormattingStyle));
+        }
+      })
+      .catch(() => { /* Optional profile default. */ });
+    const onProfileUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<LearnerProfileState | undefined>).detail;
+      if (detail?.slots?.noteFormattingStyle) {
+        setProfileNoteStyle(noteFormatToSynthesisStyle(detail.slots.noteFormattingStyle));
+      }
+    };
+    window.addEventListener('pagewise:profile-updated', onProfileUpdated);
+    return () => {
+      alive = false;
+      window.removeEventListener('pagewise:profile-updated', onProfileUpdated);
+    };
+  }, [accountKey]);
   const [exportGuideState, setExportGuideState] = useState<{ open: boolean; project: string | null }>({ open: false, project: null });
   const [homeSurfaceReq, setHomeSurfaceReq] = useState<{
     version: number;
@@ -989,7 +1015,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
  const failedAsk=failedAsks[active]?.signature===modelSignature?failedAsks[active]:undefined;
  const replayQuestion=!!failedAsk&&failedAsk.question===question.trim();
  const hasRecordedHistory=failedAsks[active]?.hasHistory??(thread.messages.length>0);
- const materialPlan=replayQuestion?failedAsk.plan:planQuestionSources(question,page,handPicked,hasRecordedHistory,thread.text==='按页提问',readerPages.docId===doc.id?readerPages.count:undefined);
+ const materialPlan=replayQuestion?failedAsk.plan:planQuestionSources(question,page,handPicked,hasRecordedHistory,thread.text==='按页提问',readerPages.docId===doc.id?readerPages.count:undefined,askWholeDeck);
  const plannedPages=materialPlan.pages.join(locale==='en'?', ':'、');
  const automaticMaterials=materialPlan.error?t(materialPlan.error)
    :materialPlan.overview?(readerPages.docId===doc.id&&readerPages.count
@@ -1674,7 +1700,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
  try{
  const reader=lookup.current;
  const initialPlan=!operation.body
-   ? planQuestionSources(q,page,effectiveHandPicked,!!operation.history.length,snapshot.text==='按页提问',reader?.count)
+   ? planQuestionSources(q,page,effectiveHandPicked,!!operation.history.length,snapshot.text==='按页提问',reader?.count,askWholeDeck)
    : undefined;
  if(initialPlan?.error)throw Error(initialPlan.error);
  let context='',visual:string|undefined;
@@ -2388,8 +2414,8 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
      </>}
    </nav>
    <div className="study-actions" role="group" aria-label={t('学习工具')}>
-     <TactileButton size="sm" variant="outline" aria-label={t('专注')} aria-pressed={focusOpen} onClick={toggleFocus}>
-       <Focus aria-hidden="true"/><span>{t('专注')}</span>
+     <TactileButton size="sm" variant="outline" aria-label={t('专注模式')} aria-pressed={focusOpen} onClick={toggleFocus}>
+       <Focus aria-hidden="true"/><span>{t('专注模式')}</span>
      </TactileButton>
      {panelButtons}
      <TactileButton size="sm" variant="outline" aria-label={t('学习日报')} aria-haspopup="dialog" onClick={()=>setDigestOpen(true)}>
@@ -2654,6 +2680,16 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
        <BookOpen size={14} aria-hidden="true"/>
        {handPicked > 0 && <span>{t("已选 {count} 项",{count:handPicked})}</span>}
        {automaticMaterials&&<span className={materialPlan.error?'material-error':'material-scope'}>{automaticMaterials}</span>}
+       <button
+         type="button"
+         className={`scope-toggle-pill${askWholeDeck||materialPlan.overview?' is-whole-deck':''}`}
+         aria-pressed={askWholeDeck}
+         disabled={currentPending}
+         title={askWholeDeck?t('当前将通读全课件回答，点击切回当前页'):t('切换为全课件概览提问（支持概括整份课件）')}
+         onClick={()=>setAskWholeDeck(v=>!v)}
+       >
+         {askWholeDeck?t('全课件'):t('当前页')}
+       </button>
      </div>
      <label className="attach-file" title={t("支持 PNG、JPEG、WebP 图片，也可粘贴到提问框")}>
        <Paperclip size={16} aria-hidden="true"/><span className="sr-only">{t("添加图片")}</span>
@@ -2766,6 +2802,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
    onClose={closeNoteSave}
    onAiSynthesize={saveMode==='dialog'?runNoteSaveSynthesis:undefined}
    modelLabel={activeModelLabel}
+   defaultRefineStyle={profileNoteStyle}
  /></Suspense>}
  <dialog ref={draftDeleteDialog} className="dialog draft-delete-dialog" role="alertdialog"
    aria-labelledby="draft-delete-title" aria-describedby="draft-delete-name draft-delete-detail" onClose={()=>setDraftToDelete(null)}>

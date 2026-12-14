@@ -119,6 +119,8 @@ export type CourseSkillState = {
   updatedAt: number;
 };
 
+export type LearnerErrorCategory = 'concept' | 'derivation' | 'boundary' | 'application' | 'recall';
+
 export type LearnerCognitiveSlots = {
   /** 0 = intuition-first, 100 = formal proof rigor */
   rigorPreference: number;
@@ -132,6 +134,12 @@ export type LearnerCognitiveSlots = {
   crossCourseBlindSpots: string[];
   /** 'structured_outline' | 'cornell_qa' | 'formula_sheet' | 'concise_bullets' */
   noteFormattingStyle: 'structured_outline' | 'cornell_qa' | 'formula_sheet' | 'concise_bullets';
+  /** Optional free-text tutoring preference written by the learner */
+  customPreference?: string;
+  /** Optional built-in 985/211 university tutoring preset identifier */
+  tutoringPresetId?: string;
+  /** Cross-course cognitive error fingerprint counts */
+  errorTypeCounts?: Partial<Record<LearnerErrorCategory, number>>;
 };
 
 export type LearnerProfileState = {
@@ -162,6 +170,7 @@ export type LearnerInteractionSignal = {
   excerpt?: string;
   dwellSeconds?: number;
   noteStyleHint?: LearnerCognitiveSlots['noteFormattingStyle'];
+  errorType?: LearnerErrorCategory;
   timestamp?: number;
 };
 

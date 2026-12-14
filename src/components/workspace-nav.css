@@ -51,6 +51,17 @@
   background: var(--pw-control-rest, var(--elevated));
   box-shadow: var(--pw-raised, var(--shadow-1));
 }
+.workspace-bar .bar-control > svg,
+.workspace-bar .study-actions .pw-button > svg,
+.pw-warm-icon {
+  color: color-mix(in srgb, var(--accent) 78%, var(--ink-secondary));
+  transition: color 150ms ease;
+}
+.workspace-bar .bar-control:hover > svg,
+.workspace-bar .study-actions .pw-button:hover > svg,
+.workspace-bar .study-actions .pw-button[aria-pressed="true"] > svg {
+  color: var(--accent);
+}
 :root .workspace .workspace-bar .bar-wordmark {
   color: var(--ink);
   font-size: 15px;

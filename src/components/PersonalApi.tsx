@@ -17,7 +17,7 @@ import {
 } from '../lib/provider-presets';
 import { getProviderIconSvg } from './provider-icons';
 import {
-  Plug,
+  Sparkles,
   Plus,
   Check,
   Trash2,
@@ -1686,7 +1686,7 @@ export default function PersonalApi({
         title={t('模型来源')}
         onClick={() => void open()}
       >
-        <Plug size={16} />
+        <Sparkles size={15} className="pw-warm-icon" />
         {activeSourceLabel ? (
           <span className="source-trigger-active">
             <i className="source-trigger-dot" aria-hidden="true" />

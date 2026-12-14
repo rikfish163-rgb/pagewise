@@ -325,18 +325,11 @@ export function FormulaOcrTool({
   return (
     <div className="pw-tool-pane" onPaste={(e) => void handlePaste(e)}>
       <div className="pw-tool-banner">
-        <div>
-          <strong>{en ? 'Photo / Crop → Formula Image & LaTeX' : '拍照 / 框选转公式图片与 TeX 源码'}</strong>
-          <small>
-            {en
-              ? 'Supports reader crop, phone camera, upload, or Ctrl+V screenshot. Exports 3× PNG, SVG, LaTeX, and Word MathML.'
-              : '支持讲义框选、手机拍照、上传图片或 Ctrl+V 粘贴截图；本地生成 3× 超清可复制公式图片与标准 TeX 源码。'}
-          </small>
-        </div>
+        <strong>{en ? 'Formula Capture (PNG + TeX)' : '拍照 / 框选公式转图与 TeX'}</strong>
         <span className={`pw-cost-badge ${isPersonalModel ? 'is-local' : 'is-ai'}`}>
           {isPersonalModel
-            ? en ? 'Personal API · 0 credits' : '个人 API · 0 站内积分'
-            : en ? 'Vision AI · ≤0.5 credits' : '视觉 AI · 识别 ≤0.5 分 / 转图 0 分'}
+            ? en ? 'Personal API · 0 credits' : '个人 API · 0 积分'
+            : en ? 'AI ≤0.5 credits' : '识别 ≤0.5 分 · 转图免费'}
         </span>
       </div>
 
@@ -397,11 +390,7 @@ export function FormulaOcrTool({
           ) : (
             <div className="pw-empty-drop">
               <ImageIcon size={22} aria-hidden="true" />
-              <p>
-                {en
-                  ? 'Drag a box in the reader, upload a photo, or edit LaTeX on the right to export formula PNG for free.'
-                  : '在讲义中拖框选择公式、点击上方拍照/上传，或直接在右侧编辑 LaTeX 免费导出高清公式图。'}
-              </p>
+              <p>{en ? 'Upload, crop, or Ctrl+V paste.' : '上传、拍照、框选或 Ctrl+V 粘贴公式截图'}</p>
             </div>
           )}
         </div>

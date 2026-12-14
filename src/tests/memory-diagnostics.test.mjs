@@ -548,3 +548,22 @@ test('ProjectMemory gracefully tolerates pre-Pagewise 2.0 DBs lacking memory_top
   assert.equal(masteredView.cards[0].stage, 'mastered');
   assert.equal(masteredView.cards[0].diagnostics.band, 'mastered');
 });
+
+test('computeTopicDiagnostics differentiates errorType severity, FSRS retrievability decay, and diagnosticSummary', () => {
+  const recallGap = computeTopicDiagnostics([
+    makeEvidence({ kind: 'gap', askedAt: NOW - 1 * DAY_MS, errorType: 'recall' }),
+  ], false, NOW);
+  const conceptGap = computeTopicDiagnostics([
+    makeEvidence({ kind: 'gap', askedAt: NOW - 1 * DAY_MS, errorType: 'concept' }),
+  ], false, NOW);
+  assert.ok(conceptGap.weaknessScore > recallGap.weaknessScore, 'concept gap should outweigh recall gap');
+  assert.equal(conceptGap.dominantErrorType, 'concept');
+  assert.ok(typeof conceptGap.retrievability === 'number' && conceptGap.retrievability > 0 && conceptGap.retrievability <= 100);
+  assert.ok(typeof conceptGap.stabilityDays === 'number' && conceptGap.stabilityDays > 0);
+  assert.match(conceptGap.diagnosticSummary ?? '', /概念混淆/);
+
+  const staleGap = computeTopicDiagnostics([
+    makeEvidence({ kind: 'gap', askedAt: NOW - 10 * DAY_MS, errorType: 'concept' }),
+  ], false, NOW);
+  assert.ok((staleGap.retrievability ?? 100) < (conceptGap.retrievability ?? 0), 'older unreviewed gap must have lower retrievability');
+});

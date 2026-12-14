@@ -50,16 +50,22 @@ export function requestedPages(question: string): number[] {
   return [...pages];
 }
 
-const englishDocumentOverview = /\b(?:(?:outline|summari[sz]e|(?:summary|overview|outline)\s+of)\s+(?:(?:this|the|my)\s+)?(?:(?:whole|entire)\s+)?|(?:whole|entire)\s+)(?:document|handout|lecture|slide deck)\b/i;
+const englishDocumentOverview = /\b(?:(?:outline|summari[sz]e|tldr|key\s+takeaways|(?:summary|overview|outline|takeaways)\s+(?:of|for))\s+(?:(?:this|the|my)\s+)?(?:(?:whole|entire)\s+)?|(?:whole|entire)\s+)(?:document|handout|lecture|slide\s*deck|slides|paper|pdf|chapter)\b/i;
 
 export function isOverview(question: string) {
-  return /大纲|提纲|纲要|概览|全文|整份|整篇|全书|整本|知识框架|主要(内容|讲了什么)|总结.{0,10}(课件|讲义|资料|文档|ppt)|(?:课件|讲义|资料|文档|ppt).{0,8}(总结|讲了什么)/i.test(question)
-    || /\b(?:outline|overview)\b/i.test(question)
+  return /大纲|提纲|纲要|概览|通览|全文|整份|整篇|全书|整本|全课件|整套|知识框架|整体结构|核心脉络|主要(内容|讲了什么|观点)|(?:概括|总结|归纳|梳理|汇总|介绍|讲讲).{0,10}(?:课件|讲义|资料|文档|论文|ppt|pdf|章节|内容)|(?:课件|讲义|资料|文档|论文|ppt|pdf).{0,10}(?:概括|总结|归纳|梳理|讲了什么|讲了啥|说了什么|主要讲|核心观点|脉络|结构)/i.test(question)
+    || /\b(?:outline|overview|tldr|key\s+takeaways)\b/i.test(question)
     || englishDocumentOverview.test(question);
 }
 
 export function planQuestionSources(
-  question: string, currentPage: number, manualCount: number, hasHistory: boolean, pageQuestion: boolean, pageCount?: number,
+  question: string,
+  currentPage: number,
+  manualCount: number,
+  hasHistory: boolean,
+  pageQuestion: boolean,
+  pageCount?: number,
+  forceOverview = false,
 ): {pages: number[]; overview: boolean; error?: string} {
   let pages: number[];
   try {
@@ -68,8 +74,8 @@ export function planQuestionSources(
     return {pages: [], overview: false, error: error instanceof Error ? error.message : String(error)};
   }
   const asksCurrent = /本页|当前页|这一?页|\b(?:current|this)\s+page\b/i.test(question);
-  const namesDocument = /全文|整份|整篇|整本|课件|讲义/.test(question) || englishDocumentOverview.test(question);
-  const overview = !pages.length && !asksCurrent && isOverview(question) && (!manualCount || namesDocument);
+  const namesDocument = /全文|整份|整篇|整本|全课件|整套|课件|讲义|资料|文档|论文|\bppt\b|\bpdf\b/i.test(question) || englishDocumentOverview.test(question);
+  const overview = (forceOverview && !pages.length) || (!pages.length && !asksCurrent && isOverview(question) && (!manualCount || namesDocument));
   if (!pages.length && !overview && (asksCurrent || pageQuestion || (!manualCount && !hasHistory))) pages = [currentPage];
   const outside = pageCount ? pages.find(page => page > pageCount) : undefined;
   if (outside) return {pages: [], overview: false, error: `讲义共 ${pageCount} 页，找不到第 ${outside} 页。`};

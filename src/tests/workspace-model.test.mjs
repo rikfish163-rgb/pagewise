@@ -37,6 +37,9 @@ test('question source plans follow the same page, overview and follow-up priorit
  assert.deepEqual(planQuestionSources('为什么',7,1,false,false),{pages:[],overview:false});
  assert.deepEqual(planQuestionSources('为什么',7,0,true,false),{pages:[],overview:false});
  assert.deepEqual(planQuestionSources('为什么',7,0,true,true),{pages:[7],overview:false});
+ assert.deepEqual(planQuestionSources('给我概括这个课件',7,0,false,true),{pages:[],overview:true});
+ assert.deepEqual(planQuestionSources('总结这份论文的核心观点',7,1,true,false),{pages:[],overview:true});
+ assert.deepEqual(planQuestionSources('帮我讲讲核心思想',7,0,false,true,20,true),{pages:[],overview:true});
 });
 
 test('source plans flag unreachable or excess pages before the learner sends', async()=>{

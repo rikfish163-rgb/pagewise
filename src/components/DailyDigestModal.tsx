@@ -208,7 +208,7 @@ function DigestDialog({onClose,onNavigateDeepLink}:DailyDigestModalProps) {
             onChange={e => setSettings({...settings,recipientEmail:e.target.value})}/></label>
           {!isLocalEml && <>
             <label><input type="checkbox" checked={settings.enabled}
-              onChange={e => setSettings({...settings,enabled:e.target.checked})}/> {t('每晚定时发送')}</label>
+              onChange={e => setSettings({...settings,enabled:e.target.checked})}/> {t('每天定时发送')}</label>
             <label>{t('发送时间')}<select value={settings.sendHour} onChange={e => setSettings({...settings,sendHour:Number(e.target.value)})}>
               {Array.from({length:24},(_,n) => <option key={n} value={n}>{String(n).padStart(2,'0')}:00</option>)}
             </select></label>

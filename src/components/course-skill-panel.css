@@ -104,3 +104,33 @@
   background: var(--primary-fill);
   color: var(--accent-foreground);
 }
+.pw-skills .skill-mode-picker {
+  display: grid;
+  gap: 7px;
+}
+.pw-skills .skill-mode-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+.pw-skills .skill-mode-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.pw-skills .skill-mode-btn {
+  text-align: left;
+  min-height: 34px;
+  padding: 6px 9px;
+  font-size: 12px;
+  line-height: 1.35;
+  border-radius: 9px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.pw-skills .skill-mode-btn.is-active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--paper));
+  color: var(--accent-ink, var(--accent));
+  font-weight: 600;
+}

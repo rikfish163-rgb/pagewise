@@ -9,8 +9,10 @@ import {
   MAX_HIGHLIGHT_QUOTE_LENGTH,
   MAX_HIGHLIGHT_RECTS,
   normalizeHighlightRect,
+  sanitizeHighlightStyle,
   type HighlightColor,
   type HighlightKind,
+  type HighlightStyle,
   type NormalizedRect,
   type StudyHighlight,
 } from '../lib/highlights-model.ts';
@@ -30,9 +32,14 @@ type HighlightRow = {
   annotation: string | null;
   thread_id: string | null;
   note_id: string | null;
+  style_json?: string | null;
   created_at: number;
   updated_at: number;
 };
+
+function isMissingStyleColumnError(error: unknown): boolean {
+  return error instanceof Error && /no such column:\s*style_json/i.test(error.message);
+}
 
 class HighlightError extends Error {
   status: number;
@@ -86,12 +93,22 @@ function rowToHighlight(row: HighlightRow): StudyHighlight {
   } catch {
     rects = [];
   }
+  const color: HighlightColor = isHighlightColor(row.color) ? row.color : 'amber';
+  let style: HighlightStyle | undefined;
+  if (typeof row.style_json === 'string' && row.style_json.trim()) {
+    try {
+      style = sanitizeHighlightStyle(JSON.parse(row.style_json), color);
+    } catch {
+      style = undefined;
+    }
+  }
   return {
     id: row.id,
     docId: row.doc_id,
     page: row.page,
     kind: isHighlightKind(row.kind) ? row.kind : 'text',
-    color: isHighlightColor(row.color) ? row.color : 'amber',
+    color,
+    ...(style ? { style } : {}),
     ...(row.quote !== null ? { quote: row.quote } : {}),
     ...(row.prefix !== null ? { prefix: row.prefix } : {}),
     ...(row.suffix !== null ? { suffix: row.suffix } : {}),
@@ -229,6 +246,8 @@ export async function handleHighlights(
       const prefix = parseOptionalText(input.prefix, MAX_HIGHLIGHT_CONTEXT_LENGTH, '前文上下文');
       const suffix = parseOptionalText(input.suffix, MAX_HIGHLIGHT_CONTEXT_LENGTH, '后文上下文');
       const annotation = parseOptionalText(input.annotation, MAX_HIGHLIGHT_ANNOTATION_LENGTH, '高亮批注');
+      const style = input.style !== undefined && input.style !== null ? sanitizeHighlightStyle(input.style, color) : undefined;
+      const styleJson = style ? JSON.stringify(style) : null;
 
       let threadId: string | null = null;
       if (input.threadId !== undefined && input.threadId !== null) {
@@ -266,31 +285,62 @@ export async function handleHighlights(
 
       const now = await getLogicalNow(db, owner);
       const rectsJson = JSON.stringify(rects);
-      const inserted = await db
-        .prepare(
-          `INSERT INTO study_highlights
-            (id, owner, doc_id, page, kind, color, quote, prefix, suffix, rects, annotation, thread_id, note_id, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-           ON CONFLICT(id) DO NOTHING`,
-        )
-        .bind(
-          highlightId,
-          owner,
-          docId,
-          input.page,
-          kind,
-          color,
-          quote,
-          prefix,
-          suffix,
-          rectsJson,
-          annotation,
-          threadId,
-          noteId,
-          now,
-          now,
-        )
-        .run();
+      let inserted: D1Result;
+      try {
+        inserted = await db
+          .prepare(
+            `INSERT INTO study_highlights
+              (id, owner, doc_id, page, kind, color, quote, prefix, suffix, rects, annotation, thread_id, note_id, style_json, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT(id) DO NOTHING`,
+          )
+          .bind(
+            highlightId,
+            owner,
+            docId,
+            input.page,
+            kind,
+            color,
+            quote,
+            prefix,
+            suffix,
+            rectsJson,
+            annotation,
+            threadId,
+            noteId,
+            styleJson,
+            now,
+            now,
+          )
+          .run();
+      } catch (err) {
+        if (!isMissingStyleColumnError(err)) throw err;
+        inserted = await db
+          .prepare(
+            `INSERT INTO study_highlights
+              (id, owner, doc_id, page, kind, color, quote, prefix, suffix, rects, annotation, thread_id, note_id, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT(id) DO NOTHING`,
+          )
+          .bind(
+            highlightId,
+            owner,
+            docId,
+            input.page,
+            kind,
+            color,
+            quote,
+            prefix,
+            suffix,
+            rectsJson,
+            annotation,
+            threadId,
+            noteId,
+            now,
+            now,
+          )
+          .run();
+      }
 
       if (!changed(inserted)) {
         const raced = await db
@@ -329,10 +379,19 @@ export async function handleHighlights(
       let nextThreadId = existing.thread_id;
       let nextNoteId = existing.note_id;
       let nextRectsJson = existing.rects;
+      let nextStyleJson = existing.style_json ?? null;
 
       if (input.color !== undefined) {
         if (!isHighlightColor(input.color)) throw new HighlightError('高亮颜色无效。');
         nextColor = input.color;
+      }
+      if (input.style !== undefined) {
+        if (input.style === null) {
+          nextStyleJson = null;
+        } else {
+          const parsedStyle = sanitizeHighlightStyle(input.style, nextColor);
+          nextStyleJson = parsedStyle ? JSON.stringify(parsedStyle) : null;
+        }
       }
       if (input.annotation !== undefined) {
         nextAnnotation = parseOptionalText(input.annotation, MAX_HIGHLIGHT_ANNOTATION_LENGTH, '高亮批注');
@@ -360,14 +419,27 @@ export async function handleHighlights(
       }
 
       const now = await getLogicalNow(db, owner);
-      const saved = await db
-        .prepare(
-          `UPDATE study_highlights
-             SET color=?, annotation=?, thread_id=?, note_id=?, rects=?, updated_at=?
-           WHERE id=? AND owner=?`,
-        )
-        .bind(nextColor, nextAnnotation, nextThreadId, nextNoteId, nextRectsJson, now, id, owner)
-        .run();
+      let saved: D1Result;
+      try {
+        saved = await db
+          .prepare(
+            `UPDATE study_highlights
+               SET color=?, annotation=?, thread_id=?, note_id=?, rects=?, style_json=?, updated_at=?
+             WHERE id=? AND owner=?`,
+          )
+          .bind(nextColor, nextAnnotation, nextThreadId, nextNoteId, nextRectsJson, nextStyleJson, now, id, owner)
+          .run();
+      } catch (err) {
+        if (!isMissingStyleColumnError(err)) throw err;
+        saved = await db
+          .prepare(
+            `UPDATE study_highlights
+               SET color=?, annotation=?, thread_id=?, note_id=?, rects=?, updated_at=?
+             WHERE id=? AND owner=?`,
+          )
+          .bind(nextColor, nextAnnotation, nextThreadId, nextNoteId, nextRectsJson, now, id, owner)
+          .run();
+      }
 
       if (changed(saved) && nextAnnotation && nextAnnotation !== existing.annotation) {
         await recordLearnerSignal(db, owner, { kind:'note_edit', excerpt:nextAnnotation }, now);

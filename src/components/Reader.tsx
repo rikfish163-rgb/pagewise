@@ -4,7 +4,7 @@ import { getClientLogicalNow } from '../lib/dev-clock';
 import { withChunkReload } from '../lib/chunk-reload';
 import { useLocale } from './LocaleProvider';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { AlignLeft, BookOpen, ChevronLeft, ChevronRight, Eye, EyeOff, ListTree, MessageSquare, Moon, Scan, Search, StickyNote, TextSelect, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { AlignLeft, BookOpen, ChevronLeft, ChevronRight, Copy, Eye, EyeOff, Highlighter, ListTree, MessageSquare, Moon, PenTool, Scan, Search, StickyNote, Strikethrough, TextSelect, Trash2, Underline, Waves, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { useTheme } from './ThemeProvider';
 import {
   buildFallbackPageOutline,
@@ -21,8 +21,16 @@ import {
   consumeHighlightAutoFocusToken,
   createHighlightAutoFocusToken,
   createHighlightMutationCoordinator,
-  HIGHLIGHT_COLORS,
-  type HighlightColor,
+  HIGHLIGHT_PALETTE_COLORS,
+  HIGHLIGHT_PALETTE_LABELS,
+  HIGHLIGHT_PEN_LABELS,
+  HIGHLIGHT_STROKE_LABELS,
+  HIGHLIGHT_STROKE_WIDTHS,
+  paletteToBaseColor,
+  type HighlightPaletteColor,
+  type HighlightPenType,
+  type HighlightStrokeWidth,
+  type HighlightStyle,
   highlightBounds,
   hitTestHighlights,
   isValidNormalizedRect,
@@ -52,7 +60,11 @@ import {readProgress,recentReader,saveProgress,type ReadingProgress} from './rea
 
 export type ReaderSelection = { page: number; text?: string; image?: string; rect?: number[]; rects?: Rect[]; prefix?: string; suffix?: string; captureId?:string };
 type CropPresetSelection = { page: number; rect: number[]; captureId: string };
-type CropFeedback = { message: string; page: number; rect: number[]; acceptedCaptureId: string | null };
+type CropFeedback = { message: string; page: number; rect: number[]; image?: string; acceptedCaptureId: string | null };
+type ReaderContextMenu =
+  | { kind: 'crop'; x: number; y: number; page: number; rect: number[]; image?: string }
+  | { kind: 'selection'; x: number; y: number; text: string }
+  | { kind: 'highlight'; x: number; y: number; highlight: StudyHighlight };
 export type ReaderAnnotation = {id:string;page:number;label:string;rect?:number[]};
 import type {ReaderLocation} from './study-context';
 export type {ReaderLocation} from './study-context';
@@ -144,10 +156,7 @@ function pageBoxes(reader: HTMLDivElement, pages: HTMLDivElement): PageBox[] {
   });
 }
 
-const colorLabels:Record<HighlightColor,string> = {
-  amber:'琥珀', coral:'珊瑚', sage:'鼠尾草', sky:'天蓝', lavender:'薰衣草',
-};
-const defaultAnnotation: Pick<StudyHighlight, 'color'> = { color: 'amber' };
+const DEFAULT_ANNOTATION: Pick<StudyHighlight, 'color'> = { color: 'amber' };
 
 const DARK_PAPER_KEY = 'pagewise:reader-dark-paper';
 let darkPaperSession: boolean | undefined;
@@ -234,7 +243,7 @@ export default function Reader({
   const [outlineOpen, setOutlineOpen] = useState(false);
   const outlineMenu = useRef<HTMLDetailsElement>(null);
   const [count,setCount] = useState(0), [busy,setBusy] = useState(true), [error,setError] = useState('');
-  const [zoom,setZoom] = useState(1), [mode,setMode] = useState<'text'|'crop'>('text');
+  const [zoom,setZoom] = useState(1), [mode,setMode] = useState<'text'|'crop'|'draw'>('text');
   const [layout,setLayout]=useState<'continuous'|'single'>(kind==='pptx'?'single':'continuous');
   const [pageRatio,setPageRatio]=useState(kind==='pdf'?1/Math.SQRT2:16/9);
   const [showHighlights,setShowHighlights]=useState(true);
@@ -259,12 +268,79 @@ export default function Reader({
     media.addEventListener('change',sync);
     return ()=>media.removeEventListener('change',sync);
   },[]);
-  const [color,setColor]=useState(defaultAnnotation.color);
-  const swatches=onCreateHighlight&&<div className="hl-color-swatches" role="group" aria-label={t('高亮颜色')}>
-    {HIGHLIGHT_COLORS.map(value=><button type="button" key={value} className="hl-dot" data-color={value}
-      title={t(colorLabels[value])} aria-label={t(colorLabels[value])} aria-pressed={color===value}
-      onClick={()=>setColor(value)}/>)}
-  </div>;
+  const [paletteColor, setPaletteColor] = useState<HighlightPaletteColor>(DEFAULT_ANNOTATION.color);
+  const [penType, setPenType] = useState<Exclude<HighlightPenType, 'freehand'>>('highlight');
+  const [strokeWidth, setStrokeWidth] = useState<HighlightStrokeWidth>('medium');
+  const color = paletteToBaseColor(paletteColor);
+  const activeStyle = useMemo<HighlightStyle>(
+    () => ({ penType, strokeWidth, paletteColor }),
+    [penType, strokeWidth, paletteColor],
+  );
+  const [ctxMenu, setCtxMenu] = useState<ReaderContextMenu | null>(null);
+  const [ctxToast, setCtxToast] = useState('');
+  const ctxToastTimer = useRef<number | null>(null);
+  const [lastCropImage, setLastCropImage] = useState<{ page: number; rect: number[]; image?: string } | null>(null);
+  const showCtxToast = useCallback((msg: string) => {
+    setCtxToast(msg);
+    if (ctxToastTimer.current !== null) window.clearTimeout(ctxToastTimer.current);
+    ctxToastTimer.current = window.setTimeout(() => setCtxToast(''), 1800);
+  }, []);
+  useEffect(() => () => { if (ctxToastTimer.current !== null) window.clearTimeout(ctxToastTimer.current); }, []);
+
+  const textPenOptions: Array<{ id: Exclude<HighlightPenType, 'freehand'>; icon: React.ReactNode }> = [
+    { id: 'highlight', icon: <Highlighter size={13} aria-hidden="true" /> },
+    { id: 'underline', icon: <Underline size={13} aria-hidden="true" /> },
+    { id: 'squiggly', icon: <Waves size={13} aria-hidden="true" /> },
+    { id: 'strike', icon: <Strikethrough size={13} aria-hidden="true" /> },
+  ];
+
+  const swatches = onCreateHighlight && (
+    <div className="hl-pen-toolbar" aria-label={t('高亮与划线工具')}>
+      <div className="hl-pen-controls">
+        {textPenOptions.map(opt => (
+          <button
+            key={opt.id}
+            type="button"
+            className="hl-pen-btn"
+            aria-pressed={penType === opt.id}
+            title={t(HIGHLIGHT_PEN_LABELS[opt.id])}
+            aria-label={t(HIGHLIGHT_PEN_LABELS[opt.id])}
+            onClick={() => setPenType(opt.id)}
+          >
+            {opt.icon}
+          </button>
+        ))}
+        <span className="hl-pen-sep" aria-hidden="true" />
+        {HIGHLIGHT_STROKE_WIDTHS.map(w => (
+          <button
+            key={w}
+            type="button"
+            className="hl-weight-btn"
+            aria-pressed={strokeWidth === w}
+            title={t('粗细：{0}', { 0: HIGHLIGHT_STROKE_LABELS[w] })}
+            aria-label={t('粗细：{0}', { 0: HIGHLIGHT_STROKE_LABELS[w] })}
+            onClick={() => setStrokeWidth(w)}
+          >
+            <span className="hl-weight-dot" data-weight={w} aria-hidden="true" />
+          </button>
+        ))}
+      </div>
+      <div className="hl-color-swatches" role="group" aria-label={t('高亮颜色')}>
+        {HIGHLIGHT_PALETTE_COLORS.map(value => (
+          <button
+            type="button"
+            key={value}
+            className="hl-dot"
+            data-color={value}
+            title={t(HIGHLIGHT_PALETTE_LABELS[value])}
+            aria-label={t(HIGHLIGHT_PALETTE_LABELS[value])}
+            aria-pressed={paletteColor === value}
+            onClick={() => setPaletteColor(value)}
+          />
+        ))}
+      </div>
+    </div>
+  );
   const [selectionAction,setSelectionAction]=useState<TextPassage|null>(null);
   const selectionTools=useRef<HTMLDivElement>(null);
   const [cropFeedback, setCropFeedback] = useState<CropFeedback | null>(null);
@@ -279,8 +355,12 @@ export default function Reader({
   }, [dismissCropFeedback, setMode]);
   const toggleCropMode = useCallback(() => {
     if (mode === 'crop') exitCropMode();
-    else setMode('crop');
-  }, [mode, exitCropMode, setMode]);
+    else { dismissCropFeedback(); setMode('crop'); }
+  }, [mode, exitCropMode, dismissCropFeedback]);
+  const toggleDrawMode = useCallback(() => {
+    if (mode === 'draw') setMode('text');
+    else { dismissCropFeedback(); setSelectionAction(null); setMode('draw'); }
+  }, [mode, dismissCropFeedback]);
   const feedbackTimer=useRef<number|null>(null);
   useEffect(()=>()=>{if(feedbackTimer.current!==null)window.clearTimeout(feedbackTimer.current);},[]);
   const [revision,setRevision] = useState(0);
@@ -458,10 +538,12 @@ export default function Reader({
     } catch {
       message = locale === 'en' ? 'Could not add the selection image.' : '无法添加选区图片。';
     }
+    setLastCropImage({ page: selection.page, rect: selection.rect, image: selection.image });
     setCropFeedback({
       message,
       page: selection.page,
       rect: selection.rect,
+      image: selection.image,
       acceptedCaptureId: accepted ? selection.captureId : null,
     });
     feedbackTimer.current = window.setTimeout(dismissCropFeedback, accepted && onCropPreset ? 9000 : onCreateHighlight ? 4800 : 2400);
@@ -711,6 +793,7 @@ export default function Reader({
       page: selPage,
       kind: 'text',
       color,
+      style: activeStyle,
       quote,
       ...(prefix ? { prefix } : {}),
       ...(suffix ? { suffix } : {}),
@@ -722,6 +805,7 @@ export default function Reader({
       page: selPage,
       kind: 'text',
       color,
+      style: activeStyle,
       quote,
       ...(prefix ? { prefix } : {}),
       ...(suffix ? { suffix } : {}),
@@ -761,6 +845,7 @@ export default function Reader({
       page: targetPage,
       kind: 'area',
       color,
+      style: { penType: 'highlight', strokeWidth, paletteColor },
       rects: [normRect],
     };
     const optimistic: StudyHighlight = {
@@ -769,6 +854,7 @@ export default function Reader({
       page: targetPage,
       kind: 'area',
       color,
+      style: { penType: 'highlight', strokeWidth, paletteColor },
       rects: [normRect],
       createdAt: now,
       updatedAt: now,
@@ -791,6 +877,80 @@ export default function Reader({
       setActiveHighlightState(prev => (prev?.id === id ? null : prev));
     }
   }
+
+  async function createFreehandStroke(targetPage: number, points: Array<[number, number]>) {
+    if (!onCreateHighlight || points.length < 2) return;
+    let minX = 1, minY = 1, maxX = 0, maxY = 0;
+    for (const [x, y] of points) {
+      if (x < minX) minX = x;
+      if (y < minY) minY = y;
+      if (x > maxX) maxX = x;
+      if (y > maxY) maxY = y;
+    }
+    const pad = 0.008;
+    const rx = Math.max(0, minX - pad);
+    const ry = Math.max(0, minY - pad);
+    const rw = Math.min(1 - rx, Math.max(0.012, maxX - minX + pad * 2));
+    const rh = Math.min(1 - ry, Math.max(0.012, maxY - minY + pad * 2));
+    const normRect: NormalizedRect = [rx, ry, rw, rh];
+    const id = crypto.randomUUID();
+    const now = getClientLogicalNow();
+    const style: HighlightStyle = { penType: 'freehand', strokeWidth, paletteColor, points };
+    const input: HighlightCreateInput = { id, docId: documentId, page: targetPage, kind: 'area', color, style, rects: [normRect] };
+    const optimistic: StudyHighlight = { id, docId: documentId, page: targetPage, kind: 'area', color, style, rects: [normRect], createdAt: now, updatedAt: now };
+    setShowHighlights(true);
+    setOptimisticHighlight(optimistic);
+    const createPromise = Promise.resolve(onCreateHighlight(input)).then(saved => saved ?? null, () => null);
+    highlightCoordinator.current.registerCreate(id, createPromise);
+    const saved = await createPromise;
+    setOptimisticHighlight(prev => (prev && prev.id === id ? saved : prev));
+  }
+
+  async function copyImageDataUrl(dataUrl?: string, fallbackText?: string) {
+    try {
+      if (dataUrl && typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
+        const blob = await (await fetch(dataUrl)).blob();
+        await navigator.clipboard.write([new ClipboardItem({ [blob.type || 'image/png']: blob })]);
+        showCtxToast(t('已复制图片'));
+        return;
+      }
+      if (fallbackText && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(fallbackText);
+        showCtxToast(t('已复制区域文字'));
+        return;
+      }
+    } catch {
+      if (fallbackText && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(fallbackText).catch(() => {});
+        showCtxToast(t('已复制区域文字'));
+        return;
+      }
+    }
+    showCtxToast(t('当前浏览器不支持直接复制图片'));
+  }
+
+  async function copyPlainText(text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      showCtxToast(t('已复制文字'));
+    } catch {
+      showCtxToast(t('复制失败'));
+    }
+  }
+
+  useEffect(() => {
+    if (!ctxMenu) return;
+    const close = () => setCtxMenu(null);
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setCtxMenu(null); };
+    window.addEventListener('pointerdown', close);
+    window.addEventListener('scroll', close, true);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('pointerdown', close);
+      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [ctxMenu]);
 
   function jumpToHighlight(target: StudyHighlight) {
     setActiveHighlightId(target.id);
@@ -887,7 +1047,7 @@ export default function Reader({
         finishSelection();
         return;
       }
-      if(mode==='crop') { exitCropMode(); return; }
+      if (mode === 'crop' || mode === 'draw') { exitCropMode(); return; }
       setMode('text');
       const range=window.getSelection();
       if(range?.anchorNode && scroll.current?.contains(range.anchorNode)) range.removeAllRanges();
@@ -1356,6 +1516,7 @@ export default function Reader({
           {annotations.some(item=>item.page===current)&&<details className="reader-annotation-list"><summary>{t("本页讨论 · {0}", { 0: annotations.filter(item=>item.page===current).length })}</summary><div>{annotations.filter(item=>item.page===current).map(item=><button type="button" key={item.id} onClick={()=>onOpenAnnotation?.(item.id,item.page)}>{item.label}</button>)}</div></details>}
           <div className="reader-mode"><button aria-pressed={mode==='text'} aria-label={t("选文字")} title={t("选文字")} onClick={exitCropMode}><TextSelect size={16}/><span>{t("选文字")}</span></button>
           <button aria-pressed={mode==='crop'} aria-label={t("框选图片")} title={t("框选图片")} onClick={toggleCropMode}><Scan size={16}/><span>{t("框选图片")}</span></button>
+          {onCreateHighlight&&<button aria-pressed={mode==='draw'} aria-label={t("自由划线")} title={t("自由划线")} onClick={toggleDrawMode}><PenTool size={15}/><span>{t("划线笔")}</span></button>}
           </div>
           {kind==='pdf'&&isDarkMode&&<button type="button" className="reader-dark-paper-toggle" aria-pressed={darkPaper} aria-label={darkPaper?t('退出深色护眼页'):t('深色护眼页')} title={darkPaper?t('退出深色护眼页'):t('深色护眼页')} onClick={toggleDarkPaper}><Moon size={15} aria-hidden="true"/><span>{darkPaper?t('退出深色护眼页'):t('深色护眼页')}</span></button>}
           <details ref={displayMenu} className="reader-display">
@@ -1381,11 +1542,33 @@ export default function Reader({
         if(['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(event.key))stopRestoring();
       }}>
       {!count&&busy && <div role="status" className="reader-loading">{t("正在解析文档…")}</div>}
+      {mode==='draw'&&onCreateHighlight&&<div className="reader-draw-floating-bar" role="toolbar" aria-label={t("自由划线笔设置")}>
+        <div className="hl-pen-controls">
+          {HIGHLIGHT_STROKE_WIDTHS.map(w => (
+            <button key={w} type="button" className="hl-weight-btn" aria-pressed={strokeWidth===w}
+              title={t('粗细：{0}', { 0: HIGHLIGHT_STROKE_LABELS[w] })} onClick={() => setStrokeWidth(w)}>
+              <span className="hl-weight-dot" data-weight={w} aria-hidden="true" />
+            </button>
+          ))}
+        </div>
+        <span className="hl-pen-sep" aria-hidden="true" />
+        <div className="hl-color-swatches">
+          {HIGHLIGHT_PALETTE_COLORS.map(value => (
+            <button type="button" key={value} className="hl-dot" data-color={value}
+              title={t(HIGHLIGHT_PALETTE_LABELS[value])} aria-pressed={paletteColor===value}
+              onClick={() => setPaletteColor(value)} />
+          ))}
+        </div>
+        <button type="button" className="hl-pen-btn" onClick={() => setMode('text')}><X size={13} aria-hidden="true" />{t('退出划线')}</button>
+      </div>}
       {textMode
         ? <TextReading key={current} pdf={pdf!} page={current} count={count} onExit={()=>{alignAfterText.current=true;setTextReading(false);}}/>
         : <div ref={stack} className="reader-page-stack">{visiblePages.map(pageNumber=><div className="reader-annotated-page" key={pageNumber}><ContinuousPage current={pageNumber} pdf={pdf} deck={deck}
         kind={kind} zoom={zoom} defaultRatio={pageRatio} mode={mode} onCrop={acceptCrop}
         onCropStart={startCrop} onCropState={onCropState}
+        onFreehand={onCreateHighlight?createFreehandStroke:undefined}
+        drawColor={paletteColor}
+        drawStrokeWidth={strokeWidth}
         priority={Math.abs(pageNumber-current)<=1}
         darkPaper={darkPaperActive}
         onPageRendered={pageNumber===current?recordFirstPage:undefined}
@@ -1396,7 +1579,10 @@ export default function Reader({
         activeHighlightId={activeHighlightId}
         jumpRequest={jumpRequest?.page===pageNumber?jumpRequest:null}
         onJumpEnd={clearJump}
-        onInspectHighlight={h=>setActiveHighlightId(h.id)}/></div>)}</div>}
+        onInspectHighlight={h=>setActiveHighlightId(h.id)}
+        onPageContextMenu={(ctx)=>{setCtxMenu(ctx);}}
+        lastCropImage={cropFeedback?.page===pageNumber?cropFeedback.image:lastCropImage?.page===pageNumber?lastCropImage.image:undefined}
+        hasSelectionText={Boolean(selectionAction?.source.text?.trim())}/></div>)}</div>}
     </div>
     {cropFeedback&&!selectionAction&&<div ref={cropTools} className="reader-crop-actions" role="status" aria-live="polite">
       <div className="reader-crop-actions-head">
@@ -1474,11 +1660,131 @@ export default function Reader({
       />
       <span aria-hidden="true">{count}</span>
     </div>}
+    {ctxMenu && (
+      <div
+        className="reader-ctx-menu"
+        role="menu"
+        style={{
+          left: `${Math.min(Math.max(8, ctxMenu.x), (typeof window !== 'undefined' ? window.innerWidth : 1200) - 168)}px`,
+          top: `${Math.min(Math.max(8, ctxMenu.y), (typeof window !== 'undefined' ? window.innerHeight : 800) - 140)}px`,
+        }}
+        onPointerDown={e => e.stopPropagation()}
+        onContextMenu={e => e.preventDefault()}
+      >
+        {ctxMenu.kind === 'crop' && (
+          <>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                const text = areaText(scroll.current, ctxMenu.page, ctxMenu.rect);
+                setCtxMenu(null);
+                void copyImageDataUrl(ctxMenu.image, text);
+              }}
+            >
+              <Copy size={14} aria-hidden="true" />
+              <span>{t('复制图片')}</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="is-danger"
+              onClick={() => {
+                setCtxMenu(null);
+                setLastCropImage(null);
+                exitCropMode();
+                onDismiss();
+              }}
+            >
+              <Trash2 size={14} aria-hidden="true" />
+              <span>{t('删除框选')}</span>
+            </button>
+          </>
+        )}
+        {ctxMenu.kind === 'selection' && (
+          <>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                const text = ctxMenu.text;
+                setCtxMenu(null);
+                void copyPlainText(text);
+              }}
+            >
+              <Copy size={14} aria-hidden="true" />
+              <span>{t('复制文字')}</span>
+            </button>
+            {onCreateHighlight && selectionAction && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setCtxMenu(null);
+                  void createTextAnnotation();
+                }}
+              >
+                <Highlighter size={14} aria-hidden="true" />
+                <span>{t('高亮 / 划线')}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              role="menuitem"
+              className="is-danger"
+              onClick={() => {
+                setCtxMenu(null);
+                finishSelection();
+              }}
+            >
+              <Trash2 size={14} aria-hidden="true" />
+              <span>{t('取消选区')}</span>
+            </button>
+          </>
+        )}
+        {ctxMenu.kind === 'highlight' && (
+          <>
+            {(ctxMenu.highlight.quote || ctxMenu.highlight.annotation) && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  const text = ctxMenu.highlight.quote || ctxMenu.highlight.annotation || '';
+                  setCtxMenu(null);
+                  void copyPlainText(text);
+                }}
+              >
+                <Copy size={14} aria-hidden="true" />
+                <span>{t('复制内容')}</span>
+              </button>
+            )}
+            {onDeleteHighlight && (
+              <button
+                type="button"
+                role="menuitem"
+                className="is-danger"
+                onClick={() => {
+                  const id = ctxMenu.highlight.id;
+                  setCtxMenu(null);
+                  void handleDeleteHighlight(id);
+                }}
+              >
+                <Trash2 size={14} aria-hidden="true" />
+                <span>{t('删除标注')}</span>
+              </button>
+            )}
+          </>
+        )}
+      </div>
+    )}
+    {ctxToast && <div className="reader-ctx-toast" role="status">{ctxToast}</div>}
     <p className="reader-hint">{textMode
       ? t("文字阅读来自 PDF 文本层，查看原文图像可回到版式与图表。")
       : mode==='crop'
-        ? <><span className="reader-hint-pointer">{t("拖动框选图表，按 Esc 取消选区。")}</span><span className="reader-hint-touch">{t("拖动框选图表。")}</span></>
-        : <><span className="reader-hint-pointer">{t("划选文字开始讨论或批注，按 Esc 取消选区。")}</span><span className="reader-hint-touch">{t("长按划选文字开始讨论或批注。")}</span></>
+        ? <><span className="reader-hint-pointer">{t("拖动框选图表，右键选区可复制或删除。")}</span><span className="reader-hint-touch">{t("拖动框选图表。")}</span></>
+        : mode==='draw'
+          ? <><span className="reader-hint-pointer">{t("在页面上自由划线标注，右键划线可删除。")}</span><span className="reader-hint-touch">{t("在页面上自由划线标注。")}</span></>
+          : <><span className="reader-hint-pointer">{t("划选文字可高亮、划线或提问，右键选区可复制或取消。")}</span><span className="reader-hint-touch">{t("长按划选文字开始讨论或批注。")}</span></>
     }{kind==='pptx'?t(" PPTX 为静态预览，复杂版式建议使用 PDF。"):''}</p>
   </section>;
 }
@@ -1617,7 +1923,13 @@ function JumpSpotlight({ request, onEnd }: { request: JumpRequest; onEnd: (seque
 
 type ContinuousPageProps=Pick<Props,'kind'|'focusRect'|'annotations'|'onOpenAnnotation'> & {
   onCrop:(selection:ReaderSelection & { captureId: string; rect: number[] })=>void;onCropStart:()=>string;onCropState:(pending:boolean,captureId:string)=>void;
-  current:number;zoom:number;mode:'text'|'crop';pdf:PdfDocument|null;deck:Deck|null;priority:boolean;defaultRatio:number;
+  onFreehand?:(page:number,points:Array<[number,number]>)=>void;
+  drawColor?:HighlightPaletteColor;
+  drawStrokeWidth?:HighlightStrokeWidth;
+  onPageContextMenu?:(menu:ReaderContextMenu)=>void;
+  lastCropImage?:string;
+  hasSelectionText?:boolean;
+  current:number;zoom:number;mode:'text'|'crop'|'draw';pdf:PdfDocument|null;deck:Deck|null;priority:boolean;defaultRatio:number;
   darkPaper?:boolean;
   activeCropRect?:number[];
   onPageRendered?:(startedAt:number)=>void;
@@ -1628,7 +1940,7 @@ type ContinuousPageProps=Pick<Props,'kind'|'focusRect'|'annotations'|'onOpenAnno
   onInspectHighlight?:(highlight:StudyHighlight)=>void;
 };
 
-function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,defaultRatio,darkPaper=false,activeCropRect,onCrop,onCropStart,onCropState,focusRect,annotations=[],onOpenAnnotation,onPageRendered,highlights=[],activeHighlightId=null,jumpRequest,onJumpEnd,onInspectHighlight}:ContinuousPageProps){
+function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,defaultRatio,darkPaper=false,activeCropRect,onCrop,onCropStart,onCropState,onFreehand,drawColor='amber',drawStrokeWidth='medium',onPageContextMenu,lastCropImage,hasSelectionText=false,focusRect,annotations=[],onOpenAnnotation,onPageRendered,highlights=[],activeHighlightId=null,jumpRequest,onJumpEnd,onInspectHighlight}:ContinuousPageProps){
   const { t } = useLocale();
   const [busy,setBusy]=useState(true),[error,setError]=useState('');
   const [hasText,setHasText]=useState(kind!=='pdf'),[attempt,setAttempt]=useState(0);
@@ -1637,6 +1949,8 @@ function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,defaultRatio,d
   const nearby=priority||visible;
   const renderState=pageRenderState({busy,error,hasText});
   const [drag,setDrag]=useState<Rect|null>(null);
+  const [liveStroke,setLiveStroke]=useState<Array<[number,number]>|null>(null);
+  const liveStrokeRef=useRef<Array<[number,number]>|null>(null);
   const surface=useRef<HTMLDivElement>(null),canvas=useRef<HTMLCanvasElement>(null),text=useRef<HTMLDivElement>(null);
   const start=useRef<number[]|null>(null),svg=useRef(''),rendered=useRef(0);
   const baseWidthRef=useRef(0);
@@ -1661,8 +1975,8 @@ function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,defaultRatio,d
     return ()=>observer.disconnect();
   },[]);
   useEffect(()=>{
-    if(mode==='crop')return;
-    gesture.current++;cancelled.current=true;start.current=null;
+    if(mode==='crop'||mode==='draw')return;
+    gesture.current++;cancelled.current=true;start.current=null;liveStrokeRef.current=null;
     if(cropId.current){onCropState(false,cropId.current);cropId.current=null;}
   },[mode,onCropState]);
   useEffect(()=>{
@@ -1789,22 +2103,78 @@ function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,defaultRatio,d
   }
 
   const highlight=(mode==='crop'?drag:null)??activeCropRect??focusRect;
-  return <div ref={surface} data-page={current} className={`reader-page ${kind==='pdf'?'reader-pdf':'reader-pptx'} ${mode==='crop'?'reader-cropping':''} ${darkPaper?'is-dark-paper':''}`} style={{width:`${zoom*100}%`,aspectRatio:ratio}}
+  const strokePx = drawStrokeWidth === 'thin' ? 2 : drawStrokeWidth === 'thick' ? 5.5 : 3.4;
+  return <div ref={surface} data-page={current} className={`reader-page ${kind==='pdf'?'reader-pdf':'reader-pptx'} ${mode==='crop'?'reader-cropping':''} ${mode==='draw'?'reader-drawing':''} ${darkPaper?'is-dark-paper':''}`} style={{width:`${zoom*100}%`,aspectRatio:ratio}}
+        onContextMenu={event=>{
+          if(!onPageContextMenu||!surface.current)return;
+          const box=surface.current.getBoundingClientRect();
+          if(box.width<=0||box.height<=0)return;
+          const nx=(event.clientX-box.left)/box.width;
+          const ny=(event.clientY-box.top)/box.height;
+          // 1. Right-click inside an active cropped region
+          const cropRect = activeCropRect ?? focusRect;
+          if(cropRect && cropRect.length===4 && nx>=cropRect[0]-0.01 && nx<=cropRect[0]+cropRect[2]+0.01 && ny>=cropRect[1]-0.01 && ny<=cropRect[1]+cropRect[3]+0.01){
+            event.preventDefault();
+            event.stopPropagation();
+            onPageContextMenu({kind:'crop',x:event.clientX,y:event.clientY,page:current,rect:cropRect,image:lastCropImage});
+            return;
+          }
+          // 2. Right-click while text is selected on this page
+          const selected=window.getSelection();
+          const selectedText=selected&&!selected.isCollapsed?selected.toString().trim():'';
+          if(selectedText || hasSelectionText){
+            event.preventDefault();
+            event.stopPropagation();
+            onPageContextMenu({kind:'selection',x:event.clientX,y:event.clientY,text:selectedText});
+            return;
+          }
+          // 3. Right-click on a saved highlight or freehand stroke
+          const hit=hitTestHighlights(highlights,nx,ny,0.012);
+          if(hit){
+            event.preventDefault();
+            event.stopPropagation();
+            onPageContextMenu({kind:'highlight',x:event.clientX,y:event.clientY,highlight:hit});
+          }
+        }}
         onPointerDown={event=>{
           cancelAnimationFrame(selectionFrame.current);
           marginAnchor.current=undefined;
           pointerDownPos.current=event.button===0?[event.clientX,event.clientY]:null;
           cancelled.current=false;gesture.current++;
-          if(!nearby||busy||error)return;
+          if(!nearby||busy||error||event.button!==0)return;
           if(mode==='crop'){
             cropId.current=onCropStart();onCropState(true,cropId.current);
             start.current=[event.clientX,event.clientY];
             event.currentTarget.setPointerCapture(event.pointerId);event.preventDefault();
+          }else if(mode==='draw'&&onFreehand){
+            const box=event.currentTarget.getBoundingClientRect();
+            if(box.width>0&&box.height>0){
+              const pt:[number,number]=[Math.max(0,Math.min(1,(event.clientX-box.left)/box.width)),Math.max(0,Math.min(1,(event.clientY-box.top)/box.height))];
+              liveStrokeRef.current=[pt];
+              setLiveStroke([pt]);
+              event.currentTarget.setPointerCapture(event.pointerId);
+              event.preventDefault();
+            }
           }else if(text.current&&event.pointerType==='mouse'&&event.button===0&&!event.shiftKey){
             marginAnchor.current=textMarginCaret(text.current,event.target,event.clientX,event.clientY);
           }
         }}
-        onPointerMove={e=>{if(start.current) setDrag(normalizedRect(start.current,[e.clientX,e.clientY],e.currentTarget.getBoundingClientRect()));}}
+        onPointerMove={e=>{
+          if(start.current) {setDrag(normalizedRect(start.current,[e.clientX,e.clientY],e.currentTarget.getBoundingClientRect()));return;}
+          if(liveStrokeRef.current){
+            const box=e.currentTarget.getBoundingClientRect();
+            if(box.width>0&&box.height>0){
+              const nx=Math.max(0,Math.min(1,(e.clientX-box.left)/box.width));
+              const ny=Math.max(0,Math.min(1,(e.clientY-box.top)/box.height));
+              const prev=liveStrokeRef.current[liveStrokeRef.current.length-1];
+              if(!prev||Math.hypot(nx-prev[0],ny-prev[1])>=0.004){
+                const next:[number,number][]=[...liveStrokeRef.current,[nx,ny]];
+                liveStrokeRef.current=next;
+                setLiveStroke(next);
+              }
+            }
+          }
+        }}
         onMouseMove={event=>{
           if(mode!=='text'||busy||error||event.buttons!==1)return;
           cancelAnimationFrame(selectionFrame.current);
@@ -1815,14 +2185,21 @@ function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,defaultRatio,d
             if(selected&&text.current)snapTextSelection(selected,text.current,target,clientX,clientY,marginAnchor.current);
           });
         }}
-        onPointerCancel={()=>{cancelAnimationFrame(selectionFrame.current);marginAnchor.current=undefined;pointerDownPos.current=null;if(cropId.current)onCropState(false,cropId.current);cropId.current=null;start.current=null;setDrag(null);}}
+        onPointerCancel={()=>{cancelAnimationFrame(selectionFrame.current);marginAnchor.current=undefined;pointerDownPos.current=null;liveStrokeRef.current=null;setLiveStroke(null);if(cropId.current)onCropState(false,cropId.current);cropId.current=null;start.current=null;setDrag(null);}}
         onPointerUp={e=>{
           cancelAnimationFrame(selectionFrame.current);
           const anchor=marginAnchor.current;
           const downPos=pointerDownPos.current;
           marginAnchor.current=undefined;
           pointerDownPos.current=null;
-          if(cancelled.current){window.getSelection()?.removeAllRanges();return;}
+          if(cancelled.current){window.getSelection()?.removeAllRanges();liveStrokeRef.current=null;setLiveStroke(null);return;}
+          if(liveStrokeRef.current){
+            const pts=liveStrokeRef.current;
+            liveStrokeRef.current=null;
+            setLiveStroke(null);
+            if(pts.length>=2&&onFreehand)onFreehand(current,pts);
+            return;
+          }
           if(start.current) {const rect=normalizedRect(start.current,[e.clientX,e.clientY],e.currentTarget.getBoundingClientRect());const captureId=cropId.current;start.current=null;cropId.current=null;if(rect&&captureId){setDrag(rect);void crop(rect,captureId);}else{setDrag(null);if(captureId)onCropState(false,captureId);}return;}
           if(mode!=='text'||busy||error||!nearby)return;
           const selected=window.getSelection();
@@ -1851,7 +2228,24 @@ function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,defaultRatio,d
             activeHighlightId={activeHighlightId}
             focusHighlightId={jumpRequest?.highlightId}
             onInspectHighlight={onInspectHighlight}
+            onContextHighlight={onPageContextMenu ? (h, x, y) => onPageContextMenu({ kind: 'highlight', x, y, highlight: h }) : undefined}
           />
+        )}
+        {mode === 'draw' && liveStroke && liveStroke.length >= 2 && (
+          <div className="reader-highlights-layer" aria-hidden="true">
+            <svg className="reader-hl-freehand-svg" viewBox="0 0 100 100" preserveAspectRatio="none">
+              <polyline
+                className="reader-hl-freehand-stroke"
+                data-color={drawColor}
+                points={liveStroke.map(([x, y]) => `${(x * 100).toFixed(2)},${(y * 100).toFixed(2)}`).join(' ')}
+                fill="none"
+                strokeWidth={strokePx}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                vectorEffect="non-scaling-stroke"
+              />
+            </svg>
+          </div>
         )}
         {jumpRequest && annotationsVisible(renderState) && (
           <JumpSpotlight key={jumpRequest.sequence} request={jumpRequest} onEnd={onJumpEnd} />

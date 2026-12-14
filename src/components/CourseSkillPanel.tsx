@@ -25,12 +25,14 @@ export function CourseSkillPanel(props: Props) {
   return <Binding key={props.course} {...props} />;
 }
 const EN_SKILL_TITLES: Record<keyof typeof COURSE_SKILL_TEMPLATES, string> = {
-  stem_first_principles: 'Step-by-step formula derivation',
-  stem_waveform_counterexample: 'Waveforms, spectra & edge cases',
-  cs_systems_trace: 'Algorithms & system step-by-step',
-  circuits_hardware_analysis: 'Circuits & hardware models',
-  humanities_medical_recall: 'Concept links & active recall',
-  exam_cram_distiller: 'Exam essentials & common traps',
+  stem_first_principles: 'STEM · Stepwise proof',
+  stem_waveform_counterexample: 'Signals · Waveforms & edge cases',
+  cs_systems_trace: 'CS · Algorithms & systems',
+  circuits_hardware_analysis: 'EE · Circuits & hardware',
+  econ_mgmt_modeling: 'Econ · Models & cases',
+  humanities_medical_recall: 'Med/Hum · Mechanism & recall',
+  research_paper_reading: 'Research · 3-pass paper',
+  exam_cram_distiller: 'Finals · High-yield traps',
 };
 
 function Binding({ course, documentNames, sampleText, chapterHeading }: Props) {
@@ -134,19 +136,26 @@ function Binding({ course, documentNames, sampleText, chapterHeading }: Props) {
           </button>
         </aside>
       )}
-      <label>
-        {en ? 'Tutoring style' : '切换辅导方式'}
-        <select value={state?.skillId ?? ''} disabled={busy} onChange={(e) => update({ skillId: e.target.value })}>
-          <option disabled value="">
-            {en ? 'Choose a style' : '请选择辅导方式'}
-          </option>
-          {COURSE_SKILL_IDS.map((id) => (
-            <option key={id} value={id}>
-              {title(id)}
-            </option>
-          ))}
-        </select>
-      </label>
+      <div className="skill-mode-picker">
+        <span className="skill-mode-label">{en ? 'Tutoring style' : '选择本课辅导方式'}</span>
+        <div className="skill-mode-grid" role="group" aria-label={en ? 'Tutoring style' : '选择本课辅导方式'}>
+          {COURSE_SKILL_IDS.map((id) => {
+            const active = state?.skillId === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                className={`skill-mode-btn${active ? ' is-active' : ''}`}
+                aria-pressed={active}
+                disabled={busy}
+                onClick={() => update({ skillId: id })}
+              >
+                {title(id)}
+              </button>
+            );
+          })}
+        </div>
+      </div>
       {state && (
         <>
           <details>

@@ -1,7 +1,7 @@
 'use client';
 
 import { lazy, Suspense, useEffect, useState } from 'react';
-import { Plug } from 'lucide-react';
+import { Sparkles } from 'lucide-react';
 import { useLocale } from './LocaleProvider';
 import type { PublicProfile } from './PersonalApi';
 
@@ -45,7 +45,7 @@ export default function PersonalApiTrigger(props: {
       <Suspense
         fallback={
           <button className="bar-control source-trigger" type="button" disabled aria-label={t('模型来源')}>
-            <Plug size={16} />
+            <Sparkles size={15} className="pw-warm-icon" />
             <span>{t('模型来源')}</span>
           </button>
         }
@@ -73,7 +73,7 @@ export default function PersonalApiTrigger(props: {
         setMounted(true);
       }}
     >
-      <Plug size={16} />
+      <Sparkles size={15} className="pw-warm-icon" />
       {activeSourceLabel ? (
         <span className="source-trigger-active">
           <i className="source-trigger-dot" aria-hidden="true" />

@@ -82,6 +82,7 @@ export type PageHighlightLayerProps = {
   activeHighlightId: string | null;
   focusHighlightId?: string | null;
   onInspectHighlight: (highlight: StudyHighlight) => void;
+  onContextHighlight?: (highlight: StudyHighlight, clientX: number, clientY: number) => void;
 };
 
 export function PageHighlightLayer({
@@ -89,25 +90,37 @@ export function PageHighlightLayer({
   activeHighlightId,
   focusHighlightId,
   onInspectHighlight,
+  onContextHighlight,
 }: PageHighlightLayerProps) {
   const { t } = useLocale();
   if (!highlights.length) return null;
 
   const textHighlights = highlights.filter(h => h.kind === 'text');
-  const areaHighlights = highlights.filter(h => h.kind === 'area');
+  const freehandHighlights = highlights.filter(
+    h => h.style?.penType === 'freehand' && Array.isArray(h.style.points) && h.style.points.length >= 2,
+  );
+  const areaHighlights = highlights.filter(
+    h => h.kind === 'area' && !(h.style?.penType === 'freehand' && Array.isArray(h.style.points) && h.style.points.length >= 2),
+  );
+  const freehandStrokePx = (w?: string) => (w === 'thin' ? 2 : w === 'thick' ? 5.5 : 3.4);
 
   return (
     <>
-      {textHighlights.length > 0 && (
+      {(textHighlights.length > 0 || freehandHighlights.length > 0) && (
         <div className="reader-highlights-layer" aria-hidden="true">
           {textHighlights.map(highlight => {
             const isActive = activeHighlightId === highlight.id;
             const isFocus = focusHighlightId === highlight.id;
+            const paletteColor = highlight.style?.paletteColor ?? highlight.color;
+            const penType = highlight.style?.penType ?? 'highlight';
+            const strokeWidth = highlight.style?.strokeWidth ?? 'medium';
             return highlight.rects.map((rect, index) => (
               <div
                 key={`${highlight.id}-${index}`}
                 className="reader-hl-rect"
-                data-color={highlight.color}
+                data-color={paletteColor}
+                data-pen={penType}
+                data-weight={strokeWidth}
                 data-highlight-id={highlight.id}
                 data-active={isActive ? 'true' : undefined}
                 data-focus={isFocus ? 'true' : undefined}
@@ -120,27 +133,54 @@ export function PageHighlightLayer({
               />
             ));
           })}
+          {freehandHighlights.length > 0 && (
+            <svg className="reader-hl-freehand-svg" viewBox="0 0 100 100" preserveAspectRatio="none">
+              {freehandHighlights.map(highlight => {
+                const paletteColor = highlight.style?.paletteColor ?? highlight.color;
+                const pts = (highlight.style?.points ?? [])
+                  .map(([x, y]) => `${(x * 100).toFixed(2)},${(y * 100).toFixed(2)}`)
+                  .join(' ');
+                return (
+                  <polyline
+                    key={`freehand-${highlight.id}`}
+                    className="reader-hl-freehand-stroke"
+                    data-color={paletteColor}
+                    data-active={activeHighlightId === highlight.id ? 'true' : undefined}
+                    points={pts}
+                    fill="none"
+                    strokeWidth={freehandStrokePx(highlight.style?.strokeWidth)}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    vectorEffect="non-scaling-stroke"
+                  />
+                );
+              })}
+            </svg>
+          )}
         </div>
       )}
 
-      {textHighlights.length > 0 && (
+      {(textHighlights.length > 0 || freehandHighlights.length > 0) && (
         <div className="reader-highlights-anchors">
-          {textHighlights.map(highlight => {
+          {[...textHighlights, ...freehandHighlights].map(highlight => {
             const tail = highlight.rects[highlight.rects.length - 1];
             if (!tail) return null;
             const isActive = activeHighlightId === highlight.id;
+            const paletteColor = highlight.style?.paletteColor ?? highlight.color;
             const hasMeta = Boolean(highlight.annotation || highlight.threadId || highlight.noteId);
             const label = highlight.annotation
               ? highlight.annotation
               : highlight.quote
                 ? highlight.quote.slice(0, 40)
-                : t('页边批注');
+                : highlight.style?.penType === 'freehand'
+                  ? t('手绘划线')
+                  : t('页边批注');
             return (
               <button
                 key={`tab-${highlight.id}`}
                 type="button"
                 className="reader-hl-tab"
-                data-color={highlight.color}
+                data-color={paletteColor}
                 data-active={isActive ? 'true' : undefined}
                 data-noted={hasMeta ? 'true' : undefined}
                 aria-label={t('查看批注：{0}', { 0: label })}
@@ -150,6 +190,12 @@ export function PageHighlightLayer({
                   top: `${(tail[1] + tail[3] / 2) * 100}%`,
                 }}
                 onPointerDown={event => event.stopPropagation()}
+                onContextMenu={event => {
+                  if (!onContextHighlight) return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  onContextHighlight(highlight, event.clientX, event.clientY);
+                }}
                 onClick={event => {
                   event.stopPropagation();
                   onInspectHighlight(highlight);
@@ -170,12 +216,13 @@ export function PageHighlightLayer({
             if (!rect) return null;
             const isActive = activeHighlightId === highlight.id;
             const isFocus = focusHighlightId === highlight.id;
+            const paletteColor = highlight.style?.paletteColor ?? highlight.color;
             const badgeText = highlight.annotation?.trim() || t('区域批注');
             return (
               <div
                 key={`area-${highlight.id}`}
                 className="reader-hl-area"
-                data-color={highlight.color}
+                data-color={paletteColor}
                 data-highlight-id={highlight.id}
                 data-active={isActive ? 'true' : undefined}
                 data-focus={isFocus ? 'true' : undefined}
@@ -189,10 +236,16 @@ export function PageHighlightLayer({
                 <button
                   type="button"
                   className="reader-hl-area-badge"
-                  data-color={highlight.color}
+                  data-color={paletteColor}
                   aria-label={t('查看区域批注：{0}', { 0: badgeText })}
                   title={badgeText}
                   onPointerDown={event => event.stopPropagation()}
+                  onContextMenu={event => {
+                    if (!onContextHighlight) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    onContextHighlight(highlight, event.clientX, event.clientY);
+                  }}
                   onClick={event => {
                     event.stopPropagation();
                     onInspectHighlight(highlight);

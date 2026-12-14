@@ -15,6 +15,8 @@ import {
   type TopicCard,
 } from '../lib/learning-memory.ts';
 import { detectPendingFriction, type PendingFrictionThread } from './memory-retrieval.ts';
+import { recordLearnerSignal } from './learner-profile-service.ts';
+import type { StudySignal } from '../lib/learner-profile.ts';
 
 const batchSize = 5;
 const normalize = (value: string) => value.normalize('NFKC').toLowerCase().replace(/[\s\p{P}]+/gu, '');
@@ -78,6 +80,7 @@ export class ProjectMemory {
   private owner: string;
   private v2EvidenceColumns?: boolean;
   private pendingStateSync = new Set<string>();
+  private pendingErrorSignals = new Map<string, StudySignal[]>();
 
   constructor(db: D1Database, owner: string) {
     this.db = db;
@@ -275,6 +278,20 @@ export class ProjectMemory {
     const completed = readEvidence(output, snapshot);
     const hasV2 = await this.hasV2EvidenceColumns();
     this.pendingStateSync.add(course);
+    const gapErrorSignals: StudySignal[] = completed
+      .filter((item): item is CompletedRecord & { kind: 'gap'; errorType: MemoryErrorType } =>
+        item.kind === 'gap' && Boolean(item.errorType))
+      .map((item) => ({
+        kind: 'followup_why' as const,
+        course,
+        topic: item.topic,
+        errorType: item.errorType,
+        timestamp: item.askedAt,
+      }));
+    if (gapErrorSignals.length) {
+      const prior = this.pendingErrorSignals.get(course) ?? [];
+      this.pendingErrorSignals.set(course, [...prior, ...gapErrorSignals]);
+    }
 
     // Recheck ownership, project, and lease in the write. Deleted or moved sources stay out.
     if (hasV2) {
@@ -355,6 +372,12 @@ export class ProjectMemory {
       else await this.db.batch(statements);
     } catch (error) {
       if (!isMissingSchemaError(error)) throw error;
+    }
+
+    const queuedSignals = this.pendingErrorSignals.get(course);
+    if (queuedSignals?.length) {
+      this.pendingErrorSignals.delete(course);
+      await recordLearnerSignal(this.db, this.owner, queuedSignals, now);
     }
   }
 
