@@ -330,9 +330,55 @@ function Tools({
   const locale = en ? 'en' : 'zh-CN';
   const operation = useRef(0);
   const [vault, setVault] = useState('');
+  const vaultDirRef = useRef<FileSystemDirectoryHandle | null>(null);
   const [files, setFiles] = useState<BundleFile[]>([]);
   const [token, setToken] = useState('');
   const [targetRef, setTarget] = useState('');
+  const [notionStatus, setNotionStatus] = useState<{
+    loaded: boolean;
+    oauthConfigured: boolean;
+    connected: boolean;
+    workspaceName: string;
+    defaultTargetId: string;
+  }>({ loaded: false, oauthConfigured: false, connected: false, workspaceName: '', defaultTargetId: '' });
+  const [notionPages, setNotionPages] = useState<Array<{ id: string; title: string; url?: string }>>([]);
+  const [showManualNotion, setShowManualNotion] = useState(false);
+
+  useEffect(() => {
+    if (activeTab !== 'sync' || !hasCourse) return;
+    let alive = true;
+    (async () => {
+      try {
+        const res = await fetch('/api/study/sync/notion/status', { cache: 'no-store' });
+        if (!res.ok || !alive) return;
+        const st = (await res.json()) as {
+          oauthConfigured?: boolean;
+          connected?: boolean;
+          workspaceName?: string;
+          defaultTargetId?: string;
+        };
+        if (!alive) return;
+        setNotionStatus({
+          loaded: true,
+          oauthConfigured: Boolean(st.oauthConfigured),
+          connected: Boolean(st.connected),
+          workspaceName: st.workspaceName ?? '',
+          defaultTargetId: st.defaultTargetId ?? '',
+        });
+        if (st.defaultTargetId) setTarget((prev) => prev || st.defaultTargetId!);
+        if (st.connected) {
+          const pRes = await fetch('/api/study/sync/notion/pages', { cache: 'no-store' });
+          if (pRes.ok && alive) {
+            const pData = (await pRes.json()) as { pages?: Array<{ id: string; title: string; url?: string }> };
+            const list = pData.pages ?? [];
+            setNotionPages(list);
+            if (!st.defaultTargetId && list[0]?.id) setTarget((prev) => prev || list[0].id);
+          }
+        }
+      } catch { /* non-blocking status load */ }
+    })();
+    return () => { alive = false; };
+  }, [activeTab, hasCourse]);
   const fallbackAiParams = async (cap: number): Promise<ToolAiParams> => ({ maxCredits: cap });
   const resolveAiParams = getToolAiParams ?? fallbackAiParams;
   const canPickDirectory = useSyncExternalStore(
@@ -757,138 +803,347 @@ function Tools({
               <p>{en ? 'Import a document or save a note first to sync notes.' : '请先导入资料或创建笔记后再同步笔记。'}</p>
             </aside>
           ) : (
-          <>
-            <strong>Obsidian</strong>
-            <small>
-              {canPickDirectory
-                ? (en ? 'Sync Pagewise Markdown files with a local folder.' : '同步本地文件夹内的 Pagewise 笔记。')
-                : (en ? 'Export a note bundle or import Markdown files below.' : '支持导出笔记包或导入 Markdown 双向同步。')}
-            </small>
-            {canPickDirectory && (
-              <button
-                className="primary"
-                onClick={() =>
-                  run(async () => {
-                    const win = window as PickerWindow;
-                    if (!win.showDirectoryPicker)
-                      return en ? 'This browser does not support folder access. Use export/import below.' : '当前浏览器不支持直接选择文件夹，请改用下方导出或导入功能。';
-                    const dir = await win.showDirectoryPicker({ mode: 'readwrite' });
-                    const output = await syncVault(dir, course, loadFiles);
-                    setFiles(output);
-                    setVault(dir.name);
-                    return (en ? 'Synced files · ' : '已同步文件 · ') + output.length;
-                  })
-                }
-              >
-                {en ? 'Choose local folder and sync' : '选择本地笔记文件夹并同步'}
-              </button>
-            )}
-            <button
-              className={canPickDirectory ? undefined : 'primary'}
-              onClick={() =>
-                run(async () => {
-                  const list = await loadFiles();
-                  setFiles(list);
-                  download(list);
-                })
-              }
-            >
-              {en ? 'Export note bundle (.json)' : '导出笔记包 (.json)'}
-            </button>
-            <label className="bundle-picker">
-              {en ? 'Import Markdown or note bundle' : '导入 Markdown 或笔记包'}
-              <input
-                className="sr-only" type="file"
-                accept=".md,.json"
-                multiple
-                onChange={(e) => {
-                  const selected = Array.from(e.target.files ?? []);
-                  e.target.value = '';
-                  if (selected.length)
-                    void run(async () => {
-                      const items = [];
-                      for (const f of selected) {
-                        const text = await f.text();
-                        const batch = f.name.toLowerCase().endsWith('.json') ? JSON.parse(text)?.files : [{ markdown:text }];
-                        if (!Array.isArray(batch) || !batch.length || items.length + batch.length > 500)
-                          throw new Error('Invalid bundle');
-                        for (const item of batch) {
-                          if (typeof item?.markdown !== 'string') throw new Error('Invalid Markdown');
-                          parseObsidianMarkdownUpdate(item.markdown);
-                          items.push({markdown:item.markdown});
+          <div className="pw-sync-grid">
+            <section className="pw-sync-card" aria-label="Obsidian">
+              <header className="pw-sync-card-head">
+                <div className="pw-sync-brand">
+                  <span className="pw-sync-logo is-obsidian" aria-hidden="true">◆</span>
+                  <div>
+                    <strong>Obsidian</strong>
+                    <small>{vault ? (en ? `Vault: ${vault}` : `已连接笔记库：${vault}`) : (en ? 'Local Markdown vault' : '本地双向同步 · 自动保留双链与页码回跳')}</small>
+                  </div>
+                </div>
+                {vault && <span className="pw-sync-pill is-connected">{en ? 'Connected' : '已连接'}</span>}
+              </header>
+
+              <div className="pw-sync-actions">
+                {canPickDirectory ? (
+                  <button
+                    type="button"
+                    className="primary"
+                    onClick={() =>
+                      run(async () => {
+                        const win = window as PickerWindow;
+                        if (!win.showDirectoryPicker) {
+                          return en ? 'Folder access requires desktop Chromium.' : '当前浏览器不支持直接选择本地文件夹，请使用下方导入/导出。';
                         }
-                      }
-                      const response = await call<{ updated: number }>('sync/obsidian', { course, files: items });
-                      setFiles(await loadFiles());
-                      return (en ? 'Updated · ' : '已更新 · ') + response.updated;
-                    });
-                }}
-              />
-            </label>
-            <input
-              placeholder={en ? 'Obsidian vault name (optional)' : 'Obsidian 笔记库名称（选填）'}
-              aria-label={en ? 'Obsidian vault name' : 'Obsidian 笔记库名称'}
-              value={vault}
-              onChange={(e) => setVault(e.target.value)}
-            />
-            {!files.length ? (
-              <button onClick={() => run(async () => setFiles(await loadFiles()))}>
-                {en ? 'Load note links' : '加载笔记链接'}
-              </button>
-            ) : (
-              <ul className="bundle-links">{files.map(file => <li key={file.filename}>
-                <span className="bundle-file-meta">
-                  <strong>{file.title || file.filename}</strong>
-                  {file.page ? <small> · P{file.page}</small> : null}
-                  <code>{file.filename}</code>
-                </span>{' '}
-                <a href={uri(file,'open')}>{en ? 'Open' : '打开'}</a> ·{' '}
-                <a href={uri(file,'new')}>{en ? 'Create' : '新建'}</a>
-              </li>)}</ul>
-            )}
-            <strong>Notion</strong>
-            <small>
-              {en
-                ? 'Uploads all page-linked notes in this course to your chosen Notion page.'
-                : '会将本课程所有带页码出处的笔记同步到指定的 Notion 页面下。'}
-            </small>
-            <input
-              aria-label={en ? 'Target Notion page ID' : '目标页面 ID'}
-              placeholder={en ? 'Target Notion page ID' : '目标页面 ID'}
-              value={targetRef}
-              onChange={(e) => setTarget(e.target.value)}
-            />
-            <input
-              type="password"
-              aria-label={en ? 'Notion Integration Token' : 'Notion 密钥'}
-              placeholder={en ? 'Notion Integration Token' : 'Notion 密钥（Integration Token）'}
-              autoComplete="off"
-              value={token}
-              onChange={(e) => setToken(e.target.value)}
-            />
-            {token && !token.trim() && <p role="alert">{en ? 'Enter a valid Notion Integration Token.' : '请输入有效的 Notion 密钥。'}</p>}
-            <div>
-              {['push', 'pull', 'sync'].map((action, i) => (
+                        const dir = vaultDirRef.current ?? (await win.showDirectoryPicker({ mode: 'readwrite' }));
+                        vaultDirRef.current = dir;
+                        const output = await syncVault(dir, course, loadFiles);
+                        setFiles(output);
+                        setVault(dir.name);
+                        return (en ? 'Synced with Obsidian · ' : '已与 Obsidian 双向同步 · ') + output.length + (en ? ' notes' : ' 篇笔记');
+                      })
+                    }
+                  >
+                    {vault
+                      ? (en ? 'Sync Obsidian Vault Now' : '立即双向同步到 Obsidian')
+                      : (en ? 'Connect Obsidian Vault' : '授权连接本地 Obsidian 笔记库')}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="primary"
+                    onClick={() =>
+                      run(async () => {
+                        const list = await loadFiles();
+                        setFiles(list);
+                        download(list);
+                        return (en ? 'Exported · ' : '已导出笔记包 · ') + list.length;
+                      })
+                    }
+                  >
+                    {en ? 'Export for Obsidian' : '导出 Obsidian 笔记包'}
+                  </button>
+                )}
+
+                {vault && (
+                  <a
+                    className="pw-sync-link-btn"
+                    href={`obsidian://open?${new URLSearchParams({ vault }).toString()}`}
+                  >
+                    {en ? 'Open in Obsidian' : '在 Obsidian 中打开'}
+                  </a>
+                )}
+              </div>
+
+              <div className="pw-sync-secondary">
+                {vault && canPickDirectory && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      run(async () => {
+                        const win = window as PickerWindow;
+                        if (!win.showDirectoryPicker) return;
+                        const dir = await win.showDirectoryPicker({ mode: 'readwrite' });
+                        vaultDirRef.current = dir;
+                        const output = await syncVault(dir, course, loadFiles);
+                        setFiles(output);
+                        setVault(dir.name);
+                        return (en ? 'Switched vault & synced · ' : '已切换笔记库并同步 · ') + output.length;
+                      })
+                    }
+                  >
+                    {en ? 'Switch vault' : '更换文件夹'}
+                  </button>
+                )}
                 <button
-                  key={action}
-                  disabled={!token.trim() || !targetRef.trim()}
+                  type="button"
                   onClick={() =>
                     run(async () => {
-                      const { pushed, pulled } = await call<{ pushed: number; pulled: number }>('sync/notion', {
-                        course,
-                        action,
-                        token,
-                        targetRef:targetRef.trim(),
-                      });
-                      return (en ? 'Uploaded / pulled' : '已上传 / 已拉取') + ' · ' + pushed + ' / ' + pulled;
+                      const list = await loadFiles();
+                      setFiles(list);
+                      download(list);
                     })
                   }
                 >
-                  {en ? ['Upload', 'Pull', 'Two-way sync'][i] : ['上传到 Notion', '从 Notion 拉取', '双向同步'][i]}
+                  {en ? 'Export .json' : '导出笔记包'}
                 </button>
-              ))}
-            </div>
-          </>
+                <label className="bundle-picker">
+                  {en ? 'Import .md / .json' : '导入 Markdown'}
+                  <input
+                    className="sr-only"
+                    type="file"
+                    accept=".md,.json"
+                    multiple
+                    onChange={(e) => {
+                      const selected = Array.from(e.target.files ?? []);
+                      e.target.value = '';
+                      if (selected.length)
+                        void run(async () => {
+                          const items = [];
+                          for (const f of selected) {
+                            const text = await f.text();
+                            const batch = f.name.toLowerCase().endsWith('.json') ? JSON.parse(text)?.files : [{ markdown: text }];
+                            if (!Array.isArray(batch) || !batch.length || items.length + batch.length > 500)
+                              throw new Error('Invalid bundle');
+                            for (const item of batch) {
+                              if (typeof item?.markdown !== 'string') throw new Error('Invalid Markdown');
+                              parseObsidianMarkdownUpdate(item.markdown);
+                              items.push({ markdown: item.markdown });
+                            }
+                          }
+                          const response = await call<{ updated: number }>('sync/obsidian', { course, files: items });
+                          setFiles(await loadFiles());
+                          return (en ? 'Updated · ' : '已导入更新 · ') + response.updated;
+                        });
+                    }}
+                  />
+                </label>
+              </div>
+
+              {files.length > 0 && (
+                <ul className="bundle-links">
+                  {files.map((file) => (
+                    <li key={file.filename}>
+                      <span className="bundle-file-meta">
+                        <strong>{file.title || file.filename}</strong>
+                        {file.page ? <small> · P{file.page}</small> : null}
+                      </span>
+                      <a href={uri(file, 'open')}>{en ? 'Open' : '在 Obsidian 打开'}</a>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+
+            <section className="pw-sync-card" aria-label="Notion">
+              <header className="pw-sync-card-head">
+                <div className="pw-sync-brand">
+                  <span className="pw-sync-logo is-notion" aria-hidden="true">N</span>
+                  <div>
+                    <strong>Notion</strong>
+                    <small>
+                      {notionStatus.connected
+                        ? (en ? `Workspace: ${notionStatus.workspaceName}` : `已授权工作区：${notionStatus.workspaceName}`)
+                        : (en ? 'One-click OAuth & page sync' : '授权工作区后选择目标页面即可一键同步')}
+                    </small>
+                  </div>
+                </div>
+                {notionStatus.connected && <span className="pw-sync-pill is-connected">{en ? 'Connected' : '已授权'}</span>}
+              </header>
+
+              {notionStatus.connected ? (
+                <>
+                  <div className="pw-sync-page-picker">
+                    {notionPages.length > 0 ? (
+                      <select
+                        aria-label={en ? 'Target Notion page' : '选择 Notion 目标页面'}
+                        value={targetRef}
+                        onChange={(e) => setTarget(e.target.value)}
+                      >
+                        <option value="">{en ? 'Select a Notion page…' : '选择要同步到的 Notion 页面…'}</option>
+                        {notionPages.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.title}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        aria-label={en ? 'Target Notion page ID' : '目标 Notion 页面 ID'}
+                        placeholder={en ? 'Target Notion page ID' : '未读取到共享页面，请先在 Notion 授权页面或填入页面 ID'}
+                        value={targetRef}
+                        onChange={(e) => setTarget(e.target.value)}
+                      />
+                    )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        run(async () => {
+                          const pRes = await fetch('/api/study/sync/notion/pages', { cache: 'no-store' });
+                          if (!pRes.ok) throw new Error('Notion 页面刷新失败');
+                          const pData = (await pRes.json()) as { pages?: Array<{ id: string; title: string; url?: string }> };
+                          const list = pData.pages ?? [];
+                          setNotionPages(list);
+                          if (!targetRef && list[0]?.id) setTarget(list[0].id);
+                          return (en ? 'Loaded pages · ' : '已刷新可访问页面 · ') + list.length;
+                        })
+                      }
+                    >
+                      {en ? 'Refresh' : '刷新页面'}
+                    </button>
+                  </div>
+
+                  <div className="pw-sync-actions">
+                    <button
+                      type="button"
+                      className="primary"
+                      disabled={!targetRef.trim()}
+                      onClick={() =>
+                        run(async () => {
+                          const { pushed, pulled } = await call<{ pushed: number; pulled: number }>('sync/notion', {
+                            course,
+                            action: 'sync',
+                            targetRef: targetRef.trim(),
+                          });
+                          return (en ? 'Synced (push/pull) · ' : '双向同步完成（上传/拉取）· ') + pushed + ' / ' + pulled;
+                        })
+                      }
+                    >
+                      {en ? 'Two-way sync' : '一键双向同步'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!targetRef.trim()}
+                      onClick={() =>
+                        run(async () => {
+                          const { pushed } = await call<{ pushed: number; pulled: number }>('sync/notion', {
+                            course,
+                            action: 'push',
+                            targetRef: targetRef.trim(),
+                          });
+                          return (en ? 'Uploaded · ' : '已上传到 Notion · ') + pushed;
+                        })
+                      }
+                    >
+                      {en ? 'Push' : '上传'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!targetRef.trim()}
+                      onClick={() =>
+                        run(async () => {
+                          const { pulled } = await call<{ pushed: number; pulled: number }>('sync/notion', {
+                            course,
+                            action: 'pull',
+                            targetRef: targetRef.trim(),
+                          });
+                          return (en ? 'Pulled · ' : '已从 Notion 拉取 · ') + pulled;
+                        })
+                      }
+                    >
+                      {en ? 'Pull' : '拉取'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        run(async () => {
+                          await fetch('/api/study/sync/notion/disconnect', { method: 'POST' });
+                          setNotionStatus((prev) => ({ ...prev, connected: false, workspaceName: '', defaultTargetId: '' }));
+                          setNotionPages([]);
+                          setTarget('');
+                          return en ? 'Disconnected Notion.' : '已断开 Notion 授权。';
+                        })
+                      }
+                    >
+                      {en ? 'Disconnect' : '断开'}
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="pw-sync-actions">
+                    {notionStatus.oauthConfigured ? (
+                      <a
+                        className="pw-sync-oauth-btn"
+                        href={`/api/study/sync/notion/oauth/start?returnTo=${encodeURIComponent(
+                          typeof window !== 'undefined' ? window.location.pathname + window.location.search + window.location.hash : '/#reader',
+                        )}`}
+                      >
+                        {en ? 'Authorize with Notion' : '跳转 Notion 一键授权'}
+                      </a>
+                    ) : (
+                      <button
+                        type="button"
+                        className="primary"
+                        onClick={() => {
+                          window.open('https://www.notion.so/profile/integrations', '_blank', 'noopener,noreferrer');
+                          setShowManualNotion(true);
+                        }}
+                      >
+                        {en ? 'Connect Notion Account' : '前往 Notion 授权连接'}
+                      </button>
+                    )}
+                    <button type="button" onClick={() => setShowManualNotion((v) => !v)}>
+                      {showManualNotion ? (en ? 'Hide token input' : '收起密钥连接') : (en ? 'Use Integration Token' : '使用密钥连接')}
+                    </button>
+                  </div>
+
+                  {showManualNotion && (
+                    <div className="pw-sync-connect-form">
+                      <input
+                        type="password"
+                        aria-label={en ? 'Notion Integration Token' : 'Notion 授权密钥'}
+                        placeholder={en ? 'Paste Notion Internal Integration Secret (ntn_...)' : '粘贴 Notion 授权密钥（仅需绑定一次，后续自动选择页面）'}
+                        autoComplete="off"
+                        value={token}
+                        onChange={(e) => setToken(e.target.value)}
+                      />
+                      <button
+                        type="button"
+                        className="primary"
+                        disabled={!token.trim()}
+                        onClick={() =>
+                          run(async () => {
+                            const res = await call<{
+                              connected: boolean;
+                              workspaceName: string;
+                              pages: Array<{ id: string; title: string; url?: string }>;
+                            }>('sync/notion/connect', { token: token.trim() });
+                            setNotionStatus((prev) => ({
+                              ...prev,
+                              loaded: true,
+                              connected: true,
+                              workspaceName: res.workspaceName,
+                              defaultTargetId: res.pages[0]?.id ?? '',
+                            }));
+                            setNotionPages(res.pages);
+                            if (res.pages[0]?.id) setTarget(res.pages[0].id);
+                            setToken('');
+                            setShowManualNotion(false);
+                            return (en ? 'Connected to ' : '已授权连接工作区：') + res.workspaceName;
+                          })
+                        }
+                      >
+                        {en ? 'Verify & Connect' : '验证并绑定'}
+                      </button>
+                    </div>
+                  )}
+                </>
+              )}
+            </section>
+          </div>
           )
         )}
       </fieldset>

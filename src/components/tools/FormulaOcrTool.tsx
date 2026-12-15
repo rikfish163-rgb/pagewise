@@ -80,7 +80,6 @@ export function FormulaOcrTool({
   page,
   initialImage,
   autoRunKey,
-  isPersonalModel,
   getAiParams,
   onCreditsChanged,
   onSendToVerifier,
@@ -326,11 +325,6 @@ export function FormulaOcrTool({
     <div className="pw-tool-pane" onPaste={(e) => void handlePaste(e)}>
       <div className="pw-tool-banner">
         <strong>{en ? 'Formula Capture (PNG + TeX)' : '拍照 / 框选公式转图与 TeX'}</strong>
-        <span className={`pw-cost-badge ${isPersonalModel ? 'is-local' : 'is-ai'}`}>
-          {isPersonalModel
-            ? en ? 'Personal API · 0 credits' : '个人 API · 0 积分'
-            : en ? 'AI ≤0.5 credits' : '识别 ≤0.5 分 · 转图免费'}
-        </span>
       </div>
 
       <div className="pw-tool-upload-row">

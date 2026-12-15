@@ -132,18 +132,49 @@ async function handleRecommendation(request: Request, ctx: CourseSkillsContext):
     : typeof input.documentNames === 'string'
       ? input.documentNames.split(',')
       : [];
-  if (!documentNames.length && typeof input.course === 'string') {
-    const docs = await ctx.db
-      .prepare('SELECT name FROM documents WHERE owner=? AND course=?')
-      .bind(ctx.owner, input.course)
-      .all<{ name: string }>();
-    documentNames.push(...docs.results.map((doc) => doc.name));
+  let sampleText = typeof input.sampleText === 'string' ? input.sampleText : '';
+  if (typeof input.course === 'string' && input.course.trim()) {
+    if (!documentNames.length) {
+      const docs = await ctx.db
+        .prepare('SELECT name FROM documents WHERE owner=? AND course=?')
+        .bind(ctx.owner, input.course)
+        .all<{ name: string }>();
+      documentNames.push(...docs.results.map((doc) => doc.name));
+    }
+    if (!sampleText.trim()) {
+      const [recentThreads, recentNotes] = await Promise.all([
+        ctx.db
+          .prepare(
+            `SELECT t.selection_text AS text FROM threads t
+             JOIN documents d ON d.id=t.doc_id AND d.owner=t.owner
+             WHERE t.owner=? AND d.course=? AND t.selection_text IS NOT NULL AND t.selection_text!='按页提问'
+             ORDER BY t.created DESC LIMIT 6`,
+          )
+          .bind(ctx.owner, input.course)
+          .all<{ text: string }>(),
+        ctx.db
+          .prepare(
+            `SELECT DISTINCT n.title FROM study_notes n
+             JOIN study_note_sources s ON s.note_id=n.id AND s.owner=n.owner
+             WHERE n.owner=? AND s.project=?
+             ORDER BY n.updated_at DESC LIMIT 6`,
+          )
+          .bind(ctx.owner, input.course)
+          .all<{ title: string }>(),
+      ]);
+      sampleText = [
+        ...recentThreads.results.map((r) => r.text.slice(0, 200)),
+        ...recentNotes.results.map((r) => r.title),
+      ]
+        .filter(Boolean)
+        .join(' ');
+    }
   }
   return json({
     recommendation: recommendCourseSkill({
       course: typeof input.course === 'string' ? input.course : undefined,
       documentNames,
-      sampleText: typeof input.sampleText === 'string' ? input.sampleText : undefined,
+      sampleText: sampleText || undefined,
       chapterHeading: typeof input.chapterHeading === 'string' ? input.chapterHeading : undefined,
     }),
   });

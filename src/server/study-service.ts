@@ -219,7 +219,7 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
       latexCompilerSecret:ctx.env?.LATEX_COMPILER_SECRET,
       latexCompilerFetch:ctx.latexCompilerFetch,
     });
-    if(path[0]==='sync')return await handleExternalSync(request,path,{db,owner,origin});
+    if(path[0]==='sync')return await handleExternalSync(request,path,{db,owner,origin,env:ctx.env as Record<string,unknown>|undefined,vaultSecrets:ctx.vaultSecrets});
     if(path[0]==='review'&&path[1]==='fsrs')return await handleFsrsReview(request,path,{db,owner});
     if(path[0]==='focus')return await handleFocus(request,path,{db,owner});
     if(path[0]==='digest')return await handleDailyDigest(request,path,{db,owner,origin,env:ctx.env,vaultSecrets:ctx.vaultSecrets});

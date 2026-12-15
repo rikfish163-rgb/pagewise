@@ -32,7 +32,6 @@ export function SmartExamTool({
   course,
   docs,
   activeDocId,
-  isPersonalModel,
   getAiParams,
   onCreditsChanged,
 }: SmartExamToolProps) {
@@ -312,11 +311,6 @@ export function SmartExamTool({
     <div className="pw-tool-pane">
       <div className="pw-tool-banner">
         <strong>{en ? 'Smart Exam Generator' : '资料智能组卷'}</strong>
-        <span className={`pw-cost-badge ${isPersonalModel ? 'is-local' : 'is-ai'}`}>
-          {isPersonalModel
-            ? en ? 'Personal API · 0 credits' : '个人 API · 0 积分'
-            : en ? 'Exam AI ≤4 credits' : 'AI 组卷 ≤4 分 · 重下免费'}
-        </span>
       </div>
 
       <div className="pw-exam-source-box">

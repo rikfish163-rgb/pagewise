@@ -2,12 +2,18 @@
 
 import { useEffect, useState } from 'react';
 import { useLocale } from './LocaleProvider';
-import { COURSE_SKILL_IDS, COURSE_SKILL_TEMPLATES, type CourseSkillRecommendation } from '../lib/course-skills';
+import {
+  mapSkillToPrimaryCategory,
+  PRIMARY_COURSE_SKILL_IDS,
+  type CourseSkillId,
+  type CourseSkillRecommendation,
+} from '../lib/course-skills';
 import type { CourseSkillState } from '../lib/v3-contract';
 import './course-skill-panel.css';
 
 type Props = { course: string; documentNames?: string[]; sampleText?: string; chapterHeading?: string };
 const endpoint = '/api/study/skills';
+
 async function load(url: string, body?: unknown) {
   const res = await fetch(
     url,
@@ -15,42 +21,87 @@ async function load(url: string, body?: unknown) {
   );
   const data = await res.json<{
     error?: string;
-    state: (CourseSkillState & {pruned?:boolean}) | null;
+    state: (CourseSkillState & { pruned?: boolean }) | null;
     recommendation: CourseSkillRecommendation;
   }>();
   if (!res.ok) throw new Error(data.error ?? res.statusText);
   return data;
 }
+
 export function CourseSkillPanel(props: Props) {
   return <Binding key={props.course} {...props} />;
 }
-const EN_SKILL_TITLES: Record<keyof typeof COURSE_SKILL_TEMPLATES, string> = {
-  stem_first_principles: 'STEM · Stepwise proof',
-  stem_waveform_counterexample: 'Signals · Waveforms & edge cases',
-  cs_systems_trace: 'CS · Algorithms & systems',
-  circuits_hardware_analysis: 'EE · Circuits & hardware',
-  econ_mgmt_modeling: 'Econ · Models & cases',
-  humanities_medical_recall: 'Med/Hum · Mechanism & recall',
-  research_paper_reading: 'Research · 3-pass paper',
-  exam_cram_distiller: 'Finals · High-yield traps',
+
+const CATEGORY_META: Record<CourseSkillId, { zh: string; zhSub: string; en: string; enSub: string }> = {
+  stem_first_principles: {
+    zh: '数理与工科推导',
+    zhSub: '高数 / 线代 / 物理 / 工程 / 信号',
+    en: 'STEM & Engineering Proof',
+    enSub: 'Math / Physics / Signals / EE',
+  },
+  cs_systems_trace: {
+    zh: '计算机与系统',
+    zhSub: '数据结构 / 算法 / OS / 计网 / AI',
+    en: 'CS & Systems',
+    enSub: 'DSA / OS / Networks / AI',
+  },
+  econ_mgmt_modeling: {
+    zh: '经管与金融',
+    zhSub: '宏微观 / 计量 / 金融 / 运筹',
+    en: 'Economics & Finance',
+    enSub: 'Econ / Econometrics / Finance',
+  },
+  humanities_medical_recall: {
+    zh: '医学与人文法政',
+    zhSub: '医学 / 法学 / 文史哲 / 社科',
+    en: 'Medicine, Law & Humanities',
+    enSub: 'Medicine / Law / History / Soc',
+  },
+  research_paper_reading: {
+    zh: '科研论文精读',
+    zhSub: '顶会论文 / 文献综述 / 组会研讨',
+    en: 'Research Paper Reading',
+    enSub: '3-Pass Paper / Ablations / Survey',
+  },
+  exam_cram_distiller: {
+    zh: '期末真题冲刺',
+    zhSub: '高频考点 / 题型模板 / 易错复盘',
+    en: 'Finals & Exam Sprint',
+    enSub: 'High-yield / Patterns / Traps',
+  },
+  // Legacy IDs mapped cleanly to STEM
+  stem_waveform_counterexample: {
+    zh: '数理与工科推导',
+    zhSub: '高数 / 线代 / 物理 / 工程 / 信号',
+    en: 'STEM & Engineering Proof',
+    enSub: 'Math / Physics / Signals / EE',
+  },
+  circuits_hardware_analysis: {
+    zh: '数理与工科推导',
+    zhSub: '高数 / 线代 / 物理 / 工程 / 信号',
+    en: 'STEM & Engineering Proof',
+    enSub: 'Math / Physics / Signals / EE',
+  },
 };
 
 function Binding({ course, documentNames, sampleText, chapterHeading }: Props) {
-  const {locale,t} = useLocale();
+  const { locale, t } = useLocale();
   const en = locale === 'en';
   const hasCourse = Boolean(course.trim());
   const hasRecommendContext = hasCourse || Boolean(documentNames?.length || sampleText?.trim() || chapterHeading?.trim());
-  const [state, setState] = useState<(CourseSkillState & {pruned?:boolean}) | null>(null);
+  const [state, setState] = useState<(CourseSkillState & { pruned?: boolean }) | null>(null);
   const [rec, setRec] = useState<CourseSkillRecommendation>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(hasCourse);
   const [pattern, setPattern] = useState('');
   const query = '?course=' + encodeURIComponent(course);
   const context = JSON.stringify({ course, documentNames, sampleText, chapterHeading });
-  const title = (id: string) => {
-    const key = id as keyof typeof COURSE_SKILL_TEMPLATES;
-    return en ? EN_SKILL_TITLES[key] : COURSE_SKILL_TEMPLATES[key].title;
+
+  const metaOf = (id: string) => {
+    const key = (Object.hasOwn(CATEGORY_META, id) ? id : 'stem_first_principles') as CourseSkillId;
+    return CATEGORY_META[key];
   };
+
   useEffect(() => {
     if (!hasCourse) return;
     let active = true;
@@ -68,6 +119,7 @@ function Binding({ course, documentNames, sampleText, chapterHeading }: Props) {
       active = false;
     };
   }, [hasCourse, query]);
+
   useEffect(() => {
     if (!hasRecommendContext) return;
     let active = true;
@@ -82,6 +134,7 @@ function Binding({ course, documentNames, sampleText, chapterHeading }: Props) {
       active = false;
     };
   }, [hasRecommendContext, context]);
+
   async function update(data: object, feedback = false) {
     setBusy(true);
     setError('');
@@ -95,6 +148,7 @@ function Binding({ course, documentNames, sampleText, chapterHeading }: Props) {
       setBusy(false);
     }
   }
+
   const feedbackActions = (ruleId?: string) => (
     <div>
       {[
@@ -103,44 +157,55 @@ function Binding({ course, documentNames, sampleText, chapterHeading }: Props) {
         ['reask', en ? 'Still unclear' : '还是没懂'],
         ['note_adopted', en ? 'Saved to notes' : '已采纳'],
       ].map(([signal, label]) => (
-        <button key={signal} disabled={busy} onClick={() => update({ruleId, signal}, true)}>{label}</button>
+        <button key={signal} disabled={busy} onClick={() => update({ ruleId, signal }, true)}>
+          {label}
+        </button>
       ))}
     </div>
   );
+
+  const activeCategory = state ? mapSkillToPrimaryCategory(state.skillId as CourseSkillId) : null;
+  const recCategory = rec ? mapSkillToPrimaryCategory(rec.skillId) : null;
+  const showRecommendation = Boolean(rec && recCategory && rec.confidence >= 50);
   const usagePct = state ? Math.min(100, Math.round((state.tokenCount / state.tokenBudget) * 100)) : 0;
+
   return (
     <section className="pw-skills" aria-busy={busy}>
       <header>
         <strong>{en ? 'Course tutoring style' : '本课辅导方式'}</strong>
         <small>{course}</small>
       </header>
-      {rec && (
+
+      {showRecommendation && rec && recCategory && (
         <aside>
           <small>
-            {en ? `Recommended · ${rec.confidence}% match` : `为你推荐 · 匹配度 ${rec.confidence}%`}
+            {en ? `Recommended · ${rec.confidence}% match` : `智能匹配 · ${rec.confidence}%`}
           </small>
-          <strong>{title(rec.skillId)}</strong>
-          <p>{en ? 'Matched from your course name, files, and chapter content.' : rec.rationale}</p>
+          <strong>{en ? metaOf(recCategory).en : metaOf(recCategory).zh}</strong>
+          <p>{en ? 'Matched from your course materials and discussions.' : rec.rationale}</p>
           <button
+            type="button"
             className="mount"
-            disabled={busy || state?.skillId === rec.skillId}
-            onClick={() => update({ skillId: rec.skillId, autoRecommended: true })}
+            disabled={busy || activeCategory === recCategory}
+            onClick={() => update({ skillId: recCategory, autoRecommended: true })}
           >
-            {state?.skillId === rec.skillId
+            {activeCategory === recCategory
               ? en
                 ? 'In use'
                 : '正在使用'
               : en
-                ? 'Use recommended style'
+                ? 'Use recommended'
                 : '使用推荐方式'}
           </button>
         </aside>
       )}
+
       <div className="skill-mode-picker">
-        <span className="skill-mode-label">{en ? 'Tutoring style' : '选择本课辅导方式'}</span>
-        <div className="skill-mode-grid" role="group" aria-label={en ? 'Tutoring style' : '选择本课辅导方式'}>
-          {COURSE_SKILL_IDS.map((id) => {
-            const active = state?.skillId === id;
+        <span className="skill-mode-label">{en ? 'Discipline category' : '选择学科大类与辅导方式'}</span>
+        <div className="skill-mode-grid" role="group" aria-label={en ? 'Discipline category' : '选择学科大类与辅导方式'}>
+          {PRIMARY_COURSE_SKILL_IDS.map((id) => {
+            const active = activeCategory === id;
+            const meta = metaOf(id);
             return (
               <button
                 key={id}
@@ -150,12 +215,14 @@ function Binding({ course, documentNames, sampleText, chapterHeading }: Props) {
                 disabled={busy}
                 onClick={() => update({ skillId: id })}
               >
-                {title(id)}
+                <strong>{en ? meta.en : meta.zh}</strong>
+                <small>{en ? meta.enSub : meta.zhSub}</small>
               </button>
             );
           })}
         </div>
       </div>
+
       {state && (
         <>
           <details>
@@ -172,9 +239,19 @@ function Binding({ course, documentNames, sampleText, chapterHeading }: Props) {
               <small>{en ? `${state.rules.length} saved` : `已记录 ${state.rules.length} 条`}</small>
             )}
           </header>
-          {state.pruned && <p role="status">{en ? 'Older reminders were trimmed to stay within the length limit.' : '提醒篇幅已满，已自动精简较早的条目。'}</p>}
+          {state.pruned && (
+            <p role="status">
+              {en
+                ? 'Older reminders were trimmed to stay within the length limit.'
+                : '提醒篇幅已满，已自动精简较早的条目。'}
+            </p>
+          )}
           {!state.rules.length ? (
-            <p>{en ? 'No mistake reminders yet. Note any tricky concepts below as you study.' : '暂无易错提醒。复习遇到容易混淆的地方时，可以在下方记下来。'}</p>
+            <p>
+              {en
+                ? 'No mistake reminders yet. Note any tricky concepts below as you study.'
+                : '暂无易错提醒。复习遇到容易混淆的地方时，可以在下方记下来。'}
+            </p>
           ) : (
             <ul>
               {state.rules.map((rule) => (
@@ -183,7 +260,9 @@ function Binding({ course, documentNames, sampleText, chapterHeading }: Props) {
                   <p>{t(rule.heuristic)}</p>
                   <header>
                     <small>
-                      {en ? `Priority ${rule.weight} · Seen ${rule.hits}×` : `重要度 ${rule.weight} · 出现 ${rule.hits} 次`}
+                      {en
+                        ? `Priority ${rule.weight} · Seen ${rule.hits}×`
+                        : `重要度 ${rule.weight} · 出现 ${rule.hits} 次`}
                     </small>
                     {feedbackActions(rule.id)}
                   </header>
@@ -215,7 +294,12 @@ function Binding({ course, documentNames, sampleText, chapterHeading }: Props) {
                   ? `Rule capacity ${usagePct}% · Update #${state.version}`
                   : `规则容量 ${usagePct}% · 第 ${state.version} 次更新`}
               </small>
-              <meter aria-label={en ? 'Reminder capacity' : '易错提醒容量'} min={0} max={state.tokenBudget} value={state.tokenCount} />
+              <meter
+                aria-label={en ? 'Reminder capacity' : '易错提醒容量'}
+                min={0}
+                max={state.tokenBudget}
+                value={state.tokenCount}
+              />
             </div>
             <footer>
               {en ? 'Export config: ' : '导出配置：'}

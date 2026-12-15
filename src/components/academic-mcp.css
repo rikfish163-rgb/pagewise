@@ -88,6 +88,112 @@
   box-shadow: var(--shadow-1);
   font-weight: 600;
 }
+
+/* Product-grade Obsidian & Notion Sync Cards */
+.pw-academic .pw-sync-grid {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.pw-academic .pw-sync-card {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--wash);
+}
+.pw-academic .pw-sync-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.pw-academic .pw-sync-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: nowrap;
+}
+.pw-academic .pw-sync-brand > div {
+  display: grid;
+  gap: 1px;
+}
+.pw-academic .pw-sync-logo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  font-size: 15px;
+  font-weight: 700;
+  flex: none;
+}
+.pw-academic .pw-sync-logo.is-obsidian {
+  background: color-mix(in srgb, #7c3aed 16%, var(--paper));
+  color: #8b5cf6;
+  border: 1px solid color-mix(in srgb, #7c3aed 32%, transparent);
+}
+.pw-academic .pw-sync-logo.is-notion {
+  background: color-mix(in srgb, var(--accent) 16%, var(--paper));
+  color: var(--accent-ink, var(--accent));
+  border: 1px solid color-mix(in srgb, var(--accent) 34%, transparent);
+}
+.pw-academic .pw-sync-pill.is-connected {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--accent-ink, var(--accent));
+  background: color-mix(in srgb, var(--accent) 14%, var(--paper));
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+}
+.pw-academic .pw-sync-actions,
+.pw-academic .pw-sync-secondary,
+.pw-academic .pw-sync-page-picker,
+.pw-academic .pw-sync-connect-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pw-academic .pw-sync-page-picker > :first-child,
+.pw-academic .pw-sync-connect-form > input {
+  flex: 1 1 200px;
+}
+.pw-academic .pw-sync-oauth-btn,
+.pw-academic .pw-sync-link-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 6px 14px;
+  border-radius: var(--radius-control, 8px);
+  text-decoration: none;
+  font-weight: 600;
+}
+.pw-academic .pw-sync-oauth-btn {
+  background: var(--primary-fill);
+  color: var(--accent-foreground);
+  border: 1px solid var(--accent);
+}
+.pw-academic .pw-sync-link-btn {
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+}
+.pw-academic .pw-sync-secondary {
+  padding-top: 6px;
+  border-top: 1px dashed var(--line);
+}
+.pw-academic .pw-sync-secondary :is(button, label.bundle-picker) {
+  min-height: 30px;
+  padding: 4px 10px;
+  font-size: 12px;
+}
 .pw-academic fieldset {
   display: grid;
   border: 0;

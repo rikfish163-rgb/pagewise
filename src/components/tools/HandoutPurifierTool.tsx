@@ -46,7 +46,6 @@ export function HandoutPurifierTool({
   course,
   docs,
   activeDocId,
-  isPersonalModel,
   getAiParams,
   onCreditsChanged,
 }: HandoutPurifierToolProps) {
@@ -271,13 +270,6 @@ export function HandoutPurifierTool({
     <div className="pw-tool-pane">
       <div className="pw-tool-banner">
         <strong>{en ? 'Handout Purifier & LaTeX PDF' : '讲义去水印与标准 LaTeX PDF'}</strong>
-        <span className={`pw-cost-badge ${subMode === 'local' || isPersonalModel ? 'is-local' : 'is-ai'}`}>
-          {subMode === 'local'
-            ? en ? 'Local · Free' : '本地处理 · 0 积分'
-            : isPersonalModel
-              ? en ? 'Personal API · 0 credits' : '个人 API · 0 积分'
-              : en ? 'Rebuild ≤4 credits' : '重构 ≤4 分'}
-        </span>
       </div>
 
       <div className="pw-submode-tabs" role="tablist">

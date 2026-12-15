@@ -186,3 +186,71 @@ test('Notion pull checks credentials even without mappings, without reserving a 
   assert.deepEqual(await pull('valid'),{status:200,pulled:0,pushed:0});
   assert.equal(ctx.sql.prepare('SELECT COUNT(*) n FROM external_sync_links').get().n,0);
 });
+
+test('Notion OAuth start/callback and saved connection support tokenless page listing & sync', async () => {
+  const ctx = {
+    ...seed(),
+    env: { NOTION_OAUTH_CLIENT_ID: 'cid-1', NOTION_OAUTH_CLIENT_SECRET: 'csec-1' },
+    vaultSecrets: ['test-vault-secret-32-bytes-long!'],
+  };
+  const startRes = await handleExternalSync(
+    new Request('https://pw.test/api/study/sync/notion/oauth/start?returnTo=/#reader'),
+    ['sync', 'notion', 'oauth', 'start'],
+    ctx,
+  );
+  assert.equal(startRes.status, 302);
+  const authLoc = new URL(startRes.headers.get('location'));
+  assert.equal(authLoc.origin, 'https://api.notion.com');
+  assert.equal(authLoc.searchParams.get('client_id'), 'cid-1');
+  const state = authLoc.searchParams.get('state');
+  assert.ok(state);
+
+  ctx.fetchImpl = async (url, init) => {
+    if (url === 'https://api.notion.com/v1/oauth/token') {
+      return Response.json({
+        access_token: 'oauth-tok-xyz',
+        workspace_name: 'My Study HQ',
+        duplicated_template_id: 'page-root-1',
+      });
+    }
+    if (url === 'https://api.notion.com/v1/search') {
+      assert.equal(init.headers.Authorization, 'Bearer oauth-tok-xyz');
+      return Response.json({
+        results: [
+          { id: 'page-root-1', properties: { title: { type: 'title', title: [{ plain_text: '课程总览' }] } } },
+        ],
+      });
+    }
+    return Response.json({ id: 'child-1' });
+  };
+
+  const cbRes = await handleExternalSync(
+    new Request(`https://pw.test/api/study/sync/notion/oauth/callback?code=abc&state=${state}`),
+    ['sync', 'notion', 'oauth', 'callback'],
+    ctx,
+  );
+  assert.equal(cbRes.status, 302);
+  assert.match(cbRes.headers.get('location'), /sync=notion_connected/);
+
+  const statusRes = await handleExternalSync(
+    new Request('https://pw.test/api/study/sync/notion/status'),
+    ['sync', 'notion', 'status'],
+    ctx,
+  );
+  const statusData = await statusRes.json();
+  assert.equal(statusData.connected, true);
+  assert.equal(statusData.workspaceName, 'My Study HQ');
+
+  const pagesRes = await handleExternalSync(
+    new Request('https://pw.test/api/study/sync/notion/pages'),
+    ['sync', 'notion', 'pages'],
+    ctx,
+  );
+  const pagesData = await pagesRes.json();
+  assert.equal(pagesData.pages[0].title, '课程总览');
+
+  // Tokenless push uses encrypted saved OAuth token automatically
+  const pushRes = await sync(ctx, 'notion', { action: 'push', targetRef: 'page-root-1', noteId: 'n1' });
+  assert.equal(pushRes.status, 200);
+  assert.equal(pushRes.pushed, 1);
+});

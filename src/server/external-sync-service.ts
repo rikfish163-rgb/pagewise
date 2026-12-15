@@ -15,9 +15,17 @@ import {
 } from '../lib/external-sync-mcp.ts';
 import { legacyNoteId } from './study-notes.ts';
 import { getLogicalNow } from './dev-clock.ts';
+import { decodeVaultBytes, encodeVaultBytes } from './vault-crypto.ts';
 
 type Send = (url: string, init: RequestInit) => Promise<Response>;
-export type SyncContext = { db: D1Database; owner: string; origin: string; fetchImpl?: Send };
+export type SyncContext = {
+  db: D1Database;
+  owner: string;
+  origin: string;
+  env?: Record<string, unknown>;
+  vaultSecrets?: readonly string[];
+  fetchImpl?: Send;
+};
 type Cursor = { pageId?: string; revision: number; hash: string; title: string };
 type Stored = { target_ref: string; note_mappings_json: string; last_synced_at: number };
 class SyncError extends Error {
@@ -39,7 +47,7 @@ export const obsidianSchema = z.strictObject({
 });
 export const notionSchema = z.strictObject({
   course: id,
-  token: z.string().trim().min(1).max(4096),
+  token: z.string().trim().min(1).max(4096).optional(),
   action: z.enum(['push', 'pull', 'sync']),
   targetRef: z.string().regex(/^[\w-]{1,128}$/),
   noteId: id.optional(),
@@ -157,7 +165,9 @@ async function edit(ctx: SyncContext, note: SyncNote, body: string, title: strin
 }
 
 export async function notionRequest(token: string, path: string, init: RequestInit = {}, send: Send = fetch) {
-  if (path !== '/users/me' && !/^\/(pages|blocks)(\/[\w-]+)*(\?.*)?$/.test(path)) throw new SyncError('Invalid Notion path');
+  if (path !== '/users/me' && path !== '/search' && !/^\/(pages|blocks)(\/[\w-]+)*(\?.*)?$/.test(path)) {
+    throw new SyncError('Invalid Notion path');
+  }
   const response = await send('https://api.notion.com/v1' + path, {
     method: 'GET',
     ...init,
@@ -168,17 +178,19 @@ export async function notionRequest(token: string, path: string, init: RequestIn
       'Content-Type': 'application/json',
     },
   });
-  if (response.status === 401) throw new SyncError('Notion 授权失败，请检查 Integration Token。', 401);
+  if (response.status === 401) throw new SyncError('Notion 授权失败，请重新授权或检查密钥。', 401);
   if (!response.ok) throw new SyncError('Notion HTTP ' + response.status, 502);
   return response.json<{
     id: string;
+    name?: string;
+    bot?: { workspace_name?: string };
     properties?: { title?: { title: { plain_text: string }[] } };
     results: NotionBlock[];
     has_more: boolean;
     next_cursor?: string;
   }>();
 }
-type NotionInput = z.infer<typeof notionSchema>;
+type NotionInput = Omit<z.infer<typeof notionSchema>, 'token'> & { token: string };
 async function syncPage(
   ctx: SyncContext,
   input: NotionInput,
@@ -294,8 +306,15 @@ async function executeSync(request: Request, provider: string, ctx: SyncContext)
   const now = await getLogicalNow(db, owner);
   const target = 'targetRef' in parsed.data ? parsed.data.targetRef : 'vault';
   if (link && link.target_ref !== target) throw new SyncError('Different sync target', 409);
-  if ('token' in parsed.data) {
-    const input = parsed.data;
+  if (!isObsidian && !read) {
+    const rawNotion = parsed.data as z.infer<typeof notionSchema>;
+    let resolvedToken = rawNotion.token;
+    if (!resolvedToken) {
+      const savedConn = await loadSyncConnection(ctx, 'notion');
+      if (!savedConn) throw new SyncError('请先授权连接 Notion 工作区。', 401);
+      resolvedToken = savedConn.token;
+    }
+    const input: NotionInput = { ...rawNotion, token: resolvedToken };
     if (input.noteId && !notes.has(input.noteId)) throw new SyncError('Unknown note', 404);
     if (input.action === 'pull') {
       const mappings: Record<string, Cursor> = JSON.parse(link?.note_mappings_json ?? '{}');
@@ -370,7 +389,7 @@ async function executeSync(request: Request, provider: string, ctx: SyncContext)
         .run();
     }
   }
-  const { action, files, markdown } = parsed.data;
+  const { action, files, markdown } = parsed.data as z.infer<typeof obsidianSchema>;
   if (read || action === 'export') return exportFiles(ctx, course, notes);
   const inputs = files ?? (markdown ? [{ markdown }] : []);
   if (!inputs.length) throw new SyncError('Missing Markdown');
@@ -402,10 +421,265 @@ async function executeSync(request: Request, provider: string, ctx: SyncContext)
   }
   return { updated: changes.size };
 }
+
+type ConnectionRow = {
+  workspace_name: string;
+  workspace_icon: string | null;
+  token_enc: string;
+  default_target_id: string | null;
+  default_target_title: string | null;
+  updated_at: number;
+};
+
+type NotionConnection = {
+  workspaceName: string;
+  workspaceIcon?: string;
+  token: string;
+  defaultTargetId?: string;
+  defaultTargetTitle?: string;
+};
+
+function notionOAuthCredentials(ctx: SyncContext) {
+  const clientId = typeof ctx.env?.NOTION_OAUTH_CLIENT_ID === 'string' ? ctx.env.NOTION_OAUTH_CLIENT_ID.trim() : '';
+  const clientSecret =
+    typeof ctx.env?.NOTION_OAUTH_CLIENT_SECRET === 'string' ? ctx.env.NOTION_OAUTH_CLIENT_SECRET.trim() : '';
+  return { clientId, clientSecret, configured: Boolean(clientId && clientSecret) };
+}
+
+async function saveSyncConnection(
+  ctx: SyncContext,
+  provider: 'notion',
+  conn: NotionConnection,
+) {
+  const encoded = new TextDecoder().decode(await encodeVaultBytes({ token: conn.token }, ctx.vaultSecrets));
+  const now = Date.now();
+  await ctx.db
+    .prepare(
+      `INSERT INTO external_sync_connections
+        (owner, provider, workspace_name, workspace_icon, token_enc, default_target_id, default_target_title, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(owner, provider) DO UPDATE SET
+        workspace_name=excluded.workspace_name,
+        workspace_icon=excluded.workspace_icon,
+        token_enc=excluded.token_enc,
+        default_target_id=COALESCE(excluded.default_target_id, external_sync_connections.default_target_id),
+        default_target_title=COALESCE(excluded.default_target_title, external_sync_connections.default_target_title),
+        updated_at=excluded.updated_at`,
+    )
+    .bind(
+      ctx.owner,
+      provider,
+      conn.workspaceName,
+      conn.workspaceIcon ?? null,
+      encoded,
+      conn.defaultTargetId ?? null,
+      conn.defaultTargetTitle ?? null,
+      now,
+    )
+    .run();
+}
+
+async function loadSyncConnection(ctx: SyncContext, provider: 'notion'): Promise<NotionConnection | null> {
+  try {
+    const row = await ctx.db
+      .prepare('SELECT * FROM external_sync_connections WHERE owner=? AND provider=?')
+      .bind(ctx.owner, provider)
+      .first<ConnectionRow>();
+    if (!row) return null;
+    const { raw } = await decodeVaultBytes(new TextEncoder().encode(row.token_enc), ctx.vaultSecrets);
+    const token =
+      raw && typeof raw === 'object' && typeof (raw as { token?: unknown }).token === 'string'
+        ? (raw as { token: string }).token
+        : '';
+    if (!token) return null;
+    return {
+      workspaceName: row.workspace_name || 'Notion',
+      ...(row.workspace_icon ? { workspaceIcon: row.workspace_icon } : {}),
+      token,
+      ...(row.default_target_id ? { defaultTargetId: row.default_target_id } : {}),
+      ...(row.default_target_title ? { defaultTargetTitle: row.default_target_title } : {}),
+    };
+  } catch (err) {
+    if (err instanceof Error && /no such table/i.test(err.message)) return null;
+    return null;
+  }
+}
+
+async function listNotionPages(token: string, send: Send = fetch): Promise<Array<{ id: string; title: string; url?: string }>> {
+  const res = await notionRequest(
+    token,
+    '/search',
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        filter: { property: 'object', value: 'page' },
+        sort: { direction: 'descending', timestamp: 'last_edited_time' },
+        page_size: 30,
+      }),
+    },
+    send,
+  );
+  const rawResults = (res.results ?? []) as unknown as Array<{
+    id?: string;
+    url?: string;
+    properties?: Record<string, { type?: string; title?: Array<{ plain_text?: string }> }>;
+  }>;
+  return rawResults
+    .filter((item) => typeof item.id === 'string' && item.id)
+    .map((item) => {
+      let title = '';
+      for (const prop of Object.values(item.properties ?? {})) {
+        if (prop?.type === 'title' && Array.isArray(prop.title)) {
+          title = prop.title.map((t) => t.plain_text ?? '').join('').trim();
+          if (title) break;
+        }
+      }
+      return {
+        id: item.id!,
+        title: title || '未命名 Notion 页面',
+        ...(item.url ? { url: item.url } : {}),
+      };
+    });
+}
+
+async function handleNotionSubroute(request: Request, sub: string[], ctx: SyncContext): Promise<Response> {
+  const oauth = notionOAuthCredentials(ctx);
+  const action = sub.join('/');
+
+  if (action === 'status' && request.method === 'GET') {
+    const conn = await loadSyncConnection(ctx, 'notion');
+    return json({
+      oauthConfigured: oauth.configured,
+      connected: Boolean(conn),
+      workspaceName: conn?.workspaceName ?? '',
+      workspaceIcon: conn?.workspaceIcon ?? '',
+      defaultTargetId: conn?.defaultTargetId ?? '',
+      defaultTargetTitle: conn?.defaultTargetTitle ?? '',
+    });
+  }
+
+  if (action === 'pages' && request.method === 'GET') {
+    const conn = await loadSyncConnection(ctx, 'notion');
+    if (!conn) throw new SyncError('尚未连接 Notion，请先授权。', 401);
+    const pages = await listNotionPages(conn.token, ctx.fetchImpl);
+    return json({ pages, workspaceName: conn.workspaceName });
+  }
+
+  if (action === 'connect' && request.method === 'POST') {
+    const body = (await request.json().catch(() => null)) as { token?: unknown } | null;
+    const token = typeof body?.token === 'string' ? body.token.trim() : '';
+    if (!token) throw new SyncError('请输入有效的 Notion 授权密钥。', 400);
+    const me = await notionRequest(token, '/users/me', {}, ctx.fetchImpl);
+    const pages = await listNotionPages(token, ctx.fetchImpl).catch(() => []);
+    const workspaceName = me.bot?.workspace_name || me.name || 'Notion Workspace';
+    await saveSyncConnection(ctx, 'notion', {
+      workspaceName,
+      token,
+      defaultTargetId: pages[0]?.id,
+      defaultTargetTitle: pages[0]?.title,
+    });
+    return json({ connected: true, workspaceName, pages });
+  }
+
+  if (action === 'disconnect' && (request.method === 'POST' || request.method === 'DELETE')) {
+    await ctx.db
+      .prepare('DELETE FROM external_sync_connections WHERE owner=? AND provider=?')
+      .bind(ctx.owner, 'notion')
+      .run()
+      .catch(() => {});
+    return json({ disconnected: true });
+  }
+
+  if (action === 'oauth/start' && request.method === 'GET') {
+    if (!oauth.configured) {
+      return json({ error: '服务端尚未配置 Notion OAuth 应用凭据。', code: 'notion_oauth_unconfigured' }, 503);
+    }
+    const state = crypto.randomUUID().replaceAll('-', '') + crypto.randomUUID().replaceAll('-', '').slice(0, 12);
+    const returnTo = new URL(request.url).searchParams.get('returnTo') || '/#reader';
+    const safeReturn = returnTo.startsWith('/') && !returnTo.startsWith('//') ? returnTo : '/#reader';
+    await ctx.db
+      .prepare('INSERT INTO external_oauth_states(state, owner, provider, return_to, expires_at) VALUES(?,?,?,?,?)')
+      .bind(state, ctx.owner, 'notion', safeReturn, Date.now() + 10 * 60 * 1000)
+      .run();
+    const redirectUri = `${ctx.origin.replace(/\/+$/, '')}/api/study/sync/notion/oauth/callback`;
+    const authUrl = new URL('https://api.notion.com/v1/oauth/authorize');
+    authUrl.searchParams.set('client_id', oauth.clientId);
+    authUrl.searchParams.set('response_type', 'code');
+    authUrl.searchParams.set('owner', 'user');
+    authUrl.searchParams.set('redirect_uri', redirectUri);
+    authUrl.searchParams.set('state', state);
+    return Response.redirect(authUrl.toString(), 302);
+  }
+
+  if (action === 'oauth/callback' && request.method === 'GET') {
+    if (!oauth.configured) return Response.redirect(`${ctx.origin}/#reader`, 302);
+    const url = new URL(request.url);
+    const code = url.searchParams.get('code') ?? '';
+    const state = url.searchParams.get('state') ?? '';
+    const oauthErr = url.searchParams.get('error');
+    if (oauthErr || !code || !state) {
+      return Response.redirect(`${ctx.origin}/?sync=notion_cancelled#reader`, 302);
+    }
+    const stored = await ctx.db
+      .prepare('SELECT owner, return_to, expires_at FROM external_oauth_states WHERE state=? AND provider=?')
+      .bind(state, 'notion')
+      .first<{ owner: string; return_to: string; expires_at: number }>();
+    await ctx.db.prepare('DELETE FROM external_oauth_states WHERE state=?').bind(state).run();
+    if (!stored || stored.owner !== ctx.owner || stored.expires_at < Date.now()) {
+      return Response.redirect(`${ctx.origin}/?sync=notion_expired#reader`, 302);
+    }
+    const redirectUri = `${ctx.origin.replace(/\/+$/, '')}/api/study/sync/notion/oauth/callback`;
+    const basic = btoa(`${oauth.clientId}:${oauth.clientSecret}`);
+    const send = ctx.fetchImpl ?? fetch;
+    const tokenRes = await send('https://api.notion.com/v1/oauth/token', {
+      method: 'POST',
+      headers: {
+        Authorization: `Basic ${basic}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        grant_type: 'authorization_code',
+        code,
+        redirect_uri: redirectUri,
+      }),
+    });
+    if (!tokenRes.ok) {
+      return Response.redirect(`${ctx.origin}/?sync=notion_failed#reader`, 302);
+    }
+    const tokenData = (await tokenRes.json()) as {
+      access_token?: string;
+      workspace_name?: string;
+      workspace_icon?: string;
+      duplicated_template_id?: string;
+    };
+    if (!tokenData.access_token) {
+      return Response.redirect(`${ctx.origin}/?sync=notion_failed#reader`, 302);
+    }
+    await saveSyncConnection(ctx, 'notion', {
+      workspaceName: tokenData.workspace_name || 'Notion Workspace',
+      workspaceIcon: tokenData.workspace_icon,
+      token: tokenData.access_token,
+      defaultTargetId: tokenData.duplicated_template_id,
+    });
+    const dest = stored.return_to.includes('?')
+      ? `${ctx.origin}${stored.return_to}&sync=notion_connected`
+      : `${ctx.origin}${stored.return_to.replace(/(#|$)/, '?sync=notion_connected$1')}`;
+    return Response.redirect(dest, 302);
+  }
+
+  return json({ error: 'Not found' }, 404);
+}
+
 export async function handleExternalSync(request: Request, path: string[] | string, ctx: SyncContext) {
-  const provider = Array.isArray(path) ? path.at(-1) : path.split('/').at(-1);
+  const segments = (Array.isArray(path) ? path : path.split('/')).filter(Boolean);
+  const syncIdx = segments.indexOf('sync');
+  const rest = syncIdx >= 0 ? segments.slice(syncIdx + 1) : segments;
+  const provider = rest[0];
   if (provider !== 'obsidian' && provider !== 'notion') return json({ error: 'Unknown provider' }, 404);
   try {
+    if (provider === 'notion' && rest.length > 1) {
+      return await handleNotionSubroute(request, rest.slice(1), ctx);
+    }
     return json(await executeSync(request, provider, ctx));
   } catch (error) {
     if (error instanceof SyncError) return json({ error: error.message }, error.status);

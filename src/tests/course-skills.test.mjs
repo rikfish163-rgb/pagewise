@@ -97,3 +97,17 @@ test('mistake_recorded avoids physics量纲 boilerplate on math/general courses 
   }, 300);
   assert.equal(general.rules[0].heuristic, '复习该概念的定义、适用前提与典型反例。');
 });
+
+test('universal university course matcher recognizes nuclear fusion, papers, and econ/law courses', () => {
+  const fusion = recommendCourseSkill({ course: '聚变' });
+  assert.equal(fusion.skillId, 'stem_first_principles');
+  assert.ok(fusion.confidence >= 55);
+
+  const rlPaper = recommendCourseSkill({ course: '论文组会', documentNames: ['RLVR_Reasoning_Paper.pdf'] });
+  assert.equal(rlPaper.skillId, 'research_paper_reading');
+  assert.ok(rlPaper.confidence >= 55);
+
+  const econ = recommendCourseSkill({ course: '宏观经济学' });
+  assert.equal(econ.skillId, 'econ_mgmt_modeling');
+  assert.ok(econ.confidence >= 55);
+});

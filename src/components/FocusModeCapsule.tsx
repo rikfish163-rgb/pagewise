@@ -4,6 +4,7 @@ import { useLocale } from './LocaleProvider';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { GripVertical, Maximize2, Minimize2, Pause, Play, Square } from 'lucide-react';
+import TomatoIcon from './TomatoIcon';
 import { getClientLogicalNow, subscribeClientClock } from '../lib/dev-clock';
 import { advanceFocus, type FocusTelemetry } from '../lib/focus-telemetry';
 import type { FocusActivityKind, FocusModeKind } from '../lib/v3-contract';
@@ -128,10 +129,23 @@ export default function FocusModeCapsule({
   const rest = Math.max(0,Math.ceil(((live?.breakUntil ?? session?.breakUntil ?? 0) - now)/1000));
   const paused = live && live.status !== 'active';
   const elapsed = live?.activeSeconds ?? 0;
-  const seconds = (live?.mode ?? mode) === 'countup' ? elapsed : (live?.targetMinutes ?? target)*60 - elapsed;
+  const activeMode = live?.mode ?? mode;
+  const totalSeconds = Math.max(60, (live?.targetMinutes ?? target) * 60);
+  const seconds = activeMode === 'countup' ? elapsed : Math.max(0, totalSeconds - elapsed);
+  const ringRadius = 13;
+  const ringCircumference = 2 * Math.PI * ringRadius;
+  const progressRatio = rest > 0
+    ? Math.max(0, Math.min(1, rest / (5 * 60)))
+    : live
+      ? activeMode === 'countup'
+        ? ((elapsed % 60) / 60)
+        : Math.max(0, Math.min(1, seconds / totalSeconds))
+      : 1;
+  const ringOffset = ringCircumference * (1 - progressRatio);
+  const tomatoState = rest > 0 ? 'rest' : live ? (paused ? 'paused' : 'active') : 'idle';
   if (!open && !running && !rest && !notice) return null;
   const toggleLabel = immersiveFocus ? t('退出专注') : t('进入沉浸专注模式');
-  return <aside className="focus-capsule" data-dock={dock} aria-label={t('专注计时')}>
+  return <aside className="focus-capsule" data-dock={dock} data-state={tomatoState} aria-label={t('专注计时')}>
     <button className="focus-grip" type="button" aria-label={t('拖动或切换停靠位置')}
       onPointerDown={e => {
         dragged.current = false;
@@ -154,6 +168,20 @@ export default function FocusModeCapsule({
       onClick={e => { if (!dragged.current || e.detail === 0) setDock(docks[(docks.indexOf(dock)+1)%docks.length]); }}>
       <GripVertical size={15}/>
     </button>
+    <span className="focus-tomato-ring" data-state={tomatoState} data-mode={activeMode} aria-hidden="true">
+      <svg className="focus-ring-svg" width="32" height="32" viewBox="0 0 32 32">
+        <circle className="focus-ring-track" cx="16" cy="16" r={ringRadius} />
+        <circle
+          className="focus-ring-progress"
+          cx="16"
+          cy="16"
+          r={ringRadius}
+          strokeDasharray={ringCircumference}
+          strokeDashoffset={ringOffset}
+        />
+      </svg>
+      <TomatoIcon size={18} animated={tomatoState === 'active'} resting={rest > 0} />
+    </span>
     {rest ? <><span>{t('休息')}</span><strong>{mmss(rest)}</strong><button type="button" onClick={() => setSession(null)}>{t('跳过')}</button></> :
       <>
         {!live && <>

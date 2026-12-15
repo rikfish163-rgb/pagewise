@@ -41,7 +41,8 @@ import { TutorControls, useTutorSettings } from './TutorControls';
 import StudyHome from './StudyHome';
 import {readProgress,recentReader} from './reading-progress';
 import { chargeLimit, creditNumber, useStudyCredits } from './useStudyCredits';
-import {Brain, Focus, GraduationCap, Newspaper, Sigma, X, BookOpen, Check, CircleUserRound, Copy, MessageSquareText, Moon, Network, NotebookPen, Paperclip, PencilLine, RotateCcw, Search, SlidersHorizontal, Square, Sun, Zap} from 'lucide-react';
+import {Brain, GraduationCap, Newspaper, Sigma, X, BookOpen, Check, CircleUserRound, Copy, MessageSquareText, Moon, Network, NotebookPen, Paperclip, PencilLine, RotateCcw, Search, SlidersHorizontal, Square, Sun} from 'lucide-react';
+import TomatoIcon from './TomatoIcon';
 import PagewiseLogo from './PagewiseLogo';
 import PagewiseThinking from './PagewiseThinking';
 import { useTheme } from './ThemeProvider';
@@ -57,7 +58,7 @@ import { isEditableEventTarget } from '@/lib/shortcuts-model';
 import './workspace-nav.css';
 /* Selection previews are local data URLs, not remotely optimized images. */
 import { dismissSelection, discussionTitle, discussionTopic, latestQuestionTime, questionTime, documentThreads, selectionLabel, updateThread, type Discussion, type MessageSource, type Selection, type StudyDoc } from '@/lib/workspace-model';
-import { citationLimitFeedback, deduplicateDisplaySources, deduplicateRoundExtracts, extractTurnRetryCitations, MAX_MESSAGE_SOURCES, MAX_OVERVIEW_PAGES, messageSources, pickDocumentDraftTarget, resolveQuestionSourcePage, selectionSources } from '@/lib/workspace-sources';
+import { citationLimitFeedback, deduplicateDisplaySources, deduplicateRoundExtracts, extractTurnRetryCitations, MAX_MESSAGE_SOURCES, messageSources, pickDocumentDraftTarget, resolveQuestionSourcePage, selectionSources } from '@/lib/workspace-sources';
 import { buildNoteSourceLink, discussionNoteBlocks, roundSourceLines } from '@/lib/workspace-notes';
 import { ANSWER_QUOTE_PREFIX, MAX_ANSWER_QUOTE_LENGTH, answerQuotePage, citationText, draftForThread, draftStorageKey, draftsForDoc, emptyDraftBook, moveDraft, parseDraftBook, removeDraft, restoreAnswerCitation, saveDraft, type DraftBook, type DraftCitation, type WorkspaceDraft } from '@/lib/workspace-drafts';
 import { parseWorkspaceRoute, workspaceReaderStart, workspaceRouteUrl } from '@/lib/workspace-route';
@@ -352,7 +353,6 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
   }, [resolvedTheme, setTheme, resolved.background, setAppearance]);
   const [commandOpen, setCommandOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const [askWholeDeck, setAskWholeDeck] = useState(true);
   const overviewCacheRef = useRef(new Map<string, Awaited<ReturnType<typeof documentOverview>>>());
   const [profileNoteStyle, setProfileNoteStyle] = useState<NoteSynthesisStyle>('structured');
   useEffect(() => {
@@ -1016,19 +1016,11 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
  const failedAsk=failedAsks[active]?.signature===modelSignature?failedAsks[active]:undefined;
  const replayQuestion=!!failedAsk&&failedAsk.question===question.trim();
  const hasRecordedHistory=failedAsks[active]?.hasHistory??(thread.messages.length>0);
- const materialPlan=replayQuestion?failedAsk.plan:planQuestionSources(question,page,handPicked,hasRecordedHistory,thread.text==='按页提问',readerPages.docId===doc.id?readerPages.count:undefined,askWholeDeck);
+ const materialPlan=replayQuestion?failedAsk.plan:planQuestionSources(question,page,handPicked,hasRecordedHistory,thread.text==='按页提问',readerPages.docId===doc.id?readerPages.count:undefined,true);
  const plannedPages=materialPlan.pages.join(locale==='en'?', ':'、');
  const automaticMaterials=materialPlan.error?t(materialPlan.error)
-   :materialPlan.overview?(materialPlan.pages.length===1
-     ?(readerPages.docId===doc.id&&readerPages.count
-       ?t('全课件 · 聚焦第 {page} 页（共 {total} 页）',{page:materialPlan.pages[0],total:readerPages.count})
-       :t('全课件 · 聚焦第 {page} 页',{page:materialPlan.pages[0]}))
-     :(readerPages.docId===doc.id&&readerPages.count
-       ?t('全课件概览 · 将检查 {count}/{total} 页',{count:Math.min(readerPages.count,MAX_OVERVIEW_PAGES),total:readerPages.count})
-       :t('讲义概览 · 抽样读取')))
-   :materialPlan.pages.length===1?t('将读取第 {page} 页',{page:materialPlan.pages[0]})
-   :plannedPages?t('将读取第 {pages} 页',{pages:plannedPages})
-   :thread.messages.length?t('沿用讨论上文'):'';
+   :!materialPlan.overview&&materialPlan.pages.length>0?(materialPlan.pages.length===1?t('将读取第 {page} 页',{page:materialPlan.pages[0]}):t('将读取第 {pages} 页',{pages:plannedPages}))
+   :'';
  const manualItems:CitationItem[]=[
    ...(primaryTextVisible?[{attachmentId:'primary-text',page:thread.page,text:thread.text,rect:thread.image?undefined:thread.rect}]:[]),
    ...(primaryImage?[{attachmentId:'primary-image',page:thread.page,image:primaryImage,rect:thread.rect}]:[]),
@@ -1705,7 +1697,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
  try{
  const reader=lookup.current;
  const initialPlan=!operation.body
-   ? planQuestionSources(q,page,effectiveHandPicked,!!operation.history.length,snapshot.text==='按页提问',reader?.count,askWholeDeck)
+   ? planQuestionSources(q,page,effectiveHandPicked,!!operation.history.length,snapshot.text==='按页提问',reader?.count,true)
    : undefined;
  if(initialPlan?.error)throw Error(initialPlan.error);
  let context='',visual:string|undefined;
@@ -2310,21 +2302,6 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
    }
    requestAnimationFrame(() => questionInput.current?.focus({ preventScroll: true }));
  }
- function quickSaveAnswer(answerContent: string, answerIndex: number) {
-   const prompt = thread.messages.slice(0, answerIndex).findLast(item => item.role === 'user');
-   const message = thread.messages[answerIndex];
-   const roundSources = message ? messageSources(message, doc.id, prompt?.page) : [];
-   const title = [noteHeading, prompt?.page ? t('第 {page} 页', { page: prompt.page }) : ''].filter(Boolean).join(' · ');
-   const text = [
-     ...(prompt ? ['### ' + t('问题') + '\n\n' + prompt.content] : []),
-     '### ' + t('回答') + '\n\n' + answerContent,
-     ...(message ? roundSourceLines(message, doc.id, prompt?.page, noteSource) : []),
-   ].join('\n\n');
-   const sources = roundSources.length
-     ? roundSources.map(source => ({ ...currentNoteSource(doc, thread), page: source.page }))
-     : [currentNoteSource(doc, thread)];
-   void appendNote([text], sources, title);
- }
  const allDocs=docs.length?docs:[sample];
  const notebookProjects=useMemo(()=>[...new Set([...docs.map(item=>item.course),...savedProjects])],[docs,savedProjects]);
  const reading=!home&&!notebookOpen;
@@ -2444,7 +2421,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
    </nav>
    <div className="study-actions" role="group" aria-label={t('学习工具')}>
      <TactileButton size="sm" variant="outline" aria-label={t('专注模式')} aria-pressed={focusOpen} onClick={toggleFocus}>
-       <Focus aria-hidden="true"/><span>{t('专注模式')}</span>
+       <TomatoIcon size={15} animated={focusOpen}/><span>{t('专注模式')}</span>
      </TactileButton>
      {panelButtons}
      <TactileButton size="sm" variant="outline" aria-label={t('学习日报')} aria-haspopup="dialog" onClick={()=>setDigestOpen(true)}>
@@ -2485,7 +2462,11 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
    </label>}
    <Suspense fallback={<p role="status">{t('加载中…')}</p>}>
      {panel==='skills'&&(panelCourse
-       ? <CourseSkillPanel course={panelCourse} documentNames={allDocs.filter(d=>d.course===panelCourse).map(d=>d.name)}/>
+       ? <CourseSkillPanel
+           course={panelCourse}
+           documentNames={allDocs.filter(d=>d.course===panelCourse).map(d=>d.name)}
+           sampleText={threads.filter(item=>allDocs.some(d=>d.id===item.docId&&d.course===panelCourse)).slice(0,5).map(item=>[item.text,item.messages[0]?.content].filter(Boolean).join(' ')).join(' ').slice(0,600)}
+         />
        : <p>{t('请先创建课程项目或打开讲义。')}</p>)}
      {panel==='profile'&&<LearnerProfilePanel/>}
      {panel==='mcp'&&formula===''&&<div className="formula-reference">
@@ -2699,7 +2680,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
    text:[...(prompt?['### '+t('问题')+'\n\n'+prompt.content]:[]),'### '+t('回答')+'\n\n'+msg.content,
      ...roundSourceLines(msg,doc.id,prompt?.page,noteSource)].join('\n\n'),
    sources:roundSources.length?roundSources.map(source=>({...currentNoteSource(doc,thread),page:source.page})):[currentNoteSource(doc,thread)]});
- }}><NotebookPen size={14}/>{t("存入笔记")}</button><button type="button" className="ws-quick-save-btn" onClick={()=>quickSaveAnswer(msg.content,i)}><Zap size={13} aria-hidden="true"/>{t("一键速存")}</button><button type="button" className="ws-msg-action" disabled={currentPending||needsDraftImages||!ready||creditBlocked} title={t("重新生成本条回答")} onClick={()=>regenerateAnswer(i)}><RotateCcw size={13} aria-hidden="true"/>{t("重新生成")}</button><button type="button" className="ws-msg-action" title={isCopied?t("已复制"):t("复制回答")} onClick={()=>copyChatText(msgCopyKey,msg.content)}>{isCopied?<Check size={13} aria-hidden="true"/>:<Copy size={13} aria-hidden="true"/>}{isCopied?t("已复制"):t("复制")}</button></div>{!!msg.memorySources?.length&&<div className="references"><span>{t("参考的学习主题")}</span>{msg.memorySources.map(source=><button type="button" key={source.topic} onClick={()=>openMemorySource(source)}>{t("{0} · 第 {1} 页", { 0: source.topic, 1: source.page })}</button>)}</div>}{msg.processing&&<details className="processing-receipt"><summary title={processingDetails(msg.processing, locale, availability.models, siteProviderName)}>{t("{0} · 模型与用量", { 0: processingLabel(msg.processing, locale, availability.models) })}</summary><small>{processingDetails(msg.processing, locale, availability.models, siteProviderName)}</small></details>}</>:isEditingThis?<div className="user-inline-editor"><textarea aria-label={t("编辑问题")} autoFocus rows={3} value={editingMessage.text} onChange={e=>setEditingMessage(prev=>prev?{...prev,text:e.target.value}:null)} onKeyDown={event=>{if(event.key==='Escape'){event.preventDefault();setEditingMessage(null);return;}if(event.key==='Enter'&&!event.shiftKey&&!event.nativeEvent.isComposing){event.preventDefault();submitInlineEdit();}}}/><div className="user-inline-editor-actions"><button type="button" className="thread-action-pill" onClick={()=>setEditingMessage(null)}>{t("取消")}</button><button type="button" className="thread-action-pill is-primary" disabled={!editingMessage.text.trim()||currentPending||!ready||creditBlocked} onClick={submitInlineEdit}>{t("保存并重发")}</button></div></div>:<><div>{msg.content}</div><div className="user-message-actions" aria-label={t("消息操作")}><button type="button" disabled={currentPending} title={t("重新编辑再发")} onClick={()=>startInlineEdit(i,msg.content)}><PencilLine size={12.5} aria-hidden="true"/><span>{t("编辑")}</span></button><button type="button" disabled={currentPending||needsDraftImages||!ready||creditBlocked} title={t("重发此问题")} onClick={()=>regenerateFromUserIndex(i)}><RotateCcw size={12.5} aria-hidden="true"/><span>{t("重发")}</span></button><button type="button" title={isCopied?t("已复制"):t("复制问题")} onClick={()=>copyChatText(msgCopyKey,msg.content)}>{isCopied?<Check size={12.5} aria-hidden="true"/>:<Copy size={12.5} aria-hidden="true"/>}<span>{isCopied?t("已复制"):t("复制")}</span></button></div></>}
+ }}><NotebookPen size={14}/>{t("存入笔记")}</button><button type="button" className="ws-msg-action" disabled={currentPending||needsDraftImages||!ready||creditBlocked} title={t("重新生成本条回答")} onClick={()=>regenerateAnswer(i)}><RotateCcw size={13} aria-hidden="true"/>{t("重新生成")}</button><button type="button" className="ws-msg-action" title={isCopied?t("已复制"):t("复制回答")} onClick={()=>copyChatText(msgCopyKey,msg.content)}>{isCopied?<Check size={13} aria-hidden="true"/>:<Copy size={13} aria-hidden="true"/>}{isCopied?t("已复制"):t("复制")}</button></div>{!!msg.memorySources?.length&&<div className="references"><span>{t("参考的学习主题")}</span>{msg.memorySources.map(source=><button type="button" key={source.topic} onClick={()=>openMemorySource(source)}>{t("{0} · 第 {1} 页", { 0: source.topic, 1: source.page })}</button>)}</div>}{msg.processing&&<details className="processing-receipt"><summary title={processingDetails(msg.processing, locale, availability.models, siteProviderName)}>{t("{0} · 模型与用量", { 0: processingLabel(msg.processing, locale, availability.models) })}</summary><small>{processingDetails(msg.processing, locale, availability.models, siteProviderName)}</small></details>}</>:isEditingThis?<div className="user-inline-editor"><textarea aria-label={t("编辑问题")} autoFocus rows={3} value={editingMessage.text} onChange={e=>setEditingMessage(prev=>prev?{...prev,text:e.target.value}:null)} onKeyDown={event=>{if(event.key==='Escape'){event.preventDefault();setEditingMessage(null);return;}if(event.key==='Enter'&&!event.shiftKey&&!event.nativeEvent.isComposing){event.preventDefault();submitInlineEdit();}}}/><div className="user-inline-editor-actions"><button type="button" className="thread-action-pill" onClick={()=>setEditingMessage(null)}>{t("取消")}</button><button type="button" className="thread-action-pill is-primary" disabled={!editingMessage.text.trim()||currentPending||!ready||creditBlocked} onClick={submitInlineEdit}>{t("保存并重发")}</button></div></div>:<><div>{msg.content}</div><div className="user-message-actions" aria-label={t("消息操作")}><button type="button" disabled={currentPending} title={t("重新编辑再发")} onClick={()=>startInlineEdit(i,msg.content)}><PencilLine size={12.5} aria-hidden="true"/><span>{t("编辑")}</span></button><button type="button" disabled={currentPending||needsDraftImages||!ready||creditBlocked} title={t("重发此问题")} onClick={()=>regenerateFromUserIndex(i)}><RotateCcw size={12.5} aria-hidden="true"/><span>{t("重发")}</span></button><button type="button" title={isCopied?t("已复制"):t("复制问题")} onClick={()=>copyChatText(msgCopyKey,msg.content)}>{isCopied?<Check size={12.5} aria-hidden="true"/>:<Copy size={12.5} aria-hidden="true"/>}<span>{isCopied?t("已复制"):t("复制")}</span></button></div></>}
    </m.div>;
  })}<AnimatePresence initial={false}>{currentPending&&<PagewiseThinking key="pw-thinking" modelLabel={activeModelLabel} onStop={()=>stopAsk(active)}/>}</AnimatePresence>{!currentPending&&stoppedAsks[active]&&<div className="thread-stopped" role="status"><span className="thread-stopped-label">{t("已停止本次生成")}</span><div className="thread-stopped-actions"><button type="button" className="thread-action-pill is-primary" disabled={needsDraftImages||!!materialPlan.error||!ready||creditBlocked} onClick={()=>{const stopped=stoppedAsks[active];if(stopped)void ask(stopped.question,{replaceFromIndex:stopped.baseIndex,retryCitations:stopped.citations});}}><RotateCcw size={12.5} aria-hidden="true"/>{t("重新生成")}</button><button type="button" className="thread-action-pill" onClick={()=>{const stopped=stoppedAsks[active];if(stopped)beginEditInComposer(active,stopped.question,stopped.baseIndex,stopped.citations);}}><PencilLine size={12.5} aria-hidden="true"/>{t("编辑再发")}</button></div></div>}{receipts[active]&&<p className="question-receipt" role="status">{t(receipts[active])}</p>}{errors[active]&&<div className="thread-error" role="alert"><span>{t(errors[active])}</span><div className="thread-error-actions"><button type="button" className="thread-action-pill is-primary" disabled={currentPending||needsDraftImages||!!materialPlan.error||!ready||(creditBlocked&&!(replayQuestion&&failedAsk?.sent))} onClick={()=>{if(failedAsk)void ask(question.trim()||failedAsk.question,{retryCitations:failedAsk.citations});else void ask(question);}}>{failedAsk&&question.trim()&&!replayQuestion?t('发送修改后的问题'):t('重试原问题')}</button><button type="button" className="thread-action-pill" onClick={()=>{if(failedAsk)beginEditInComposer(active,failedAsk.question,failedAsk.baseIndex,failedAsk.citations);else questionInput.current?.focus();}}>{t("重新编辑问题")}</button></div></div>}{!!thread.refs?.length&&<div className="references"><span>{t("参考了你的课程记忆")}</span>{thread.refs.map(id=>{const ref=threads.find(t=>t.id===id);return ref?<button key={id} onClick={()=>openThread(ref)}><Icon name="chat" size={13}/>{t("第 ")}{ref.page}{t(" 页 · ")}{selectionLabel(ref).slice(0,24)}<Icon name="chevron" size={12}/></button>:<span key={id}>{t("历史讨论 {0}", { 0: id.slice(0,8) })}</span>;})}</div>}<div ref={bottom}/></div>{unseenReply&&<button type="button" className="new-reply" onClick={()=>{followDiscussion.current=true;setUnseenReply(false);bottom.current?.scrollIntoView({block:'nearest'});}}>{t("查看新回复")}</button>}{showNoteFeedback&&latestInsert&&<div className="notebook-action-feedback"><span role="status">{latestNoteResult?.status==='saved'?t("笔记已保存"):latestNoteResult?.status==='error'?t("笔记未保存：{0}", { 0: latestNoteResult.error }):t("正在保存笔记…")}</span><button type="button" onClick={()=>openMarginNotes(latestNoteResult?.status==='saved'?latestNoteResult.noteId:undefined,false)}>{latestNoteResult?.status==='error'?t("打开笔记本重试"):t("查看笔记")}</button><button type="button" className="notebook-action-dismiss" aria-label={t("关闭")} onClick={()=>setDismissedInsertId(latestInsert.id)}><X size={13} aria-hidden="true"/></button></div>}
  <form className={`composer ${currentPending?'is-generating':''} ${composerEdit?.threadId===active?'is-editing':''}`} onSubmit={e=>{e.preventDefault();if(currentPending){stopAsk(active);return;}void ask();}}>
@@ -2709,16 +2690,6 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
        <BookOpen size={14} aria-hidden="true"/>
        {handPicked > 0 && <span>{t("已选 {count} 项",{count:handPicked})}</span>}
        {automaticMaterials&&<span className={materialPlan.error?'material-error':'material-scope'}>{automaticMaterials}</span>}
-       <button
-         type="button"
-         className={`scope-toggle-pill${askWholeDeck||materialPlan.overview?' is-whole-deck':''}`}
-         aria-pressed={askWholeDeck}
-         disabled={currentPending}
-         title={askWholeDeck?t('默认通读全课件并聚焦当前页，点击切回仅当前页'):t('当前仅读取当前页，点击切回全课件上下文')}
-         onClick={()=>setAskWholeDeck(v=>!v)}
-       >
-         {askWholeDeck?t('全课件'):t('仅当前页')}
-       </button>
      </div>
      <label className="attach-file" title={t("支持 PNG、JPEG、WebP 图片，也可粘贴到提问框")}>
        <Paperclip size={16} aria-hidden="true"/><span className="sr-only">{t("添加图片")}</span>

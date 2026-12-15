@@ -93,7 +93,89 @@
 .focus-capsule .focus-start, .focus-capsule .focus-start:hover { padding-inline: 11px; background: var(--ink); color: var(--paper); }
 .focus-afk { color: var(--warning); }
 .focus-pulse { width: 7px; height: 7px; background: var(--muted); border-radius: 50%; }
-.focus-pulse[data-active=true] { background: var(--success); }
+.focus-pulse[data-active=true] { background: #e0533c; }
+.focus-tomato-ring {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  margin-inline-end: 2px;
+}
+.focus-ring-svg {
+  position: absolute;
+  inset: 0;
+  transform: rotate(-90deg);
+}
+.focus-ring-track {
+  fill: none;
+  stroke: color-mix(in srgb, var(--line-strong) 75%, transparent);
+  stroke-width: 2.25;
+}
+.focus-ring-progress {
+  fill: none;
+  stroke: #e0533c;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.85s cubic-bezier(0.22, 1, 0.36, 1), stroke 220ms ease;
+}
+.focus-tomato-ring[data-state="rest"] .focus-ring-progress {
+  stroke: #4f9e59;
+}
+.focus-tomato-ring[data-state="paused"] .focus-ring-progress {
+  stroke: var(--muted);
+}
+.focus-capsule[data-state="active"] {
+  border-color: color-mix(in srgb, #e0533c 42%, var(--line-strong));
+  box-shadow: 0 6px 20px color-mix(in srgb, #e0533c 14%, transparent), var(--shadow-2);
+}
+.pw-tomato-icon {
+  display: inline-block;
+  flex: none;
+  transform-origin: center 62%;
+}
+.pw-tomato-calyx {
+  transform-origin: 12px 7px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pw-tomato-icon.is-animated {
+    animation: pw-tomato-breathe 2.6s ease-in-out infinite;
+  }
+  .pw-tomato-icon.is-animated .pw-tomato-calyx {
+    animation: pw-tomato-leaf 2.6s ease-in-out infinite;
+  }
+  .focus-tomato-ring[data-state="active"]::after {
+    content: "";
+    position: absolute;
+    inset: -2px;
+    border-radius: 50%;
+    border: 1.5px solid color-mix(in srgb, #e0533c 38%, transparent);
+    animation: pw-tomato-halo 2.6s ease-out infinite;
+    pointer-events: none;
+  }
+  .focus-tomato-ring[data-state="active"][data-mode="countup"] .focus-ring-svg {
+    animation: pw-ring-orbit 12s linear infinite;
+  }
+  @keyframes pw-tomato-breathe {
+    0%, 100% { transform: scale(1); }
+    50% { transform: scale(1.08); }
+  }
+  @keyframes pw-tomato-leaf {
+    0%, 100% { transform: rotate(0deg); }
+    35% { transform: rotate(-7deg); }
+    70% { transform: rotate(6deg); }
+  }
+  @keyframes pw-tomato-halo {
+    0% { transform: scale(0.92); opacity: 0.72; }
+    100% { transform: scale(1.28); opacity: 0; }
+  }
+  @keyframes pw-ring-orbit {
+    from { transform: rotate(-90deg); }
+    to { transform: rotate(270deg); }
+  }
+}
 .focus-toast {
   position: absolute; left: 0; right: auto; bottom: calc(100% + 6px);
   padding: 7px 12px; width: max-content; max-width: min(260px, calc(100vw - 32px));
