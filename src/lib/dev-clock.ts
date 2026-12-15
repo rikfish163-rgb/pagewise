@@ -11,10 +11,6 @@ export function getClientLogicalNow(): number {
   return Date.now() + (isDevClockClientEnabled() ? clientOffsetMs : 0);
 }
 
-export function getClientClockOffsetMs(): number {
-  return isDevClockClientEnabled() ? clientOffsetMs : 0;
-}
-
 export function setClientClockOffsetMs(offsetMs: number): void {
   if (!isDevClockClientEnabled()) return;
   const next = Number.isFinite(offsetMs) ? Math.trunc(offsetMs) : 0;

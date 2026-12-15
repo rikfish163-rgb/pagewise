@@ -241,7 +241,7 @@ export async function handleCourseSkills(
   if (request.method === 'GET') {
     const course = new URL(request.url).searchParams.get('course');
     if (course)
-      return json({ state: await loadSkill(ctx, course), templates: Object.values(COURSE_SKILL_TEMPLATES) });
+      return json({ state: await loadSkill(ctx, course) });
     return json({ skills: await listCourseSkills(ctx), templates: Object.values(COURSE_SKILL_TEMPLATES) });
   }
   if (request.method === 'POST') {

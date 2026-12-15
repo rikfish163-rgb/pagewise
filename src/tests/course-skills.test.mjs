@@ -13,13 +13,13 @@ import { estimateContractTokens } from '../lib/v3-contract.ts';
 test('recommendations distinguish technical excerpts and exam intent', () => {
   for (const [sampleText, id] of [
     ['计算机系统', 'cs_systems_trace'],
-    ['vout=vin*R2/(R1+R2)', 'circuits_hardware_analysis'],
-    ['采样定理', 'stem_waveform_counterexample'],
+    ['vout=vin*R2/(R1+R2)', 'stem_first_principles'],
+    ['采样定理', 'stem_first_principles'],
     ['data structures', 'cs_systems_trace'],
     ['∫ x dx = x^2/2 + C', 'stem_first_principles'],
-    ['采样与频谱混叠 Nyquist', 'stem_waveform_counterexample'],
+    ['采样与频谱混叠 Nyquist', 'stem_first_principles'],
     ['while (i<n) { a[i++] = 0; }', 'cs_systems_trace'],
-    ['KVL 小信号放大器', 'circuits_hardware_analysis'],
+    ['KVL 小信号放大器', 'stem_first_principles'],
     ['病理与鉴别诊断', 'humanities_medical_recall'],
     ['期末考试高频易错冲刺', 'exam_cram_distiller'],
   ]) {

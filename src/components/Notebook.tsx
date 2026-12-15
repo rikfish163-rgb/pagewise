@@ -8,21 +8,17 @@ import {
   BookOpen, ChevronLeft, Columns2, Download, FileText, Link2, MessageSquare, Network,
   NotebookPen, Pencil, Plus, Search, Tag, Trash2, X,
 } from 'lucide-react';
-import type { ModelTask, TopicCard } from '../lib/learning-memory';
+import type { TopicCard } from '../lib/learning-memory';
 import {
   buildNoteGraph,
-  makeGraphEnrichTask,
   NOTE_EDGE_RELATIONS,
   NOTE_GRAPH_RELATION_LABELS,
-  parseGraphEnrichOutput,
   type PersistedEdgeRelation,
   type PersistedNoteEdge,
 } from '../lib/note-graph';
 import {
-  makeNoteSynthesisTask,
   NOTE_SYNTHESIS_STYLE_LABELS,
   NOTE_SYNTHESIS_STYLES,
-  parseNoteSynthesisOutput,
   synthesizeNoteDeterministic,
   type NoteSynthesisInput,
   type NoteSynthesisStyle,
@@ -45,7 +41,6 @@ import './notebook-library.css';
 
 export type NotebookSurfaceMode = 'document' | 'graph' | 'split';
 export type NotebookView = {
-  version: number;
   project?: string;
   threadId?: string;
   noteId?: string;
@@ -76,9 +71,9 @@ export type NotebookProps = {
   onClose: () => void;
   onOpenSource: (source: NoteSource) => void;
   onExportGuide?: (project?: string) => void;
+  onModeChange?: (mode: NotebookSurfaceMode) => void;
   topicCards?: TopicCard[];
   modelLabel?: string;
-  onRunNoteAiTask?: (task: ModelTask, style?: NoteSynthesisStyle, rawLength?: number) => Promise<string>;
   getNoteAiRequestParams?: (options?: { style?: NoteSynthesisStyle; rawLength?: number }) => Promise<NoteAiRequestParams | null> | NoteAiRequestParams | null;
 };
 type Store = Record<string, NoteEntry>;
@@ -146,8 +141,8 @@ function NoteNumberField({number, onSave}: {number: number; onSave: (value: numb
 
 export default function Notebook({
   visible, full, panelHost, docs, threads, projects, currentSource, view, inserts, retryInsertId,
-  onInsertResult, onNotesChange, onExpand, onClose, onOpenSource, onExportGuide,
-  topicCards = [], modelLabel, onRunNoteAiTask, getNoteAiRequestParams,
+  onInsertResult, onNotesChange, onExpand, onClose, onOpenSource, onExportGuide, onModeChange,
+  topicCards = [], modelLabel, getNoteAiRequestParams,
 }: NotebookProps) {
   const { t, locale } = useLocale();
   const [store, setStore] = useState<Store>({});
@@ -161,7 +156,11 @@ export default function Notebook({
   const loadingRef = useRef(false), mounted = useRef(true);
   const [project, setProject] = useState(view.project ?? ''), [threadId, setThreadId] = useState(view.threadId ?? ''), [query, setQuery] = useState('');
   const [activeId, setActiveId] = useState(view.noteId ?? ''), [mobileEditing, setMobileEditing] = useState(!!view.noteId);
-  const [surfaceMode, setSurfaceMode] = useState<NotebookSurfaceMode>(view.mode ?? 'document');
+  const [surfaceMode, setSurfaceModeState] = useState<NotebookSurfaceMode>(view.mode ?? 'document');
+  const setSurfaceMode = useCallback((next: NotebookSurfaceMode) => {
+    setSurfaceModeState(next);
+    onModeChange?.(next);
+  }, [onModeChange]);
   const [editorPreview, setEditorPreview] = useState(false);
   const changeEditorPreview = useCallback((next: boolean) => {
     setEditorPreview(next);
@@ -187,7 +186,7 @@ export default function Notebook({
     setQuery('');
     setActiveId(view.noteId ?? '');
     setMobileEditing(!!view.noteId);
-    if (view.mode) setSurfaceMode(view.mode);
+    if (view.mode) setSurfaceModeState(view.mode);
   }
   const saving = useRef(new Set<string>());
   const manualCreate = useRef<{id: string; title: string; body: string; sources: NoteSourceInput[]} | null>(null);
@@ -246,7 +245,7 @@ export default function Notebook({
 
   const loadGraphEdges = useCallback(async () => {
     try {
-      const data = await noteRequest<{persistedEdges?: PersistedNoteEdge[]}>('/graph');
+      const data = await noteRequest<{persistedEdges?: PersistedNoteEdge[]}>('/graph?edgesOnly=1');
       if (mounted.current && Array.isArray(data.persistedEdges)) {
         setPersistedEdges(data.persistedEdges);
       }
@@ -531,42 +530,26 @@ export default function Notebook({
         ? notes.filter(n => n.sources.some(s => s.project === targetProject))
         : notes;
       if (scopedNotes.length < 2) return;
-      if (onRunNoteAiTask) {
-        const task = makeGraphEnrichTask(scopedNotes);
-        const raw = await onRunNoteAiTask(task);
-        const parsed = parseGraphEnrichOutput(raw, scopedNotes);
-        if (parsed.length > 0) {
-          const { edges } = await noteRequest<{ edges: PersistedNoteEdge[] }>('/graph/edges/batch', { edges: parsed });
-          if (mounted.current && Array.isArray(edges)) {
-            setPersistedEdges(prev => {
-              const map = new Map(prev.map(e => [e.id, e]));
-              for (const edge of edges) map.set(edge.id, edge);
-              return [...map.values()];
-            });
-          }
-        }
-      } else {
-        const aiParams = (await getNoteAiRequestParams?.()) ?? {};
-        const { edges } = await noteRequest<{ edges: PersistedNoteEdge[] }>('/graph/enrich', {
-          project: targetProject || undefined,
-          requestId: crypto.randomUUID(),
-          ...aiParams,
+      const aiParams = (await getNoteAiRequestParams?.()) ?? {};
+      const { edges } = await noteRequest<{ edges: PersistedNoteEdge[] }>('/graph/enrich', {
+        project: targetProject || undefined,
+        requestId: crypto.randomUUID(),
+        ...aiParams,
+      });
+      if (mounted.current && Array.isArray(edges)) {
+        setPersistedEdges(prev => {
+          const map = new Map(prev.map(e => [e.id, e]));
+          for (const edge of edges) map.set(edge.id, edge);
+          return [...map.values()];
         });
-        if (mounted.current && Array.isArray(edges)) {
-          setPersistedEdges(prev => {
-            const map = new Map(prev.map(e => [e.id, e]));
-            for (const edge of edges) map.set(edge.id, edge);
-            return [...map.values()];
-          });
-          window.dispatchEvent(new Event('pagewise:credits-changed'));
-        }
+        window.dispatchEvent(new Event('pagewise:credits-changed'));
       }
     } catch (error) {
       if (mounted.current) setEnrichError((error as Error).message || 'AI 关联发现失败，请稍后重试。');
     } finally {
       if (mounted.current) setEnriching(false);
     }
-  }, [enriching, notes, onRunNoteAiTask, getNoteAiRequestParams]);
+  }, [enriching, notes, getNoteAiRequestParams]);
 
   function openQuickConnect() {
     if (!note) return;
@@ -660,9 +643,6 @@ export default function Notebook({
       let draft: SynthesizedNoteDraft;
       if (mode === 'deterministic') {
         draft = synthesizeNoteDeterministic(synthInput);
-      } else if (onRunNoteAiTask) {
-        const raw = await onRunNoteAiTask(makeNoteSynthesisTask(synthInput), synthInput.style, (synthInput.rawText ?? '').length);
-        draft = parseNoteSynthesisOutput(raw, synthInput);
       } else {
         const aiParams = (await getNoteAiRequestParams?.({ style: synthInput.style, rawLength: (synthInput.rawText ?? '').length })) ?? {};
         const res = await noteRequest<{ draft: SynthesizedNoteDraft }>('/synthesize', {
@@ -736,9 +716,11 @@ export default function Notebook({
         <div className="nl-list-empty">
           <NotebookPen size={26} aria-hidden="true"/>
           <p>{notes.length ? t("没有匹配的笔记") : t("还没有笔记")}</p>
-          <button type="button" className="nl-empty-create" disabled={creating} onClick={() => {void create();}}>
-            <Plus size={16} aria-hidden="true"/>{creating ? t("创建中…") : t("新建笔记")}
-          </button>
+          {(!full || notes.length > 0) && (
+            <button type="button" className="nl-empty-create" disabled={creating} onClick={() => {void create();}}>
+              <Plus size={16} aria-hidden="true"/>{creating ? t("创建中…") : t("新建笔记")}
+            </button>
+          )}
           {(query || project || threadId) && (
             <button type="button" className="nl-clear-filters" onClick={() => {
               setQuery(''); setProject(''); setThreadId('');

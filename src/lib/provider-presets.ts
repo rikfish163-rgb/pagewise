@@ -41,15 +41,6 @@ export type ProviderPreset = {
   variants?: ProviderEndpointVariant[];
 };
 
-/** Aligned directly with cc-switch v7 presetGroups.ts categories. */
-export const PROVIDER_GROUP_LABELS: Record<ProviderGroup, string> = {
-  login: '账号登录',
-  vendor: '模型厂商',
-  thirdparty: '第三方平台',
-  cloud: '云服务商',
-  custom: '自定义配置',
-};
-
 export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
   {
     "id": "openai",

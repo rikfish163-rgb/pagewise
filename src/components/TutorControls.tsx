@@ -12,6 +12,7 @@ const speedLabels:Record<TutorSpeed,string>={auto:'项目默认',standard:'标�
 export type TutorAvailability = {
   models:readonly TutorModel[];
   status:TutorModelDiscovery['status']|'loading';
+  rawStatus:TutorModelDiscovery['status']|'unconfigured'|'loading';
   message:string;
   ready:boolean;
   reload:()=>void;
@@ -21,7 +22,7 @@ export function useTutorSettings(options?: { defaultModel?: string; fallbackMode
   const defaultModel=options?.defaultModel || DEFAULT_TUTOR_MODEL;
   const [settings,setSettings]=useState<TutorSettings>({model:defaultModel,reasoningEffort:DEFAULT_REASONING_EFFORT});
   const currentSettings=useRef(settings);
-  const [discovery,setDiscovery]=useState<TutorModelDiscovery|{status:'loading';models:TutorModel[];message:string}>({status:'loading',models:[],message:'正在查询可用模型…'});
+  const [discovery,setDiscovery]=useState<(TutorModelDiscovery|{status:'loading';models:TutorModel[];message:string}) & { rawStatus: TutorModelDiscovery['status'] | 'unconfigured' | 'loading' }>({status:'loading',rawStatus:'loading',models:[],message:'正在查询可用模型…'});
   const request=useRef<AbortController|null>(null);
   const change=useCallback((value:TutorSettings,persist=true)=>{
     currentSettings.current=value;
@@ -33,13 +34,15 @@ export function useTutorSettings(options?: { defaultModel?: string; fallbackMode
   const reload=useCallback(async()=>{
     request.current?.abort();
     const controller=new AbortController();request.current=controller;
-    setDiscovery({status:'loading',models:[],message:'正在查询可用模型…'});
+    setDiscovery({status:'loading',rawStatus:'loading',models:[],message:'正在查询可用模型…'});
     try {
       const response=await fetch('/api/study/models',{cache:'no-store',signal:controller.signal});
       const data=await response.json() as Omit<TutorModelDiscovery,'status'> & { status: TutorModelDiscovery['status'] | 'unconfigured' };
       if(!['ready','empty','unconfigured','unavailable'].includes(data.status)||!Array.isArray(data.models))throw new Error('invalid metadata');
       if(controller.signal.aborted)return;
-      const normalized: TutorModelDiscovery = data.status==='unconfigured'?{...data,status:'empty'}:{...data,status:data.status};
+      const normalized = data.status==='unconfigured'
+        ? {...data,status:'empty' as const,rawStatus:'unconfigured' as const}
+        : {...data,status:data.status,rawStatus:data.status};
       setDiscovery(normalized);
       if(normalized.status==='ready'){
         const current=currentSettings.current;
@@ -47,7 +50,7 @@ export function useTutorSettings(options?: { defaultModel?: string; fallbackMode
         if(next)change(next,next.model!==current.model);
       }
     } catch {
-      if(!controller.signal.aborted)setDiscovery({status:'unavailable',models:[],message:'暂无法查询模型权限，可尝试目录中的模型。'});
+      if(!controller.signal.aborted)setDiscovery({status:'unavailable',rawStatus:'unavailable',models:[],message:'暂无法查询模型权限，可尝试目录中的模型。'});
     }
   },[change]);
   useEffect(()=>{

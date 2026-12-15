@@ -2,13 +2,13 @@
 
 import { useLocale } from './LocaleProvider';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { AlertTriangle, BookOpen, ChevronRight, CircleCheck, Download, FileText, FolderOpen, History, Layers, MessageSquareText, MoreHorizontal, Network, NotebookPen, PencilLine, Plus, Quote, RotateCcw, Search, Target, X } from 'lucide-react';
+import { AlertTriangle, BookOpen, ChevronRight, CircleCheck, Download, FileText, FolderOpen, History, Layers, MessageSquareText, MoreHorizontal, Network, NotebookPen, PencilLine, Plus, RotateCcw, Search, Target, X } from 'lucide-react';
 import type { Discussion, StudyDoc } from '../lib/workspace-model';
 import type { StudyNote } from '../lib/notebook-model';
 import { noteExcerpt, noteNumber } from '../lib/notebook-model';
 import { buildReview, type ReviewDocument, type ReviewEntry } from '../lib/review-model';
-import { docTitle, searchStudy, type StudySearchResult } from '../lib/study-search';
-import { bandLabels, computeProjectDiagnostics, computeTopicDiagnostics, errorTypeLabels, evidencePageLabel, stageLabels, type MasteryBand, type ProjectMemoryView, type TopicCard, type TopicDiagnostics } from '../lib/learning-memory';
+import { docTitle } from '../lib/study-search';
+import { bandLabels, computeProjectDiagnostics, computeTopicDiagnostics, errorTypeLabels, type MasteryBand, type ProjectMemoryView, type TopicCard, type TopicDiagnostics } from '../lib/learning-memory';
 import './study-home.css';
 import { readProgress, subscribeReadingProgress } from './reading-progress';
 import PaperLeaves from './PaperLeaves';
@@ -37,7 +37,6 @@ export const OPEN_COMMAND_PALETTE_EVENT = 'pagewise:open-command-palette';
 export type StudyHomeProps = {
   accountKey?: string;
   onFeedbackError?: (message:string) => void;
-  onOpenDigest?: () => void;
   onOpenCommandPalette?: () => void;
   onProjectChange?: (project:string|null) => void;
   clockOffset?: number;
@@ -152,17 +151,6 @@ export function prioritizeReviewEntries(
     mastered: mastered.map(item => ({ doc: item.doc, entry: item.entry, ...(item.card ? { card: item.card } : {}), ...(item.diagnostics ? { diagnostics: item.diagnostics } : {}) })),
   };
 }
-
-function Highlight({text, term}:{text:string; term:string}) {
-  const index = term ? text.toLocaleLowerCase().indexOf(term.toLocaleLowerCase()) : -1;
-  if (index < 0) return <>{text}</>;
-  return <>{text.slice(0, index)}<mark>{text.slice(index, index + term.length)}</mark>{text.slice(index + term.length)}</>;
-}
-
-const resultIcons = {
-  project: FolderOpen, doc: FileText, question: MessageSquareText,
-  answer: BookOpen, excerpt: Quote, note: NotebookPen,
-} as const;
 
 function RecallAnswer({answer, sourcePages, onViewPage}: {answer:string; sourcePages:number[]; onViewPage:(page:number)=>void}) {
   const {t} = useLocale();
@@ -280,7 +268,6 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onOpenCommandPalet
     });
   }, []);
   const isWideDesktop = useSyncExternalStore(subscribeWideDesktopPreservingFocus, getWideDesktopSnapshot, () => false);
-  const [query, setQuery] = useState('');
   const [project, setProject] = useState<string | null>(null);
   const [surface, setSurface] = useState<'library' | 'review'>('library');
   const [reviewMode, setReviewMode] = useState<'flashcards' | 'list'>('flashcards');
@@ -321,19 +308,11 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onOpenCommandPalet
   const [sort, setSort] = useState<'recent' | 'name'>('recent');
   const [reviewSort, setReviewSort] = useState<'weakness' | 'document'>('weakness');
   const [markingTopic, setMarkingTopic] = useState<string | null>(null);
-  const searchId = useId();
   const viewsGroupId = useId();
   const reviewModeGroupId = useId();
   const docSortGroupId = useId();
   const reviewSortGroupId = useId();
   const navGroupId = useId();
-  const searchDialog=useRef<HTMLDialogElement>(null);
-  const searchButton=useRef<HTMLButtonElement>(null);
-  const searchInput=useRef<HTMLInputElement>(null);
-  const returningToSearch=useRef(false);
-  const [searching,setSearching]=useState(false);
-  const [searchAll,setSearchAll]=useState(false);
-  const [composing,setComposing]=useState(false);
   const [name,setName]=useState('');
   const [creating,setCreating]=useState(false);
   const [createError,setCreateError]=useState('');
@@ -352,7 +331,6 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onOpenCommandPalet
     try{
       const created=await onCreateProject(name.trim());
       setProject(created);
-      setQuery('');
       createDialog.current?.close();
       closeProjects();
     }catch(error){
@@ -385,7 +363,6 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onOpenCommandPalet
     try{
       await onManageProject(manage.action,manage.project,target||undefined);
       setProject(previous=>previous===manage.project?(target||null):previous);
-      setQuery('');
       manageDialog.current?.close();
       closeProjects();
     }catch(error){
@@ -396,7 +373,6 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onOpenCommandPalet
   }
 
   const activeProject = project !== null && projects.includes(project) ? project : null;
-  const search = query.trim().toLocaleLowerCase();
   const ordered = useMemo(() => [...docs].sort((a, b) => (b.visited || 0) - (a.visited || 0) || a.name.localeCompare(b.name, locale)), [docs, locale]);
   const checkpointState=useSyncExternalStore(subscribeReadingProgress,()=>ordered.flatMap(doc=>{
     const progress=readProgress(doc.id);
@@ -409,13 +385,6 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onOpenCommandPalet
   useEffect(()=>onProjectChange?.(activeProject),[activeProject,onProjectChange]);
   const visible = ordered.filter(doc=>activeProject===null||doc.course===activeProject);
   const recent = visible.find(doc=>checkpoints.has(doc.id));
-  const searchScope=searchAll?null:activeProject;
-  const searchGroups = useMemo(() => search
-    ? searchStudy({docs: ordered, threads, notes, query, project: searchScope ?? '', locale})
-    : [], [ordered, threads, notes, search, searchScope, query, locale]);
-  const hasSavedSample = docs.some(doc => doc.name === '采样与混叠.pdf' && doc.kind === 'pdf' && doc.course === '信号与系统');
-  const sampleMatches = onSample && !hasSavedSample && searchScope === null && search && [t('示例讲义'), t('采样与混叠')]
-    .some(label => label.toLocaleLowerCase().includes(search));
   const recentDocs = showAllRecent ? ordered : ordered.slice(0, 5);
   const sortedVisible = sort === 'name'
     ? [...visible].sort((a, b) => a.name.localeCompare(b.name, locale, { numeric: true, sensitivity: 'base' }) || a.id.localeCompare(b.id))
@@ -511,25 +480,6 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onOpenCommandPalet
     return { diagnostics, attentionCount, totalCards, masteryPct, topWeak, topCard };
   }, [activeProject, topicCatalog]);
 
-  function openSearchResult(doc:StudyDoc,page?:number,threadId?:string){
-    searchDialog.current?.close();
-    onOpenDoc(doc,page,threadId);
-  }
-  function openNoteResult(note:StudyNote,docId?:string,page?:number,threadId?:string){
-    if(onOpenNote){searchDialog.current?.close();onOpenNote(note.id);return;}
-    const doc=ordered.find(item=>item.id===docId);
-    if(doc)openSearchResult(doc,page,threadId);
-  }
-  function openSearchHit(result:StudySearchResult){
-    if(result.kind==='project'){setProject(result.title);selectSurface('library');searchDialog.current?.close();return;}
-    const doc=ordered.find(item=>item.id===result.docId);
-    if(result.kind==='note'){
-      const note=notes.find(item=>item.id===result.noteId);
-      if(note)openNoteResult(note,result.docId,result.page,result.threadId);
-      return;
-    }
-    if(doc)openSearchResult(doc,result.page,result.threadId);
-  }
   function openReviewNote(note:StudyNote,docId?:string,page?:number,threadId?:string){
     if(onOpenNote){onOpenNote(note.id);return;}
     const doc=ordered.find(item=>item.id===docId);
@@ -546,27 +496,6 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onOpenCommandPalet
   useEffect(()=>{
     if(!active || !isMobile) projectDialog.current?.close();
   },[active,isMobile]);
-
-  useEffect(()=>{
-    if(!active)return;
-    const open=()=>{
-      const dialog=searchDialog.current;
-      if(dialog&&!dialog.open){dialog.showModal();searchInput.current?.focus();setSearching(true);}
-    };
-    if(returningToSearch.current){returningToSearch.current=false;open();}
-  },[active]);
-
-  useEffect(()=>{
-    if(!searching)return;
-    function onEscape(event:KeyboardEvent){
-      if(event.key==='Escape'&&!event.isComposing&&searchDialog.current?.open){
-        event.preventDefault();
-        searchDialog.current.close();
-      }
-    }
-    window.addEventListener('keydown',onEscape,true);
-    return ()=>window.removeEventListener('keydown',onEscape,true);
-  },[searching]);
 
   const {documents:reviewDocs, notes:reviewNotes} = review;
   const [queue,setQueue] = useState<{now:number; schedules:HybridCardSchedule[]; offline:boolean}>();
@@ -712,7 +641,6 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onOpenCommandPalet
           onViewPage={page=>onViewSource(doc,page,entry.threadId)}/>
           : <span className="sh-review-meta">{t("还没有回答")}</span>}
         <div className="sh-review-actions">
-          <button type="button" onClick={()=>onViewSource(doc,entry.page,entry.threadId)}><BookOpen size={14} aria-hidden="true"/>{t("回到原文")}</button>
           <button type="button" onClick={()=>onOpenDoc(doc,entry.page,entry.threadId)}><MessageSquareText size={14} aria-hidden="true"/>{t("查看讨论")}</button>
           {entry.answer && onPractice && <button type="button" onClick={()=>onPractice(doc,entry.threadId,{page:entry.page,question:entry.question})}><PencilLine size={14} aria-hidden="true"/>{t("自测")}</button>}
           {card && onMarkTopicMastered && <button type="button" className="sh-mastery-toggle" disabled={markingTopic===`${doc.course}::${card.key}`}
@@ -804,26 +732,7 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onOpenCommandPalet
           {onOpenMemory&&<button type="button" className="sh-memory-link" onClick={()=>onOpenMemory(activeProject)}>{t("在项目记忆中查看")}</button>}</div>
         {memoryLoading?<p className="sh-review-hint" role="status">{t("正在读取项目主题…")}</p>
           :memoryError?null
-          :reviewCards.length>0?<ul className="sh-topic-list">{reviewCards.map(card=>{
-            const diag=card.diagnostics??computeTopicDiagnostics(card.evidence,card.stage==='mastered');
-            const evidence=card.evidence.find(source=>source.kind==='gap')??card.evidence[0];
-            const thread=evidence?threads.find(item=>item.id===evidence.threadId):undefined;
-            const doc=thread?ordered.find(item=>item.id===thread.docId):undefined;
-            const isMastered=card.stage==='mastered';
-            return <li key={card.key} data-stage={card.stage} data-band={diag.band}>
-              <span className="sh-topic-stage">{t(card.diagnostics?bandLabels[diag.band]:stageLabels[card.stage])}</span>
-              <strong>{card.topic}</strong>
-              {evidence&&<small>{evidence.file} · {evidencePageLabel(evidence, locale)}</small>}
-              <div className="sh-review-actions">
-                {!isMastered&&(onDrillWeakness||(doc&&evidence&&onPractice))&&<button type="button" onClick={()=>triggerWeaknessDrill(card)}><Target size={14} aria-hidden="true"/>{t("针对性巩固")}</button>}
-                {doc&&evidence&&<button type="button" onClick={()=>onViewSource(doc,evidence.page,evidence.threadId)}>{t("回到来源")}</button>}
-                {onMarkTopicMastered&&<button type="button" className="sh-mastery-toggle" disabled={markingTopic===`${activeProject}::${card.key}`}
-                  onClick={()=>void toggleTopicMastery(activeProject,card,!isMastered)}>
-                  <CircleCheck size={14} aria-hidden="true"/>{isMastered?t("移回待巩固"):t("标记已掌握")}
-                </button>}
-              </div>
-            </li>;
-          })}</ul>
+          :reviewCards.length>0?<p className="sh-review-hint">{t("本项目已整理 {0} 个知识主题，可在「项目记忆」中统一诊断薄弱项与切换掌握状态。", { 0: reviewCards.length })}</p>
           :<p className="sh-review-hint">{t("完成一轮课件问答后，学习主题会整理到这里。已掌握状态在项目记忆中切换。")}</p>}
       </section>}
       {reviewNotes.length>0&&<section className="sh-review-notebook" aria-labelledby="sh-review-notebook-title">
@@ -924,7 +833,7 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onOpenCommandPalet
   );
 
   return <section className="study-home" aria-label={t("学习项目首页")} aria-busy={loading}>
-    <PaperLeaves active={active&&activeProject===null&&surface==='library'} paused={backgroundPaused||searching||mobileProjects||resolved.motion==='off'}/>
+    <PaperLeaves active={active&&activeProject===null&&surface==='library'} paused={backgroundPaused||mobileProjects||resolved.motion==='off'}/>
     {!isMobile && <aside className="sh-sidebar" aria-label={t("项目导航")}>
       <div className="sh-space"><span className="sh-space-icon"><BookOpen size={20}/></span><strong>{t("我的学习空间")}</strong></div>
       {renderProjectNavigation('desktop-projects')}
@@ -984,7 +893,6 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onOpenCommandPalet
       <header className="sh-header"><h1>{activeProject === null ? t("学习首页") : activeProject || t("未分类项目")}</h1><div className="sh-header-actions">
         <button ref={projectTrigger} type="button" className="sh-project-switch" aria-label={t("选择学习项目")} aria-controls="home-projects" aria-haspopup="dialog" aria-expanded={mobileProjects} onClick={openProjects}><FolderOpen size={16}/>{t("项目")}</button>
         <button
-          ref={searchButton}
           type="button"
           className="sh-search-trigger"
           aria-label={t("搜索资料库")}
@@ -1137,49 +1045,6 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onOpenCommandPalet
         </m.div>
       )}
     </div>
-    <dialog ref={searchDialog} className="sh-search-dialog" aria-labelledby={searchId+'-title'}
-      onCancel={event=>{event.preventDefault();searchDialog.current?.close();}}
-      onClose={()=>{setSearching(false);if(active)searchButton.current?.focus();}}
-      onKeyDown={event=>{if(event.key==='Escape'&&!event.nativeEvent.isComposing){event.preventDefault();searchDialog.current?.close();}}}
-      onClick={event=>{if(event.target===event.currentTarget)searchDialog.current?.close();}}>
-      <div className="sh-search-sheet">
-        <header><h2 id={searchId+'-title'}>{t("搜索资料库")}</h2><button type="button" aria-label={t("关闭搜索")} onClick={()=>searchDialog.current?.close()}><X size={18}/></button></header>
-        <div className="sh-search-tools">
-          <label className="sh-search" htmlFor={searchId}><Search size={17}/><span className="sh-sr-only">{t("搜索项目、资料、提问、回答、摘录或笔记")}</span>
-            <input ref={searchInput} id={searchId} type="search" autoFocus value={query} placeholder={t("搜索项目、资料、提问、回答、摘录或笔记")}
-              onKeyDown={event=>{if(event.key==='Escape'&&!event.nativeEvent.isComposing){event.preventDefault();searchDialog.current?.close();}}}
-              onCompositionStart={()=>setComposing(true)} onCompositionEnd={()=>setComposing(false)} onChange={event=>setQuery(event.target.value)}/>
-            {query&&<button type="button" aria-label={t("清除搜索")} onClick={()=>{setQuery('');searchInput.current?.focus();}}><X size={16}/></button>}
-          </label>
-          {activeProject!==null&&<div className="sh-segmented sh-search-scope" role="group" aria-label={t("搜索范围")}>
-            <button type="button" aria-pressed={!searchAll} onClick={()=>setSearchAll(false)}>{t("当前项目")}</button>
-            <button type="button" aria-pressed={searchAll} onClick={()=>setSearchAll(true)}>{t("全部项目")}</button>
-          </div>}
-        </div>
-        {search&&!composing&&<div className="sh-search-results">
-          {searchGroups.map(group=><section key={group.kind} aria-label={group.label}><h3>{group.label}</h3>{group.results.map(result=>{
-            const Icon=resultIcons[result.kind];
-            return <button type="button" key={result.key} title={result.title} onClick={()=>openSearchHit(result)}>
-              <Icon size={16} aria-hidden="true" className="sh-result-icon"/>
-              <span className="sh-result-copy">
-                <span><Highlight text={result.title} term={query.trim()}/></span>
-                {result.snippet&&<span className="sh-result-snippet"><Highlight text={result.snippet} term={query.trim()}/></span>}
-                <small>{result.meta}</small>
-              </span>
-            </button>;
-          })}</section>)}
-          {sampleMatches && <section aria-label={t('示例讲义')}>
-            <h3>{t('示例讲义')}</h3>
-            <button type="button" onClick={() => { returningToSearch.current = true; searchDialog.current?.close(); onSample(); }}>
-              <BookOpen size={16} aria-hidden="true" className="sh-result-icon"/>
-              <span className="sh-result-copy"><span><Highlight text={t('采样与混叠')} term={query.trim()}/></span></span>
-            </button>
-          </section>}
-          {!searchGroups.length&&!sampleMatches&&<p role="status">{t("没有找到匹配的项目、资料、提问、回答、摘录或笔记。")}</p>}
-        </div>}
-        <footer className="sh-search-footer"><kbd>Esc</kbd><span>{t("关闭")}</span></footer>
-      </div>
-    </dialog>
   </section>;
 }
 

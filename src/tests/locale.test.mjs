@@ -138,11 +138,12 @@ test('note editing uses English tools while even text matching interface labels 
   assert.match(html, /导入资料\n笔记本\n我的问题/);
 });
 
-test('account appearance and language settings use the selected language during the first render', () => {
-  const html = render(React.createElement(StudyAccount, { onClose() {}, onOpenAppearance() {} }));
-  assert.match(html, /Customize appearance/);
-  assert.match(html, /Choose your interface language/);
-  assert.match(html, /System · Soft/, 'the account summary names the active theme and canvas in English');
+test('account dialog and appearance settings use the selected language during the first render', () => {
+  const html = render(React.createElement(StudyAccount, { onClose() {} }));
+  assert.match(html, /My account/);
+  assert.match(html, /Credit balance, activity, and usage/);
+  assert.match(html, /Sign-in methods/);
+  assert.match(html, /Study credits/);
   const sheet = render(React.createElement(ThemeProvider, { initialAppearance: { background: 'black', motion: 'off' } },
     React.createElement(AppearanceDialog, { onClose() {} })));
   for (const label of [

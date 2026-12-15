@@ -43,8 +43,8 @@ const TEMPLATES: Record<CourseSkillId, SkillTemplate> = {
   stem_first_principles: {
     skillId: 'stem_first_principles',
     discipline: 'stem_derivation',
-    title: '理工公式逐步推导',
-    description: '从定义、假设、量纲和边界条件推导公式，再用信号与系统、机器学习、微积分和线代例子验证。',
+    title: '数理与工科推导',
+    description: '从定义、假设、量纲和边界条件逐步推导，覆盖高数、线代、物理、信号、电路与工科基础。',
     baseDirectives: [
       '先写定义与已知量，再说明每一步变形的依据。',
       '检查量纲、适用条件、初始条件和极限行为。',
@@ -95,6 +95,28 @@ const TEMPLATES: Record<CourseSkillId, SkillTemplate> = {
       '信号与系统',
       '傅里叶',
       '拉普拉斯',
+      '采样',
+      '混叠',
+      '奈奎斯特',
+      '频谱',
+      '波形',
+      '收敛域',
+      '稳定性',
+      '带宽',
+      '离散时间',
+      '电路',
+      '电阻',
+      '电容',
+      '电感',
+      'KCL',
+      'KVL',
+      '戴维南',
+      '诺顿',
+      '小信号',
+      '放大器',
+      '时序',
+      '传播延迟',
+      '晶体管',
       '公式',
       '定理',
       'derive',
@@ -114,8 +136,13 @@ const TEMPLATES: Record<CourseSkillId, SkillTemplate> = {
       'chemistry',
       'probability',
       'statistics',
+      'aliasing',
+      'nyquist',
+      'convergence',
+      'spectrum',
+      'circuit',
     ],
-    markers: ['∫', '∑', '∂', '∇', 'λ', '∏', '∞', '聚变', '等离子体', '量子', '热力学', '方程'],
+    markers: ['∫', '∑', '∂', '∇', 'λ', '∏', '∞', 'Ω', '聚变', '等离子体', '量子', '热力学', '方程', '采样定理', '频谱', '波形', 'Hz', 'f_s', 'f_max', 'VCC', 'GND', 'Vin', 'Vout', 'v_out', 'v_in', 'I=', 'R=', 'C=', 'L='],
   },
   stem_waveform_counterexample: {
     skillId: 'stem_waveform_counterexample',
@@ -604,8 +631,8 @@ export function applyCourseSkillFeedback(
 function scoreTemplate(template: SkillTemplate, text: string): number {
   const lower = text.toLocaleLowerCase();
   let score = 0;
-  if (template.skillId === 'circuits_hardware_analysis' && /\b(?:v_?out|v_?in|r\d+|vcc)\b/i.test(text)) score += 5;
   if (template.skillId === 'stem_first_principles') {
+    if (/\b(?:v_?out|v_?in|r\d+|vcc)\b/i.test(text)) score += 5;
     const operators = text.match(/[∫∑∂∇^=+*/]|\\(?:frac|int|sum|sqrt)/g)?.length ?? 0;
     score += Math.min(9, Math.floor((80 * operators) / Math.max(text.length, 32)));
   }
@@ -624,11 +651,13 @@ export function recommendCourseSkill(input: {
   const text = [input.course, ...(input.documentNames ?? []), input.sampleText, input.chapterHeading]
     .filter(Boolean)
     .join(' ');
-  const scores = COURSE_SKILL_IDS.map((skillId) => ({
+  const scores = PRIMARY_COURSE_SKILL_IDS.map((skillId) => ({
     skillId,
     score: scoreTemplate(TEMPLATES[skillId], text),
   })).sort(
-    (a, b) => b.score - a.score || COURSE_SKILL_IDS.indexOf(a.skillId) - COURSE_SKILL_IDS.indexOf(b.skillId),
+    (a, b) =>
+      b.score - a.score ||
+      PRIMARY_COURSE_SKILL_IDS.indexOf(a.skillId) - PRIMARY_COURSE_SKILL_IDS.indexOf(b.skillId),
   );
   const top = scores[0];
   const second = scores[1]?.score ?? 0;
@@ -639,15 +668,14 @@ export function recommendCourseSkill(input: {
   const matched = [...new Set([...template.keywords, ...template.markers])]
     .filter((keyword) => text.toLowerCase().includes(keyword.toLowerCase()))
     .slice(0, 4);
-  if (!matched.length && top.score)
-    matched.push(top.skillId === 'circuits_hardware_analysis' ? '电路元件标记' : '公式密度');
+  if (!matched.length && top.score) matched.push('公式密度');
   return {
     skillId: top.skillId,
     discipline: template.discipline,
     title: template.title,
     confidence,
     rationale: matched.length
-      ? `根据课件中的「${matched.join('、')}」等内容，推荐「${template.title}」。`
+      ? `根据课程资料中的「${matched.join('、')}」等内容，推荐「${template.title}」。`
       : `暂未识别出明显学科特征，先用通用的「${template.title}」，后续可随时切换。`,
     scores,
   };

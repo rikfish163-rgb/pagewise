@@ -113,37 +113,6 @@ export async function handleProviderSettings(request:Request,path:string[],ctx:D
   return writeVault(buildVault(vault.profiles,target.id));
  }
 
- // POST /api/study/personal-api/import (batch import, 0 tokens — skips auto vision probe)
- if(action==='import') {
-  if(v.revision!==undefined&&v.revision!==active?.revision)return conflict();
-  if(!Array.isArray(v.profiles)||!v.profiles.length)throw new PersonalError('请选择至少一个要导入的配置。');
-  if(v.profiles.length>MAX_VAULT_PROFILES)throw new PersonalError(`单次最多导入 ${MAX_VAULT_PROFILES} 个配置。`);
-  const existing=[...(vault?.profiles??[])];
-  const importedIds:string[]=[];
-  for(const rawEntry of v.profiles) {
-   if(!rawEntry||typeof rawEntry!=='object'||Array.isArray(rawEntry))throw new PersonalError('导入列表中存在无效配置。');
-   const entry=rawEntry as Record<string,unknown>;
-   const parsed=profileFrom(entry);
-   // Imported files cannot authorize a destination for automatic failover.
-   delete parsed.backupEnabled;
-   checkRuntimeEndpoint(parsed,request.url);
-   const requestedId=typeof entry.id==='string'&&/^[-\w]{1,40}$/.test(entry.id.trim())?entry.id.trim():'';
-   const matchIndex=existing.findIndex(item=>(requestedId&&item.id===requestedId)||(item.name===parsed.name&&item.base===parsed.base&&item.protocol===parsed.protocol));
-   if(matchIndex>=0) {
-    const id=existing[matchIndex].id;
-    existing[matchIndex]={...parsed,id};
-    importedIds.push(id);
-   } else {
-    if(existing.length>=MAX_VAULT_PROFILES)throw new PersonalError(`最多保存 ${MAX_VAULT_PROFILES} 个云端配置，请先移除不需要的配置。`);
-    const id=requestedId&&!existing.some(item=>item.id===requestedId)?requestedId:crypto.randomUUID().slice(0,12);
-    existing.push({...parsed,id});
-    importedIds.push(id);
-   }
-  }
-  const nextActiveId=!vault||v.activateFirst===true?importedIds[0]:vault.activeProfileId;
-  return writeVault(buildVault(existing,nextActiveId),{importedCount:importedIds.length});
- }
-
  const requestedProfileId=typeof v.profileId==='string'&&v.profileId.trim()?v.profileId.trim():undefined;
  const targetProfile=requestedProfileId&&vault?vault.profiles.find(p=>p.id===requestedProfileId)??null:active;
 

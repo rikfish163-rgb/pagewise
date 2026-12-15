@@ -1,9 +1,7 @@
 'use client';
 
-import { parseWorkspaceRoute } from '../lib/workspace-route';
 import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from 'react';
 import { useLocale } from './LocaleProvider';
-import MarkdownAnswer from './MarkdownAnswer';
 import { refreshObsidianMarkdown, contentHash, parseObsidianMarkdownUpdate } from '../lib/external-sync-mcp';
 import { FormulaOcrTool, type ToolAiParams } from './tools/FormulaOcrTool';
 import { HandoutPurifierTool, type ToolboxDocSummary } from './tools/HandoutPurifierTool';
@@ -11,25 +9,6 @@ import { SmartExamTool } from './tools/SmartExamTool';
 import './academic-mcp.css';
 
 type BundleFile = { filename: string; markdown: string; title?: string; course?: string; page?: number };
-type Source = {
-  deepLink: string;
-  page: number;
-  title?: string;
-  documentName: string;
-  text: string;
-  noteId?: string;
-};
-type Question = {
-  id: string;
-  prompt: string;
-  deepLink: string;
-  page: number;
-  rubric: { step: string; points: number }[];
-};
-type Grade = {
-  score: number;
-  steps: { step: string; earned: number; points: number; diagnosis: string; expected: string }[];
-};
 type FormulaSamplePoint = {
   point?: Record<string, number>;
   left?: number;
@@ -194,7 +173,6 @@ export function FormulaCard({ result, en }: { result: FormulaResult; en: boolean
   );
 }
 
-type Graph = { sources: Source[]; chains: string[][] };
 type PickerWindow = Window & {
   showDirectoryPicker?: (options: { mode: 'readwrite' }) => Promise<FileSystemDirectoryHandle>;
 };
@@ -263,8 +241,6 @@ export type ToolboxTabId =
   | 'handout_purify'
   | 'smart_exam'
   | 'verify'
-  | 'graph'
-  | 'quiz'
   | 'sync';
 
 type AcademicProps = {
@@ -277,11 +253,11 @@ type AcademicProps = {
   autoRunFormulaKey?: number;
   initialFormulaImage?: string;
   autoRunOcrKey?: number;
-  isPersonalModel?: boolean;
+  onConsumeAutoOcr?: () => void;
+  initialSyncNotice?: string;
   getToolAiParams?: (cap: number) => Promise<ToolAiParams>;
   onCreditsChanged?: () => void;
-  onSaveFormulaToNote?: (title: string, markdown: string) => void;
-  onNavigateDeepLink?: (docId: string, page: number, threadId?: string, highlightId?: string) => void;
+  onSaveFormulaToNote?: (title: string, markdown: string) => Promise<boolean> | boolean | void;
 };
 export function AcademicMcpPanel(props:AcademicProps) {
   return <Tools key={props.course} {...props} />;
@@ -292,42 +268,27 @@ function Tools({
   page,
   docs = [],
   initialTab,
-  onNavigateDeepLink,
   initialFormula,
   autoRunFormulaKey,
   initialFormulaImage,
   autoRunOcrKey,
-  isPersonalModel = false,
+  onConsumeAutoOcr,
+  initialSyncNotice,
   getToolAiParams,
   onCreditsChanged,
   onSaveFormulaToNote,
 }: AcademicProps) {
-  function openSource(event:React.MouseEvent<HTMLAnchorElement>) {
-    if (!onNavigateDeepLink || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    const route = parseWorkspaceRoute(new URL(event.currentTarget.href).search);
-    if (!route.document || !route.page) return;
-    event.preventDefault();
-    onNavigateDeepLink(route.document,route.page,route.discussion,route.highlight);
-  }
-  const { t, locale: activeLocale } = useLocale();
+  const { locale: activeLocale } = useLocale();
   const en = activeLocale === 'en';
   const hasCourse = Boolean(course.trim());
   const defaultTab: ToolboxTabId = initialTab ?? (initialFormula !== undefined ? 'verify' : 'formula_ocr');
   const [activeTab, setActiveTab] = useState<ToolboxTabId>(defaultTab);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('');
+  const [message, setMessage] = useState(initialSyncNotice ?? '');
   const [invariant, setInvariant] = useState('n > 0');
   const [mode, setMode] = useState('identity');
   const [formula, setFormula] = useState(initialFormula ?? '(a+b)^2 = a^2 + b^2');
   const [result, setResult] = useState<FormulaResult>();
-  const [query, setQuery] = useState('');
-  const [graph, setGraph] = useState<Graph>();
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
-  const [questions, setQuestions] = useState<Question[]>([]);
-  const [answers, setAnswers] = useState<Record<string, string>>({});
-  const [grades, setGrades] = useState<Record<string, Grade & { answer:string }>>({});
-  const locale = en ? 'en' : 'zh-CN';
   const operation = useRef(0);
   const [vault, setVault] = useState('');
   const vaultDirRef = useRef<FileSystemDirectoryHandle | null>(null);
@@ -480,45 +441,24 @@ function Tools({
   const classicTabs: { id: ToolboxTabId; label: string }[] = en
     ? [
         { id: 'verify', label: 'Formula check' },
-        { id: 'graph', label: 'Related notes' },
-        { id: 'quiz', label: 'Quick quiz' },
         { id: 'sync', label: 'Note sync' },
       ]
     : [
         { id: 'verify', label: '公式验算' },
-        { id: 'graph', label: '关联笔记' },
-        { id: 'quiz', label: '薄弱点自测' },
         { id: 'sync', label: '笔记同步' },
       ];
 
-  async function search() {
-    if (!hasCourse) return t('请先导入资料或创建笔记后再查询概念溯源。');
-    if (query.trim().length > 200) return en ? 'Use a query of up to 200 characters.' : '查询内容最多 200 个字符，请缩短后再试。';
-    const data = await invoke<Graph>('course_graph_provenance_query', { course, query });
-    if (docId) {
-      const current = (source:Source) => Number(source.page===page && new URL(source.deepLink).searchParams.get('document')===docId);
-      data.sources.sort((a,b)=>current(b)-current(a));
-    }
-    setGraph(data);
-    setFrom('');
-    setTo('');
-    if (!data.sources.length) return en ? 'No matching pages' : '未找到相关页面';
-  }
-  const titles = new Map(graph?.sources.filter((s) => s.noteId && s.title).map((s) => [s.noteId!, s.title!]));
   const loadFiles = async (): Promise<BundleFile[]> => {
     if (!hasCourse) throw new Error(en ? 'No page-linked notes' : '暂无关联页码的笔记');
     const response = await call<{ files: BundleFile[] }>('sync/obsidian?course=' + encodeURIComponent(course));
     if (!response.files.length) throw new Error(en ? 'No page-linked notes' : '暂无关联页码的笔记');
     return response.files;
   };
-  const uri = (file: BundleFile, action: 'open' | 'new') =>
-    'obsidian://' +
-    action +
-    '?' +
+  const openObsidianUri = (file: BundleFile) =>
+    'obsidian://open?' +
     new URLSearchParams({
       ...(vault ? { vault } : {}),
       file: file.filename,
-      ...(action === 'new' ? { content: file.markdown } : {}),
     });
   return (
     <section className="pw-academic" aria-busy={busy}>
@@ -561,11 +501,10 @@ function Tools({
           <FormulaOcrTool
             en={en}
             course={course}
-            docId={docId}
             page={page}
             initialImage={initialFormulaImage}
             autoRunKey={autoRunOcrKey}
-            isPersonalModel={isPersonalModel}
+            onConsumeAutoRun={onConsumeAutoOcr}
             getAiParams={resolveAiParams}
             onCreditsChanged={onCreditsChanged}
             onSendToVerifier={(expr) => {
@@ -583,7 +522,6 @@ function Tools({
             course={course}
             docs={docs}
             activeDocId={docId}
-            isPersonalModel={isPersonalModel}
             getAiParams={resolveAiParams}
             onCreditsChanged={onCreditsChanged}
           />
@@ -594,7 +532,6 @@ function Tools({
             course={course}
             docs={docs}
             activeDocId={docId}
-            isPersonalModel={isPersonalModel}
             getAiParams={resolveAiParams}
             onCreditsChanged={onCreditsChanged}
           />
@@ -652,150 +589,6 @@ function Tools({
             </button>
             {result && <FormulaCard result={result} en={en} />}
           </>
-        )}
-        {activeTab === 'graph' && (
-          !hasCourse ? (
-            <aside className="academic-empty">
-              <p>{t('请先导入资料或创建笔记后再查询概念溯源。')}</p>
-            </aside>
-          ) : (
-          <>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void run(search);
-              }}
-            >
-              <input
-                placeholder={en ? 'Definition or theorem' : '输入概念或定理，留空查看全部'}
-                aria-label={en ? 'Query' : '查询'}
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
-              <button className="primary">{en ? 'Search' : '查找'}</button>
-            </form>
-            {graph?.chains.map((chain) => (
-              <strong key={chain.join('/')}>{chain.map((k) => titles.get(k)).join(' → ')}</strong>
-            ))}
-            {titles.size > 1 && (
-              <div>
-                {[from, to].map((value, i) => (
-                  <select
-                    key={i}
-                    value={value}
-                    aria-label={i ? (en ? 'Follow-up note' : '后续笔记') : en ? 'Prerequisite note' : '前置笔记'}
-                    onChange={(e) => (i ? setTo : setFrom)(e.target.value)}
-                  >
-                    <option value="">
-                      {i ? (en ? 'Follow-up note' : '后续笔记') : en ? 'Prerequisite note' : '前置笔记'}
-                    </option>
-                    {[...titles].map(([id, title]) => (
-                      <option key={id} value={id}>
-                        {title}
-                      </option>
-                    ))}
-                  </select>
-                ))}
-                <button
-                  disabled={!from || !to || from === to}
-                  onClick={() =>
-                    run(async () => {
-                      await invoke('course_graph_provenance_link', {
-                        course,
-                        sourceNoteId: from,
-                        targetNoteId: to,
-                        relation: 'prerequisite',
-                      });
-                      return search();
-                    })
-                  }
-                >
-                  {en ? 'Link notes' : '建立关联'}
-                </button>
-              </div>
-            )}
-            {graph?.sources.map((source, i) => (
-              <article key={i}>
-                <a href={source.deepLink} onClick={openSource}>
-                  {source.documentName} · P{source.page}
-                </a>
-                <h4>{source.title}</h4>
-                <div className="academic-md">
-                  <MarkdownAnswer content={source.text} />
-                </div>
-              </article>
-            ))}
-          </>
-          )
-        )}
-        {activeTab === 'quiz' && (
-          !hasCourse ? (
-            <aside className="academic-empty">
-              <p>{t('请先导入资料或创建笔记后再生成薄弱点自测。')}</p>
-            </aside>
-          ) : (
-          <>
-            <button
-              className="primary"
-              onClick={() =>
-                run(async () => {
-                  const data = await invoke<{ questions: Question[] }>('exam_diagnostic_generate', { course, locale });
-                  setQuestions(data.questions);
-                  setAnswers({});
-                  setGrades({});
-                  if (!data.questions.length) return en ? 'No pages with notes yet for generating questions' : '暂无可用于出题的笔记页';
-                })
-              }
-            >
-              {en ? 'Generate practice questions' : '按薄弱点出题'}
-            </button>
-            {questions.map((q) => (
-              <article key={q.id}>
-                <a href={q.deepLink} onClick={openSource}>
-                  {en ? 'Source' : '原页'} P{q.page}
-                </a>
-                <div className="academic-md">
-                  <MarkdownAnswer content={q.prompt} />
-                </div>
-                <small>{q.rubric.map((r) => r.step + ' · ' + r.points).join(' / ')}</small>
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    const answer = answers[q.id] ?? '';
-                    void run(async () => {
-                      const grade = await invoke<Grade>('exam_diagnostic_grade', {
-                        course,
-                        locale, questionId: q.id,
-                        answer,
-                      });
-                      setGrades((prev) => ({ ...prev, [q.id]: {...grade, answer} }));
-                    });
-                  }}
-                >
-                  <textarea required name="answer" value={answers[q.id] ?? ''}
-                    onChange={event => setAnswers({...answers, [q.id]:event.target.value})} aria-label={en ? 'Answer' : '作答'} maxLength={8000} />
-                  <button disabled={!answers[q.id]?.trim()}>{en ? 'Grade' : '提交评分'}</button>
-                </form>
-                {grades[q.id] && (
-                  <div className="academic-grade-box">
-                    {answers[q.id] !== grades[q.id].answer && (
-                      <p>{en ? 'Previously graded answer' : '上次评分的答案'} · {grades[q.id].answer}</p>
-                    )}
-                    <strong>{grades[q.id].score} / 100</strong>
-                    {grades[q.id].steps.map((step) => (
-                      <div key={step.step} className="academic-grade-step">
-                        <span className="academic-step-head">{step.step} · {step.earned}/{step.points}</span>
-                        <div className="academic-md">
-                          <MarkdownAnswer content={[step.diagnosis, step.expected].filter(Boolean).join(' · ')} />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </article>
-            ))}
-          </>
-          )
         )}
         {activeTab === 'sync' && (
           !hasCourse ? (
@@ -887,18 +680,20 @@ function Tools({
                     {en ? 'Switch vault' : '更换文件夹'}
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={() =>
-                    run(async () => {
-                      const list = await loadFiles();
-                      setFiles(list);
-                      download(list);
-                    })
-                  }
-                >
-                  {en ? 'Export .json' : '导出笔记包'}
-                </button>
+                {canPickDirectory && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      run(async () => {
+                        const list = await loadFiles();
+                        setFiles(list);
+                        download(list);
+                      })
+                    }
+                  >
+                    {en ? 'Export .json' : '导出笔记包'}
+                  </button>
+                )}
                 <label className="bundle-picker">
                   {en ? 'Import .md / .json' : '导入 Markdown'}
                   <input
@@ -940,7 +735,7 @@ function Tools({
                         <strong>{file.title || file.filename}</strong>
                         {file.page ? <small> · P{file.page}</small> : null}
                       </span>
-                      <a href={uri(file, 'open')}>{en ? 'Open' : '在 Obsidian 打开'}</a>
+                      <a href={openObsidianUri(file)}>{en ? 'Open' : '在 Obsidian 打开'}</a>
                     </li>
                   ))}
                 </ul>

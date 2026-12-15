@@ -43,7 +43,3 @@ export function practicePrompt(topic: string, question?: string): string {
     : '';
   return `请围绕「${cleanTopic}」给我一道自测题${check}。先只出题，不要给答案；等我作答后再给提示与解析。`;
 }
-
-export function buildPracticeDraft(topic: string, question?: string): string {
-  return practicePrompt(topic, question);
-}

@@ -106,58 +106,6 @@
   color: var(--ink-secondary);
 }
 
-.pw-profile .profile-section {
-  display: grid;
-  gap: 7px;
-}
-
-.pw-profile .profile-section-title {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ink-secondary);
-}
-
-.pw-profile .profile-preset-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 7px;
-}
-
-.pw-profile .profile-preset-btn {
-  display: grid;
-  gap: 2px;
-  text-align: left;
-  padding: 8px 10px;
-  min-height: 0;
-  border-radius: 10px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
-}
-
-.pw-profile .profile-preset-btn strong {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--ink);
-  line-height: 1.3;
-}
-
-.pw-profile .profile-preset-btn small {
-  font-size: 11px;
-  line-height: 1.35;
-  color: var(--ink-muted, var(--ink-secondary));
-}
-
-.pw-profile .profile-preset-btn.is-active {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 11%, var(--paper));
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 26%, transparent);
-}
-
-.pw-profile .profile-preset-btn.is-active strong {
-  color: var(--accent-ink, var(--accent));
-}
-
 .pw-profile .profile-custom-field > span {
   display: flex;
   align-items: center;

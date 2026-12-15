@@ -130,16 +130,17 @@ async function loadOwnerTopics(db: D1Database, owner: string, projects: readonly
   if (!projects.length) return [];
   const memory = new ProjectMemory(db, owner);
   const uniqueProjects = [...new Set(projects.filter(Boolean))];
-  const cards: TopicCard[] = [];
-  for (const course of uniqueProjects) {
-    try {
-      const list = await memory.topics(course);
-      cards.push(...list);
-    } catch (error) {
-      if (!isSchemaMissing(error)) throw error;
-    }
-  }
-  return cards;
+  const batches = await Promise.all(
+    uniqueProjects.map(async course => {
+      try {
+        return await memory.topics(course);
+      } catch (error) {
+        if (!isSchemaMissing(error)) throw error;
+        return [] as TopicCard[];
+      }
+    }),
+  );
+  return batches.flat();
 }
 
 async function verifyOwnerNoteIds(db: D1Database, owner: string, ids: readonly string[]): Promise<Set<string>> {
@@ -264,7 +265,7 @@ async function prepareAtomicAiEdgesWrite(
   return { expectedEdges, action };
 }
 
-async function upsertEdge(
+export async function upsertNoteEdge(
   db: D1Database,
   owner: string,
   input: {
@@ -276,25 +277,27 @@ async function upsertEdge(
     weight: number;
     origin: 'ai' | 'manual';
   },
+  options?: { now?: number; preserveRationaleWhenOmitted?: boolean },
 ): Promise<PersistedNoteEdge> {
-  const now = Date.now();
+  const now = options?.now ?? Date.now();
   const id = crypto.randomUUID();
-  await db.prepare(`INSERT INTO study_note_edges
+  const rationaleUpdate = options?.preserveRationaleWhenOmitted
+    ? 'COALESCE(excluded.rationale,study_note_edges.rationale)'
+    : 'excluded.rationale';
+  const stored = await db.prepare(`INSERT INTO study_note_edges
     (id,owner,source_note_id,target_note_id,relation,label,rationale,weight,origin,created_at,updated_at)
     VALUES(?,?,?,?,?,?,?,?,?,?,?)
     ON CONFLICT(owner,source_note_id,target_note_id,relation) DO UPDATE SET
       label=excluded.label,
-      rationale=excluded.rationale,
+      rationale=${rationaleUpdate},
       weight=excluded.weight,
       origin=CASE WHEN study_note_edges.origin='manual' AND excluded.origin='ai' THEN 'manual' ELSE excluded.origin END,
-      updated_at=excluded.updated_at`)
+      updated_at=excluded.updated_at
+    RETURNING *`)
     .bind(
       id, owner, input.sourceNoteId, input.targetNoteId, input.relation,
       input.label, input.rationale ?? null, input.weight, input.origin, now, now,
-    ).run();
-  const stored = await db.prepare(
-    'SELECT * FROM study_note_edges WHERE owner=? AND source_note_id=? AND target_note_id=? AND relation=?',
-  ).bind(owner, input.sourceNoteId, input.targetNoteId, input.relation).first<EdgeRow>();
+    ).first<EdgeRow>();
   if (!stored) throw new GraphError('保存笔记关联失败，请重试。', 500);
   return mapEdgeRow(stored);
 }
@@ -681,9 +684,14 @@ export async function handleNoteIntelligence(
       return reply({ error: '找不到这个笔记智能接口。' }, 404);
     }
 
-    // GET /api/study/notes/graph?project=...
+    // GET /api/study/notes/graph?project=...&edgesOnly=1
     if (path.length === 2 && request.method === 'GET') {
-      const project = new URL(request.url).searchParams.get('project')?.trim() ?? '';
+      const searchParams = new URL(request.url).searchParams;
+      if (searchParams.get('edgesOnly') === '1') {
+        const persistedEdges = await listPersistedEdges(ctx.db, ctx.owner);
+        return reply({ persistedEdges });
+      }
+      const project = searchParams.get('project')?.trim() ?? '';
       const [notes, persistedEdges] = await Promise.all([
         readNotes(ctx.db, ctx.owner),
         listPersistedEdges(ctx.db, ctx.owner),
@@ -725,7 +733,7 @@ export async function handleNoteIntelligence(
       if (!owned.has(validated.sourceNoteId) || !owned.has(validated.targetNoteId)) {
         return reply({ error: '来源或目标笔记不存在，或不属于当前账户。' }, 404);
       }
-      const edge = await upsertEdge(ctx.db, ctx.owner, validated);
+      const edge = await upsertNoteEdge(ctx.db, ctx.owner, validated);
       return reply({ edge });
     }
 
@@ -750,7 +758,7 @@ export async function handleNoteIntelligence(
       }
       const saved: PersistedNoteEdge[] = [];
       for (const item of validated) {
-        saved.push(await upsertEdge(ctx.db, ctx.owner, item));
+        saved.push(await upsertNoteEdge(ctx.db, ctx.owner, item));
       }
       return reply({ edges: saved, savedCount: saved.length });
     }

@@ -29,12 +29,11 @@ type HandoutPurifierToolProps = {
   course: string;
   docs: ToolboxDocSummary[];
   activeDocId?: string;
-  isPersonalModel: boolean;
   getAiParams: (cap: number) => Promise<ToolAiParams>;
   onCreditsChanged?: () => void;
 };
 
-async function fetchPdfBytes(docId: string): Promise<Uint8Array> {
+export async function fetchPdfBytes(docId: string): Promise<Uint8Array> {
   const url = docId === 'sample' ? '/lesson.pdf' : `/api/study/docs/${docId}/file`;
   const res = await fetch(url);
   if (!res.ok) throw new Error('无法读取该讲义 PDF 文件，请检查是否已上传完成。');

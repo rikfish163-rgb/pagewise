@@ -3,7 +3,6 @@
 import { useLocale } from './LocaleProvider';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Check, FilePlus2, NotebookPen, Search, SlidersHorizontal, Sparkles, X } from 'lucide-react';
-import type { ModelTask } from '../lib/learning-memory';
 import {
   DEFAULT_NOTE_AI_SETTINGS,
   getOrCreateNoteAiAttempt,
@@ -13,10 +12,8 @@ import {
   type NoteAiSettings,
 } from '../lib/note-ai-settings';
 import {
-  makeNoteSynthesisTask,
   NOTE_SYNTHESIS_STYLE_LABELS,
   NOTE_SYNTHESIS_STYLES,
-  parseNoteSynthesisOutput,
   synthesizeNoteDeterministic,
   type NoteSynthesisInput,
   type NoteSynthesisStyle,
@@ -28,7 +25,6 @@ import {
 } from '../lib/notebook-model';
 import MarkdownAnswer from './MarkdownAnswer';
 import './note-save.css';
-import './note-graph.css';
 import { translate, type Locale } from '../lib/i18n';
 
 export type NoteSaveReceipt = {
@@ -54,7 +50,6 @@ export type NoteSaveDialogProps = {
   noteAiSettings?: NoteAiSettings;
   noteAiRouteForStyle?: (style: NoteSynthesisStyle, rawLength: number) => NoteSaveRouteInfo;
   onOpenNoteAiSettings?: () => void;
-  onRunNoteAiTask?: (task: ModelTask, style: NoteSynthesisStyle, rawLength: number) => Promise<string>;
   onAiSynthesize?: (input: NoteSynthesisInput, options: { attempt: NoteAiAttempt }) => Promise<SynthesizedNoteDraft>;
   modelLabel?: string;
   defaultRefineStyle?: NoteSynthesisStyle;
@@ -99,7 +94,6 @@ export default function NoteSaveDialog({
   noteAiSettings = DEFAULT_NOTE_AI_SETTINGS,
   noteAiRouteForStyle,
   onOpenNoteAiSettings,
-  onRunNoteAiTask,
   onAiSynthesize,
   modelLabel,
   defaultRefineStyle = 'structured',
@@ -256,7 +250,7 @@ export default function NoteSaveDialog({
   const lockDestination = busy || aiBusy || saved || retrying;
   const canConfirm = !!intent && !busy && !aiBusy && !saved && (retrying || mode === 'create' || !!target);
   const targetLabel = mode === 'append' && target ? noteSaveChoiceLabel(baseChoice, notes, locale) : t('新建笔记');
-  const hasAiRunner = !!(onAiSynthesize || onRunNoteAiTask);
+  const hasAiRunner = !!onAiSynthesize;
 
   const defaultTitle = activeDraft ? activeDraft.title : (intent?.title ?? '');
   const effectiveTitle = (customTitle !== null ? customTitle : defaultTitle).trim() || defaultTitle || t('未命名内容');
@@ -301,9 +295,7 @@ export default function NoteSaveDialog({
     setRemovedTags([]);
     try {
       const synthInput = buildSynthesisInput(intent, capturedStyle);
-      const draft = onAiSynthesize
-        ? await onAiSynthesize(synthInput, { attempt })
-        : parseNoteSynthesisOutput(await onRunNoteAiTask!(makeNoteSynthesisTask(synthInput), capturedStyle, intent.text.length), synthInput);
+      const draft = await onAiSynthesize!(synthInput, { attempt });
       if (!mountedRef.current || sessionGenRef.current !== capturedSessionGen || activeKeyRef.current !== capturedKey) {
         return;
       }

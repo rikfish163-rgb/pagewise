@@ -430,8 +430,6 @@ export default function NoteGraphView({
   }, [graph, basePositions, clusterBy, layoutMode, stageSize, compactPreview, hasVisibleSideDrawer]);
 
   const effectiveZoom = zoom * fit.scale;
-  const manualEdgeCount = useMemo(() => graph.edges.filter(e => e.origin === 'manual').length, [graph.edges]);
-  const aiEdgeCount = useMemo(() => graph.edges.filter(e => e.origin === 'ai').length, [graph.edges]);
 
   const nodeMap = useMemo(() => new Map(graph.nodes.map(n => [n.id, n])), [graph.nodes]);
 
@@ -1438,9 +1436,9 @@ export default function NoteGraphView({
                 >
                   <Minus size={13} aria-hidden="true" />
                 </button>
-                <button type="button" aria-label={t('重置缩放')} onClick={fitView}>
+                <span className="ng-zoom-readout" aria-live="polite">
                   {`${Math.round(zoom * 100)}%`}
-                </button>
+                </span>
                 <button
                   type="button"
                   aria-label={t('放大')}

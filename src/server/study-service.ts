@@ -7,7 +7,7 @@ import { handleExternalSync } from './external-sync-service.ts';
 import { handleFsrsReview } from './fsrs-review-service.ts';
 import { handleFocus } from './focus-service.ts';
 import { handleDailyDigest } from './daily-digest-service.ts';
-import { handleDevClockRequest, getLogicalNow, isDevClockEnabled } from './dev-clock.ts';
+import { handleDevClockRequest, getLogicalNow } from './dev-clock.ts';
 import {manageProject,projectName} from './study-projects.ts';
 import {learningAccount,persistWithCredit,parseCreditCursor,validRequestId,requestFingerprint,claimCreditRequest,releaseCreditRequest,creditQuote,sitePricing,settleSiteMemory,settleSiteAnswer} from './learning-credits.ts';
 import {holdForOperation,openSiteOperation,runSiteCall,siteReceipt,UnpricedSiteUsage,type SiteOperation} from './site-billing.ts';
@@ -189,7 +189,7 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
         :isDocumentUpload
           ?MAX_FILE+128*1024
           :path[0]==='personal-api'
-            ?(path[1]==='import'?512*1024:64*1024)
+            ?64*1024
             :path[0]==='tools'
               ?6_500_000
               :3_100_000;
@@ -210,7 +210,7 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
     if(path[0]==='vault-e2ee')return await handleE2EEVault(request,path,{db,owner});
     if(path[0]==='skills')return await handleCourseSkills(request,path,{db,owner});
     if(path[0]==='profile')return await handleLearnerProfile(request,path,{db,owner});
-    if(path[0]==='mcp')return await handleAcademicMcp(request,path,{db,owner,origin});
+    if(path[0]==='mcp')return await handleAcademicMcp(request,path,{db,owner,origin,env:ctx.env as Record<string,unknown>|undefined,vaultSecrets:ctx.vaultSecrets});
     if(path[0]==='tools')return await handleStudyTools(request,path,{
       db,bucket,owner,key:ctx.key,baseUrl:ctx.baseUrl,defaultModel:ctx.defaultModel,
       siteModelPause:ctx.siteModelPause,siteUsagePricing:ctx.siteUsagePricing,
@@ -236,20 +236,8 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
       if(path.length===1&&request.method==='GET')return json(await projectMemory.view(course,await getLogicalNow(db,owner)));
       if(payload&&path.length===2&&request.method==='POST'){
         if(path[1]==='status'&&typeof payload.topic==='string'&&typeof payload.mastered==='boolean'){
-          const updated=await projectMemory.setMastered(course,payload.topic,payload.mastered);
-          // ProjectMemory uses wall time internally until setMastered accepts a review timestamp.
-          if (updated && isDevClockEnabled()) {
-            const now = await getLogicalNow(db,owner);
-            try {
-              await db.prepare(`UPDATE memory_topic_state SET updated_at=?,
-                last_reviewed_at=CASE WHEN ? THEN ? ELSE last_reviewed_at END
-                WHERE owner=? AND course=? AND topic_key=? AND (mastery_score>=90)=?`)
-                .bind(now,Number(payload.mastered),now,owner,course,payload.topic,Number(payload.mastered)).run();
-            } catch (error) {
-              // Match ProjectMemory's support for databases before migration 0013.
-              if (!/no such table: (main\.)?memory_topic_state/i.test(String(error))) throw error;
-            }
-          }
+          const now=await getLogicalNow(db,owner);
+          const updated=await projectMemory.setMastered(course,payload.topic,payload.mastered,now);
           return updated?json({ok:true}):json({error:'找不到这个学习主题。'},404);
         }
         if(path[1]==='start')return json(await projectMemory.start(course,typeof payload.threadId==='string'?payload.threadId:undefined));
@@ -277,7 +265,9 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
             }
             const output=await runMemoryModel(job.task,personal,settings,'index',operation);
             if(!operation){
-              await projectMemory.finish(course,job.token,output);
+              const tokenToFinish=job.token;
+              jobToken=undefined;
+              await projectMemory.finish(course,tokenToFinish,output);
               return json({indexed:true,creditsCharged:0});
             }
             const action=await projectMemory.evidenceWrite(course,job.token,output);

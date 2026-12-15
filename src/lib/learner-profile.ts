@@ -145,12 +145,6 @@ export function noteFormatToSynthesisStyle(
   return NOTE_FORMAT_OPTIONS.find((item) => item.value === format)?.synthesisStyle ?? 'structured';
 }
 
-export function synthesisStyleToNoteFormat(
-  style?: NoteSynthesisStyle | null,
-): LearnerCognitiveSlots['noteFormattingStyle'] {
-  return NOTE_FORMAT_OPTIONS.find((item) => item.synthesisStyle === style)?.value ?? 'structured_outline';
-}
-
 const ERROR_TYPE_DIRECTIVE_HINTS: Record<LearnerErrorCategory, string> = {
   concept: '概念辨析处容易混淆，主动给出正反例与易混点对照表',
   derivation: '推导过程易跳步，关键变形处写明依据与中间步骤',

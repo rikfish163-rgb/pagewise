@@ -32,11 +32,7 @@ import {
   type TopicCard,
   type TopicDiagnostics,
 } from '../lib/learning-memory';
-import {
-  MEMORY_BACKOFF_MS,
-  nextMemoryRetryDelay,
-  type MemoryRun,
-} from './useProjectMemory';
+import type { MemoryRun } from './useProjectMemory';
 
 export type { MemoryRun };
 
@@ -62,10 +58,8 @@ export type ProjectMemoryProps = {
   mark: (course: string, card: TopicCard, mastered: boolean) => Promise<void>;
   openSource: (source: Evidence) => void;
   startReview: (card: TopicCard) => void;
-  onDrillWeakness?: (card: TopicCard) => void;
   onOpenPendingSignal?: (signal: PendingSignal) => void;
   initialView?: ProjectMemoryView | null;
-  managedAutoDrain?: boolean;
 };
 
 const bandIcons = {
@@ -151,18 +145,16 @@ export default function ProjectMemory(props: ProjectMemoryProps) {
   const { t, locale } = useLocale();
   const {
     course,
-    revision,
     load,
     analyze,
     automatic,
     canAnalyze,
     run,
     initialView = null,
-    managedAutoDrain = false,
   } = props;
 
   const [loadedView, setLoadedView] = useState<ProjectMemoryView | null>(null);
-  const view = loadedView ?? initialView;
+  const view = initialView ?? loadedView;
   const [loadError, setLoadError] = useState('');
   const [filter, setFilter] = useState<MasteryBand | 'all'>('all');
   const [sortBy, setSortBy] = useState<'weakness' | 'recent'>('weakness');
@@ -172,6 +164,7 @@ export default function ProjectMemory(props: ProjectMemoryProps) {
   const [requestCount, reload] = useState(0);
 
   useEffect(() => {
+    if (initialView && requestCount === 0) return;
     let current = true;
     load(course)
       .then(value => {
@@ -184,31 +177,13 @@ export default function ProjectMemory(props: ProjectMemoryProps) {
         if (current) setLoadError(error instanceof Error ? error.message : '记忆暂时无法读取。');
       });
     return () => { current = false; };
-  }, [course, revision, requestCount, load]);
-
-  // Fallback internal auto-drain when ProjectMemory is mounted standalone (without useProjectMemory).
-  useEffect(() => {
-    if (managedAutoDrain) return;
-    if (!automatic || !canAnalyze || run?.loading || !view?.remaining || loadError) return;
-    if (typeof document !== 'undefined' && document.hidden) return;
-    const failures = run?.error ? (run.failures ?? 1) : 0;
-    const delay = run?.error
-      ? nextMemoryRetryDelay(failures, false)
-      : nextMemoryRetryDelay(0, !!run?.busy) ?? MEMORY_BACKOFF_MS[0];
-    if (delay === null) return;
-    const timer = setTimeout(() => {
-      if (typeof document !== 'undefined' && document.hidden) return;
-      analyze(course);
-    }, delay);
-    return () => clearTimeout(timer);
-  }, [analyze, automatic, canAnalyze, course, loadError, managedAutoDrain, run, view]);
+  }, [course, requestCount, load, initialView]);
 
   async function mark(card: TopicCard) {
     setChanging(card.key);
     setActionError('');
     try {
       await props.mark(course, card, card.stage !== 'mastered');
-      setLoadedView(await load(course));
     } catch (error) {
       setActionError((error as Error).message);
     } finally {
@@ -217,8 +192,7 @@ export default function ProjectMemory(props: ProjectMemoryProps) {
   }
 
   function drillCard(card: TopicCard) {
-    if (props.onDrillWeakness) props.onDrillWeakness(card);
-    else props.startReview(card);
+    props.startReview(card);
   }
 
   function openPendingSignal(signal: PendingSignal) {

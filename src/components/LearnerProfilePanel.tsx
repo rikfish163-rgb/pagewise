@@ -4,8 +4,6 @@ import { useEffect, useState } from 'react';
 import {
   dominantLearnerErrors,
   NOTE_FORMAT_OPTIONS,
-  UNIVERSITY_TUTOR_PRESETS,
-  type UniversityTutorPreset,
 } from '../lib/learner-profile';
 import { errorTypeLabels } from '../lib/learning-memory';
 import type { LearnerCognitiveSlots, LearnerErrorCategory, LearnerProfileState } from '../lib/v3-contract';
@@ -90,15 +88,6 @@ export function LearnerProfilePanel() {
     }
   }
 
-  function applyPreset(preset: UniversityTutorPreset) {
-    if (!slots) return;
-    setDraft({
-      ...slots,
-      ...preset.patch,
-      tutoringPresetId: preset.id,
-    });
-  }
-
   const labels = {
     rigorPreference: en ? 'Depth & rigor' : '推导严谨度',
     proofVsIntuitionWeight: en ? 'Intuition & examples first' : '偏重直觉与举例',
@@ -132,29 +121,6 @@ export function LearnerProfilePanel() {
       {current && slots && (
         <>
           <fieldset disabled={busy}>
-            <div className="profile-section">
-              <span className="profile-section-title">
-                {en ? 'University course presets' : '高校课程辅导预设（一键切换）'}
-              </span>
-              <div className="profile-preset-grid" role="group" aria-label={en ? 'Course presets' : '高校课程辅导预设'}>
-                {UNIVERSITY_TUTOR_PRESETS.map((preset) => {
-                  const active = slots.tutoringPresetId === preset.id;
-                  return (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      className={`profile-preset-btn${active ? ' is-active' : ''}`}
-                      aria-pressed={active}
-                      onClick={() => applyPreset(preset)}
-                    >
-                      <strong>{en ? preset.labelEn : preset.label}</strong>
-                      <small>{en ? preset.coursesEn : preset.courses}</small>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
             <label className="profile-custom-field">
               <span>
                 {en ? 'Custom tutoring preference' : '自定义辅导方式喜好'}

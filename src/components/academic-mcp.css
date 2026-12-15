@@ -405,23 +405,6 @@
   min-width: 0;
   flex: 1;
 }
-.pw-academic .pw-cost-badge {
-  flex: none;
-  padding: 3px 9px;
-  border-radius: 999px;
-  font-size: 11.5px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-.pw-academic .pw-cost-badge.is-local {
-  background: #dff5ea;
-  color: #13573b;
-}
-.pw-academic .pw-cost-badge.is-ai {
-  background: #fef3dc;
-  color: #7c4a03;
-}
-
 .pw-academic .pw-tool-upload-row,
 .pw-academic .pw-action-row,
 .pw-academic .pw-source-selector {

@@ -8,24 +8,16 @@ import { downloadCloudXelatexPdf } from '../../lib/cloud-latex-client';
 import { extractPdfPagesForAi, parsePageRange } from '../../lib/pdf-purify';
 import type { ExamPreset, StoredExamPaper, StoredExamPaperSummary } from '../../lib/study-tools-contract';
 import type { ToolAiParams } from './FormulaOcrTool';
-import type { ToolboxDocSummary } from './HandoutPurifierTool';
+import { fetchPdfBytes, type ToolboxDocSummary } from './HandoutPurifierTool';
 
 type SmartExamToolProps = {
   en: boolean;
   course: string;
   docs: ToolboxDocSummary[];
   activeDocId?: string;
-  isPersonalModel: boolean;
   getAiParams: (cap: number) => Promise<ToolAiParams>;
   onCreditsChanged?: () => void;
 };
-
-async function fetchPdfBytes(docId: string): Promise<Uint8Array> {
-  const url = docId === 'sample' ? '/lesson.pdf' : `/api/study/docs/${docId}/file`;
-  const res = await fetch(url);
-  if (!res.ok) throw new Error('无法读取该课程资料 PDF。');
-  return new Uint8Array(await res.arrayBuffer());
-}
 
 export function SmartExamTool({
   en,
@@ -72,29 +64,30 @@ export function SmartExamTool({
   const totalQuestions =
     counts.single + counts.blank + counts.calculation + counts.short + counts.proof;
 
-  const refreshHistory = useCallback(async () => {
+  const loadHistory = useCallback(async (signal?: AbortSignal): Promise<StoredExamPaperSummary[] | null> => {
     try {
       const url = '/api/study/tools/exams' + (course ? `?course=${encodeURIComponent(course)}` : '');
-      const res = await fetch(url);
-      if (!res.ok) return;
+      const res = await fetch(url, { signal });
+      if (!res.ok) return null;
       const data = (await res.json()) as { exams?: StoredExamPaperSummary[] };
-      if (Array.isArray(data.exams)) setHistory(data.exams);
-    } catch { /* non-blocking */ }
+      return Array.isArray(data.exams) ? data.exams : null;
+    } catch {
+      return null;
+    }
   }, [course]);
 
+  const refreshHistory = useCallback(async () => {
+    const list = await loadHistory();
+    if (list) setHistory(list);
+  }, [loadHistory]);
+
   useEffect(() => {
-    let active = true;
-    const url = '/api/study/tools/exams' + (course ? `?course=${encodeURIComponent(course)}` : '');
-    fetch(url)
-      .then((res) => (res.ok ? (res.json() as Promise<{ exams?: StoredExamPaperSummary[] }>) : null))
-      .then((data: { exams?: StoredExamPaperSummary[] } | null) => {
-        if (active && Array.isArray(data?.exams)) setHistory(data.exams);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [course]);
+    const controller = new AbortController();
+    void loadHistory(controller.signal).then((list) => {
+      if (!controller.signal.aborted && list) setHistory(list);
+    });
+    return () => controller.abort();
+  }, [loadHistory]);
 
   const toggleDoc = (id: string) => {
     setSelectedDocIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));

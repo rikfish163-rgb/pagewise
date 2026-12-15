@@ -20,6 +20,7 @@ function hostOf(base: string) {
 export default function PersonalApiTrigger(props: {
   active: PublicProfile | null;
   onChange: (profile: PublicProfile | null) => void;
+  siteModelStatus?: 'loading' | 'ready' | 'empty' | 'unavailable';
 }) {
   const { t } = useLocale();
   const [mounted, setMounted] = useState(false);
@@ -50,7 +51,13 @@ export default function PersonalApiTrigger(props: {
           </button>
         }
       >
-        <LazyPersonalApi active={props.active} onChange={props.onChange} autoOpen initialTab={initialTab} />
+        <LazyPersonalApi
+          active={props.active}
+          onChange={props.onChange}
+          autoOpen
+          initialTab={initialTab}
+          initialSiteModelStatus={props.siteModelStatus && props.siteModelStatus !== 'loading' ? props.siteModelStatus : undefined}
+        />
       </Suspense>
     );
   }

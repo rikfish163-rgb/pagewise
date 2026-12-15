@@ -608,16 +608,6 @@ export default function FlashcardSession({
               </div>
 
               <div className="fc-back-links">
-                {currentDoc && currentCard.page && onViewSource && (
-                  <button
-                    type="button"
-                    className="fc-link-btn"
-                    onClick={() => visit(currentCard,currentDoc)}
-                  >
-                    <BookOpen size={13} aria-hidden="true" />
-                    {t('回到原文')}
-                  </button>
-                )}
                 {currentCard.noteId && onOpenNote && (
                   <button type="button" className="fc-link-btn" onClick={() => onOpenNote(currentCard.noteId!)}>
                     <NotebookPen size={13} aria-hidden="true" />

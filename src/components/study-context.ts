@@ -15,17 +15,21 @@ function evenlySpaced(count:number,limit:number){
  return Array.from({length},(_,i)=>length===1?1:1+Math.round(i*(count-1)/(length-1)));
 }
 
-export async function documentOverview(reader: PageReader) {
+export async function documentOverview(reader: PageReader, preloaded?: ReadonlyMap<number, Selection>) {
  const pages = evenlySpaced(reader.count, MAX_OVERVIEW_PAGES);
  const budget = Math.floor(30000 / Math.max(1, pages.length));
- const summary = [`资料共 ${reader.count} 页，本次抽查 ${pages.length} 页。`];
+ const header = `资料共 ${reader.count} 页，本次抽查 ${pages.length} 页。`;
+ const summary = [header];
+ const pageExcerpts: Array<{ page: number; excerpt: string }> = [];
  const scanned: number[] = [];
  const evidence = new Set<number>();
  for (const page of pages) {
-   const {text} = await reader.read(page, false);
+   const cached = preloaded?.get(page);
+   const {text} = cached ?? await reader.read(page, false);
    const excerpt = text?.trim().slice(0, budget);
    if (excerpt) {
      summary.push(`第 ${page} 页：${excerpt}`);
+     pageExcerpts.push({ page, excerpt });
      evidence.add(page);
    } else {
      scanned.push(page);
@@ -33,17 +37,28 @@ export async function documentOverview(reader: PageReader) {
  }
  const images: Selection[] = [];
  for (const index of evenlySpaced(scanned.length, 6)) {
-   const selection = await reader.read(scanned[index - 1]);
+   const targetPage = scanned[index - 1];
+   const cached = preloaded?.get(targetPage);
+   const selection = cached?.image?.trim() ? cached : await reader.read(targetPage);
    if (selection.image?.trim()) {
      images.push(selection);
      evidence.add(selection.page);
    }
  }
+ let footer = '';
  if (scanned.length) {
    const attached = images.length ? `附代表页：${images.map(image => image.page).join('、')}。` : '未取得代表页图像。';
-   summary.push(`${scanned.length} 个抽取页面无可读文字。${attached}请标明覆盖范围。`);
+   footer = `${scanned.length} 个抽取页面无可读文字。${attached}请标明覆盖范围。`;
+   summary.push(footer);
  }
- return {text: summary.join('\n'), images, evidencePages: pages.filter(page => evidence.has(page))};
+ return {
+   text: summary.join('\n'),
+   header,
+   footer,
+   pageExcerpts,
+   images,
+   evidencePages: pages.filter(page => evidence.has(page)),
+ };
 }
 export async function combineImages(sources:string[]){
  if(!sources.length)return undefined;

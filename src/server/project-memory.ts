@@ -318,8 +318,7 @@ export class ProjectMemory {
       .bind(JSON.stringify(completed), this.owner, course, token, Date.now());
   }
 
-  async syncTopicStates(course: string, onlyKey?: string, reviewedAt?: number): Promise<void> {
-    const now = Date.now();
+  async syncTopicStates(course: string, onlyKey?: string, reviewedAt?: number, now = Date.now()): Promise<void> {
     const cards = await this.topics(course, now);
     const targets = onlyKey ? cards.filter(card => card.key === onlyKey) : cards;
     if (!targets.length) return;
@@ -381,8 +380,17 @@ export class ProjectMemory {
     }
   }
 
-  async setMastered(course: string, key: string, mastered: boolean) {
-    if (!(await this.topics(course)).some(card => card.key === key)) return false;
+  async setMastered(course: string, key: string, mastered: boolean, now = Date.now()) {
+    const exists = await this.db
+      .prepare(
+        `SELECT 1 AS ok FROM memory_evidence e
+         JOIN threads t ON t.id=e.thread_id AND t.owner=e.owner
+         JOIN documents d ON d.id=t.doc_id AND d.owner=t.owner
+         WHERE e.owner=? AND d.course=? AND e.topic_key=? LIMIT 1`,
+      )
+      .bind(this.owner, course, key)
+      .first<{ ok: number }>();
+    if (!exists) return false;
     if (mastered) {
       await this.db.prepare('INSERT OR IGNORE INTO memory_mastery(owner,course,topic_key) VALUES(?,?,?)').bind(this.owner, course, key).run();
     } else {
@@ -392,7 +400,7 @@ export class ProjectMemory {
         WHERE e.owner=? AND d.course=? AND e.topic_key=?)`).bind(this.owner, this.owner, course, key).run();
       await this.db.prepare('DELETE FROM memory_mastery WHERE owner=? AND course=? AND topic_key=?').bind(this.owner, course, key).run();
     }
-    await this.syncTopicStates(course, key, mastered ? Date.now() : undefined);
+    await this.syncTopicStates(course, key, mastered ? now : undefined, now);
     return true;
   }
 }

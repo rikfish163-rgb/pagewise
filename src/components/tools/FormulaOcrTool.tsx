@@ -33,15 +33,14 @@ export type ToolAiParams = {
 type FormulaOcrToolProps = {
   en: boolean;
   course: string;
-  docId?: string;
   page?: number;
   initialImage?: string;
   autoRunKey?: number;
-  isPersonalModel: boolean;
+  onConsumeAutoRun?: () => void;
   getAiParams: (cap: number) => Promise<ToolAiParams>;
   onCreditsChanged?: () => void;
   onSendToVerifier: (expression: string) => void;
-  onSaveToNote?: (title: string, markdown: string) => void;
+  onSaveToNote?: (title: string, markdown: string) => Promise<boolean> | boolean | void;
 };
 
 async function fileToCompressedDataUrl(file: File | Blob): Promise<string> {
@@ -80,6 +79,7 @@ export function FormulaOcrTool({
   page,
   initialImage,
   autoRunKey,
+  onConsumeAutoRun,
   getAiParams,
   onCreditsChanged,
   onSendToVerifier,
@@ -181,9 +181,10 @@ export function FormulaOcrTool({
     if (initialImage && autoRunKey !== undefined && autoRunKey !== lastAutoKeyRef.current) {
       lastAutoKeyRef.current = autoRunKey;
       setImage(initialImage);
+      onConsumeAutoRun?.();
       void recognize(initialImage);
     }
-  }, [initialImage, autoRunKey, recognize]);
+  }, [initialImage, autoRunKey, onConsumeAutoRun, recognize]);
 
   const openCamera = async () => {
     setStatus('');
@@ -471,11 +472,18 @@ export function FormulaOcrTool({
           {onSaveToNote && (
             <button
               type="button"
-              onClick={() => {
+              onClick={async () => {
                 const title = activeFormula.label || (course ? `${course} · 公式摘录` : '公式摘录');
                 const pageTag = page ? `（第 ${page} 页）` : '';
-                onSaveToNote(title, `### ${title}${pageTag}\n\n$$\n${activeFormula.latex}\n$$\n\n\`\`\`latex\n${activeFormula.latex}\n\`\`\`\n`);
-                flashCopied('note', en ? 'Saved formula to course notes.' : '已写入当前课程笔记。');
+                const ok = await onSaveToNote(
+                  title,
+                  `### ${title}${pageTag}\n\n$$\n${activeFormula.latex}\n$$\n\n\`\`\`latex\n${activeFormula.latex}\n\`\`\`\n`,
+                );
+                if (ok === false) {
+                  setStatus(en ? 'Failed to save note. Please retry.' : '写入笔记失败，请稍后重试。');
+                } else {
+                  flashCopied('note', en ? 'Saved formula to course notes.' : '已写入当前课程笔记。');
+                }
               }}
             >
               <NotebookPen size={14} /> {en ? 'Save Note' : '存入笔记'}

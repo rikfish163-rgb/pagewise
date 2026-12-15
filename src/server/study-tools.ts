@@ -651,38 +651,35 @@ export async function handleStudyTools(
       await ensureExamTable(ctx.db);
       if (path.length === 2 && request.method === 'GET') {
         const course = new URL(request.url).searchParams.get('course')?.trim() ?? '';
+        const countExpr = `COALESCE((SELECT SUM(json_array_length(value, '$.questions')) FROM json_each(paper_json, '$.sections')), 0) AS question_count`;
         const query = course
           ? ctx.db
               .prepare(
-                `SELECT id, course, title, preset, total_points, duration_minutes, paper_json, created_at, updated_at
+                `SELECT id, course, title, preset, total_points, duration_minutes, ${countExpr}, created_at, updated_at
                  FROM study_exam_papers WHERE owner = ? AND course = ? ORDER BY created_at DESC LIMIT 30`,
               )
               .bind(ctx.owner, course)
           : ctx.db
               .prepare(
-                `SELECT id, course, title, preset, total_points, duration_minutes, paper_json, created_at, updated_at
+                `SELECT id, course, title, preset, total_points, duration_minutes, ${countExpr}, created_at, updated_at
                  FROM study_exam_papers WHERE owner = ? ORDER BY created_at DESC LIMIT 30`,
               )
               .bind(ctx.owner);
-        const rows = (await query.all<Omit<ExamRow, 'tex_blank' | 'tex_solution' | 'source_doc_ids'>>()).results;
-        const exams: StoredExamPaperSummary[] = rows.map((r) => {
-          let questionCount = 0;
-          try {
-            const p = JSON.parse(r.paper_json) as ExamPaper;
-            questionCount = p.sections?.reduce((acc, s) => acc + (s.questions?.length ?? 0), 0) ?? 0;
-          } catch { /* ignore */ }
-          return {
-            id: r.id,
-            course: r.course,
-            title: r.title,
-            preset: r.preset === 'en_university' ? 'en_university' : 'cn_university',
-            totalPoints: r.total_points,
-            durationMinutes: r.duration_minutes,
-            questionCount,
-            createdAt: r.created_at,
-            updatedAt: r.updated_at,
-          };
-        });
+        type ExamSummaryRow = Omit<ExamRow, 'tex_blank' | 'tex_solution' | 'source_doc_ids' | 'paper_json'> & {
+          question_count: number;
+        };
+        const rows = (await query.all<ExamSummaryRow>()).results;
+        const exams: StoredExamPaperSummary[] = rows.map((r) => ({
+          id: r.id,
+          course: r.course,
+          title: r.title,
+          preset: r.preset === 'en_university' ? 'en_university' : 'cn_university',
+          totalPoints: r.total_points,
+          durationMinutes: r.duration_minutes,
+          questionCount: Number(r.question_count ?? 0),
+          createdAt: r.created_at,
+          updatedAt: r.updated_at,
+        }));
         return json({ ok: true, exams });
       }
       if (path.length === 3 && request.method === 'GET') {

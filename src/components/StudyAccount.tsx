@@ -2,9 +2,6 @@
 
 import { useLocale } from './LocaleProvider';
 import { useEffect, useId, useRef, useState } from 'react';
-import { useTheme } from './ThemeProvider';
-import { backgroundLabels } from '../lib/appearance';
-import LanguageSwitcher from './LanguageSwitcher';
 import { creditNumber, hasPricing, type Pricing } from './useStudyCredits';
 import './study-account.css';
 
@@ -117,15 +114,13 @@ function ExpenseUsage({ entry }: { entry: LedgerEntry }) {
 }
 const studyDay = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' });
 
-export default function StudyAccount({ onClose, onOpenAppearance, onOpenModelSource, showAdmin = false }: {
-  onClose: () => void; onOpenAppearance: () => void; onOpenModelSource?: () => void; showAdmin?: boolean;
+export default function StudyAccount({ onClose, showAdmin = false }: {
+  onClose: () => void; showAdmin?: boolean;
 }) {
   const { t, locale } = useLocale();
   const timestamp = new Intl.DateTimeFormat(locale, {
     year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
   });
-  const { resolved, theme } = useTheme();
-  const themeSummary = theme === 'system' ? '跟随系统' : theme === 'dark' ? '深色' : '浅色';
   const dialog = useRef<HTMLDialogElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const ledgerHeading = useRef<HTMLHeadingElement>(null);
@@ -196,34 +191,6 @@ export default function StudyAccount({ onClose, onOpenAppearance, onOpenModelSou
       <button ref={closeButton} type="button" className="study-account__close" aria-label={t("关闭个人账户")} onClick={onClose}><span aria-hidden="true">×</span></button>
     </header>
     <div className="study-account__scroll">
-      <section className="study-account__appearance" aria-labelledby="study-account-appearance">
-        <div><h3 id="study-account-appearance">{t('外观')}</h3><p>{t(themeSummary)} · {t(backgroundLabels[resolved.background])}</p></div>
-        <button type="button" className="account-appearance-link" aria-haspopup="dialog" onClick={onOpenAppearance}>{t('调整外观')}</button>
-      </section>
-      <section className="study-account__appearance" aria-labelledby="study-account-model-source">
-        <div>
-          <h3 id="study-account-model-source">{t('模型来源')}</h3>
-          <p>{t('配置站点默认、个人 API 或订阅账号')}</p>
-        </div>
-        <button
-          type="button"
-          className="account-appearance-link"
-          aria-haspopup="dialog"
-          onClick={() => {
-            onClose();
-            if (onOpenModelSource) onOpenModelSource();
-            else if (typeof window !== 'undefined') {
-              window.dispatchEvent(new CustomEvent('pagewise:open-model-source'));
-            }
-          }}
-        >
-          {t('配置模型来源')}
-        </button>
-      </section>
-      <section className="study-account__appearance" aria-labelledby="study-account-language">
-        <div><h3 id="study-account-language">{t('语言')}</h3><p>{t('选择界面语言。')}</p></div>
-        <LanguageSwitcher/>
-      </section>
       <nav className="study-account__auth" aria-label={t("账户操作")}>
         <a href="/login">{t("登录方式")}</a>
         {showAdmin && <a href="/admin/credits">{t("积分管理")}</a>}

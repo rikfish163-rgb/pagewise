@@ -856,16 +856,19 @@
   pointer-events: auto;
 }
 .ng-shell.is-compact .ng-segmented,
-.ng-shell.is-compact .ng-zoom-bar,
-.ng-shell.is-compact .ng-stats-pill {
+.ng-shell.is-compact .ng-zoom-bar {
   box-shadow: none;
   background: var(--wash);
   border-color: var(--line);
 }
-.ng-shell.is-compact .ng-stats-pill {
-  background: transparent;
-  border: 0;
-  padding: 2px 4px;
+.ng-zoom-readout {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 6px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-secondary);
+  user-select: none;
 }
 
 /* Accessible List View */
@@ -1119,238 +1122,6 @@
   margin: .55em 0;
   padding: 4px 2px;
 }
-.nsd-refine {
-  margin: 8px 16px 4px;
-  padding: 12px 14px;
-  border: 1px solid color-mix(in oklab, var(--accent) 18%, var(--line));
-  border-radius: 13px;
-  background: color-mix(in srgb, var(--accent-soft) 40%, var(--paper));
-  box-shadow: var(--bevel-pill, inset 0 1px 0 var(--edge-highlight, transparent));
-}
-.nsd-refine-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.nsd-refine-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font: 550 13px/1.3 var(--font-sans);
-  color: var(--ink);
-  cursor: pointer;
-}
-.nsd-refine-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.nsd-refine-ai-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 30px;
-  padding: 0 11px;
-  border: 1px solid var(--line-strong);
-  border-radius: 8px;
-  background: var(--paper);
-  color: var(--ink);
-  font: 500 12px/1 var(--font-sans);
-  cursor: pointer;
-}
-.nsd-refine-ai-btn:hover:not(:disabled) {
-  background: var(--wash);
-}
-.nsd-refine-styles {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 0;
-}
-.nsd-refine-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-top: 10px;
-}
-.nsd-refine-settings-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 28px;
-  padding: 0 9px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: transparent;
-  color: var(--muted);
-  font: 500 12px/1 var(--font-sans);
-  cursor: pointer;
-}
-.nsd-refine-settings-btn:hover:not(:disabled) {
-  background: var(--wash);
-  color: var(--ink);
-}
-.nsd-refine-error-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-top: 8px;
-}
-.nsd-refine-error-row .nsd-refine-error {
-  margin: 0;
-}
-.nsd-refine-fallback-btn {
-  min-height: 26px;
-  padding: 0 9px;
-  border: 1px solid var(--line-strong);
-  border-radius: 7px;
-  background: var(--paper);
-  color: var(--ink);
-  font: 500 12px/1 var(--font-sans);
-  cursor: pointer;
-}
-.nsd-refine-fallback-btn:hover:not(:disabled) {
-  background: var(--wash);
-}
-.nsd-raw-banner {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin: 4px 24px 0;
-  padding: 8px 12px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--surface);
-  color: var(--muted);
-  font-size: 12px;
-}
-@media (max-width: 560px) {
-  .nsd-raw-banner {
-    margin-inline: 16px;
-  }
-}
-.nsd-refine-styles button {
-  min-height: 28px;
-  padding: 0 10px;
-  border: 1px solid var(--line);
-  border-radius: 99px;
-  background: var(--paper);
-  color: var(--muted);
-  font: 500 12px/1 var(--font-sans);
-  cursor: pointer;
-}
-.nsd-refine-styles button[aria-pressed="true"] {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--accent-ink);
-}
-.nsd-refine-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-  margin-top: 8px;
-  font-size: 12px;
-  color: var(--muted);
-}
-.nsd-title-field {
-  display: block;
-  margin: 0 0 8px;
-}
-.nsd-title-field input {
-  width: 100%;
-  min-height: 38px;
-  padding: 6px 11px;
-  border: 1px solid var(--line-strong, var(--line));
-  border-radius: 10px;
-  background: var(--paper);
-  color: var(--ink);
-  font: 600 15px/1.4 var(--font-display);
-}
-.nsd-title-field input:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
-  outline: none;
-}
-.nsd-ai-model-hint {
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: 400;
-}
-.nsd-refine-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 8px;
-}
-.nsd-tag-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 8px;
-  border: 1px solid var(--line);
-  border-radius: 99px;
-  background: var(--paper);
-  color: var(--ink-secondary);
-  font-size: 11.5px;
-}
-.nsd-tag-chip button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 16px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-}
-.nsd-tag-chip button:hover:not(:disabled) {
-  background: var(--wash);
-  color: var(--ink);
-}
-.nsd-dup-pill {
-  flex: none;
-  white-space: nowrap;
-  padding: 1px 6px;
-  border-radius: 99px;
-  background: color-mix(in srgb, var(--warning) 16%, var(--paper));
-  color: var(--ink-secondary);
-  font-size: 11px;
-  font-weight: 500;
-}
-.nsd-dup-warn {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 8px 0 0;
-  padding: 8px 11px;
-  border: 1px solid color-mix(in srgb, var(--warning) 40%, transparent);
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--warning) 10%, var(--paper));
-  color: var(--ink-secondary);
-  font-size: 12.5px;
-}
-.nsd-dup-warn svg {
-  flex: none;
-}
-.nsd-refine-error {
-  margin: 6px 0 0;
-  font-size: 12px;
-  color: var(--error);
-}
-
 /* De-emphasize structure without reducing text contrast. */
 
 .ng-node.is-dimmed:not(:hover):not(:focus-visible):not(.is-selected) .ng-node-card { fill: var(--surface); stroke: var(--line); filter: none; }
@@ -1463,12 +1234,6 @@
     box-shadow: none;
     background: var(--wash);
     border-color: var(--line);
-  }
-  .ng-stats-pill {
-    background: transparent;
-    border: 0;
-    box-shadow: none;
-    padding: 2px 4px;
   }
   .ng-list-view {
     padding: 12px 12px 16px;

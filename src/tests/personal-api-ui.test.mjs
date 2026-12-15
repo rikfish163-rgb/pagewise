@@ -226,10 +226,11 @@ test('SiteDefaultPanel shows honest empty guidance, credentials validate HTTPS i
 
   const accountHtml = renderToStaticMarkup(
     React.createElement(LocaleProvider, { initialLocale: 'zh-CN' },
-      React.createElement(StudyAccount, { onClose() {}, onOpenAppearance() {} }),
+      React.createElement(StudyAccount, { onClose() {} }),
     ),
   );
-  assert.match(accountHtml, /配置模型来源/);
+  assert.match(accountHtml, /学习积分/);
+  assert.doesNotMatch(accountHtml, /配置模型来源|调整外观/);
   assert.doesNotMatch(accountHtml, /北京时间 · 新到旧/);
 
   // Empty StudyHome omits bloated review/duplicate Daily Digest strip and uses MB unit
@@ -239,7 +240,6 @@ test('SiteDefaultPanel shows honest empty guidance, credentials validate HTTPS i
         docs: [],
         active: true,
         backgroundPaused: true,
-        onOpenDigest() {},
         onCreateProject: async (n) => n,
         onManageProject: async () => {},
         onMoveDoc() {},

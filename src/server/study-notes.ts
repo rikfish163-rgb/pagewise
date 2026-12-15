@@ -245,14 +245,14 @@ async function importLegacyNotebook(db: D1Database, owner: string) {
     .bind(id, owner, number, old.body, Math.max(1, old.revision), crypto.randomUUID()).run();
 }
 
-export async function readNotes(db: D1Database, owner: string, id?: string): Promise<StudyNote[]> {
+export async function readNotes(db: D1Database, owner: string, id?: string, preloadedCatalog?: Awaited<ReturnType<typeof sourceCatalog>>): Promise<StudyNote[]> {
   const [rows, sources, catalog] = await Promise.all([
     db.prepare(`SELECT * FROM study_notes WHERE owner=?${id ? ' AND id=?' : ''}
       ORDER BY updated_at DESC,number DESC`).bind(owner, ...(id ? [id] : [])).all<NoteRow>(),
     db.prepare(`SELECT s.* FROM study_note_sources s JOIN study_notes n ON n.id=s.note_id
       WHERE s.owner=? AND n.owner=?${id ? ' AND n.id=?' : ''} ORDER BY s.rowid`)
       .bind(owner, owner, ...(id ? [id] : [])).all<SourceRow>(),
-    sourceCatalog(db, owner),
+    preloadedCatalog ? Promise.resolve(preloadedCatalog) : sourceCatalog(db, owner),
   ]);
   const byNote = new Map<string, NoteSource[]>();
   for (const row of sources.results) {
@@ -343,8 +343,11 @@ export async function handleNotes(request: Request, path: string[], db: D1Databa
     if (!id) {
       // Check before resolving sources: a saved source may have been deleted
       // between the original create and a retry of its lost response.
-      const existing = (await readNotes(db, owner, noteId as string))[0];
-      if (existing) return await replayCreate(db, owner, existing, input, suppliedSources);
+      const exists = await db.prepare('SELECT 1 AS ok FROM study_notes WHERE id=? AND owner=?').bind(noteId, owner).first<{ok: number}>();
+      if (exists) {
+        const existing = (await readNotes(db, owner, noteId as string))[0];
+        if (existing) return await replayCreate(db, owner, existing, input, suppliedSources);
+      }
     }
     const token = input.requestId === undefined ? crypto.randomUUID() : input.requestId;
     if (!validRequestId(token)) throw new NoteError('笔记保存标识无效，请重试。');
@@ -365,11 +368,11 @@ export async function handleNotes(request: Request, path: string[], db: D1Databa
         throw new NoteError('请使用新的保存标识提交修改。', 409, 'note_changed');
       }
       if (await alreadyAppended()) return reply({note: (await readNotes(db, owner, previous.id))[0]});
-      const oldSources = (await readNotes(db, owner, previous.id))[0].sources;
+      const catalog = await sourceCatalog(db, owner);
+      const oldSources = (await readNotes(db, owner, previous.id, catalog))[0].sources;
       const body = appendNoteBody(previous.body, addition);
       if (body.length > 250000) throw new NoteError('每条笔记最多 25 万字。');
-      const sources = resolveSources([...oldSources, ...(suppliedSources ?? [])],
-        await sourceCatalog(db, owner), oldSources);
+      const sources = resolveSources([...oldSources, ...(suppliedSources ?? [])], catalog, oldSources);
       const now = await getLogicalNow(db, owner);
       const legacy = previous.id === legacyNoteId(owner);
       const writeToken = crypto.randomUUID();
@@ -393,7 +396,7 @@ export async function handleNotes(request: Request, path: string[], db: D1Databa
         return reply({error: '笔记已在其他窗口更新。请先导出当前编辑，再读取已保存版本。', code: 'note_changed'}, 409);
       }
       if (changed(saved)) await recordLearnerSignal(db, owner, {kind:'note_edit', excerpt:addition}, now);
-      return reply({note: (await readNotes(db, owner, previous.id))[0]});
+      return reply({note: (await readNotes(db, owner, previous.id, catalog))[0]});
     }
     const body = input.body;
     const title = input.title === undefined ? previous?.title ?? '未命名笔记' : input.title;
@@ -403,8 +406,9 @@ export async function handleNotes(request: Request, path: string[], db: D1Databa
     const suppliedOrigin = parseOrigin(input.origin);
     const suppliedSummary = parseSummary(input.summary);
     const suppliedTags = parseTags(input.tags);
-    const oldSources = previous ? (await readNotes(db, owner, previous.id))[0].sources : [];
-    const sources = resolveSources(suppliedSources ?? oldSources, await sourceCatalog(db, owner), oldSources);
+    const catalog = await sourceCatalog(db, owner);
+    const oldSources = previous ? (await readNotes(db, owner, previous.id, catalog))[0].sources : [];
+    const sources = resolveSources(suppliedSources ?? oldSources, catalog, oldSources);
     if (previous && (!Number.isSafeInteger(input.revision) || Number(input.revision) < 1))
       throw new NoteError('请提供笔记的已保存版本。');
     const number = input.number as number | undefined ?? previous?.number ?? await allocateNumber(db, owner);
@@ -414,7 +418,7 @@ export async function handleNotes(request: Request, path: string[], db: D1Databa
     const nextSummary: string | null = suppliedSummary !== undefined ? suppliedSummary : (previous?.summary ?? null);
     const nextTags: string[] = suppliedTags !== undefined ? suppliedTags : (decodeStoredTags(previous?.tags) ?? []);
     const replayEdit = async () => {
-      const current = (await readNotes(db, owner, noteId as string))[0];
+      const current = (await readNotes(db, owner, noteId as string, catalog))[0];
       if (!current || current.body !== body || current.title !== cleanTitle || current.number !== number
         || JSON.stringify(current.sources.map(sourceIdentity)) !== JSON.stringify(sources.map(sourceIdentity))
         || (supportsMeta && suppliedOrigin !== undefined && current.origin !== nextOrigin)
@@ -459,7 +463,7 @@ export async function handleNotes(request: Request, path: string[], db: D1Databa
       !!body.trim() && body !== previous?.body, now, following);
     if (!changed(saved)) {
       if (!previous) {
-        const existing = (await readNotes(db, owner, noteId as string))[0];
+        const existing = (await readNotes(db, owner, noteId as string, catalog))[0];
         if (existing) return await replayCreate(db, owner, existing, input, suppliedSources);
       } else {
         const latest = await db.prepare('SELECT write_token FROM study_notes WHERE owner=? AND id=?')
@@ -469,7 +473,7 @@ export async function handleNotes(request: Request, path: string[], db: D1Databa
       return reply({error: '笔记已在其他窗口更新。请先导出当前编辑，再读取已保存版本。', code: 'note_changed'}, 409);
     }
     await recordLearnerSignal(db, owner, {kind:'note_edit', excerpt:body}, now);
-    return reply({note: (await readNotes(db, owner, noteId as string))[0]});
+    return reply({note: (await readNotes(db, owner, noteId as string, catalog))[0]});
   } catch (error) {
     if (error instanceof NoteError) return reply({error: error.message, ...(error.code ? {code: error.code} : {})}, error.status);
     // The batch is transactional, so a missing ledger table leaves the note and

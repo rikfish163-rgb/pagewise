@@ -32,7 +32,7 @@ export function CourseSkillPanel(props: Props) {
   return <Binding key={props.course} {...props} />;
 }
 
-const CATEGORY_META: Record<CourseSkillId, { zh: string; zhSub: string; en: string; enSub: string }> = {
+const CATEGORY_META: Partial<Record<CourseSkillId, { zh: string; zhSub: string; en: string; enSub: string }>> = {
   stem_first_principles: {
     zh: '数理与工科推导',
     zhSub: '高数 / 线代 / 物理 / 工程 / 信号',
@@ -69,19 +69,6 @@ const CATEGORY_META: Record<CourseSkillId, { zh: string; zhSub: string; en: stri
     en: 'Finals & Exam Sprint',
     enSub: 'High-yield / Patterns / Traps',
   },
-  // Legacy IDs mapped cleanly to STEM
-  stem_waveform_counterexample: {
-    zh: '数理与工科推导',
-    zhSub: '高数 / 线代 / 物理 / 工程 / 信号',
-    en: 'STEM & Engineering Proof',
-    enSub: 'Math / Physics / Signals / EE',
-  },
-  circuits_hardware_analysis: {
-    zh: '数理与工科推导',
-    zhSub: '高数 / 线代 / 物理 / 工程 / 信号',
-    en: 'STEM & Engineering Proof',
-    enSub: 'Math / Physics / Signals / EE',
-  },
 };
 
 function Binding({ course, documentNames, sampleText, chapterHeading }: Props) {
@@ -99,7 +86,7 @@ function Binding({ course, documentNames, sampleText, chapterHeading }: Props) {
 
   const metaOf = (id: string) => {
     const key = (Object.hasOwn(CATEGORY_META, id) ? id : 'stem_first_principles') as CourseSkillId;
-    return CATEGORY_META[key];
+    return CATEGORY_META[key] ?? CATEGORY_META.stem_first_principles!;
   };
 
   useEffect(() => {
@@ -155,7 +142,6 @@ function Binding({ course, documentNames, sampleText, chapterHeading }: Props) {
         ['helpful', en ? 'Helpful' : '有帮助'],
         ['unhelpful', en ? 'Not helpful' : '没帮助'],
         ['reask', en ? 'Still unclear' : '还是没懂'],
-        ['note_adopted', en ? 'Saved to notes' : '已采纳'],
       ].map(([signal, label]) => (
         <button key={signal} disabled={busy} onClick={() => update({ ruleId, signal }, true)}>
           {label}

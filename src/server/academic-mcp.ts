@@ -3,6 +3,7 @@ import { extractCleanTopic, isQuickAskTemplate, truncateMarkdownSafe } from '../
 import { recordLearnerSignal } from './learner-profile-service.ts';
 import { z } from 'zod';
 import { NOTE_EDGE_RELATIONS, NOTE_GRAPH_RELATION_LABELS } from '../lib/note-graph.ts';
+import { upsertNoteEdge } from './study-note-graph.ts';
 import { buildStudyDeepLink, type AcademicMcpToolName, type McpInvocationResult } from '../lib/v3-contract.ts';
 import { getLogicalNow } from './dev-clock.ts';
 import { handleExternalSync, obsidianSchema, notionSchema, type SyncContext } from './external-sync-service.ts';
@@ -649,26 +650,21 @@ async function linkGraph(ctx: SyncContext, input: z.infer<typeof graphLink>) {
   if (sourceNoteId === targetNoteId || !a.some((x) => b.some((y) => x.docId !== y.docId || x.page !== y.page)))
     throw new InputError('Choose two distinct notes on different pages');
   const now = await getLogicalNow(db, owner);
-  return db
-    .prepare(
-      `INSERT INTO study_note_edges
-    (id,owner,source_note_id,target_note_id,relation,label,rationale,weight,origin,created_at,updated_at)
-    VALUES(?,?,?,?,?,?,?,85,'manual',?,?) ON CONFLICT(owner,source_note_id,target_note_id,relation)
-    DO UPDATE SET rationale=COALESCE(excluded.rationale,study_note_edges.rationale),origin='manual',updated_at=excluded.updated_at
-    RETURNING id,relation,label`,
-    )
-    .bind(
-      crypto.randomUUID(),
-      owner,
+  const edge = await upsertNoteEdge(
+    db,
+    owner,
+    {
       sourceNoteId,
       targetNoteId,
       relation,
-      NOTE_GRAPH_RELATION_LABELS[relation],
-      rationale ?? null,
-      now,
-      now,
-    )
-    .first();
+      label: NOTE_GRAPH_RELATION_LABELS[relation],
+      rationale,
+      weight: 85,
+      origin: 'manual',
+    },
+    { now, preserveRationaleWhenOmitted: true },
+  );
+  return { id: edge.id, relation: edge.relation, label: edge.label };
 }
 
 const locale = z.enum(['zh-CN','zh','en']).optional();

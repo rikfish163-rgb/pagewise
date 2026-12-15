@@ -10,7 +10,6 @@ import {
   DEV_ALLOWED_PROVIDER_HOSTS,
   findPresetForBase,
 } from '../lib/provider-presets.ts';
-import { parseCcSwitchConfig, maskApiKey } from '../lib/cc-switch-import.ts';
 import {
   profileFrom,
   askPersonal,
@@ -20,7 +19,6 @@ import {
   normalizeVault,
   publicVault,
   profilePath,
-  MAX_VAULT_PROFILES,
 } from '../server/personal-api.ts';
 import { handleProviderSettings } from '../server/provider-settings.ts';
 
@@ -148,226 +146,6 @@ test('curated provider presets cover all major global, Chinese Coding/Token Plan
     assert.ok(['chat','responses','anthropic','gemini'].includes(p.protocol));
   }
 
-});
-
-test('CC-Switch importer parses format (a) config.json with multi-app providers and routes loopback vs remote safely', () => {
-  const configJson = JSON.stringify({
-    claude: {
-      providers: {
-        'kimi-code': {
-          id: 'kimi-code',
-          name: 'Kimi Coding',
-          appType: 'claude',
-          meta: { apiFormat: 'anthropic_messages' },
-          settingsConfig: {
-            env: {
-              ANTHROPIC_BASE_URL: 'https://api.kimi.com/coding',
-              ANTHROPIC_AUTH_TOKEN: 'sk-kimi-1234567890abcd',
-              ANTHROPIC_MODEL: 'kimi-k2.5',
-            },
-          },
-        },
-        'local-cc': {
-          id: 'local-cc',
-          name: 'CC-Switch Local Claude',
-          appType: 'claude',
-          settingsConfig: {
-            env: {
-              ANTHROPIC_BASE_URL: 'http://127.0.0.1:15721',
-              ANTHROPIC_AUTH_TOKEN: '',
-              ANTHROPIC_MODEL: 'claude-sonnet-4-5',
-            },
-          },
-        },
-      },
-    },
-    codex: {
-      providers: [
-        {
-          id: 'openai-codex',
-          name: 'OpenAI Codex',
-          appType: 'codex',
-          settingsConfig: {
-            auth: { OPENAI_API_KEY: 'sk-proj-abcdefgh1234' },
-            config: 'model = "gpt-5.4"\nbase_url = "https://api.openai.com/v1"\nwire_api = "responses"\n',
-          },
-        },
-      ],
-    },
-    gemini: {
-      providers: [
-        {
-          id: 'gemini-main',
-          name: 'Gemini Main',
-          appType: 'gemini',
-          settingsConfig: {
-            env: {
-              GEMINI_API_KEY: 'AIzaSyTestKey123456789',
-              GOOGLE_GEMINI_BASE_URL: 'https://generativelanguage.googleapis.com/v1beta',
-              GEMINI_MODEL: 'gemini-2.5-pro',
-            },
-          },
-        },
-      ],
-    },
-  });
-
-  const result = parseCcSwitchConfig(configJson);
-  assert.equal(result.skipped.length, 1);
-  assert.match(result.skipped[0].reason,/公网 HTTPS/);
-  assert.equal(result.remoteProfiles.length, 3);
-  assert.equal(result.loopbackEntries.length, 1);
-
-  const kimi = result.remoteProfiles.find((p) => p.id === 'kimi-code');
-  assert.equal(kimi.protocol, 'anthropic');
-  assert.equal(kimi.authStyle, 'bearer');
-  assert.equal(kimi.base, 'https://api.kimi.com/coding/v1');
-  assert.equal(kimi.maskedKey, 'sk-••••abcd');
-  assert.equal(kimi.presetId, 'kimi');
-
-  const codex = result.remoteProfiles.find((p) => p.id === 'openai-codex');
-  assert.equal(codex.protocol, 'responses');
-  assert.equal(codex.model, 'gpt-5.4');
-
-  const gemini = result.remoteProfiles.find((p) => p.id === 'gemini-main');
-  assert.equal(gemini.protocol, 'gemini');
-  assert.equal(gemini.model, 'gemini-2.5-pro');
-
-  // Loopback NEVER goes to remoteProfiles
-  assert.equal(result.loopbackEntries[0].base, 'http://127.0.0.1:15721/v1');
-  assert.equal(result.loopbackEntries[0].protocol, 'anthropic');
-  assert.ok(!('key' in result.loopbackEntries[0]));
-});
-
-test('CC-Switch importer parses format (b) SQLite .sql backup export with escaped quotes safely', () => {
-  const claudeSettings = JSON.stringify({
-    env: {
-      ANTHROPIC_BASE_URL: 'https://api.deepseek.com/anthropic',
-      ANTHROPIC_API_KEY: 'sk-ds-9876543210wxyz',
-      ANTHROPIC_MODEL: 'deepseek-chat',
-    },
-  }).replace(/'/g, "''");
-
-  const localSettings = JSON.stringify({
-    auth: { OPENAI_API_KEY: 'local-secret' },
-    config: 'base_url = "http://localhost:3425/v1"\nmodel = "gpt-5.4-mini"\nwire_api = "responses"',
-  }).replace(/'/g, "''");
-
-  const sql = `
--- CC-Switch v4 SQLite Backup
-BEGIN TRANSACTION;
-INSERT INTO "providers" (id, app_type, name, settings_config, website_url, category, meta, is_current)
-VALUES
-  ('ds-1', 'claude', 'DeepSeek''s Anthropic', '${claudeSettings}', 'https://deepseek.com', 'third_party', '{"apiFormat":"anthropic"}', 1),
-  ('loopback-1', 'codex', 'Loopback', '${localSettings}', NULL, 'third_party', '{"apiFormat":"openai_responses"}', 0);
-COMMIT;
-`;
-
-  const result = parseCcSwitchConfig(sql);
-  assert.equal(result.skipped.length, 1);
-  assert.match(result.skipped[0].reason,/公网 HTTPS/);
-  assert.equal(result.remoteProfiles.length, 1);
-  assert.equal(result.remoteProfiles[0].name, "DeepSeek's Anthropic");
-  assert.equal(result.remoteProfiles[0].base, 'https://api.deepseek.com/anthropic/v1');
-  assert.equal(result.remoteProfiles[0].authStyle, 'x-api-key');
-  assert.equal(result.remoteProfiles[0].maskedKey, 'sk-••••wxyz');
-  assert.equal(result.loopbackEntries.length, 1);
-  assert.equal(result.loopbackEntries[0].base, 'http://localhost:3425/v1');
-  assert.equal(result.loopbackEntries[0].protocol, 'responses');
-});
-
-test('CC-Switch importer parses format (c) native live configs (Claude, Codex auth+toml, Gemini)', () => {
-  // Claude ~/.claude/settings.json
-  const claudeRes = parseCcSwitchConfig(
-    JSON.stringify({
-      env: {
-        ANTHROPIC_BASE_URL: 'https://coding.dashscope.aliyuncs.com/apps/anthropic/v1/messages',
-        ANTHROPIC_AUTH_TOKEN: 'sk-sp-112233445566',
-        ANTHROPIC_DEFAULT_SONNET_MODEL: 'qwen3-coder-plus',
-      },
-    }),
-  );
-  assert.equal(claudeRes.remoteProfiles.length, 1);
-  assert.equal(claudeRes.remoteProfiles[0].sourceFormat, 'claude-settings');
-  assert.equal(claudeRes.remoteProfiles[0].base, 'https://coding.dashscope.aliyuncs.com/apps/anthropic/v1');
-  assert.equal(claudeRes.remoteProfiles[0].model, 'qwen3-coder-plus');
-  assert.equal(claudeRes.remoteProfiles[0].authStyle, 'bearer');
-
-  // Codex combined auth.json + config.toml
-  const codexRes = parseCcSwitchConfig(`
-{"OPENAI_API_KEY": "sk-codex-99887766"}
-model = "glm-4.7"
-model_provider = "zhipu"
-[model_providers.zhipu]
-base_url = "https://open.bigmodel.cn/api/coding/paas/v4"
-wire_api = "chat"
-`);
-  assert.equal(codexRes.remoteProfiles.length, 1);
-  assert.equal(codexRes.remoteProfiles[0].sourceFormat, 'codex');
-  assert.equal(codexRes.remoteProfiles[0].protocol, 'chat');
-  assert.equal(codexRes.remoteProfiles[0].base, 'https://open.bigmodel.cn/api/coding/paas/v4');
-  assert.equal(codexRes.remoteProfiles[0].model, 'glm-4.7');
-
-  // Gemini native env JSON
-  const geminiRes = parseCcSwitchConfig(
-    JSON.stringify({
-      env: {
-        GEMINI_API_KEY: 'AIzaSyNativeGeminiKey0011',
-        GEMINI_MODEL: 'gemini-2.5-flash',
-      },
-    }),
-  );
-  assert.equal(geminiRes.remoteProfiles.length, 1);
-  assert.equal(geminiRes.remoteProfiles[0].sourceFormat, 'gemini');
-  assert.equal(geminiRes.remoteProfiles[0].protocol, 'gemini');
-  assert.equal(geminiRes.remoteProfiles[0].base, 'https://generativelanguage.googleapis.com/v1beta');
-});
-
-test('CC-Switch importer parses format (d) ccswitch:// deep link URL and rejects SSRF / private / oversized inputs', () => {
-  const deepLink =
-    'ccswitch://v1/import?resource=provider&app=claude&name=MiniMax%20Token&endpoint=https%3A%2F%2Fapi.minimax.io%2Fanthropic%2Fv1%2Chttps%3A%2F%2Fbackup.example.com&apiKey=sk-mm-abcdef1234&model=MiniMax-M2.5';
-  const ok = parseCcSwitchConfig(deepLink);
-  assert.equal(ok.remoteProfiles.length, 1);
-  assert.equal(ok.remoteProfiles[0].name, 'MiniMax Token');
-  assert.equal(ok.remoteProfiles[0].base, 'https://api.minimax.io/anthropic/v1');
-  assert.equal(ok.remoteProfiles[0].protocol, 'anthropic');
-  assert.equal(ok.remoteProfiles[0].authStyle, 'bearer');
-  assert.equal(ok.remoteProfiles[0].maskedKey, 'sk-••••1234');
-
-  // SSRF / Private LAN / HTTP / Missing Key entries are skipped cleanly with Chinese reasons
-  const unsafeJson = JSON.stringify([
-    {
-      name: 'Private IP',
-      settingsConfig: { env: { ANTHROPIC_BASE_URL: 'https://169.254.169.254/latest', ANTHROPIC_API_KEY: 'sk-1234567890' } },
-    },
-    {
-      name: 'LAN Host',
-      settingsConfig: { env: { ANTHROPIC_BASE_URL: 'https://router.local/v1', ANTHROPIC_API_KEY: 'sk-1234567890' } },
-    },
-    {
-      name: 'Plain HTTP Remote',
-      settingsConfig: { env: { ANTHROPIC_BASE_URL: 'http://api.openai.com/v1', ANTHROPIC_API_KEY: 'sk-1234567890' } },
-    },
-    {
-      name: 'Missing Key',
-      settingsConfig: { env: { ANTHROPIC_BASE_URL: 'https://api.anthropic.com/v1' } },
-    },
-  ]);
-  const rejected = parseCcSwitchConfig(unsafeJson);
-  assert.equal(rejected.remoteProfiles.length, 0);
-  assert.equal(rejected.loopbackEntries.length, 0);
-  assert.equal(rejected.skipped.length, 4);
-  assert.ok(rejected.skipped.every((entry) => entry.reason.length > 4));
-
-  // Oversized payload > 512 KiB rejected
-  const oversized = parseCcSwitchConfig('x'.repeat(512 * 1024 + 10));
-  assert.equal(oversized.remoteProfiles.length, 0);
-  assert.equal(oversized.skipped.length, 1);
-  assert.match(oversized.skipped[0].reason, /512 KiB/);
-
-  // Key masking never reveals middle characters
-  assert.equal(maskApiKey('sk-secret-value-9876'), 'sk-••••9876');
-  assert.equal(maskApiKey('short'), '••••');
 });
 
 test('authStyle controls Anthropic Bearer vs x-api-key while default keeps exact legacy behavior', async () => {
@@ -501,66 +279,10 @@ test('multi-profile R2 vault supports backward-compat upgrade, CRUD, zero-token 
   assert.equal(revealed.status, 200);
   assert.equal(revealed.data.key, 'sk-deepseek-secret-2222');
 
-  // 5. Batch import via POST /import skips vision probing (0 tokens) & enforces SSRF rejection
-  const imported = await callSettings(
-    bucket,
-    owner,
-    'import',
-    'POST',
-    {
-      activateFirst: false,
-      profiles: [
-        {
-          id: 'kimi-import',
-          name: 'Kimi Coding',
-          base: 'https://api.kimi.com/coding/v1',
-          protocol: 'anthropic',
-          authStyle: 'bearer',
-          model: 'kimi-k2.5',
-          models: ['kimi-k2.5'],
-          key: 'sk-kimi-secret-3333',
-          presetId: 'kimi',
-        },
-      ],
-    },
-    { probe: async () => { throw Error('batch import must not run vision probe'); } },
-  );
-  assert.equal(imported.status, 200);
-  assert.equal(imported.data.importedCount, 1);
-  assert.equal(imported.data.profiles.length, 3);
-  assert.equal(imported.data.activeProfileId, 'default');
-  assert.ok(!JSON.stringify(imported.data).includes('sk-kimi-secret-3333'));
-
-  // Reject loopback/SSRF in POST /import
-  await assert.rejects(
-    callSettings(bucket, owner, 'import', 'POST', {
-      profiles: [
-        {
-          name: 'Loopback',
-          base: 'http://127.0.0.1:15721/v1',
-          protocol: 'chat',
-          model: 'gpt-5.4',
-          key: 'sk-local',
-        },
-      ],
-    }),
-    /公网 HTTPS/,
-  );
-
-  // Reject exceeding 20-profile vault cap
-  const tooMany = Array.from({ length: MAX_VAULT_PROFILES + 1 }, (_, i) => ({
-    name: `P${i}`,
-    base: 'https://api.openai.com/v1',
-    protocol: 'chat',
-    model: 'gpt-5.4',
-    key: `sk-key-${i}`,
-  }));
-  await assert.rejects(callSettings(bucket, owner, 'import', 'POST', { profiles: tooMany }), /20/);
-
-  // 6. Delete active profile promotes next remaining profile cleanly
+  // 5. Delete active profile promotes next remaining profile cleanly
   const afterDelete = await callSettings(bucket, owner, 'profiles/default', 'DELETE');
   assert.equal(afterDelete.status, 200);
-  assert.equal(afterDelete.data.profiles.length, 2);
+  assert.equal(afterDelete.data.profiles.length, 1);
   assert.notEqual(afterDelete.data.activeProfileId, 'default');
 
   // Verify normalizeVault handles null/empty gracefully
@@ -580,68 +302,6 @@ test('provider editor exposes cloud categories without loopback options', () => 
   assert.ok(editorHtml.includes('第三方平台'));
   assert.ok(editorHtml.includes('云服务商'));
   assert.ok(editorHtml.includes('自定义配置'));
-});
-
-test('CC-Switch importer normalizes hyphenated openai-responses / anthropic-messages / openai-chat for both remote and loopback entries', () => {
-  const payload = JSON.stringify({
-    providers: [
-      {
-        id: 'local-codex',
-        name: 'Local CC-Switch Proxy',
-        baseUrl: 'http://127.0.0.1:15721/v1',
-        protocol: 'openai-responses',
-        apiKey: 'local-key',
-        model: 'gpt-5.4',
-      },
-      {
-        id: 'remote-codex',
-        name: 'Remote OpenAI Responses',
-        baseUrl: 'https://api.openai.com/v1',
-        protocol: 'openai-responses',
-        apiKey: 'sk-remote-resp-123456',
-        model: 'gpt-5.4',
-      },
-      {
-        id: 'remote-anthropic',
-        name: 'Remote Anthropic Hyphen',
-        baseUrl: 'https://api.anthropic.com/v1',
-        apiFormat: 'anthropic-messages',
-        apiKey: 'sk-ant-hyphen-123456',
-        model: 'claude-sonnet-4-5',
-      },
-      {
-        id: 'remote-chat',
-        name: 'Remote OpenAI Chat Hyphen',
-        baseUrl: 'https://api.deepseek.com/v1',
-        protocol: 'openai-chat',
-        apiKey: 'sk-ds-hyphen-123456',
-        model: 'deepseek-chat',
-      },
-    ],
-  });
-
-  const result = parseCcSwitchConfig(payload);
-  assert.equal(result.skipped.length, 1);
-  assert.match(result.skipped[0].reason,/公网 HTTPS/);
-  assert.equal(result.loopbackEntries.length, 1);
-  assert.equal(result.loopbackEntries[0].protocol, 'responses');
-  assert.equal(result.loopbackEntries[0].base, 'http://127.0.0.1:15721/v1');
-  assert.equal(result.loopbackEntries[0].model, 'gpt-5.4');
-
-  assert.equal(result.remoteProfiles.length, 3);
-  assert.equal(result.remoteProfiles.find((p) => p.id === 'remote-codex')?.protocol, 'responses');
-  assert.equal(result.remoteProfiles.find((p) => p.id === 'remote-anthropic')?.protocol, 'anthropic');
-  assert.equal(result.remoteProfiles.find((p) => p.id === 'remote-chat')?.protocol, 'chat');
-
-  // Also test hyphenated wire_api in Codex TOML
-  const tomlResult = parseCcSwitchConfig(`
-{"OPENAI_API_KEY": "sk-toml-resp-9876"}
-model = "gpt-5.4"
-base_url = "http://127.0.0.1:15721/v1"
-wire_api = "openai-responses"
-`);
-  assert.equal(tomlResult.loopbackEntries.length, 1);
-  assert.equal(tomlResult.loopbackEntries[0].protocol, 'responses');
 });
 
 test('routing settings enforce revision, preserve credentials, and probe only the saved destination', async()=>{

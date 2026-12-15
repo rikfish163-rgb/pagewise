@@ -110,11 +110,6 @@ export function writeNoteAiSettings(patch: Partial<NoteAiSettings> | NoteAiSetti
   return merged;
 }
 
-export function resetNoteAiSettingsCacheForTests() {
-  cachedRawSnapshot = undefined;
-  cachedParsedSnapshot = DEFAULT_NOTE_AI_SETTINGS;
-}
-
 function subscribeNoteAiSettings(onChange: () => void) {
   if (typeof window === 'undefined') return () => {};
   const onStorage = (event: StorageEvent) => {
