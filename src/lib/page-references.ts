@@ -73,10 +73,17 @@ export function planQuestionSources(
   } catch (error) {
     return {pages: [], overview: false, error: error instanceof Error ? error.message : String(error)};
   }
-  const asksCurrent = /本页|当前页|这一?页|\b(?:current|this)\s+page\b/i.test(question);
+  const asksCurrent = /仅(?:看|读)?(?:本页|当前页|这一?页)|只(?:看|读)(?:本页|当前页|这一?页)|本页|当前页|这一?页|\b(?:current|this)\s+page\b/i.test(question);
   const namesDocument = /全文|整份|整篇|整本|全课件|整套|课件|讲义|资料|文档|论文|\bppt\b|\bpdf\b/i.test(question) || englishDocumentOverview.test(question);
-  const overview = (forceOverview && !pages.length) || (!pages.length && !asksCurrent && isOverview(question) && (!manualCount || namesDocument));
-  if (!pages.length && !overview && (asksCurrent || pageQuestion || (!manualCount && !hasHistory))) pages = [currentPage];
+  const explicitOverview = isOverview(question);
+  const wholeDeckActive = forceOverview && (!pageCount || pageCount > 1);
+  const overview = !pages.length && !asksCurrent && (
+    wholeDeckActive || (explicitOverview && (!manualCount || namesDocument))
+  );
+  const attachFocusPage = wholeDeckActive && !explicitOverview && !manualCount;
+  if (!pages.length && (!overview || attachFocusPage) && (asksCurrent || pageQuestion || attachFocusPage || (!manualCount && !hasHistory))) {
+    pages = [currentPage];
+  }
   const outside = pageCount ? pages.find(page => page > pageCount) : undefined;
   if (outside) return {pages: [], overview: false, error: `讲义共 ${pageCount} 页，找不到第 ${outside} 页。`};
   if (manualCount + pages.length > MAX_MESSAGE_SOURCES) {

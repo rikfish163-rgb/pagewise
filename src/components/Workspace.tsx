@@ -352,7 +352,8 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
   }, [resolvedTheme, setTheme, resolved.background, setAppearance]);
   const [commandOpen, setCommandOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const [askWholeDeck, setAskWholeDeck] = useState(false);
+  const [askWholeDeck, setAskWholeDeck] = useState(true);
+  const overviewCacheRef = useRef(new Map<string, Awaited<ReturnType<typeof documentOverview>>>());
   const [profileNoteStyle, setProfileNoteStyle] = useState<NoteSynthesisStyle>('structured');
   useEffect(() => {
     let alive = true;
@@ -1018,9 +1019,13 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
  const materialPlan=replayQuestion?failedAsk.plan:planQuestionSources(question,page,handPicked,hasRecordedHistory,thread.text==='按页提问',readerPages.docId===doc.id?readerPages.count:undefined,askWholeDeck);
  const plannedPages=materialPlan.pages.join(locale==='en'?', ':'、');
  const automaticMaterials=materialPlan.error?t(materialPlan.error)
-   :materialPlan.overview?(readerPages.docId===doc.id&&readerPages.count
-     ?t('概览 · 将检查 {count}/{total} 页',{count:Math.min(readerPages.count,MAX_OVERVIEW_PAGES),total:readerPages.count})
-     :t('讲义概览 · 抽样读取'))
+   :materialPlan.overview?(materialPlan.pages.length===1
+     ?(readerPages.docId===doc.id&&readerPages.count
+       ?t('全课件 · 聚焦第 {page} 页（共 {total} 页）',{page:materialPlan.pages[0],total:readerPages.count})
+       :t('全课件 · 聚焦第 {page} 页',{page:materialPlan.pages[0]}))
+     :(readerPages.docId===doc.id&&readerPages.count
+       ?t('全课件概览 · 将检查 {count}/{total} 页',{count:Math.min(readerPages.count,MAX_OVERVIEW_PAGES),total:readerPages.count})
+       :t('讲义概览 · 抽样读取')))
    :materialPlan.pages.length===1?t('将读取第 {page} 页',{page:materialPlan.pages[0]})
    :plannedPages?t('将读取第 {pages} 页',{pages:plannedPages})
    :thread.messages.length?t('沿用讨论上文'):'';
@@ -1728,15 +1733,38 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
  const {pages,overview}=plan;
  if((pages.length||overview)&&!reader)throw Error('请等待讲义载入。');
  const extracts:Selection[]=[];for(const n of pages){if(controller.signal.aborted)throw new DOMException('Aborted','AbortError');extracts.push(await reader!.read(n));}
- const outline=overview?await documentOverview(reader!):undefined;
+ const overviewCacheKey=`${snapshot.docId}:${reader?.count??0}`;
+ let outline:Awaited<ReturnType<typeof documentOverview>>|undefined;
+ if(overview){
+   const cached=overviewCacheRef.current.get(overviewCacheKey);
+   if(cached){
+     outline=cached;
+   }else{
+     outline=await documentOverview(reader!);
+     if(outline.evidencePages.length>0){
+       if(overviewCacheRef.current.size>6)overviewCacheRef.current.clear();
+       overviewCacheRef.current.set(overviewCacheKey,outline);
+     }
+   }
+ }
  if(controller.signal.aborted)throw new DOMException('Aborted','AbortError');
- if(outline)extracts.push(...outline.images);
+ if(outline){
+   const seenImgPages=new Set(extracts.filter(s=>s.image).map(s=>s.page));
+   for(const img of outline.images){
+     if(!seenImgPages.has(img.page))extracts.push(img);
+   }
+ }
  const references=[...citationSnapshot,...extracts];
- context=[outline?.text,...references.map(s=>'第 '+s.page+' 页 · '+(s.text||'图片'))].filter(Boolean).join('\n');
+ const focusContext=references.map(s=>'第 '+s.page+' 页 · '+(s.text||'图片')).join('\n');
+ const overviewBudget=Math.max(4000,38000-focusContext.length-60);
+ const overviewText=outline?.text
+   ? (outline.text.length>overviewBudget?outline.text.slice(0,overviewBudget):outline.text)
+   : '';
+ context=[focusContext,overviewText?(focusContext?`【全课件上下文】\n${overviewText}`:overviewText):''].filter(Boolean).join('\n\n');
  if(context.length>40000)throw Error('所选材料文字过长，请缩短选段或减少页数。');
  const resolvedPage=resolveQuestionSourcePage({
    plannedPages:pages,
-   overviewPages:outline?.evidencePages,
+   overviewPages:hasPrimarySelection||pages.length?undefined:outline?.evidencePages,
    hasPrimary:hasPrimarySelection,
    primaryPage:snapshot.page,
    citations:citationSnapshot,
@@ -1755,7 +1783,8 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
  const pictures=references.flatMap(s=>s.image?[s.image]:[]);
  const attachment=await combineImages([...(imageSnapshot&&(pictures.length)?[imageSnapshot]:[]),...pictures]);
  if(controller.signal.aborted)throw new DOMException('Aborted','AbortError');
- if(personal&&!personalVision&&attachment&&(citationSnapshot.some(s=>s.image)||extracts.some(s=>!s.text?.trim())))throw Error('请选用支持图片输入的模型。');
+ const needsVision=citationSnapshot.some(s=>s.image)||(pages.length?extracts.some(s=>pages.includes(s.page)&&!s.text?.trim()):extracts.some(s=>!s.text?.trim()));
+ if(personal&&!personalVision&&attachment&&needsVision)throw Error('请选用支持图片输入的模型。');
  visual=personal&&!personalVision?undefined:attachment;
  const sourceDocId=await ensureCloudDocId(snapshot.docId);
  if(controller.signal.aborted)throw new DOMException('Aborted','AbortError');
@@ -1765,7 +1794,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
    ...(imageSnapshot?[{page:snapshot.page,rect:snapshot.rect,kind:'attachment' as const}]:[]),
    ...citationSnapshot.map(item=>({page:item.page,text:item.text,rect:item.rect,kind:item.kind??'selection',answerIndex:item.answerIndex})),
  ];
- const dedupedExtracts=overview?[]:deduplicateRoundExtracts(manualRoundSources,extracts);
+ const dedupedExtracts=overview&&!pages.length?[]:deduplicateRoundExtracts(manualRoundSources,overview?extracts.filter(item=>pages.includes(item.page)):extracts);
  roundSources=selectionSources([
    ...manualRoundSources,
    ...dedupedExtracts.map(item=>({page:item.page,text:item.text,rect:item.rect,kind:'page' as const})),
@@ -2685,10 +2714,10 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
          className={`scope-toggle-pill${askWholeDeck||materialPlan.overview?' is-whole-deck':''}`}
          aria-pressed={askWholeDeck}
          disabled={currentPending}
-         title={askWholeDeck?t('当前将通读全课件回答，点击切回当前页'):t('切换为全课件概览提问（支持概括整份课件）')}
+         title={askWholeDeck?t('默认通读全课件并聚焦当前页，点击切回仅当前页'):t('当前仅读取当前页，点击切回全课件上下文')}
          onClick={()=>setAskWholeDeck(v=>!v)}
        >
-         {askWholeDeck?t('全课件'):t('当前页')}
+         {askWholeDeck?t('全课件'):t('仅当前页')}
        </button>
      </div>
      <label className="attach-file" title={t("支持 PNG、JPEG、WebP 图片，也可粘贴到提问框")}>
