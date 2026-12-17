@@ -34,7 +34,7 @@ type Doc = {id:string; owner:string; name:string; kind:string; course:string; ob
 type Thread = {mastered?:string;id:string; created:number; owner:string; doc_id:string; page:number; selection_text:string|null; image:string|null; rect:string|null; messages:string; refs:string};
 const json=(data:unknown,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
 const pausedSiteModel=(message:string)=>json({error:message,code:'site_model_paused'},503);
-const MAX_FILE=20*1024*1024;
+const MAX_FILE=50*1024*1024;
 
 function documentFileResponse(object:R2ObjectBody, length:number, headers:Headers, status=200):Response {
   headers.set('Content-Length', String(length));
@@ -107,7 +107,7 @@ function safePptx(bytes:ArrayBuffer):boolean {
     if(p+46>end||v.getUint32(p,true)!==0x02014b50||(v.getUint16(p+8,true)&1))return false;
     const compressed=v.getUint32(p+20,true),size=v.getUint32(p+24,true),len=v.getUint16(p+28,true),extra=v.getUint16(p+30,true),comment=v.getUint16(p+32,true);
     if(p+46+len+extra+comment>end||size>MAX_FILE||(size>1_000_000&&size>Math.max(1,compressed)*100))return false;
-    total+=size;if(total>50*1024*1024)return false;
+    total+=size;if(total>200*1024*1024)return false;
     const name=decoder.decode(bytes.slice(p+46,p+46+len));
     if(name.startsWith('/')||name.includes('\\')||name.split('/').includes('..')||names.has(name))return false;
     names.add(name);p+=46+len+extra+comment;
@@ -333,7 +333,7 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
     }
     if(isDocumentUpload) {
       const form=await request.formData();const file=form.get('file');const course=String(form.get('course')??'').trim();
-      if(!(file instanceof File)||!course||course.length>100||file.name.length>200||!file.size||file.size>MAX_FILE)return json({error:'请选择不超过 20 MB 的文件，并填写课程（最多 100 字）。'},400);
+      if(!(file instanceof File)||!course||course.length>100||file.name.length>200||!file.size||file.size>MAX_FILE)return json({error:'请选择不超过 50 MB 的文件，并填写课程（最多 100 字）。'},400);
       const kind=file.name.toLowerCase().split('.').pop();
       if(!['pdf','pptx'].includes(kind??''))return json({error:'仅支持 PDF 和 PPTX 文件。'},400);
       const mime=kind==='pdf'?'application/pdf':'application/vnd.openxmlformats-officedocument.presentationml.presentation';

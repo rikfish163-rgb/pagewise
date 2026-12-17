@@ -170,6 +170,8 @@ export default function HumanVerification({
   return (
     <div
       className={styles.humanVerification}
+      data-human-verification="true"
+      tabIndex={-1}
       aria-invalid={invalid || undefined}
       aria-describedby={describedBy}
     >

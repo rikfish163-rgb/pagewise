@@ -811,7 +811,7 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onOpenCommandPalet
       {!hoistCompactImport && <div className="sh-import">
         {!visible.length && <h2>{activeProject === null ? t("添加课程资料") : t("这个项目还没有资料")}</h2>}
         <button type="button" ref={importButton} className="sh-primary" onClick={()=>onImport(activeProject??undefined)}><Plus size={17} aria-hidden="true"/>{t("导入资料")}</button>
-        {!visible.length && <small>{t("支持 .pdf、.pptx · 最多 20 MB")}</small>}
+        {!visible.length && <small>{t("支持 .pdf、.pptx · 最多 50 MB")}</small>}
       </div>}
       {showSampleCard && <div className="sh-example-card">
         <PointerSpotlight />

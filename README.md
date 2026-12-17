@@ -130,12 +130,13 @@ pagewise/
 ├── README.md                   # 项目介绍、快速体验与实机 UI/功能展示（本文件）
 ├── src/                        # 核心源码与工程实现
 │   ├── README.md               # 技术栈、系统架构与核心功能实现说明
+│   ├── DESIGN.md               # 单一视觉系统与交互契约规范（令牌、主题状态机、安全边界）
 │   ├── app/                    # 页面路由与服务端 API 路由
 │   ├── components/             # 阅读器、页边讨论、笔记、图谱、闪卡等 UI 组件
 │   ├── lib/                    # 领域模型、Markdown/KaTeX、FSRS、E2EE 等核心逻辑
 │   ├── server/                 # 服务端学习接口、认证、多协议模型网关、学术工具与同步服务
 │   ├── db/ & drizzle/          # 数据库 Schema 与增量迁移脚本
-│   └── tests/                  # 单元测试套件（572 项全量通过）
+│   └── tests/                  # 单元测试套件（570+ 项全量通过）
 └── product/                    # 产品文档与视觉设计产物
     ├── README.md               # 完整 PRD（产品需求文档）
     ├── user-flow.md            # 核心用户流程图（Mermaid + 说明）
@@ -149,3 +150,4 @@ pagewise/
 | 完整产品需求与设计取舍（PRD） | [`product/README.md`](./product/README.md) |
 | 用户完整学习闭环流程图 | [`product/user-flow.md`](./product/user-flow.md) |
 | 技术栈、系统架构与代码实现细节 | [`src/README.md`](./src/README.md) |
+| 视觉设计系统、Design Tokens 与交互契约 | [`src/DESIGN.md`](./src/DESIGN.md) |

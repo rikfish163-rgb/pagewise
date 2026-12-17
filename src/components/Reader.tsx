@@ -4,7 +4,7 @@ import { getClientLogicalNow } from '../lib/dev-clock';
 import { withChunkReload } from '../lib/chunk-reload';
 import { useLocale } from './LocaleProvider';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { AlignLeft, BookOpen, ChevronLeft, ChevronRight, Copy, Eye, EyeOff, Highlighter, ListTree, MessageSquare, Moon, PenTool, Scan, Search, StickyNote, Strikethrough, TextSelect, Trash2, Underline, Waves, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { AlignLeft, BookOpen, ChevronLeft, ChevronRight, Copy, Eye, EyeOff, Highlighter, ListTree, MessageSquare, Moon, Scan, Search, StickyNote, Strikethrough, TextSelect, Trash2, Underline, Waves, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { useTheme } from './ThemeProvider';
 import {
   buildFallbackPageOutline,
@@ -243,7 +243,7 @@ export default function Reader({
   const [outlineOpen, setOutlineOpen] = useState(false);
   const outlineMenu = useRef<HTMLDetailsElement>(null);
   const [count,setCount] = useState(0), [busy,setBusy] = useState(true), [error,setError] = useState('');
-  const [zoom,setZoom] = useState(1), [mode,setMode] = useState<'text'|'crop'|'draw'>('text');
+  const [zoom,setZoom] = useState(1), [mode,setMode] = useState<'text'|'crop'>('text');
   const [layout,setLayout]=useState<'continuous'|'single'>(kind==='pptx'?'single':'continuous');
   const [pageRatio,setPageRatio]=useState(kind==='pdf'?1/Math.SQRT2:16/9);
   const [showHighlights,setShowHighlights]=useState(true);
@@ -259,7 +259,6 @@ export default function Reader({
   const highlightPatchSeqs=useRef(new Map<string, number>());
   const highlightCoordinator=useRef(createHighlightMutationCoordinator());
   const highlightsMenu=useRef<HTMLDetailsElement>(null);
-  const displayMenu=useRef<HTMLDetailsElement>(null);
   const toolsMenu=useRef<HTMLDetailsElement>(null);
   useEffect(()=>{
     const media=window.matchMedia('(min-width: 768px)');
@@ -357,10 +356,6 @@ export default function Reader({
     if (mode === 'crop') exitCropMode();
     else { dismissCropFeedback(); setMode('crop'); }
   }, [mode, exitCropMode, dismissCropFeedback]);
-  const toggleDrawMode = useCallback(() => {
-    if (mode === 'draw') setMode('text');
-    else { dismissCropFeedback(); setSelectionAction(null); setMode('draw'); }
-  }, [mode, dismissCropFeedback]);
   const feedbackTimer=useRef<number|null>(null);
   useEffect(()=>()=>{if(feedbackTimer.current!==null)window.clearTimeout(feedbackTimer.current);},[]);
   const [revision,setRevision] = useState(0);
@@ -565,11 +560,12 @@ export default function Reader({
   }
 
   const changeZoom=useCallback((next:number)=>{
+    const clamped=Math.round(Math.min(3,Math.max(0.5,next))*100)/100;
     const reader=scroll.current,pages=stack.current;
     if(layout==='continuous'&&reader&&pages&&count&&pages.children.length===count){
       zoomAnchor.current=locateAnchor(pageBoxes(reader,pages),reader.scrollTop);
     }
-    setZoom(next);
+    setZoom(clamped);
   },[count,layout]);
 
   const mergedHighlights = useMemo(() => {
@@ -878,34 +874,6 @@ export default function Reader({
     }
   }
 
-  async function createFreehandStroke(targetPage: number, points: Array<[number, number]>) {
-    if (!onCreateHighlight || points.length < 2) return;
-    let minX = 1, minY = 1, maxX = 0, maxY = 0;
-    for (const [x, y] of points) {
-      if (x < minX) minX = x;
-      if (y < minY) minY = y;
-      if (x > maxX) maxX = x;
-      if (y > maxY) maxY = y;
-    }
-    const pad = 0.008;
-    const rx = Math.max(0, minX - pad);
-    const ry = Math.max(0, minY - pad);
-    const rw = Math.min(1 - rx, Math.max(0.012, maxX - minX + pad * 2));
-    const rh = Math.min(1 - ry, Math.max(0.012, maxY - minY + pad * 2));
-    const normRect: NormalizedRect = [rx, ry, rw, rh];
-    const id = crypto.randomUUID();
-    const now = getClientLogicalNow();
-    const style: HighlightStyle = { penType: 'freehand', strokeWidth, paletteColor, points };
-    const input: HighlightCreateInput = { id, docId: documentId, page: targetPage, kind: 'area', color, style, rects: [normRect] };
-    const optimistic: StudyHighlight = { id, docId: documentId, page: targetPage, kind: 'area', color, style, rects: [normRect], createdAt: now, updatedAt: now };
-    setShowHighlights(true);
-    setOptimisticHighlight(optimistic);
-    const createPromise = Promise.resolve(onCreateHighlight(input)).then(saved => saved ?? null, () => null);
-    highlightCoordinator.current.registerCreate(id, createPromise);
-    const saved = await createPromise;
-    setOptimisticHighlight(prev => (prev && prev.id === id ? saved : prev));
-  }
-
   async function copyImageDataUrl(dataUrl?: string, fallbackText?: string) {
     try {
       if (dataUrl && typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
@@ -1031,11 +999,6 @@ export default function Reader({
         highlightsMenu.current.open = false;
         return;
       }
-      if (displayMenu.current?.open) {
-        e.preventDefault();
-        displayMenu.current.open = false;
-        return;
-      }
       if (activeHighlightId) {
         e.preventDefault();
         setAutoFocusToken(null);
@@ -1047,7 +1010,7 @@ export default function Reader({
         finishSelection();
         return;
       }
-      if (mode === 'crop' || mode === 'draw') { exitCropMode(); return; }
+      if (mode === 'crop') { exitCropMode(); return; }
       setMode('text');
       const range=window.getSelection();
       if(range?.anchorNode && scroll.current?.contains(range.anchorNode)) range.removeAllRanges();
@@ -1105,10 +1068,10 @@ export default function Reader({
         }
       } else if (!textMode && (event.key === '+' || event.key === '=')) {
         event.preventDefault();
-        changeZoom(Math.min(3, Math.round((zoom + 0.25) * 100) / 100));
+        changeZoom(zoom + 0.1);
       } else if (!textMode && (event.key === '-' || event.key === '_')) {
         event.preventDefault();
-        changeZoom(Math.max(0.75, Math.round((zoom - 0.25) * 100) / 100));
+        changeZoom(zoom - 0.1);
       } else if (!textMode && event.key === '0') {
         event.preventDefault();
         changeZoom(1);
@@ -1516,24 +1479,33 @@ export default function Reader({
           {annotations.some(item=>item.page===current)&&<details className="reader-annotation-list"><summary>{t("本页讨论 · {0}", { 0: annotations.filter(item=>item.page===current).length })}</summary><div>{annotations.filter(item=>item.page===current).map(item=><button type="button" key={item.id} onClick={()=>onOpenAnnotation?.(item.id,item.page)}>{item.label}</button>)}</div></details>}
           <div className="reader-mode"><button aria-pressed={mode==='text'} aria-label={t("选文字")} title={t("选文字")} onClick={exitCropMode}><TextSelect size={16}/><span>{t("选文字")}</span></button>
           <button aria-pressed={mode==='crop'} aria-label={t("框选图片")} title={t("框选图片")} onClick={toggleCropMode}><Scan size={16}/><span>{t("框选图片")}</span></button>
-          {onCreateHighlight&&<button aria-pressed={mode==='draw'} aria-label={t("自由划线")} title={t("自由划线")} onClick={toggleDrawMode}><PenTool size={15}/><span>{t("划线笔")}</span></button>}
           </div>
           {kind==='pdf'&&isDarkMode&&<button type="button" className="reader-dark-paper-toggle" aria-pressed={darkPaper} aria-label={darkPaper?t('退出深色护眼页'):t('深色护眼页')} title={darkPaper?t('退出深色护眼页'):t('深色护眼页')} onClick={toggleDarkPaper}><Moon size={15} aria-hidden="true"/><span>{darkPaper?t('退出深色护眼页'):t('深色护眼页')}</span></button>}
-          <details ref={displayMenu} className="reader-display">
-          <summary aria-label={t("显示与缩放")} title={t("显示与缩放")}><span>{Math.round(zoom * 100)}%</span></summary><div>
-          <button aria-pressed={layout==='continuous'} onClick={()=>setLayout('continuous')}>{t("连续")}</button>
-          <button aria-pressed={layout==='single'} onClick={()=>setLayout('single')}>{t("单页")}</button>
-          <span className="reader-display-sep" aria-hidden="true"/>
-          <button type="button" aria-label={t("适应宽度")} onClick={()=>changeZoom(1)}>{t("适应")}</button>
-          <button aria-label={t("缩小")} disabled={zoom<=0.75} onClick={()=>changeZoom(Math.max(.75,zoom-.25))}><ZoomOut size={17}/></button>
-          <span className="reader-zoom-value" aria-live="polite">{Math.round(zoom*100)}%</span>
-          <button aria-label={t("放大")} disabled={zoom>=3} onClick={()=>changeZoom(Math.min(3,zoom+.25))}><ZoomIn size={17}/></button></div>
-          </details>
+          <div className="reader-display" role="group" aria-label={t("显示与缩放")}>
+            <button type="button" aria-pressed={layout==='continuous'} onClick={()=>setLayout('continuous')}>{t("连续")}</button>
+            <button type="button" aria-pressed={layout==='single'} onClick={()=>setLayout('single')}>{t("单页")}</button>
+            <span className="reader-display-sep" aria-hidden="true"/>
+            <button type="button" aria-label={t("适应宽度")} onClick={()=>changeZoom(1)}>{t("适应")}</button>
+            <button type="button" aria-label={t("缩小")} disabled={zoom<=0.5} onClick={()=>changeZoom(zoom-0.1)}><ZoomOut size={16}/></button>
+            <input
+              type="range"
+              className="reader-zoom-slider"
+              min={0.5}
+              max={3}
+              step={0.01}
+              value={zoom}
+              aria-label={t("缩放比例")}
+              title={t("拖动平滑缩放")}
+              onChange={e=>changeZoom(Number(e.target.value))}
+            />
+            <span className="reader-zoom-value" aria-live="polite">{Math.round(zoom*100)}%</span>
+            <button type="button" aria-label={t("放大")} disabled={zoom>=3} onClick={()=>changeZoom(zoom+0.1)}><ZoomIn size={16}/></button>
+          </div>
         </div>
       </details>
     </div>
     {error && <div className="reader-error" role="alert">{t(error)} <button onClick={()=>setRevision(r=>r+1)}>{t("重新加载")}</button></div>}
-    <div className="reader-scroll" data-layout={layout} ref={scroll} tabIndex={0} role="region" aria-label={t("讲义页面")} onScroll={syncScroll} onWheel={stopRestoring} onTouchStart={stopRestoring} onPointerDown={stopRestoring}
+    <div className="reader-scroll" data-layout={layout} ref={scroll} tabIndex={0} role="region" aria-label={t("讲义页面")} onScroll={syncScroll} onWheel={event=>{stopRestoring();if(event.ctrlKey||event.metaKey){event.preventDefault();changeZoom(zoom-event.deltaY*0.0025);}}} onTouchStart={stopRestoring} onPointerDown={stopRestoring}
       onKeyDown={event=>{
         if(event.key==='Tab'&&!event.shiftKey&&selectionTools.current?.style.visibility==='visible'){
           event.preventDefault();
@@ -1542,33 +1514,11 @@ export default function Reader({
         if(['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(event.key))stopRestoring();
       }}>
       {!count&&busy && <div role="status" className="reader-loading">{t("正在解析文档…")}</div>}
-      {mode==='draw'&&onCreateHighlight&&<div className="reader-draw-floating-bar" role="toolbar" aria-label={t("自由划线笔设置")}>
-        <div className="hl-pen-controls">
-          {HIGHLIGHT_STROKE_WIDTHS.map(w => (
-            <button key={w} type="button" className="hl-weight-btn" aria-pressed={strokeWidth===w}
-              title={t('粗细：{0}', { 0: HIGHLIGHT_STROKE_LABELS[w] })} onClick={() => setStrokeWidth(w)}>
-              <span className="hl-weight-dot" data-weight={w} aria-hidden="true" />
-            </button>
-          ))}
-        </div>
-        <span className="hl-pen-sep" aria-hidden="true" />
-        <div className="hl-color-swatches">
-          {HIGHLIGHT_PALETTE_COLORS.map(value => (
-            <button type="button" key={value} className="hl-dot" data-color={value}
-              title={t(HIGHLIGHT_PALETTE_LABELS[value])} aria-pressed={paletteColor===value}
-              onClick={() => setPaletteColor(value)} />
-          ))}
-        </div>
-        <button type="button" className="hl-pen-btn" onClick={() => setMode('text')}><X size={13} aria-hidden="true" />{t('退出划线')}</button>
-      </div>}
       {textMode
         ? <TextReading key={current} pdf={pdf!} page={current} count={count} onExit={()=>{alignAfterText.current=true;setTextReading(false);}}/>
         : <div ref={stack} className="reader-page-stack">{visiblePages.map(pageNumber=><div className="reader-annotated-page" key={pageNumber}><ContinuousPage current={pageNumber} pdf={pdf} deck={deck}
         kind={kind} zoom={zoom} defaultRatio={pageRatio} mode={mode} onCrop={acceptCrop}
         onCropStart={startCrop} onCropState={onCropState}
-        onFreehand={onCreateHighlight?createFreehandStroke:undefined}
-        drawColor={paletteColor}
-        drawStrokeWidth={strokeWidth}
         priority={Math.abs(pageNumber-current)<=1}
         darkPaper={darkPaperActive}
         onPageRendered={pageNumber===current?recordFirstPage:undefined}
@@ -1782,9 +1732,7 @@ export default function Reader({
       ? t("文字阅读来自 PDF 文本层，查看原文图像可回到版式与图表。")
       : mode==='crop'
         ? <><span className="reader-hint-pointer">{t("拖动框选图表，右键选区可复制或删除。")}</span><span className="reader-hint-touch">{t("拖动框选图表。")}</span></>
-        : mode==='draw'
-          ? <><span className="reader-hint-pointer">{t("在页面上自由划线标注，右键划线可删除。")}</span><span className="reader-hint-touch">{t("在页面上自由划线标注。")}</span></>
-          : <><span className="reader-hint-pointer">{t("划选文字可高亮、划线或提问，右键选区可复制或取消。")}</span><span className="reader-hint-touch">{t("长按划选文字开始讨论或批注。")}</span></>
+        : <><span className="reader-hint-pointer">{t("划选文字可高亮、划线或提问，右键选区可复制或取消。")}</span><span className="reader-hint-touch">{t("长按划选文字开始讨论或批注。")}</span></>
     }{kind==='pptx'?t(" PPTX 为静态预览，复杂版式建议使用 PDF。"):''}</p>
   </section>;
 }
@@ -1923,13 +1871,10 @@ function JumpSpotlight({ request, onEnd }: { request: JumpRequest; onEnd: (seque
 
 type ContinuousPageProps=Pick<Props,'kind'|'focusRect'|'annotations'|'onOpenAnnotation'> & {
   onCrop:(selection:ReaderSelection & { captureId: string; rect: number[] })=>void;onCropStart:()=>string;onCropState:(pending:boolean,captureId:string)=>void;
-  onFreehand?:(page:number,points:Array<[number,number]>)=>void;
-  drawColor?:HighlightPaletteColor;
-  drawStrokeWidth?:HighlightStrokeWidth;
   onPageContextMenu?:(menu:ReaderContextMenu)=>void;
   lastCropImage?:string;
   hasSelectionText?:boolean;
-  current:number;zoom:number;mode:'text'|'crop'|'draw';pdf:PdfDocument|null;deck:Deck|null;priority:boolean;defaultRatio:number;
+  current:number;zoom:number;mode:'text'|'crop';pdf:PdfDocument|null;deck:Deck|null;priority:boolean;defaultRatio:number;
   darkPaper?:boolean;
   activeCropRect?:number[];
   onPageRendered?:(startedAt:number)=>void;
@@ -1940,7 +1885,7 @@ type ContinuousPageProps=Pick<Props,'kind'|'focusRect'|'annotations'|'onOpenAnno
   onInspectHighlight?:(highlight:StudyHighlight)=>void;
 };
 
-function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,defaultRatio,darkPaper=false,activeCropRect,onCrop,onCropStart,onCropState,onFreehand,drawColor='amber',drawStrokeWidth='medium',onPageContextMenu,lastCropImage,hasSelectionText=false,focusRect,annotations=[],onOpenAnnotation,onPageRendered,highlights=[],activeHighlightId=null,jumpRequest,onJumpEnd,onInspectHighlight}:ContinuousPageProps){
+function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,defaultRatio,darkPaper=false,activeCropRect,onCrop,onCropStart,onCropState,onPageContextMenu,lastCropImage,hasSelectionText=false,focusRect,annotations=[],onOpenAnnotation,onPageRendered,highlights=[],activeHighlightId=null,jumpRequest,onJumpEnd,onInspectHighlight}:ContinuousPageProps){
   const { t } = useLocale();
   const [busy,setBusy]=useState(true),[error,setError]=useState('');
   const [hasText,setHasText]=useState(kind!=='pdf'),[attempt,setAttempt]=useState(0);
@@ -1949,8 +1894,6 @@ function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,defaultRatio,d
   const nearby=priority||visible;
   const renderState=pageRenderState({busy,error,hasText});
   const [drag,setDrag]=useState<Rect|null>(null);
-  const [liveStroke,setLiveStroke]=useState<Array<[number,number]>|null>(null);
-  const liveStrokeRef=useRef<Array<[number,number]>|null>(null);
   const surface=useRef<HTMLDivElement>(null),canvas=useRef<HTMLCanvasElement>(null),text=useRef<HTMLDivElement>(null);
   const start=useRef<number[]|null>(null),svg=useRef(''),rendered=useRef(0);
   const baseWidthRef=useRef(0);
@@ -1975,8 +1918,8 @@ function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,defaultRatio,d
     return ()=>observer.disconnect();
   },[]);
   useEffect(()=>{
-    if(mode==='crop'||mode==='draw')return;
-    gesture.current++;cancelled.current=true;start.current=null;liveStrokeRef.current=null;
+    if(mode==='crop')return;
+    gesture.current++;cancelled.current=true;start.current=null;
     if(cropId.current){onCropState(false,cropId.current);cropId.current=null;}
   },[mode,onCropState]);
   useEffect(()=>{
@@ -2103,8 +2046,7 @@ function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,defaultRatio,d
   }
 
   const highlight=(mode==='crop'?drag:null)??activeCropRect??focusRect;
-  const strokePx = drawStrokeWidth === 'thin' ? 2 : drawStrokeWidth === 'thick' ? 5.5 : 3.4;
-  return <div ref={surface} data-page={current} className={`reader-page ${kind==='pdf'?'reader-pdf':'reader-pptx'} ${mode==='crop'?'reader-cropping':''} ${mode==='draw'?'reader-drawing':''} ${darkPaper?'is-dark-paper':''}`} style={{width:`${zoom*100}%`,aspectRatio:ratio}}
+  return <div ref={surface} data-page={current} className={`reader-page ${kind==='pdf'?'reader-pdf':'reader-pptx'} ${mode==='crop'?'reader-cropping':''} ${darkPaper?'is-dark-paper':''}`} style={{width:`${zoom*100}%`,aspectRatio:ratio}}
         onContextMenu={event=>{
           if(!onPageContextMenu||!surface.current)return;
           const box=surface.current.getBoundingClientRect();
@@ -2146,34 +2088,12 @@ function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,defaultRatio,d
             cropId.current=onCropStart();onCropState(true,cropId.current);
             start.current=[event.clientX,event.clientY];
             event.currentTarget.setPointerCapture(event.pointerId);event.preventDefault();
-          }else if(mode==='draw'&&onFreehand){
-            const box=event.currentTarget.getBoundingClientRect();
-            if(box.width>0&&box.height>0){
-              const pt:[number,number]=[Math.max(0,Math.min(1,(event.clientX-box.left)/box.width)),Math.max(0,Math.min(1,(event.clientY-box.top)/box.height))];
-              liveStrokeRef.current=[pt];
-              setLiveStroke([pt]);
-              event.currentTarget.setPointerCapture(event.pointerId);
-              event.preventDefault();
-            }
           }else if(text.current&&event.pointerType==='mouse'&&event.button===0&&!event.shiftKey){
             marginAnchor.current=textMarginCaret(text.current,event.target,event.clientX,event.clientY);
           }
         }}
         onPointerMove={e=>{
           if(start.current) {setDrag(normalizedRect(start.current,[e.clientX,e.clientY],e.currentTarget.getBoundingClientRect()));return;}
-          if(liveStrokeRef.current){
-            const box=e.currentTarget.getBoundingClientRect();
-            if(box.width>0&&box.height>0){
-              const nx=Math.max(0,Math.min(1,(e.clientX-box.left)/box.width));
-              const ny=Math.max(0,Math.min(1,(e.clientY-box.top)/box.height));
-              const prev=liveStrokeRef.current[liveStrokeRef.current.length-1];
-              if(!prev||Math.hypot(nx-prev[0],ny-prev[1])>=0.004){
-                const next:[number,number][]=[...liveStrokeRef.current,[nx,ny]];
-                liveStrokeRef.current=next;
-                setLiveStroke(next);
-              }
-            }
-          }
         }}
         onMouseMove={event=>{
           if(mode!=='text'||busy||error||event.buttons!==1)return;
@@ -2185,21 +2105,14 @@ function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,defaultRatio,d
             if(selected&&text.current)snapTextSelection(selected,text.current,target,clientX,clientY,marginAnchor.current);
           });
         }}
-        onPointerCancel={()=>{cancelAnimationFrame(selectionFrame.current);marginAnchor.current=undefined;pointerDownPos.current=null;liveStrokeRef.current=null;setLiveStroke(null);if(cropId.current)onCropState(false,cropId.current);cropId.current=null;start.current=null;setDrag(null);}}
+        onPointerCancel={()=>{cancelAnimationFrame(selectionFrame.current);marginAnchor.current=undefined;pointerDownPos.current=null;if(cropId.current)onCropState(false,cropId.current);cropId.current=null;start.current=null;setDrag(null);}}
         onPointerUp={e=>{
           cancelAnimationFrame(selectionFrame.current);
           const anchor=marginAnchor.current;
           const downPos=pointerDownPos.current;
           marginAnchor.current=undefined;
           pointerDownPos.current=null;
-          if(cancelled.current){window.getSelection()?.removeAllRanges();liveStrokeRef.current=null;setLiveStroke(null);return;}
-          if(liveStrokeRef.current){
-            const pts=liveStrokeRef.current;
-            liveStrokeRef.current=null;
-            setLiveStroke(null);
-            if(pts.length>=2&&onFreehand)onFreehand(current,pts);
-            return;
-          }
+          if(cancelled.current){window.getSelection()?.removeAllRanges();return;}
           if(start.current) {const rect=normalizedRect(start.current,[e.clientX,e.clientY],e.currentTarget.getBoundingClientRect());const captureId=cropId.current;start.current=null;cropId.current=null;if(rect&&captureId){setDrag(rect);void crop(rect,captureId);}else{setDrag(null);if(captureId)onCropState(false,captureId);}return;}
           if(mode!=='text'||busy||error||!nearby)return;
           const selected=window.getSelection();
@@ -2230,22 +2143,6 @@ function ContinuousPage({current,zoom,mode,kind,pdf,deck,priority,defaultRatio,d
             onInspectHighlight={onInspectHighlight}
             onContextHighlight={onPageContextMenu ? (h, x, y) => onPageContextMenu({ kind: 'highlight', x, y, highlight: h }) : undefined}
           />
-        )}
-        {mode === 'draw' && liveStroke && liveStroke.length >= 2 && (
-          <div className="reader-highlights-layer" aria-hidden="true">
-            <svg className="reader-hl-freehand-svg" viewBox="0 0 100 100" preserveAspectRatio="none">
-              <polyline
-                className="reader-hl-freehand-stroke"
-                data-color={drawColor}
-                points={liveStroke.map(([x, y]) => `${(x * 100).toFixed(2)},${(y * 100).toFixed(2)}`).join(' ')}
-                fill="none"
-                strokeWidth={strokePx}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                vectorEffect="non-scaling-stroke"
-              />
-            </svg>
-          </div>
         )}
         {jumpRequest && annotationsVisible(renderState) && (
           <JumpSpotlight key={jumpRequest.sequence} request={jumpRequest} onEnd={onJumpEnd} />

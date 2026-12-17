@@ -5,6 +5,7 @@ import { defaultAppearance, readAppearance } from '../lib/appearance.ts';
 
 const globals = readFileSync(new URL('../app/globals.css', import.meta.url), 'utf8');
 const fontFaces = readFileSync(new URL('../app/absolutely-fonts.css', import.meta.url), 'utf8');
+const layout = readFileSync(new URL('../app/layout.tsx', import.meta.url), 'utf8');
 
 function rootVariable(name) {
   const match = globals.match(new RegExp(`${name}:\\s*([^;]+);`));
@@ -48,4 +49,10 @@ test('the shipped WenKai fallback stack keeps local faces ahead of system fonts'
   const firstUndeclared = stack.findIndex(family => !declared.includes(family));
   assert.notEqual(firstUndeclared, -1, 'the display stack must end with a system fallback');
   assert(Math.max(...positions) < firstUndeclared, 'a system font must never sit between the WenKai faces we ship');
+});
+
+test('Google Sans variable font is loaded for the --type-google font stack', () => {
+  assert.match(layout, /import\s+['"]@fontsource-variable\/google-sans\/index\.css['"];/);
+  const googleStack = families(rootVariable('--type-google'));
+  assert.equal(googleStack[0], 'Google Sans Variable');
 });

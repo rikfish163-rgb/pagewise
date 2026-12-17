@@ -75,25 +75,25 @@ export function renderLoginEmail(code: string, purpose: EmailPurpose = "login", 
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <title>${subject}</title>
   </head>
-  <body style="margin:0;background:#f4f6f9;color:#202936;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif">
+  <body style="margin:0;background:#f4f2ed;color:#141416;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif">
     <div style="display:none;max-height:0;overflow:hidden">${title} · ${englishOnly ? "Valid for 10 minutes" : "10 分钟内有效"}</div>
     <table role="presentation" style="width:100%;border-collapse:collapse">
       <tr>
         <td align="center" style="padding:40px 16px">
-          <table role="presentation" style="width:100%;max-width:480px;border:1px solid #e2e7ee;border-radius:16px;background:#fff;border-spacing:0">
+          <table role="presentation" style="width:100%;max-width:480px;border:1px solid #e5e3de;border-radius:16px;background:#fcfbf9;border-spacing:0">
             <tr>
               <td style="padding:36px 28px">
-                <p style="margin:0 0 32px;font-size:22px;font-weight:650;color:#244b74">
-                  页边 <span style="margin-left:6px;color:#657184;font-size:16px;font-weight:400">Pagewise</span>
+                <p style="margin:0 0 32px;font-size:22px;font-weight:650;color:#141416">
+                  页边 <span style="margin-left:6px;color:#52525b;font-size:16px;font-weight:400">Pagewise</span>
                 </p>
-                <h1 style="margin:0;font-size:23px;line-height:1.5;font-weight:600">${title}</h1>
-                ${bilingual ? `<p lang="en" style="margin:6px 0 0;font-size:15px;color:#657184">${englishTitle}</p>` : ""}
-                <p style="margin:24px 0;padding:20px 12px;border:1px solid #dce5f1;border-radius:10px;background:#f2f6fc;color:#244b74;text-align:center;font-family:'Courier New',monospace;font-size:34px;line-height:1.4;font-weight:700;letter-spacing:7px">${code}</p>
-                <div style="font-size:15px;line-height:1.8;color:#657184">
+                <h1 style="margin:0;font-size:23px;line-height:1.5;font-weight:600;color:#141416">${title}</h1>
+                ${bilingual ? `<p lang="en" style="margin:6px 0 0;font-size:15px;color:#52525b">${englishTitle}</p>` : ""}
+                <p style="margin:24px 0;padding:20px 12px;border:1px solid #d6e2f5;border-radius:10px;background:#f3f7fd;color:#1c54b2;text-align:center;font-family:'Courier New',monospace;font-size:34px;line-height:1.4;font-weight:700;letter-spacing:7px">${code}</p>
+                <div style="font-size:15px;line-height:1.8;color:#52525b">
                   <p style="margin:0">${help}</p>
                 </div>
-                <hr style="margin:26px 0;border:0;border-top:1px solid #e2e7ee">
-                <div style="font-size:14px;line-height:1.7;color:#657184">
+                <hr style="margin:26px 0;border:0;border-top:1px solid #e5e3de">
+                <div style="font-size:14px;line-height:1.7;color:#52525b">
                   <p style="margin:0">${privacy}</p>
                   ${bilingual ? `<div lang="en"><p style="margin:18px 0 0">${englishHelp}</p><p style="margin:8px 0 0">${englishPrivacy}</p></div>` : ""}
                 </div>

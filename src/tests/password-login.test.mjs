@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { registerHooks } from "node:module";
 import { test } from "node:test";
@@ -129,8 +130,22 @@ test("registration and recovery emails use the selected locale and explicit purp
   const recoveryMail = renderLoginEmail("001234", "reset", "zh-CN");
   assert.match(recoveryMail.subject, /重设/);
   assert.match(recoveryMail.html, /001234/);
+  assert.match(recoveryMail.html, /#f4f2ed/);
+  assert.match(recoveryMail.html, /#fcfbf9/);
+  assert.match(recoveryMail.html, /#141416/);
+  assert.match(recoveryMail.html, /#1c54b2/);
+  assert.doesNotMatch(recoveryMail.html, /#244b74|#f4f6f9/);
   assert.match(recoveryMail.text, /10 分钟/);
   assert.throws(() => renderLoginEmail("<script>"), /Invalid email/);
+});
+
+test("human verification UI exposes a focusable container and drops obsolete slider copy", () => {
+  const emailPasswordForm = readFileSync(new URL("../components/EmailPasswordForm.tsx", import.meta.url), "utf8");
+  const humanVerification = readFileSync(new URL("../components/HumanVerification.tsx", import.meta.url), "utf8");
+  assert.match(humanVerification, /data-human-verification="true"/);
+  assert.match(humanVerification, /tabIndex=\{-1\}/);
+  assert.match(emailPasswordForm, /\[data-human-verification\]/);
+  assert.doesNotMatch(emailPasswordForm, /input\[type="range"\]|滑动验证/);
 });
 
 test("passwords use independent salts and a memory-hard hash without trimming or truncation", async () => {
@@ -403,7 +418,11 @@ test("the password endpoint requires real proof and completes registration, logi
 
   proof = { ...proof, action: "email_password_login" };
   const login = { action: "login", email, password, human_token: "fixture-proof", return_to: "//attacker.example" };
-  assert.equal((await POST(post({ ...login, human_token: "" }))).status, 400);
+  const missingHuman = await POST(post({ ...login, human_token: "" }));
+  assert.equal(missingHuman.status, 400);
+  const missingHumanBody = await missingHuman.json();
+  assert.equal(missingHumanBody.field, "human");
+  assert.equal(missingHumanBody.error, "请完成人机验证后再试。");
   const wrongPassword = await POST(post({ ...login, password: "incorrect password" }));
   const unknownEmail = await POST(post({ ...login, email: "unknown@example.com" }));
   assert.equal(wrongPassword.status, 401);

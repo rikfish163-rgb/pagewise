@@ -5,13 +5,13 @@
  */
 
 const MAX_BYTE_ENTRIES = 8;
-const MAX_TOTAL_BYTES = 64 * 1024 * 1024;
+const MAX_TOTAL_BYTES = 96 * 1024 * 1024;
 const MAX_DECK_ENTRIES = 4;
 
 const IDB_NAME = 'pagewise-doc-cache-v1';
 const IDB_STORE = 'docs';
 const IDB_MAX_ENTRIES = 12;
-const IDB_MAX_BYTES = 80 * 1024 * 1024;
+const IDB_MAX_BYTES = 128 * 1024 * 1024;
 
 type StoredDocRecord = {
   url: string;

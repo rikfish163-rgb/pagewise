@@ -51,7 +51,10 @@ export default function EmailPasswordForm({ mode, ready, siteKey, returnTo, hasA
 
   function focusField(field: PasswordFormField) {
     if (field === 'human') {
-      formRef.current?.querySelector<HTMLInputElement>('input[type="range"]')?.focus();
+      const container = formRef.current?.querySelector<HTMLElement>('[data-human-verification]');
+      const target = container?.querySelector<HTMLElement>('button:not(:disabled), iframe') ?? container;
+      target?.scrollIntoView?.({ block: 'nearest' });
+      target?.focus();
       return;
     }
     const input = formRef.current?.elements.namedItem(field);
@@ -85,7 +88,7 @@ export default function EmailPasswordForm({ mode, ready, siteKey, returnTo, hasA
     }
     const reusableProof = mode !== 'login' && sentTo === normalizedEmail;
     if ((mode === 'login' || operation === 'send') && !reusableProof && !humanToken) {
-      showFieldError({ field: 'human', message: '请完成滑动验证后再试。' });
+      showFieldError({ field: 'human', message: '请完成人机验证后再试。' });
       return;
     }
 

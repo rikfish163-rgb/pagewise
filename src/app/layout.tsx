@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
 import './globals.css';
+import '@fontsource-variable/google-sans/index.css';
 import '@fontsource-variable/noto-serif-sc/index.css';
 import './absolutely-fonts.css';
 import ThemeProvider from '@/components/ThemeProvider';

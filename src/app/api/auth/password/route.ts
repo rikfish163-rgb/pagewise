@@ -32,7 +32,7 @@ export async function POST(request: Request): Promise<Response> {
       const purpose = action === "send_register" ? "register" : "reset";
       const priorProof = await hasEmailChallenge(db, request, email, purpose);
       if (!priorProof && !await verifyHuman(config, singleParam(data, "human_token"), `${purpose}_send`, request)) {
-        return authError(400, "请完成滑动验证后再试。", { field: "human" });
+        return authError(400, "请完成人机验证后再试。", { field: "human" });
       }
       const cookie = await sendLoginEmail(db, config, email, returnTo, null, {
         purpose, locale: resolveLocale(singleParam(data, "locale")),
@@ -45,7 +45,7 @@ export async function POST(request: Request): Promise<Response> {
       const validation = validatePasswordForm("login", { email, password });
       if (validation) return authError(400, validation.message, { field: validation.field });
       if (!await verifyHuman(config, singleParam(data, "human_token"), "password_login", request)) {
-        return authError(400, "请完成滑动验证后再试。", { field: "human" });
+        return authError(400, "请完成人机验证后再试。", { field: "human" });
       }
       if (!await reservePasswordAttempt(db, email, request)) {
         return authError(429, "登录尝试次数过多，请 15 分钟后再试。", { retryAfter: 900 });

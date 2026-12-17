@@ -10,13 +10,13 @@
 |---|---|---|
 | **前端框架与 SSR** | **Next.js 16 App Router** + **React 19** + **TypeScript 5.9** | 组件化组织工作区与按需懒加载子模块（阅读器、笔记本、知识网络、闪卡、网关设置） |
 | **构建与打包** | **Vite 8** + **`vinext`** + **`@cloudflare/vite-plugin`** | 统一客户端与 RSC/SSR 构建流，直接输出边缘运行产物 |
-| **样式与动效** | **Tailwind CSS v4** + **CSS Custom Properties** + **Radix UI / Base UI** + **Motion (`motion/react`)** | 令牌化多主题（浅色/深色/OLED 纯黑 + 10 套视觉预设），兼顾 `prefers-reduced-motion` |
+| **样式与动效** | **Tailwind CSS v4** + **CSS Custom Properties** + **Radix UI / Base UI** + **Motion (`motion/react`)** | 令牌化统一设计体系（浅色 / 深色 / 跟随系统 × 柔和 / 纯白 / OLED 纯黑底色），完整契约见 [`DESIGN.md`](./DESIGN.md)，兼顾 `prefers-reduced-motion` |
 | **讲义与公式渲染** | **`pdfjs-dist` 5.x**、`@office-kit/pptx-preview`、`markdown-it` + **`KaTeX`** + `DOMPurify` | 浏览器端高性能 PDF 文本/画布双层渲染、PPTX 静态预览、安全的 Markdown 与数学公式排版 |
 | **边缘运行时** | **Cloudflare Workers**（`worker/index.ts` + `wrangler.jsonc`） | 全球边缘低延迟响应，内置定时 Cron（每小时触发学习日报检查）与全局安全响应头 |
-| **关系型存储** | **Cloudflare D1（SQLite）** + **Drizzle ORM** | 15 份渐进式 SQL 迁移（`drizzle/0000`–`0014`），所有业务表严格按 `owner` 字段隔离 |
+| **关系型存储** | **Cloudflare D1（SQLite）** + **Drizzle ORM** | 18 份渐进式 SQL 迁移（`drizzle/0000`–`0017`），所有业务表严格按 `owner` 字段隔离 |
 | **对象存储** | **Cloudflare R2** | 持久化存储用户上传的 PDF/PPTX 原文件与图表框选截图 |
 | **身份认证与安全** | **OAuth 2.0 PKCE / OIDC**（Google/GitHub/X/Microsoft/Linux.do）+ 邮箱密码（`scrypt` + Resend + Turnstile）+ **WebCrypto E2EE** | 无密码明文落盘；个人 API 密钥经浏览器端 `PBKDF2-SHA256 + AES-256-GCM` 加密后再云同步 |
-| **自动化测试** | **Node.js 原生 `node:test`** + **Node 22 内存 `node:sqlite`** + **ESLint 9** | 零外部数据库依赖即可完整运行全部 572 项迁移、网关、E2EE、算法与 SSR 单元测试 |
+| **自动化测试** | **Node.js 原生 `node:test`** + **Node 22 内存 `node:sqlite`** + **ESLint 9** | 零外部数据库依赖即可完整运行全部 570+ 项迁移、网关、E2EE、算法、外观与 SSR 单元测试 |
 
 ---
 
@@ -83,7 +83,7 @@ src/
 │   ├── AcademicMcpPanel.tsx # 原地公式验算、关联溯源、薄弱点自测与笔记双向同步
 │   ├── DailyDigestModal.tsx # 每日学习日报预览、深链汇总与邮件投递
 │   ├── PersonalApi.tsx      # 111+ 供应商模型网关与 E2EE 加密云同步面板
-│   └── AppearanceDialog.tsx # 明暗主题、柔和/纯白/OLED 纯黑底色与视觉预设
+│   └── AppearanceDialog.tsx # AI 整理笔记路由、明暗主题、柔和/纯白/OLED 纯黑底色与语言设置
 ├── lib/                     # 纯 TypeScript 领域模型与无副作用算法
 │   ├── fsrs-ebbinghaus.ts   # 艾宾豪斯节点 × FSRS 动态间隔排程核心算法
 │   ├── e2ee-vault.ts        # WebCrypto 客户端端到端加密协议实现
@@ -96,7 +96,8 @@ src/
 │   └── external-sync-mcp.ts # Obsidian YAML/Wikilink 与 Notion Block 双向映射
 ├── server/                  # 服务端业务逻辑、协议适配与持久化层
 ├── worker/                  # Cloudflare Worker 入口、Cron 调度与安全响应头
-├── db/ & drizzle/           # Drizzle ORM Schema 与 D1 SQLite 迁移（0000–0014）
+├── db/ & drizzle/           # Drizzle ORM Schema 与 D1 SQLite 迁移（0000–0017）
+├── DESIGN.md                # 单一视觉系统与交互契约规范（令牌、状态机、安全边界）
 ├── scripts/                 # PDF.js 静态资产同步脚本与生产 Secrets 辅助脚本
 ├── docs/                    # 架构契约（architecture-contract.md）与长程实验报告
 └── tests/                   # 基于 node:test + 内存 SQLite 的完整测试套件
@@ -136,7 +137,7 @@ src/
 
 ## 5. 数据库与核心 API 契约
 
-- **数据库表结构**：完整迁移位于 [`drizzle/`](./drizzle/)（`0000`–`0014`），涵盖账号与会话（`site_accounts`、`site_sessions`、`site_external_identities`）、讲义与页边（`documents`、`threads`、`study_highlights`、`study_notes`、`study_note_edges`、`study_note_sources`）、智能复习（`course_skill_bindings`、`learner_profiles`、`study_flashcard_schedules`、`study_review_logs`、`study_focus_sessions`、`study_digest_settings`）、网关安全（`user_e2ee_vaults`、`gateway_health_logs`）以及积分账本。
+- **数据库表结构**：完整迁移位于 [`drizzle/`](./drizzle/)（`0000`–`0017`），涵盖账号与会话（`site_accounts`、`site_sessions`、`site_external_identities`）、讲义与页边（`documents`、`threads`、`study_highlights`、`study_notes`、`study_note_edges`、`study_note_sources`）、智能复习与工具箱（`course_skill_bindings`、`learner_profiles`、`study_flashcard_schedules`、`study_review_logs`、`study_focus_sessions`、`study_digest_settings`、外部同步连接）、网关安全（`user_e2ee_vaults`、`gateway_health_logs`）以及积分账本。
 - **核心 REST API**（统一挂载于 `/api/study/*` 与 `/api/auth/*`）：详细路由与 Schema 契约见 [`docs/architecture-contract.md`](./docs/architecture-contract.md)。
 
 ---
@@ -156,7 +157,7 @@ npm run dev                # 启动本地开发服务器（http://localhost:5173
 
 ```bash
 cd src
-npm test                   # 运行全量单元测试（572 项，含内存 SQLite 迁移与 SSR 验证）
+npm test                   # 运行全量单元测试（含内存 SQLite 迁移、外观与 SSR 验证）
 npm run lint               # 运行 ESLint 静态检查
 npm run build              # 构建生产产物（vinext + Cloudflare Worker bundle）
 npm run start              # 使用 Wrangler 在本地预览生产构建产物

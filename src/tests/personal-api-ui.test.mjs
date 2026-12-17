@@ -252,6 +252,6 @@ test('SiteDefaultPanel shows honest empty guidance, credentials validate HTTPS i
   );
   assert.doesNotMatch(emptyHomeHtml, /class="sh-review-strip"/);
   assert.doesNotMatch(emptyHomeHtml, /学习日报/);
-  assert.match(emptyHomeHtml, /最多 20 MB/);
+  assert.match(emptyHomeHtml, /最多 50 MB/);
   assert.doesNotMatch(emptyHomeHtml, /MiB/);
 });

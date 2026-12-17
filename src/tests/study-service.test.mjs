@@ -182,7 +182,7 @@ test('reject anonymous, malformed selection, oversized or unsupported uploads',a
  const f=new FormData();f.set('course','x');f.set('file',new File(['bad'],'bad.exe'));assert.equal((await s.req('docs','POST',f)).status,400);
  f.set('file',new File(['PKgarbage'],'bad.pptx'));assert.equal((await s.req('docs','POST',f)).status,400);
  f.set('file',new File(['%PDF-content'],'bad.pdf',{type:'text/html'}));assert.equal((await s.req('docs','POST',f)).status,400);
- const res=await handleStudy(new Request('https://test/api/study/docs',{method:'POST',headers:{'content-length':String(22*1024*1024)},body:'x'}),['docs'],s.ctx);assert.equal(res.status,413);
+ const res=await handleStudy(new Request('https://test/api/study/docs',{method:'POST',headers:{'content-length':String(52*1024*1024)},body:'x'}),['docs'],s.ctx);assert.equal(res.status,413);
 });
 
 test('write origin must be exact and present',()=>{
