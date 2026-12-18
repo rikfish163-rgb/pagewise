@@ -398,6 +398,205 @@
 
 .footer { display: flex; align-items: center; justify-content: center; gap: 7px; padding: 8px 16px 24px; color: var(--ink-secondary); font-size: 12px; line-height: 1.45; }
 
+.agreementBox {
+  margin-top: 18px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--surface) 55%, var(--paper));
+  transition: border-color 160ms var(--ease-state), background-color 160ms var(--ease-state);
+}
+.agreementBoxError {
+  border-color: var(--auth-error);
+  background: color-mix(in srgb, var(--auth-error) 5%, var(--paper));
+}
+.agreementLabel {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+  color: var(--ink-secondary);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+.agreementCheckbox {
+  flex: 0 0 auto;
+  width: 15px;
+  height: 15px;
+  margin-top: 2.5px;
+  accent-color: var(--auth-focus);
+  cursor: pointer;
+}
+.agreementText {
+  flex: 1;
+  min-width: 0;
+}
+.agreementLink {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--auth-link);
+  font: inherit;
+  font-weight: 550;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.agreementLink:hover {
+  opacity: 0.82;
+}
+.agreementError {
+  margin: 6px 0 0 23px;
+  color: var(--auth-error);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.agreementBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(12, 12, 16, 0.56);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+.agreementDialog {
+  display: flex;
+  flex-direction: column;
+  width: min(620px, 100%);
+  max-height: min(82dvh, 720px);
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: var(--elevated);
+  color: var(--ink);
+  box-shadow: 0 24px 72px rgba(0, 0, 0, 0.28);
+  overflow: hidden;
+}
+.agreementDialogHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--paper);
+}
+.agreementTabs {
+  display: inline-flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--wash);
+}
+.agreementTab {
+  padding: 5px 12px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 13px;
+  font-weight: 550;
+  cursor: pointer;
+}
+.agreementTab[aria-selected="true"] {
+  background: var(--elevated);
+  color: var(--ink);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+.agreementClose {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-secondary);
+  cursor: pointer;
+}
+.agreementClose:hover {
+  background: var(--wash);
+  color: var(--ink);
+}
+.agreementDialogBody {
+  flex: 1;
+  overflow-y: auto;
+  padding: 20px 22px;
+  font-size: 13.5px;
+  line-height: 1.7;
+}
+.agreementDialogBody h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 650;
+  color: var(--ink);
+}
+.agreementMeta {
+  margin: 4px 0 14px;
+  color: var(--ink-secondary);
+  font-size: 12px;
+}
+.agreementLead {
+  margin: 0 0 16px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--wash);
+  color: var(--ink);
+  font-size: 13px;
+}
+.agreementSection {
+  margin-top: 16px;
+}
+.agreementSection h3 {
+  margin: 0 0 6px;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--ink);
+}
+.agreementSection p {
+  margin: 0 0 8px;
+  color: var(--ink-secondary);
+}
+.agreementDialogFooter {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+  background: var(--paper);
+}
+.agreementSecondaryBtn,
+.agreementPrimaryBtn {
+  min-height: 36px;
+  padding: 0 16px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.agreementSecondaryBtn {
+  border: 1px solid var(--line-strong);
+  background: transparent;
+  color: var(--ink);
+}
+.agreementSecondaryBtn:hover {
+  background: var(--wash);
+}
+.agreementPrimaryBtn {
+  border: 1px solid transparent;
+  background: var(--primary-fill);
+  color: var(--accent-foreground);
+}
+.agreementPrimaryBtn:hover {
+  background: var(--primary-hover);
+}
+
 @media (max-width: 960px) {
   .shell {
     grid-template-columns: minmax(0, 1fr);

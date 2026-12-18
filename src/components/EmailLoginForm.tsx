@@ -7,12 +7,13 @@ import { turnstileErrorMessage } from '../lib/turnstile-errors';
 import { useLocale } from './LocaleProvider';
 import styles from '../app/login/login.module.css';
 
-export default function EmailLoginForm({ ready, siteKey, link, challenge, returnTo }: {
+export default function EmailLoginForm({ ready, siteKey, link, challenge, returnTo, beforeSubmit }: {
   ready: boolean;
   siteKey: string | null;
   link?: boolean;
   challenge: boolean;
   returnTo?: string;
+  beforeSubmit?: () => boolean;
 }) {
   const { t, locale } = useLocale();
   const widgetRef = useRef<HTMLDivElement>(null);
@@ -91,6 +92,10 @@ export default function EmailLoginForm({ ready, siteKey, link, challenge, return
   }, [action, locale, ready, scriptReady, siteKey, t]);
 
   function submit(event: React.FormEvent<HTMLFormElement>) {
+    if (beforeSubmit && !beforeSubmit()) {
+      event.preventDefault();
+      return;
+    }
     if (submittingRef.current) {
       event.preventDefault();
       return;

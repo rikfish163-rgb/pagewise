@@ -11,12 +11,13 @@ import HumanVerification from './HumanVerification';
 import { useLocale } from './LocaleProvider';
 import styles from '../app/login/login.module.css';
 
-export default function EmailPasswordForm({ mode, ready, siteKey, returnTo, hasAlternativeMethods = true }: {
+export default function EmailPasswordForm({ mode, ready, siteKey, returnTo, hasAlternativeMethods = true, beforeSubmit }: {
   mode: PasswordFormMode;
   ready: boolean;
   siteKey: string | null;
   returnTo?: string;
   hasAlternativeMethods?: boolean;
+  beforeSubmit?: () => boolean;
 }) {
   const { t, locale } = useLocale();
   const id = useId();
@@ -73,6 +74,7 @@ export default function EmailPasswordForm({ mode, ready, siteKey, returnTo, hasA
 
   async function perform(operation: 'send' | 'submit') {
     if (pendingRef.current || !ready || !formRef.current) return;
+    if (beforeSubmit && !beforeSubmit()) return;
     const values = new FormData(formRef.current);
     const normalizedEmail = normalizeLoginEmail(email);
     if (!normalizedEmail) {

@@ -194,6 +194,9 @@ test('Preferences modal makes toggle labels clickable, prevents bottom clipping,
   assert.match(loggedOutHtml, />返回首页</);
   assert.doesNotMatch(loggedOutHtml, />我的阅读器</);
   assert.match(loggedOutHtml, /请联系管理员配置登录方式/);
+  assert.match(loggedOutHtml, /type="checkbox"/);
+  assert.match(loggedOutHtml, /《用户服务协议》/);
+  assert.match(loggedOutHtml, /《隐私政策》/);
 
   const signedInEmptyHtml = renderToStaticMarkup(
     React.createElement(LocaleProvider, { initialLocale: 'zh-CN' },
@@ -211,4 +214,5 @@ test('Preferences modal makes toggle labels clickable, prevents bottom clipping,
   );
   assert.match(signedInEmptyHtml, />我的阅读器</);
   assert.doesNotMatch(signedInEmptyHtml, /添加登录方式/);
+  assert.doesNotMatch(signedInEmptyHtml, /《用户服务协议》/);
 });

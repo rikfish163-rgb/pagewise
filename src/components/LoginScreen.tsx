@@ -1,10 +1,11 @@
 'use client';
 
-import { BookOpen, CircleUserRound, LockKeyhole } from 'lucide-react';
+import { BookOpen, CircleUserRound, LockKeyhole, X } from 'lucide-react';
 import Image from 'next/image';
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { SiteAccount } from '../app/site-account';
+import { getAgreementDocument, type AgreementKind } from '../lib/legal-agreements';
 import type { PasswordFormMode } from '../lib/password-form';
 import styles from '../app/login/login.module.css';
 import AmbientDustCanvas from './AmbientDustCanvas';
@@ -60,11 +61,13 @@ function DevLogin({
   expanded,
   registering,
   onToggleMode,
+  beforeSubmit,
 }: {
   readerPath: string;
   expanded: boolean;
   registering: boolean;
   onToggleMode?: (nextMode: 'login' | 'register') => void;
+  beforeSubmit?: () => boolean;
 }) {
   const {t} = useLocale();
   const [error,setError] = useState('');
@@ -73,6 +76,7 @@ function DevLogin({
     <summary>{t('本地开发邮箱注册 / 登录')}</summary>
     <form className={styles.passwordForm} method="post" action="/api/auth/dev-login" onSubmit={async event => {
       event.preventDefault();
+      if (beforeSubmit && !beforeSubmit()) return;
       const form = event.currentTarget;
       setPending(true);
       setError('');
@@ -117,6 +121,11 @@ export default function LoginScreen({ account, ready, localPreview = false, mode
   linked: boolean;
 }) {
   const { locale, t } = useLocale();
+  const agreementId = useId();
+  const agreementCheckboxRef = useRef<HTMLInputElement>(null);
+  const [agreed, setAgreed] = useState(false);
+  const [agreementError, setAgreementError] = useState('');
+  const [openAgreement, setOpenAgreement] = useState<AgreementKind | null>(null);
   const [allowMotion, setAllowMotion] = useState(false);
   const [videoReady, setVideoReady] = useState(false);
   const devAuthOnly = process.env.NODE_ENV !== 'production' && localPreview && !ready.email;
@@ -124,6 +133,23 @@ export default function LoginScreen({ account, ready, localPreview = false, mode
   const activeMode: PasswordFormMode = devAuthOnly && !account
     ? (devModeOverride?.forMode === mode ? devModeOverride.mode : (mode === 'register' ? 'register' : 'login'))
     : mode;
+
+  const ensureAgreed = useCallback(() => {
+    if (agreed) return true;
+    setAgreementError('请先阅读并勾选同意《用户服务协议》与《隐私政策》后再继续。');
+    agreementCheckboxRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+    agreementCheckboxRef.current?.focus();
+    return false;
+  }, [agreed]);
+
+  useEffect(() => {
+    if (!openAgreement) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpenAgreement(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [openAgreement]);
 
   useEffect(() => {
     const media = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -166,7 +192,10 @@ export default function LoginScreen({ account, ready, localPreview = false, mode
         </form>
       ) : (
         <a key={method} className={styles.method}
-          href={`/api/auth/login?method=${method}${returnQuery ? `&${returnQuery}` : ''}`}>
+          href={`/api/auth/login?method=${method}${returnQuery ? `&${returnQuery}` : ''}`}
+          onClick={event => {
+            if (!ensureAgreed()) event.preventDefault();
+          }}>
           <ProviderIcon method={method} logo={logo} />{t(label)}
         </a>
       ))}
@@ -271,6 +300,7 @@ export default function LoginScreen({ account, ready, localPreview = false, mode
                   expanded={!ready.email}
                   registering={activeMode === 'register'}
                   onToggleMode={switchDevMode}
+                  beforeSubmit={ensureAgreed}
                 />
               )}
               {message && <p className={styles.notice}
@@ -288,15 +318,49 @@ export default function LoginScreen({ account, ready, localPreview = false, mode
                   <a className={styles.primary} href={readerPath}>{t('继续阅读')}</a>
               </>) : devAuthOnly ? null : emailChallenge ? (
                 <EmailLoginForm ready={ready.email} siteKey={ready.emailTurnstileSiteKey}
-                  challenge={!emailLink && emailChallenge} returnTo={returnTo} />
+                  challenge={!emailLink && emailChallenge} returnTo={returnTo} beforeSubmit={ensureAgreed} />
               ) : (
                 <EmailPasswordForm key={activeMode} mode={activeMode} ready={ready.email} siteKey={ready.emailTurnstileSiteKey}
-                  returnTo={returnTo} hasAlternativeMethods={activeMethods.length > 0} />
+                  returnTo={returnTo} hasAlternativeMethods={activeMethods.length > 0} beforeSubmit={ensureAgreed} />
               )}
               {!account && activeMode !== 'reset' && providers && <>
                 <div className={styles.divider}><span>{t('或使用以下方式继续')}</span></div>
                 {providers}
               </>}
+              {!account && (
+                <div className={`${styles.agreementBox} ${agreementError ? styles.agreementBoxError : ''}`}>
+                  <label className={styles.agreementLabel} htmlFor={agreementId}>
+                    <input
+                      ref={agreementCheckboxRef}
+                      id={agreementId}
+                      type="checkbox"
+                      className={styles.agreementCheckbox}
+                      checked={agreed}
+                      aria-invalid={Boolean(agreementError)}
+                      aria-describedby={agreementError ? `${agreementId}-error` : undefined}
+                      onChange={event => {
+                        setAgreed(event.target.checked);
+                        if (event.target.checked) setAgreementError('');
+                      }}
+                    />
+                    <span className={styles.agreementText}>
+                      {t('我已阅读并同意')}{' '}
+                      <button type="button" className={styles.agreementLink} onClick={() => setOpenAgreement('terms')}>
+                        {t('《用户服务协议》')}
+                      </button>{' '}
+                      {t('与')}{' '}
+                      <button type="button" className={styles.agreementLink} onClick={() => setOpenAgreement('privacy')}>
+                        {t('《隐私政策》')}
+                      </button>
+                    </span>
+                  </label>
+                  {agreementError && (
+                    <p id={`${agreementId}-error`} className={styles.agreementError} role="alert">
+                      {t(agreementError)}
+                    </p>
+                  )}
+                </div>
+              )}
               {account && canLinkMore && (
                 <section className={styles.secondary} aria-labelledby="link-login-title">
                   <h2 id="link-login-title">{t('添加登录方式')}</h2>
@@ -316,6 +380,85 @@ export default function LoginScreen({ account, ready, localPreview = false, mode
           <p>{t('你的资料、笔记和讨论仅限你的账号访问。')}</p>
         </footer>
       </div>
+      {openAgreement && (() => {
+        const doc = getAgreementDocument(openAgreement, locale);
+        return (
+          <div
+            className={styles.agreementBackdrop}
+            role="presentation"
+            onClick={event => {
+              if (event.target === event.currentTarget) setOpenAgreement(null);
+            }}
+          >
+            <section
+              className={styles.agreementDialog}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby={`${agreementId}-dialog-title`}
+            >
+              <header className={styles.agreementDialogHeader}>
+                <div className={styles.agreementTabs} role="tablist" aria-label={t('服务协议与隐私政策')}>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={openAgreement === 'terms'}
+                    className={styles.agreementTab}
+                    onClick={() => setOpenAgreement('terms')}
+                  >
+                    {t('用户服务协议')}
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={openAgreement === 'privacy'}
+                    className={styles.agreementTab}
+                    onClick={() => setOpenAgreement('privacy')}
+                  >
+                    {t('隐私政策')}
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  className={styles.agreementClose}
+                  aria-label={t('关闭')}
+                  onClick={() => setOpenAgreement(null)}
+                >
+                  <X size={18} aria-hidden="true" />
+                </button>
+              </header>
+              <div className={styles.agreementDialogBody}>
+                <h2 id={`${agreementId}-dialog-title`}>{doc.title}</h2>
+                <p className={styles.agreementMeta}>{doc.updatedAt}</p>
+                <p className={styles.agreementLead}>{doc.lead}</p>
+                {doc.sections.map(section => (
+                  <div key={section.heading} className={styles.agreementSection}>
+                    <h3>{section.heading}</h3>
+                    {section.paragraphs.map((paragraph, index) => (
+                      <p key={index}>{paragraph}</p>
+                    ))}
+                  </div>
+                ))}
+              </div>
+              <footer className={styles.agreementDialogFooter}>
+                <button type="button" className={styles.agreementSecondaryBtn} onClick={() => setOpenAgreement(null)}>
+                  {t('关闭')}
+                </button>
+                <button
+                  type="button"
+                  className={styles.agreementPrimaryBtn}
+                  onClick={() => {
+                    setAgreed(true);
+                    setAgreementError('');
+                    setOpenAgreement(null);
+                  }}
+                >
+                  {t('阅读并同意')}
+                </button>
+              </footer>
+            </section>
+          </div>
+        );
+      })()}
     </div>
   );
 }

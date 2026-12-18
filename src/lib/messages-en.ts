@@ -2046,5 +2046,14 @@ export const englishMessages: Readonly<Record<string, string>> = {
   "导出本地提醒邮件 (.eml)": "Export local digest email (.eml)",
   "深色护眼页": "Dark eye-care pages",
   "退出深色护眼页": "Original page colors",
-  "提取公式 (图+TeX)": "Extract formula (PNG + TeX)"
+  "提取公式 (图+TeX)": "Extract formula (PNG + TeX)",
+  "我已阅读并同意": "I have read and agree to the",
+  "《用户服务协议》": "Terms of Service",
+  "《隐私政策》": "Privacy Policy",
+  "与": "and",
+  "请先阅读并勾选同意《用户服务协议》与《隐私政策》后再继续。": "Please read and agree to the Terms of Service and Privacy Policy before continuing.",
+  "服务协议与隐私政策": "Terms of Service and Privacy Policy",
+  "用户服务协议": "Terms of Service",
+  "隐私政策": "Privacy Policy",
+  "阅读并同意": "Read and agree"
 };
