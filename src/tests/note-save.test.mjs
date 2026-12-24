@@ -1,8 +1,19 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  appendNoteBody, noteSaveChoiceLabel, noteSaveScopeLabel, noteSaveSources, notebookInsertMode, notebookInsertRequest,
+  appendNoteBody,
+  enhanceSemanticHighlightsHtml,
+  NOTE_SEMANTIC_HIGHLIGHTS,
+  noteExcerpt,
+  noteSaveChoiceLabel,
+  noteSaveScopeLabel,
+  noteSaveSources,
+  notebookInsertMode,
+  notebookInsertRequest,
+  resolveNotebookViewTransition,
+  wrapSemanticHighlightText,
 } from '../lib/notebook-model.ts';
+import { completeNoteReload, editNoteEntry, savedNoteEntry } from '../lib/notebook-drafts.ts';
 import { parseNoteSynthesisOutput, synthesizeNoteDeterministic } from '../lib/note-synthesis.ts';
 
 const note = {id: 'note-3', number: 3, title: '卷积与频谱', body: '已有正文', revision: 2, sources: [], createdAt: 1, updatedAt: 2};
@@ -130,4 +141,70 @@ test('P1-3: synthesized note tags exclude English stop-words while keeping genui
   }
   assert.ok(parsed.tags.includes('Jacobian'));
   assert.ok(parsed.tags.includes('SVD'));
+});
+
+test('W7 P1-08: switching notebook surface mode preserves active note, search query, and mobile editing state', () => {
+  const prevView = { project: '信号与系统', noteId: 'note-a', mode: 'graph' };
+  const nextView = { project: '信号与系统', noteId: 'note-a', mode: 'document' };
+  const current = {
+    project: '信号与系统',
+    threadId: 'th-1',
+    query: '采样',
+    activeId: 'note-b',
+    mobileEditing: true,
+    surfaceMode: 'document',
+  };
+  const transitioned = resolveNotebookViewTransition(prevView, nextView, current);
+  assert.equal(transitioned.activeId, 'note-b', 'opening note B from graph must not reset to old view.noteId');
+  assert.equal(transitioned.query, '采样', 'mode switch must preserve search query');
+  assert.equal(transitioned.mobileEditing, true);
+  assert.equal(transitioned.surfaceMode, 'document');
+
+  // Explicit external navigation to a different note still navigates cleanly
+  const externalNav = resolveNotebookViewTransition(
+    nextView,
+    { project: '数学', noteId: 'note-c', mode: 'document' },
+    current,
+  );
+  assert.equal(externalNav.project, '数学');
+  assert.equal(externalNav.activeId, 'note-c');
+  assert.equal(externalNav.query, '');
+});
+
+test('W7 conflict reload: protects edits typed while reload request was in flight', () => {
+  const base = { id: 'n1', number: 1, title: '旧标题', body: '旧正文', revision: 1, sources: [], createdAt: 1, updatedAt: 1 };
+  const serverLatest = { ...base, title: '服务端标题', body: '服务端最新正文', revision: 3, updatedAt: 30 };
+  const conflicted = { ...editNoteEntry(savedNoteEntry(base), { body: '本地冲突草稿' }), status: 'conflict', error: '冲突' };
+
+  // Case 1: no edits during reload -> replaces cleanly with server saved entry
+  const capturedVersion = conflicted.version;
+  const replaced = completeNoteReload(conflicted, capturedVersion, serverLatest);
+  assert.equal(replaced.status, 'saved');
+  assert.equal(replaced.note.body, '服务端最新正文');
+
+  // Case 2: user typed new content while reload was in flight -> preserves user's new draft
+  const editedDuringFlight = editNoteEntry(conflicted, { body: '本地冲突草稿 + 新输入' });
+  const preserved = completeNoteReload(editedDuringFlight, capturedVersion, serverLatest);
+  assert.equal(preserved.status, 'conflict');
+  assert.equal(preserved.note.body, '本地冲突草稿 + 新输入');
+  assert.equal(preserved.note.revision, 3);
+  assert.equal(preserved.saved.body, '服务端最新正文');
+});
+
+test('W7 editor: five-color semantic highlight palette wraps, renders, and strips excerpts cleanly', () => {
+  assert.equal(NOTE_SEMANTIC_HIGHLIGHTS.length, 5);
+  assert.deepEqual(NOTE_SEMANTIC_HIGHLIGHTS.map(item => item.tag), ['重点', '疑问', '公式', '考点', '例题']);
+
+  const wrapped = wrapSemanticHighlightText('奈奎斯特条件', 'exam');
+  assert.equal(wrapped.text, '==[考点] 奈奎斯特条件==');
+  const rewrapped = wrapSemanticHighlightText(wrapped.text, 'question');
+  assert.equal(rewrapped.text, '==[疑问] 奈奎斯特条件==');
+
+  const html = enhanceSemanticHighlightsHtml('<p><mark>[公式] f_s &gt;= 2B</mark> 与 <mark>默认高亮</mark></p>', 'zh-CN');
+  assert.ok(html.includes('class="nb-hl nb-hl-sky" data-hl="sky" data-hl-key="formula"'));
+  assert.ok(html.includes('<span class="nb-hl-tag">公式</span>'));
+  assert.ok(html.includes('class="nb-hl nb-hl-amber" data-hl="amber" data-hl-key="key"'));
+
+  const excerpt = noteExcerpt('重点说明：==[考点] 采样频率必须大于两倍最高频率==');
+  assert.equal(excerpt, '重点说明：采样频率必须大于两倍最高频率');
 });

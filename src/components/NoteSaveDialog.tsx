@@ -300,9 +300,7 @@ export default function NoteSaveDialog({
         return;
       }
       setAiDraftsByKey(prev => ({ ...prev, [capturedKey]: draft }));
-      if (!options.saveOnSuccess) {
-        setCustomTitle(null);
-      } else {
+      if (options.saveOnSuccess) {
         commitDraftSave(draft);
       }
     } catch (error) {
@@ -368,13 +366,13 @@ export default function NoteSaveDialog({
         : t('智能路由 · {0}', { 0: routeInfo.label || modelLabel || t('自动选择') })
     : '';
 
-  return <dialog ref={dialog} className="nsd" aria-labelledby={titleId}
-    onCancel={event => { event.preventDefault(); if (!busy && !aiBusy && !suspended) dismiss(); }}
-    onClick={event => { if (event.target === event.currentTarget && !busy && !aiBusy && !suspended) dismiss(); }}>
+  return <dialog ref={dialog} className="nsd" aria-modal="true" aria-labelledby={titleId}
+    onCancel={event => { event.preventDefault(); if (!suspended) dismiss(); }}
+    onClick={event => { if (event.target === event.currentTarget && !suspended) dismiss(); }}>
     <div className="nsd-sheet">
       <header className="nsd-header">
         <div><NotebookPen size={19} aria-hidden="true" /><h2 id={titleId}>{t("存入笔记")}</h2></div>
-        <button type="button" aria-label={t("关闭保存笔记")} disabled={busy || aiBusy} onClick={dismiss}><X size={18} /></button>
+        <button type="button" aria-label={t("关闭保存笔记")} onClick={dismiss}><X size={18} /></button>
       </header>
 
       <div className="nsd-body">
@@ -417,7 +415,6 @@ export default function NoteSaveDialog({
                     setRefineStyle(styleKey);
                     setAiError('');
                     setRemovedTags([]);
-                    setCustomTitle(null);
                   }}
                 >
                   {t(NOTE_SYNTHESIS_STYLE_LABELS[styleKey])}
@@ -560,7 +557,7 @@ export default function NoteSaveDialog({
         {saved
           ? <button ref={doneButton} type="button" className="nsd-primary" onClick={dismiss}><Check size={16} aria-hidden="true" />{t("完成")}</button>
           : <>
-            <button type="button" disabled={busy || aiBusy} onClick={dismiss}>{t("取消")}</button>
+            <button type="button" onClick={dismiss}>{t("取消")}</button>
             {receipt?.status === 'error' && <button type="button" className="nsd-primary" disabled={!canConfirm} onClick={confirm}>
               {busy ? t("保存中…") : t("重试保存")}
             </button>}

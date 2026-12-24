@@ -1,12 +1,21 @@
 'use client';
 import { useLocale } from './LocaleProvider';
 import {useCallback,useEffect,useMemo,useRef,useState,type CSSProperties,type KeyboardEvent as ReactKeyboardEvent,type MouseEvent as ReactMouseEvent} from 'react';
-import { Bold, Check, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, Eye, FileText, Highlighter, Link2, List, Maximize2, PencilLine, Sigma, SpellCheck, SplitSquareVertical } from 'lucide-react';
+import { Bold, Check, ChevronDown, ChevronLeft, ChevronRight, Columns2, Ellipsis, Eye, FileText, Highlighter, Link2, List, Maximize2, PencilLine, Sigma, SpellCheck, SplitSquareVertical } from 'lucide-react';
 import {DropdownMenu} from 'radix-ui';
-import {notebookNavigation} from '../lib/markdown';
+import 'katex/dist/katex.min.css';
+import './markdown-answer.css';
+import {notebookNavigation, renderMarkdown} from '../lib/markdown';
+import {
+  enhanceSemanticHighlightsHtml,
+  NOTE_SEMANTIC_HIGHLIGHTS,
+  wrapSemanticHighlightText,
+  type NoteSemanticHighlightKey,
+} from '../lib/notebook-model';
 import './notebook.css';
-import MarkdownAnswer from './MarkdownAnswer';
 import type {LucideIcon} from 'lucide-react';
+
+export type NotebookEditorMode = 'edit' | 'split' | 'preview';
 
 const fontFamilies: Record<string,string> = {
  '界面字体': 'var(--font-sans)',
@@ -18,6 +27,7 @@ const fontFamilies: Record<string,string> = {
 };
 const preferencesKey='pagewise:note-typography:v1';
 const previewModeKey='pagewise:note-preview-mode:v1';
+const editorModeKey='pagewise:note-editor-mode:v2';
 type Layout='continuous'|'standard'|'wide';
 type Preferences={font:string;size:number;layout:Layout;spacing?:string};
 const defaults:Preferences={font:'界面字体',size:12,layout:'continuous'};
@@ -97,31 +107,54 @@ function linkifyWikiLinksForPreview(markdown:string,notes?:QuickNoteRef[]):strin
  }).join('\n');
 }
 
-export default function NotebookEditor({body,title,number,status,blocked,onChange,onRetry,onReload,reloading,quickInsertNotes,onOpenWikiLink,preview:controlledPreview,onPreviewChange}:{
+export default function NotebookEditor({body,title,number,status,blocked,onChange,onRetry,onReload,reloading,quickInsertNotes,onOpenWikiLink,preview:controlledPreview,onPreviewChange,editorMode:controlledEditorMode,onEditorModeChange,allowSplit=true}:{
  body:string;title:string;number:number;status:string;blocked:boolean;
  onChange:(body:string)=>void;onRetry:()=>void;onReload:()=>void;reloading:boolean;
  quickInsertNotes?:QuickNoteRef[];
  onOpenWikiLink?:(noteId:string)=>void;
  preview?:boolean;
  onPreviewChange?:(preview:boolean)=>void;
+ editorMode?:NotebookEditorMode;
+ onEditorModeChange?:(mode:NotebookEditorMode)=>void;
+ allowSplit?:boolean;
 }){
-  const { t } = useLocale();
- const [localPreview,setLocalPreview]=useState(false);
- const isControlledPreview=controlledPreview!==undefined;
- const preview=isControlledPreview?controlledPreview:localPreview;
- const setPreview=useCallback((next:boolean)=>{
-  if(!isControlledPreview){
-   setLocalPreview(next);
-   try{localStorage.setItem(previewModeKey,next?'1':'0')}catch{}
+  const { t, locale } = useLocale();
+ const [localMode,setLocalMode]=useState<NotebookEditorMode>('edit');
+ const isControlledMode=controlledEditorMode!==undefined;
+ const isControlledPreview=!isControlledMode&&controlledPreview!==undefined;
+ const rawMode:NotebookEditorMode=isControlledMode
+  ?controlledEditorMode
+  :isControlledPreview
+   ?(controlledPreview?'preview':'edit')
+   :localMode;
+ const editorMode:NotebookEditorMode=!allowSplit&&rawMode==='split'?'edit':rawMode;
+ const showEditor=editorMode==='edit'||editorMode==='split';
+ const showPreview=editorMode==='preview'||editorMode==='split';
+ const changeMode=useCallback((next:NotebookEditorMode)=>{
+  const effective=!allowSplit&&next==='split'?'edit':next;
+  if(!isControlledMode){
+   setLocalMode(effective);
+   try{
+    localStorage.setItem(editorModeKey,effective);
+    localStorage.setItem(previewModeKey,effective==='preview'?'1':'0');
+   }catch{}
   }
-  onPreviewChange?.(next);
- },[isControlledPreview,onPreviewChange]);
+  onEditorModeChange?.(effective);
+  onPreviewChange?.(effective==='preview');
+ },[allowSplit,isControlledMode,onEditorModeChange,onPreviewChange]);
  useEffect(()=>{
-  if(isControlledPreview)return;
+  if(isControlledMode||isControlledPreview)return;
   let frame=0;
-  try{if(localStorage.getItem(previewModeKey)==='1')frame=requestAnimationFrame(()=>setLocalPreview(true))}catch{}
+  try{
+   const savedMode=localStorage.getItem(editorModeKey);
+   if(savedMode==='edit'||savedMode==='split'||savedMode==='preview'){
+    if(savedMode!=='edit')frame=requestAnimationFrame(()=>setLocalMode(savedMode));
+   }else if(localStorage.getItem(previewModeKey)==='1'){
+    frame=requestAnimationFrame(()=>setLocalMode('preview'));
+   }
+  }catch{}
   return()=>cancelAnimationFrame(frame);
- },[isControlledPreview]);
+ },[isControlledMode,isControlledPreview]);
  const [importError,setImportError]=useState('');
  const area=useRef<HTMLTextAreaElement>(null);
  function setBody(value:string|((previous:string)=>string)){onChange(typeof value==='function'?value(body):value);}
@@ -131,7 +164,7 @@ export default function NotebookEditor({body,title,number,status,blocked,onChang
  const actions=useRef<HTMLDivElement>(null),importFile=useRef<HTMLInputElement>(null),stage=useRef<HTMLDialogElement>(null);
  const [dialogPortal,setDialogPortal]=useState<HTMLElement|null>(null);
  const [expanded,setExpanded]=useState(false);
- const {pages,headings}=useMemo(()=>preview?notebookNavigation(body):{pages:[],headings:[]},[body,preview]);
+ const {pages,headings}=useMemo(()=>showPreview?notebookNavigation(body):{pages:[],headings:[]},[body,showPreview]);
  const editor=useRef<HTMLDivElement>(null),previewHost=useRef<HTMLDivElement>(null),expandedPreviewHost=useRef<HTMLDivElement>(null);
  const [outlineTarget,setOutlineTarget]=useState<number|null>(null);
  const [previewHostElement,setPreviewHostElement]=useState<HTMLDivElement|null>(null);
@@ -159,7 +192,18 @@ export default function NotebookEditor({body,title,number,status,blocked,onChang
    document.addEventListener('pointerdown',outside);document.addEventListener('keydown',escape);
    return()=>{document.removeEventListener('pointerdown',outside);document.removeEventListener('keydown',escape)};
  },[menu]);
- function wrap(left:string,right:string,h=false){const el=area.current;if(!el)return;const start=h?body.lastIndexOf('\n',el.selectionStart-1)+1:el.selectionStart;const end=el.selectionEnd;const selected=body.slice(start,end);const before=h?selected.replace(/^#{1,6}\s+/,''):selected;setBody(body.slice(0,start)+left+before+right+body.slice(end));requestAnimationFrame(()=>{el.focus();el.setSelectionRange(start+left.length,start+left.length+before.length)});}
+ function wrap(left:string,right:string,h=false){const el=area.current;if(!el||reloading)return;const start=h?body.lastIndexOf('\n',el.selectionStart-1)+1:el.selectionStart;const end=el.selectionEnd;const selected=body.slice(start,end);const before=h?selected.replace(/^#{1,6}\s+/,''):selected;setBody(body.slice(0,start)+left+before+right+body.slice(end));requestAnimationFrame(()=>{el.focus();el.setSelectionRange(start+left.length,start+left.length+before.length)});}
+ function applySemanticHighlight(key:NoteSemanticHighlightKey){
+  const el=area.current;if(!el||reloading)return;
+  const start=el.selectionStart;const end=el.selectionEnd;
+  const selected=body.slice(start,end);
+  const {text,selectionOffset,selectionLength}=wrapSemanticHighlightText(selected,key);
+  setBody(body.slice(0,start)+text+body.slice(end));
+  requestAnimationFrame(()=>{
+   el.focus();
+   el.setSelectionRange(start+selectionOffset,start+selectionOffset+selectionLength);
+  });
+ }
  function download(){const url=URL.createObjectURL(new Blob([body],{type:'text/markdown;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download=String(number).padStart(3,'0')+'-'+(title||'未命名笔记').replace(/[\\/:*?"<>|\x00-\x1f]/g,'-')+'.md';a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);}
  function normalize(){
    let fence='';
@@ -183,10 +227,15 @@ export default function NotebookEditor({body,title,number,status,blocked,onChang
    stage.current?.close();
    onOpenWikiLink(decodeURIComponent(rawId));
  },[onOpenWikiLink]);
- function previewContent(){
+ const previewContentHtml=useMemo(()=>{
+   if(!showPreview)return '';
    const rawContent=slide?pages[index]||'':body;
    const content=linkifyWikiLinksForPreview(rawContent,quickInsertNotes);
-   return <div key={slide?index:'document'} className={slide?'nb-slide':'nb-flow'} onClick={handlePreviewClick}>{content.trim()?<MarkdownAnswer content={content}/>:<p className="nb-empty">{t("在「编辑」中写下第一段笔记。")}</p>}</div>;
+   if(!content.trim())return '';
+   return enhanceSemanticHighlightsHtml(renderMarkdown(content),locale);
+ },[showPreview,slide,pages,index,body,quickInsertNotes,locale]);
+ function previewContent(){
+   return <div key={slide?index:'document'} className={slide?'nb-slide':'nb-flow'} onClick={handlePreviewClick}>{previewContentHtml?<div className="markdown-answer" dangerouslySetInnerHTML={{__html:previewContentHtml}}/>:<p className="nb-empty">{t("在「编辑」中写下第一段笔记。")}</p>}</div>;
  }
  const onOutlineClose=useCallback((event:Event,inDialog:boolean)=>{
    const headingIndex=outlineTarget;
@@ -232,17 +281,18 @@ export default function NotebookEditor({body,title,number,status,blocked,onChang
    <header className="nb-header"><div className="nb-title"><FileText size={17} aria-hidden="true"/><strong>{t("笔记正文")}</strong></div>
      <div className="nb-actions" ref={actions}><button className="nb-more" title={t("文件操作")} aria-label={t("文件操作")} aria-expanded={menu} onClick={()=>setMenu(!menu)}><Ellipsis size={18}/></button>
        {menu&&<div className="nb-menu"><button onClick={()=>{setMenu(false);importFile.current?.click()}}>{t("导入 Markdown")}</button><button onClick={()=>{setMenu(false);download()}}>{t("导出 Markdown")}</button><button disabled={blocked} onClick={()=>{setMenu(false);onRetry()}}>{t("保存笔记")}</button></div>}
-       <input hidden ref={importFile} type="file" accept=".md,.markdown,text/markdown" onChange={async e=>{const f=e.target.files?.[0];e.target.value='';if(!f)return;if(f.size>750000){setImportError('文件过大');return}try{const imported=await f.text();if(body.length+imported.length+2>250000){setImportError('每条笔记最多 25 万字。');return}setImportError('');setBody(v=>[v,imported].filter(Boolean).join('\n\n'));setPreview(false)}catch{setImportError('文件读取失败')}}}/>
+       <input hidden ref={importFile} type="file" accept=".md,.markdown,text/markdown" onChange={async e=>{const f=e.target.files?.[0];e.target.value='';if(!f)return;if(f.size>750000){setImportError('文件过大');return}try{const imported=await f.text();if(body.length+imported.length+2>250000){setImportError('每条笔记最多 25 万字。');return}setImportError('');setBody(v=>[v,imported].filter(Boolean).join('\n\n'));changeMode('edit')}catch{setImportError('文件读取失败')}}}/>
      </div>
    </header>
-   <div className="nb-editor" ref={editor}>
+   <div className={`nb-editor${editorMode==='split'?' is-split':''}`} ref={editor}>
      <div className="nb-modes" role="group" aria-label={t("笔记视图")}>
-       <button aria-pressed={!preview} onClick={()=>setPreview(false)}><PencilLine size={15}/>{t("编辑")}</button>
-       <button aria-pressed={preview} onClick={()=>{
-         setPreview(true);
+       <button type="button" aria-pressed={editorMode==='edit'} onClick={()=>changeMode('edit')}><PencilLine size={15}/>{t("编辑")}</button>
+       {allowSplit&&<button type="button" className="nb-mode-split" aria-pressed={editorMode==='split'} onClick={()=>changeMode('split')}><Columns2 size={15}/>{t("分屏")}</button>}
+       <button type="button" aria-pressed={editorMode==='preview'} onClick={()=>{
+         changeMode('preview');
          requestAnimationFrame(()=>previewHost.current?.focus({preventScroll:true}));
        }}><Eye size={16}/>{t("预览")}</button>
-       {preview&&<button className="nb-expand" aria-label={t("放大预览")} title={t("放大预览")} onClick={()=>{setExpanded(true);stage.current?.showModal()}}><Maximize2 size={15}/></button>}
+       {showPreview&&<button type="button" className="nb-expand" aria-label={t("放大预览")} title={t("放大预览")} onClick={()=>{setExpanded(true);stage.current?.showModal()}}><Maximize2 size={15}/></button>}
      </div>
      <details className="nb-typography"><summary>{t("排版设置")}</summary><div className="nb-typebar">
        <label>{t("字体")}<select aria-label={t("笔记字体")} value={Object.hasOwn(fontFamilies,prefs.font)?prefs.font:'custom'} onChange={e=>preference({font:e.target.value==='custom'?'':e.target.value})}>{Object.keys(fontFamilies).map(f=><option key={f} value={f}>{t(f)}</option>)}<option value="custom">{t("自定义字体")}</option></select></label>
@@ -250,14 +300,43 @@ export default function NotebookEditor({body,title,number,status,blocked,onChang
        <label>{t("行距")}<select aria-label={t("笔记行距")} value={prefs.spacing??'normal'} onChange={e=>preference({spacing:e.target.value})}><option value="normal">{t("宽松")}</option><option value="compact">{t("紧凑")}</option></select></label>
        {!Object.hasOwn(fontFamilies,prefs.font)&&<input className="nb-custom" aria-label={t("本机字体名称")} placeholder={t("输入本机已安装的字体名")} maxLength={100} value={prefs.font} onChange={e=>preference({font:e.target.value})}/>}
      </div></details>
-     {preview?<div className="nb-layout"><label>{t("版式 ")}<select value={prefs.layout} aria-label={t("预览版式")} onChange={e=>{setPage(0);preference({layout:e.target.value as Layout})}}><option value="continuous">{t("连续文档")}</option><option value="standard">{t("标准幻灯片 · 4:3")}</option><option value="wide">{t("宽屏幻灯片 · 16:9")}</option></select></label>{outline()}{slide&&navigation()}</div>:<fieldset className="nb-format" aria-label={t("Markdown 格式")}>
+     {showEditor&&<fieldset className="nb-format" aria-label={t("Markdown 格式")}>
        <select aria-label={t("插入标题")} value="" onChange={e=>wrap('#'.repeat(Number(e.target.value))+' ','',true)}><option value="" disabled>{t("标题")}</option>{[1,2,3,4,5,6].map(n=><option value={n} key={n}>H{n}</option>)}</select>
-       <FormatTool label="加粗" Icon={Bold} onAction={()=>wrap('**','**')}/><FormatTool label="高亮" Icon={Highlighter} onAction={()=>wrap('==','==')}/><FormatTool label="公式" Icon={Sigma} onAction={()=>wrap('$','$')}/><FormatTool label="列表" Icon={List} onAction={()=>wrap('- ','',true)}/><FormatTool label="插入幻灯片分页线" Icon={SplitSquareVertical} onAction={()=>wrap('\n\n---\n\n','')}/><FormatTool label="规范排版" Icon={SpellCheck} onAction={normalize}/>
+       <FormatTool label="加粗" Icon={Bold} onAction={()=>wrap('**','**')}/>
+       <div className="nb-hl-palette" role="group" aria-label={t("五色语义高亮")}>
+         <Highlighter size={13} strokeWidth={1.8} aria-hidden="true" className="nb-hl-palette-icon"/>
+         {NOTE_SEMANTIC_HIGHLIGHTS.map(item=>(
+           <button
+             key={item.key}
+             type="button"
+             className={`nb-hl-swatch is-${item.color}`}
+             title={t("语义高亮：{0}", { 0: t(item.tag) })}
+             aria-label={t("语义高亮：{0}", { 0: t(item.tag) })}
+             onMouseDown={event=>event.preventDefault()}
+             onClick={()=>applySemanticHighlight(item.key)}
+           >
+             <span className="nb-hl-dot" data-hl={item.color} aria-hidden="true"/>
+             <span>{t(item.tag)}</span>
+           </button>
+         ))}
+       </div>
+       <FormatTool label="公式" Icon={Sigma} onAction={()=>wrap('$','$')}/><FormatTool label="列表" Icon={List} onAction={()=>wrap('- ','',true)}/><FormatTool label="插入幻灯片分页线" Icon={SplitSquareVertical} onAction={()=>wrap('\n\n---\n\n','')}/><FormatTool label="规范排版" Icon={SpellCheck} onAction={normalize}/>
        {quickInsertNotes&&quickInsertNotes.length>0?<select className="nb-wiki-select" aria-label={t("引用其他笔记")} value="" onChange={e=>{if(e.target.value)wrap(`[[#${String(Number(e.target.value)).padStart(3,'0')}]]`,'');}}><option value="" disabled>{t("引用笔记")}</option>{quickInsertNotes.slice(0,30).map(item=><option key={item.id} value={item.number}>{`#${String(item.number).padStart(3,'0')} ${(item.title||t('未命名笔记')).slice(0,20)}`}</option>)}</select>:<FormatTool label="插入双链引用" Icon={Link2} onAction={()=>wrap('[[#',']]')}/>}
+       {editorMode==='split'&&<span className="nb-split-tools">{outline()}</span>}
      </fieldset>}
-     {preview?<div ref={node=>{previewHost.current=node;setPreviewHostElement(node)}} className={'nb-preview'+(slide?' paper-stage':'')} tabIndex={0}
-       role="region" aria-label={t("笔记预览")} onKeyDown={scrollPreview}>{previewContent()}</div>:
-       <textarea ref={area} aria-label={t("Markdown 学习笔记")} maxLength={250000} value={body} onChange={e=>setBody(e.target.value)} onKeyDown={e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='b'){e.preventDefault();wrap('**','**')}}} placeholder={t("写下你的笔记…")}/>}
+     {editorMode==='preview'&&<div className="nb-layout"><label>{t("版式 ")}<select value={prefs.layout} aria-label={t("预览版式")} onChange={e=>{setPage(0);preference({layout:e.target.value as Layout})}}><option value="continuous">{t("连续文档")}</option><option value="standard">{t("标准幻灯片 · 4:3")}</option><option value="wide">{t("宽屏幻灯片 · 16:9")}</option></select></label>{outline()}{slide&&navigation()}</div>}
+     {editorMode==='split'?(
+       <div className="nb-split-body">
+         <textarea ref={area} readOnly={reloading} aria-label={t("Markdown 学习笔记")} maxLength={250000} value={body} onChange={e=>setBody(e.target.value)} onKeyDown={e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='b'){e.preventDefault();wrap('**','**')}}} placeholder={t("写下你的笔记…")}/>
+         <div ref={node=>{previewHost.current=node;setPreviewHostElement(node)}} className={'nb-preview nb-split-preview'+(slide?' paper-stage':'')} tabIndex={0}
+           role="region" aria-label={t("实时笔记预览")} onKeyDown={scrollPreview}>{previewContent()}</div>
+       </div>
+     ):editorMode==='preview'?(
+       <div ref={node=>{previewHost.current=node;setPreviewHostElement(node)}} className={'nb-preview'+(slide?' paper-stage':'')} tabIndex={0}
+         role="region" aria-label={t("笔记预览")} onKeyDown={scrollPreview}>{previewContent()}</div>
+     ):(
+       <textarea ref={area} readOnly={reloading} aria-label={t("Markdown 学习笔记")} maxLength={250000} value={body} onChange={e=>setBody(e.target.value)} onKeyDown={e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='b'){e.preventDefault();wrap('**','**')}}} placeholder={t("写下你的笔记…")}/>
+     )}
    </div>
    {importError&&<p className="nb-import-error" role="alert">{t(importError)}</p>}
    {blocked&&<section className="nb-conflict" role="alert"><p>{t("笔记已在其他位置更新。导出当前编辑后，可重新读取已保存版本。")}</p><button type="button" onClick={download}>{t("导出当前编辑")}</button><button type="button" disabled={reloading} onClick={onReload}>{reloading?t("正在读取…"):t("用已保存版本替换当前编辑")}</button></section>}

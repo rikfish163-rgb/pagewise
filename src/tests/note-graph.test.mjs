@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import {
   buildNoteGraph,
+  collectClusterPracticeTopicKeys,
   layoutNoteGraph,
   makeGraphEnrichTask,
   parseGraphEnrichOutput,
@@ -13,6 +14,7 @@ import {
   stripLatexForTagging,
   synthesizeNoteDeterministic,
 } from '../lib/note-synthesis.ts';
+import { extractNoteFlashcardPairs } from '../lib/flashcards-model.ts';
 import { noteExcerpt } from '../lib/notebook-model.ts';
 import { handleStudy } from '../server/study-service.ts';
 import { applyMigrations } from './sqlite-migrations.mjs';
@@ -641,7 +643,8 @@ test('Stage 2E: LaTeX-aware tagging, clean noteExcerpt, 4 distinct templates, an
   assert.ok(feynman.body.includes('## 一句话讲明白'));
   assert.ok(feynman.body.includes('## 核心直觉与机制'));
   assert.ok(flashcards.body.includes('## 速记问答卡'));
-  assert.ok(flashcards.body.includes('**正面（提问）**'));
+  assert.ok(flashcards.body.includes('### Q1：'));
+  assert.ok(flashcards.body.includes('A：'));
   assert.equal(new Set([structured.body, weakness.body, feynman.body, flashcards.body]).size, 4);
 
   // 4. noteExcerpt cleans LaTeX cleanly without broken braces or \sum / \frac fragments
@@ -756,4 +759,202 @@ test('P0-8: noteExcerpt preserves math operators, mergeEdge prioritizes manual r
   const edgeAC = graph.edges.find(e => [e.sourceNoteId, e.targetNoteId].sort().join(':') === 'nA:nC');
   assert.ok(edgeAC);
   assert.equal(edgeAC.evidence[0], '相邻页来源：《信号与系统》第 1–2 页');
+});
+
+test('W7 P1-03: synthesized flashcards split cleanly into independent cards in W2 flashcard parser', () => {
+  const weaknessDraft = synthesizeNoteDeterministic({
+    project: '信号与系统',
+    style: 'flashcards',
+    weaknesses: [
+      { topic: '奈奎斯特采样定理', detail: '必须满足采样频率 fs >= 2fm，否则频谱发生混叠。' },
+      { topic: '卷积积分上下限', detail: '根据两信号支撑区间交集确定有效积分上下限。' },
+    ],
+    sources: [{ project: '信号与系统' }],
+  });
+  const pairsFromWeakness = extractNoteFlashcardPairs({
+    id: 'n-fc-1',
+    number: 1,
+    title: weaknessDraft.title,
+    body: weaknessDraft.body,
+    revision: 1,
+    createdAt: 1,
+    updatedAt: 1,
+    sources: [],
+  });
+  assert.equal(pairsFromWeakness.length, 2, 'two weaknesses must split into 2 independent cards');
+  assert.ok(pairsFromWeakness[0].front.includes('奈奎斯特采样定理'));
+  assert.ok(pairsFromWeakness[1].front.includes('卷积积分上下限'));
+
+  // Legacy AI markdown output (`### 卡片 N` / 正面 / 背面) is normalized into Q/A blocks
+  const parsedLegacyAi = parseNoteSynthesisOutput(JSON.stringify({
+    title: '混叠速记卡',
+    summary: '混叠与滤波速记',
+    tags: ['混叠', '滤波'],
+    body: [
+      '## 速记问答卡',
+      '',
+      '### 卡片 1',
+      '- **正面（提问）**：什么条件下会发生频谱混叠？',
+      '- **背面（要点）**：当采样频率低于信号最高频率两倍时发生频谱混叠。',
+      '',
+      '### 卡片 2',
+      '- **正面（提问）**：抗混叠滤波器的作用是什么？',
+      '- **背面（要点）**：在采样前滤除高于奈奎斯特频率的高频分量。',
+    ].join('\n'),
+  }), { project: '信号与系统', style: 'flashcards', sources: [{ project: '信号与系统' }] });
+  const pairsFromAi = extractNoteFlashcardPairs({
+    id: 'n-fc-2',
+    number: 2,
+    title: parsedLegacyAi.title,
+    body: parsedLegacyAi.body,
+    revision: 1,
+    createdAt: 1,
+    updatedAt: 1,
+    sources: [],
+  });
+  assert.equal(pairsFromAi.length, 2, 'normalized AI flashcard output must split into 2 cards');
+  assert.ok(pairsFromAi[0].front.includes('频谱混叠'));
+  assert.ok(pairsFromAi[1].front.includes('抗混叠滤波器'));
+});
+
+test('W7 P1-09 & Review View: strict cross-course isolation, review status overlay, and cluster practice keys', async () => {
+  const courseANote = {
+    id: 'na', number: 1, title: '拉普拉斯收敛域',
+    body: '讨论系统函数的收敛域（ROC）与因果稳定性。',
+    revision: 1, createdAt: 1, updatedAt: 100,
+    sources: [{ key: 'document-page:3:doc-a', project: '信号与系统', docId: 'doc-a', documentName: '信号.pdf', page: 3, available: true }],
+  };
+  const courseBNote = {
+    id: 'nb', number: 2, title: '拉普拉斯收敛域与概率母函数',
+    body: '概率论中探讨拉普拉斯变换与收敛域的矩母函数性质。',
+    revision: 1, createdAt: 2, updatedAt: 110,
+    sources: [{ key: 'document-page:5:doc-b', project: '概率论', docId: 'doc-b', documentName: '概率.pdf', page: 5, available: true }],
+  };
+  const dueNote = {
+    id: 'nc', number: 3, title: '傅里叶平移性质',
+    body: '参见 [[#001]]，时域平移引入频域线性相位因子。',
+    revision: 1, createdAt: 3, updatedAt: 120,
+    sources: [{ key: 'document-page:8:doc-a', project: '信号与系统', docId: 'doc-a', documentName: '信号.pdf', page: 8, available: true }],
+  };
+  const probeNote = {
+    id: 'nd', number: 4, title: '零极点分布判断',
+    body: '仅看一次讲义尚未独立做题验证。',
+    revision: 1, createdAt: 4, updatedAt: 130,
+    sources: [{ key: 'document-page:10:doc-a', project: '信号与系统', docId: 'doc-a', documentName: '信号.pdf', page: 10, available: true }],
+  };
+
+  const topics = [{
+    key: 'roc',
+    topic: '拉普拉斯收敛域',
+    course: '信号与系统',
+    stage: 'review',
+    count: 2,
+    evidence: [
+      { documentId: 'doc-a', threadId: 't-a', file: '信号.pdf', page: 3, question: 'ROC 边界', askedAt: 10, detail: '混淆左边与右边信号收敛域', kind: 'gap' },
+      { documentId: 'doc-a', threadId: 't-a', file: '信号.pdf', page: 3, question: '因果性判据', askedAt: 20, detail: '忽略虚轴包含条件', kind: 'gap' },
+    ],
+  }];
+
+  const insights = {
+    generatedAt: 1000,
+    summary: {
+      dueTodayCount: 2,
+      dueFlashcardsCount: 2,
+      allCaughtUp: false,
+      urgentTopicsCount: 1,
+      estimatedMinutes: 5,
+      overallMasteryPct: 62,
+      pendingSignalsCount: 0,
+    },
+    todayQueue: [
+      {
+        topicKey: 'roc',
+        topic: '拉普拉斯收敛域',
+        course: '信号与系统',
+        taskKind: 'repair',
+        urgencyScore: 92,
+        masteryPct: 34,
+        retrievabilityPct: 48,
+        confidence: 0.85,
+        band: 'weak',
+        humanSummary: '连续两次混淆因果系统的收敛域边界',
+        estimatedMinutes: 3,
+        recommendedAction: 'drill',
+        evidenceBadges: ['2 次卡点'],
+        actions: { drillPrompt: '请辨析 ROC', sourceDeepLink: '/?document=doc-a&page=3#reader' },
+      },
+      {
+        topicKey: 'fourier-shift',
+        topic: '傅里叶平移性质',
+        course: '信号与系统',
+        taskKind: 'retain',
+        urgencyScore: 70,
+        masteryPct: 78,
+        retrievabilityPct: 62,
+        confidence: 0.75,
+        band: 'solid',
+        humanSummary: '已到间隔复测时间',
+        estimatedMinutes: 2,
+        recommendedAction: 'flashcard',
+        evidenceBadges: ['今日到期'],
+        actions: { drillPrompt: '复习平移性质', sourceDeepLink: '/?document=doc-a&page=8#reader' },
+      },
+    ],
+    extraRecommended: [
+      {
+        topicKey: 'pole-zero',
+        topic: '零极点分布判断',
+        course: '信号与系统',
+        taskKind: 'probe',
+        urgencyScore: 45,
+        masteryPct: 50,
+        retrievabilityPct: 80,
+        confidence: 0.3,
+        band: 'unverified',
+        humanSummary: '证据不足，建议用一道小题验证',
+        estimatedMinutes: 2,
+        recommendedAction: 'drill',
+        evidenceBadges: ['待验证'],
+        actions: { drillPrompt: '判断零极点稳定性', sourceDeepLink: '/?document=doc-a&page=10#reader' },
+      },
+    ],
+    pageHighlights: [],
+  };
+
+  const graph = buildNoteGraph({
+    notes: [courseANote, courseBNote, dueNote, probeNote],
+    topicCards: topics,
+    insights,
+  });
+
+  const nodeA = graph.nodes.find(n => n.id === 'na');
+  const nodeB = graph.nodes.find(n => n.id === 'nb');
+  const nodeC = graph.nodes.find(n => n.id === 'nc');
+  const nodeD = graph.nodes.find(n => n.id === 'nd');
+
+  // Strict cross-course isolation: Course A weakness must NOT bleed into Course B note!
+  assert.equal(nodeA.reviewStatus, 'weak');
+  assert.equal(nodeA.isDueToday, true);
+  assert.equal(nodeB.reviewStatus, 'stable', 'Course B note must not inherit Course A weakness by text');
+  assert.equal(nodeB.weaknessLevel, 'none');
+  assert.equal(nodeB.matchedTopicKeys.length, 0);
+
+  // Review view statuses for due & unverified
+  assert.equal(nodeC.reviewStatus, 'due');
+  assert.equal(nodeD.reviewStatus, 'unverified');
+
+  // Cluster practice collects topic keys across 1-hop neighbors (na <-> nc via [[#001]])
+  const clusterKeys = collectClusterPracticeTopicKeys(graph, 'na');
+  assert.ok(clusterKeys.includes('roc'));
+  assert.ok(clusterKeys.includes('fourier-shift'));
+
+  // Server synthesis endpoint rejects cross-course project + docId mismatch
+  const s = setup();
+  const docA = s.doc('信号与系统', 'sig.pdf');
+  const mismatchRes = await s.req('notes/synthesize', 'POST', {
+    mode: 'deterministic',
+    project: '概率论',
+    docId: docA,
+  });
+  assert.equal(mismatchRes.status, 400);
 });

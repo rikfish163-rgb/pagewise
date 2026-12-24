@@ -126,17 +126,18 @@ async function listPersistedEdges(db: D1Database, owner: string): Promise<Persis
   return results.map(mapEdgeRow);
 }
 
-async function loadOwnerTopics(db: D1Database, owner: string, projects: readonly string[]): Promise<TopicCard[]> {
+async function loadOwnerTopics(db: D1Database, owner: string, projects: readonly string[]): Promise<Array<TopicCard & { course: string }>> {
   if (!projects.length) return [];
   const memory = new ProjectMemory(db, owner);
   const uniqueProjects = [...new Set(projects.filter(Boolean))];
   const batches = await Promise.all(
     uniqueProjects.map(async course => {
       try {
-        return await memory.topics(course);
+        const cards = await memory.topics(course);
+        return cards.map(card => ({ ...card, course }));
       } catch (error) {
         if (!isSchemaMissing(error)) throw error;
-        return [] as TopicCard[];
+        return [] as Array<TopicCard & { course: string }>;
       }
     }),
   );
@@ -386,7 +387,10 @@ async function buildSynthesisInputFromRequest(
     const doc = await db.prepare('SELECT id,name,course FROM documents WHERE id=? AND owner=?')
       .bind(docId, owner).first<DocRow>();
     if (!doc) throw new GraphError('找不到来源资料，或不属于当前账户。', 404);
-    project = project || doc.course;
+    if (project && doc.course && project !== doc.course) {
+      throw new GraphError('来源资料与所选课程不一致，请重新选择来源。', 400);
+    }
+    project = doc.course || project;
     documentName = documentName || doc.name;
   }
 

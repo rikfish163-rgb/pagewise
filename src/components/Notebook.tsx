@@ -9,12 +9,14 @@ import {
   NotebookPen, Pencil, Plus, Search, Tag, Trash2, X,
 } from 'lucide-react';
 import type { TopicCard } from '../lib/learning-memory';
+import type { MemoryInsightsResponse } from '../lib/v4-memory-contract';
 import {
   buildNoteGraph,
   NOTE_EDGE_RELATIONS,
   NOTE_GRAPH_RELATION_LABELS,
   type PersistedEdgeRelation,
   type PersistedNoteEdge,
+  type ScopedTopicCard,
 } from '../lib/note-graph';
 import {
   NOTE_SYNTHESIS_STYLE_LABELS,
@@ -27,13 +29,14 @@ import {
 import {discussionTitle, type Discussion, type StudyDoc} from '../lib/workspace-model';
 import {
   currentNoteSource, matchingNotes, noteExcerpt, noteNumber, noteSourceKey, notebookInsertMode, notebookInsertRequest,
+  resolveNotebookViewTransition,
   type NotebookInsert, type NotebookInsertResult, type NoteSource, type NoteSourceInput, type StudyNote,
 } from '../lib/notebook-model';
-import {completeNoteSave, editNoteEntry, savedNoteEntry, type NoteEntry} from '../lib/notebook-drafts';
+import {completeNoteReload, completeNoteSave, editNoteEntry, savedNoteEntry, type NoteEntry} from '../lib/notebook-drafts';
 const loadNoteGraph = () => import('./NoteGraphView');
 const NoteGraphView = lazy(loadNoteGraph);
 const NoteLocalGraphDrawer = lazy(() => loadNoteGraph().then((m) => ({ default: m.NoteLocalGraphDrawer })));
-import NotebookEditor from './NotebookEditor';
+import NotebookEditor, { type NotebookEditorMode } from './NotebookEditor';
 import AmbientDustCanvas from './AmbientDustCanvas';
 import PointerSpotlight from './PointerSpotlight';
 import { SpringLayoutGroup, SpringPill } from './SpringPill';
@@ -73,6 +76,9 @@ export type NotebookProps = {
   onExportGuide?: (project?: string) => void;
   onModeChange?: (mode: NotebookSurfaceMode) => void;
   topicCards?: TopicCard[];
+  insights?: MemoryInsightsResponse | null;
+  onPracticeCluster?: (topicKeys: string[]) => void;
+  onOpenSample?: () => void;
   modelLabel?: string;
   getNoteAiRequestParams?: (options?: { style?: NoteSynthesisStyle; rawLength?: number }) => Promise<NoteAiRequestParams | null> | NoteAiRequestParams | null;
 };
@@ -93,6 +99,7 @@ async function noteRequest<T>(path = '', value?: unknown, method = value === und
 }
 const saveLabels = {saved: '已同步', dirty: '待保存', saving: '保存中…', error: '保存失败', conflict: '需要合并'};
 const editorPreviewKey = 'pagewise:note-preview-mode:v1';
+const editorModeKey = 'pagewise:note-editor-mode:v2';
 const threadLabel = (thread: Discussion, locale: Locale = 'zh-CN') => thread.messages.some(message => message.role === 'user')
   ? discussionTitle(thread, locale)
   : translate(locale, '第 {page} 页 · {title}', {page: thread.page, title: thread.text && thread.text !== '按页提问' ? thread.text.slice(0, 60) : translate(locale, '笔记对话')});
@@ -142,7 +149,7 @@ function NoteNumberField({number, onSave}: {number: number; onSave: (value: numb
 export default function Notebook({
   visible, full, panelHost, docs, threads, projects, currentSource, view, inserts, retryInsertId,
   onInsertResult, onNotesChange, onExpand, onClose, onOpenSource, onExportGuide, onModeChange,
-  topicCards = [], modelLabel, getNoteAiRequestParams,
+  topicCards = [], insights = null, onPracticeCluster, onOpenSample, modelLabel, getNoteAiRequestParams,
 }: NotebookProps) {
   const { t, locale } = useLocale();
   const [store, setStore] = useState<Store>({});
@@ -161,16 +168,22 @@ export default function Notebook({
     setSurfaceModeState(next);
     onModeChange?.(next);
   }, [onModeChange]);
-  const [editorPreview, setEditorPreview] = useState(false);
-  const changeEditorPreview = useCallback((next: boolean) => {
-    setEditorPreview(next);
-    try { localStorage.setItem(editorPreviewKey, next ? '1' : '0'); } catch {}
+  const [editorMode, setEditorMode] = useState<NotebookEditorMode>('edit');
+  const changeEditorMode = useCallback((next: NotebookEditorMode) => {
+    setEditorMode(next);
+    try {
+      localStorage.setItem(editorModeKey, next);
+      localStorage.setItem(editorPreviewKey, next === 'preview' ? '1' : '0');
+    } catch {}
   }, []);
   useEffect(() => {
     let frame = 0;
     try {
-      if (localStorage.getItem(editorPreviewKey) === '1') {
-        frame = requestAnimationFrame(() => setEditorPreview(true));
+      const savedMode = localStorage.getItem(editorModeKey);
+      if (savedMode === 'edit' || savedMode === 'split' || savedMode === 'preview') {
+        if (savedMode !== 'edit') frame = requestAnimationFrame(() => setEditorMode(savedMode));
+      } else if (localStorage.getItem(editorPreviewKey) === '1') {
+        frame = requestAnimationFrame(() => setEditorMode('preview'));
       }
     } catch {}
     return () => cancelAnimationFrame(frame);
@@ -180,13 +193,16 @@ export default function Notebook({
   const [reloading, setReloading] = useState(false);
   const [prevView, setPrevView] = useState(view);
   if (prevView !== view) {
+    const nextState = resolveNotebookViewTransition(prevView, view, {
+      project, threadId, query, activeId, mobileEditing, surfaceMode,
+    });
     setPrevView(view);
-    setProject(view.project ?? '');
-    setThreadId(view.threadId ?? '');
-    setQuery('');
-    setActiveId(view.noteId ?? '');
-    setMobileEditing(!!view.noteId);
-    if (view.mode) setSurfaceModeState(view.mode);
+    setProject(nextState.project);
+    setThreadId(nextState.threadId);
+    setQuery(nextState.query);
+    setActiveId(nextState.activeId);
+    setMobileEditing(nextState.mobileEditing);
+    setSurfaceModeState(nextState.surfaceMode);
   }
   const saving = useRef(new Set<string>());
   const manualCreate = useRef<{id: string; title: string; body: string; sources: NoteSourceInput[]} | null>(null);
@@ -359,7 +375,9 @@ export default function Notebook({
     setQueueTick(value => value + 1);
   }, [retryInsertId]);
   useEffect(() => {
-    if (!loaded || processing.current) return;
+    // Do not block note creation/append behind initial GET /notes completion (UX P0-04):
+    // a failed initial list load must never leave NoteSaveDialog stuck in saveBusy.
+    if (processing.current) return;
     const item = inserts.find(insert => !processed.current.has(insert.id) && !failed.current.has(insert.id));
     if (!item) return;
     processing.current = true;
@@ -377,7 +395,7 @@ export default function Notebook({
         failed.current.add(item.id); setOperationError(error.message); setCanRetryOperation(true);
         onInsertResult({id: item.id, noteId: item.noteId, mode, status: 'error', error: error.message});
       }).finally(() => {processing.current = false; if (mounted.current) setQueueTick(value => value + 1);});
-  }, [inserts, loaded, queueTick, acceptCreated, acceptAppended, onInsertResult]);
+  }, [inserts, queueTick, acceptCreated, acceptAppended, onInsertResult]);
 
   const notes = useMemo(() => Object.values(store).map(entry => entry.note), [store]);
   const filtered = matchingNotes(notes, {project, threadId, query});
@@ -393,10 +411,38 @@ export default function Notebook({
       available: source.available && (!source.docId || !!doc) && (!source.threadId || !!thread)};
   });
 
+  const docCourseById = useMemo(() => new Map(docs.map(doc => [doc.id, doc.course])), [docs]);
+  const threadCourseById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const th of threads) {
+      const course = docCourseById.get(th.docId);
+      if (course) map.set(th.id, course);
+    }
+    return map;
+  }, [threads, docCourseById]);
+
+  // Attach inferred course onto each TopicCard for strict cross-course isolation (UX P1-09)
+  const scopedTopicCards = useMemo<ScopedTopicCard[]>(() => topicCards.map(card => {
+    const existingCourse = (card as ScopedTopicCard).course?.trim();
+    if (existingCourse) return { ...card, course: existingCourse };
+    let inferred = '';
+    for (const ev of card.evidence) {
+      if (ev.documentId && docCourseById.has(ev.documentId)) {
+        inferred = docCourseById.get(ev.documentId)!;
+        break;
+      }
+      if (ev.threadId && threadCourseById.has(ev.threadId)) {
+        inferred = threadCourseById.get(ev.threadId)!;
+        break;
+      }
+    }
+    return inferred ? { ...card, course: inferred } : card;
+  }), [topicCards, docCourseById, threadCourseById]);
+
   // Live deterministic + persisted knowledge network for local backlinks & full/split canvas
   const fullGraph = useMemo(
-    () => buildNoteGraph(notes, { topics: topicCards, persistedEdges }),
-    [notes, topicCards, persistedEdges],
+    () => buildNoteGraph(notes, { topics: scopedTopicCards, persistedEdges, insights, docCourseById }),
+    [notes, scopedTopicCards, persistedEdges, insights, docCourseById],
   );
 
   const quickInsertNotes = useMemo(
@@ -424,7 +470,7 @@ export default function Notebook({
       const {note: created} = await noteRequest<{note: StudyNote}>('', attempt);
       if (mounted.current) {
         acceptCreated(created);
-        changeEditorPreview(false);
+        if (editorMode === 'preview') changeEditorMode('edit');
         manualCreate.current = null;
         setCanRetryOperation(failed.current.size > 0);
         if (full && surfaceMode === 'graph') setSurfaceMode('split');
@@ -441,12 +487,18 @@ export default function Notebook({
   async function reloadSaved() {
     if (!note || reloading) return;
     const id = note.id;
+    const capturedVersion = storeRef.current[id]?.version ?? 0;
     setReloading(true);
     try {
       const {note: saved} = await noteRequest<{note: StudyNote}>(`/${encodeURIComponent(id)}`);
-      changeStore(previous => ({...previous, [id]: savedNoteEntry(saved)}));
-    } catch (error) {setOperationError((error as Error).message);}
-    finally {setReloading(false);}
+      if (!mounted.current) return;
+      changeStore(previous => {
+        const current = previous[id];
+        if (!current) return previous;
+        return {...previous, [id]: completeNoteReload(current, capturedVersion, saved)};
+      });
+    } catch (error) {if (mounted.current) setOperationError((error as Error).message);}
+    finally {if (mounted.current) setReloading(false);}
   }
   function openSources() {
     const candidate = currentSource?.project || project;
@@ -584,7 +636,11 @@ export default function Notebook({
 
   function openSynthDialog() {
     const defaultProj = currentSource?.project || project || allProjects[0] || '';
-    const defaultThread = currentSource?.threadId || threadId || threads.find(th => !th.id.startsWith('draft-'))?.id || '';
+    const candidateThreadId = currentSource?.threadId || threadId || '';
+    const candidateCourse = candidateThreadId ? threadCourseById.get(candidateThreadId) : undefined;
+    const defaultThread = candidateThreadId && (!defaultProj || !candidateCourse || candidateCourse === defaultProj)
+      ? candidateThreadId
+      : (threads.find(th => !th.id.startsWith('draft-') && (!defaultProj || docCourseById.get(th.docId) === defaultProj))?.id || '');
     setSynthProject(defaultProj);
     setSynthThreadId(defaultThread);
     setSynthStyle('structured');
@@ -593,11 +649,15 @@ export default function Notebook({
   }
 
   function buildDialogSynthInput(): NoteSynthesisInput {
-    const chosenThread = threads.find(th => th.id === synthThreadId);
-    const chosenDoc = chosenThread ? docs.find(d => d.id === chosenThread.docId) : undefined;
-    const proj = chosenDoc?.course || synthProject || allProjects[0] || '学习笔记';
-    const reviewWeaknesses = topicCards
-      .filter(card => card.stage === 'review')
+    const chosenThreadRaw = threads.find(th => th.id === synthThreadId);
+    const chosenDocRaw = chosenThreadRaw ? docs.find(d => d.id === chosenThreadRaw.docId) : undefined;
+    // Strict cross-course isolation (UX P1-09): ignore stale thread if user switched to a different course.
+    const threadMatchesProject = !synthProject || !chosenDocRaw || chosenDocRaw.course === synthProject;
+    const chosenThread = threadMatchesProject ? chosenThreadRaw : undefined;
+    const chosenDoc = threadMatchesProject ? chosenDocRaw : undefined;
+    const proj = synthProject || chosenDoc?.course || allProjects[0] || '学习笔记';
+    const reviewWeaknesses = scopedTopicCards
+      .filter(card => card.stage === 'review' && (!proj || !card.course || card.course === proj))
       .slice(0, 8)
       .map(card => ({ topic: card.topic, detail: card.evidence[0]?.detail ?? '' }));
     const messages = chosenThread
@@ -682,7 +742,8 @@ export default function Notebook({
   const sourceDocs = docs.filter(doc => doc.course === sourceProject);
   const sourceThreads = threads.filter(thread => !thread.id.startsWith('draft-') &&
     sourceDocs.some(doc => doc.id === thread.docId) && (!sourceDoc || thread.docId === sourceDoc));
-  const allSavedThreads = threads.filter(thread => !thread.id.startsWith('draft-'));
+  const synthThreads = threads.filter(thread => !thread.id.startsWith('draft-') &&
+    (!synthProject || docCourseById.get(thread.docId) === synthProject));
 
   function noteList() {
     return <>
@@ -757,10 +818,11 @@ export default function Notebook({
         <button type="button" className="nl-delete" aria-label={t("删除这条笔记")} disabled={entry.status === 'saving'}
           onClick={() => {setRemoving(note); deleteDialog.current?.showModal();}}><Trash2 size={16}/></button>
       </div>
-      <input className="nl-note-title" aria-label={t("笔记标题")} placeholder={t("未命名笔记")} maxLength={120} value={note.title} onChange={event => edit({title: event.target.value})}/>
+      <input className="nl-note-title" aria-label={t("笔记标题")} placeholder={t("未命名笔记")} maxLength={120} readOnly={reloading} value={note.title} onChange={event => edit({title: event.target.value})}/>
       <NotebookEditor key={note.id} body={note.body} title={note.title} number={note.number}
         status={entry.error ?? saveLabels[entry.status]} blocked={entry.status === 'conflict'}
-        preview={editorPreview} onPreviewChange={changeEditorPreview}
+        editorMode={editorMode} onEditorModeChange={changeEditorMode}
+        allowSplit={full && surfaceMode === 'document'}
         quickInsertNotes={quickInsertNotes}
         onOpenWikiLink={id => { setActiveId(id); setMobileEditing(true); }}
         onChange={body => edit({body})} onRetry={() => {void save(note.id);}} onReload={() => {void reloadSaved();}} reloading={reloading}/>
@@ -888,12 +950,18 @@ export default function Notebook({
           <NoteGraphView
             notes={notes}
             persistedEdges={persistedEdges}
-            topicCards={topicCards}
+            topicCards={scopedTopicCards}
+            insights={insights}
+            docCourseById={docCourseById}
             projects={allProjects}
             initialProject={project}
             selectedNoteId={note?.id ?? activeId}
             enriching={enriching}
             enrichError={enrichError}
+            creatingNote={creating}
+            onCreateNote={() => { void create(); }}
+            onOpenSample={onOpenSample}
+            onPracticeCluster={onPracticeCluster}
             onSelectNote={id => setActiveId(id)}
             onOpenNote={id => { setActiveId(id); setMobileEditing(true); setSurfaceMode('document'); }}
             onCreateEdge={handleCreateEdge}
@@ -909,13 +977,19 @@ export default function Notebook({
               <NoteGraphView
                 notes={notes}
                 persistedEdges={persistedEdges}
-                topicCards={topicCards}
+                topicCards={scopedTopicCards}
+                insights={insights}
+                docCourseById={docCourseById}
                 projects={allProjects}
                 initialProject={project}
                 selectedNoteId={note?.id ?? activeId}
                 compactPreview
                 enriching={enriching}
                 enrichError={enrichError}
+                creatingNote={creating}
+                onCreateNote={() => { void create(); }}
+                onOpenSample={onOpenSample}
+                onPracticeCluster={onPracticeCluster}
                 onSelectNote={id => { setActiveId(id); setMobileEditing(true); }}
                 onOpenNote={id => { setActiveId(id); setMobileEditing(true); }}
                 onCreateEdge={handleCreateEdge}
@@ -945,7 +1019,7 @@ export default function Notebook({
         </>
       )}
     </div>
-    <dialog className="nl-dialog" ref={sourceDialog} aria-labelledby="note-source-title">
+    <dialog className="nl-dialog" ref={sourceDialog} aria-modal="true" aria-labelledby="note-source-title">
       <form onSubmit={addSource}><h2 id="note-source-title">{t("关联项目或对话")}</h2><p>{t("选择来源，同一条笔记可以关联多个项目。")}</p>
         <label>{t("项目")}<select required value={sourceProject} onChange={event => {setSourceProject(event.target.value); setSourceDoc(''); setSourceThread('');}}>
           <option value="" disabled>{t("选择项目")}</option>{projects.map(name => <option key={name} value={name}>{name}</option>)}</select></label>
@@ -956,7 +1030,7 @@ export default function Notebook({
         <div className="nl-dialog-actions"><button type="button" onClick={() => sourceDialog.current?.close()}>{t("取消")}</button><button type="submit" disabled={!sourceProject}><Link2 size={15}/>{t("添加关联")}</button></div>
       </form>
     </dialog>
-    <dialog className="nl-dialog" ref={connectDialog} aria-labelledby="note-connect-title">
+    <dialog className="nl-dialog" ref={connectDialog} aria-modal="true" aria-labelledby="note-connect-title">
       <form onSubmit={submitQuickConnect}>
         <h2 id="note-connect-title">{t("关联其他笔记")}</h2>
         <p>{t("为当前笔记建立明确的语义连接，它会立即呈现在知识网络中。")}</p>
@@ -985,12 +1059,18 @@ export default function Notebook({
         </div>
       </form>
     </dialog>
-    <dialog className="nl-dialog" ref={synthDialog} aria-labelledby="note-synth-title">
+    <dialog className="nl-dialog" ref={synthDialog} aria-modal="true" aria-labelledby="note-synth-title">
       <form onSubmit={e => { e.preventDefault(); void runSynthesis('ai'); }}>
         <h2 id="note-synth-title">{t("提炼精炼笔记")}</h2>
         <p>{t("将讨论、讲义高亮与薄弱点整合为结构化 Markdown 笔记，并自动保留原文页码锚点。")}</p>
         <label>{t("来源项目")}
-          <select value={synthProject} onChange={e => setSynthProject(e.target.value)}>
+          <select value={synthProject} onChange={e => {
+            const nextProj = e.target.value;
+            setSynthProject(nextProj);
+            if (nextProj && synthThreadId && threadCourseById.get(synthThreadId) !== nextProj) {
+              setSynthThreadId('');
+            }
+          }}>
             <option value="">{t("自动识别项目")}</option>
             {allProjects.map(name => <option key={name} value={name}>{name}</option>)}
           </select>
@@ -998,7 +1078,7 @@ export default function Notebook({
         <label>{t("来源讨论（可选）")}
           <select value={synthThreadId} onChange={e => setSynthThreadId(e.target.value)}>
             <option value="">{t("仅按项目薄弱点整理")}</option>
-            {allSavedThreads.map(th => <option key={th.id} value={th.id}>{threadLabel(th, locale)}</option>)}
+            {synthThreads.map(th => <option key={th.id} value={th.id}>{threadLabel(th, locale)}</option>)}
           </select>
         </label>
         <label>{t("笔记风格")}
@@ -1019,7 +1099,7 @@ export default function Notebook({
         </div>
       </form>
     </dialog>
-    <dialog className="nl-dialog" ref={deleteDialog} aria-labelledby="note-delete-title" onCancel={event => {if (deleting) event.preventDefault();}}>
+    <dialog className="nl-dialog" ref={deleteDialog} aria-modal="true" aria-labelledby="note-delete-title" onCancel={event => {if (deleting) event.preventDefault();}}>
       <form onSubmit={deleteNote}><h2 id="note-delete-title">{t("删除笔记")}</h2><p>{t("确认删除 {0}？", { 0: removing ? `${noteNumber(removing.number)}「${removing.title}」` : '这条笔记' })}</p><p>{t("删除后无法恢复，来源项目和对话会保留。")}</p>
         {operationError && <p className="nl-error" role="alert">{operationError}</p>}
         <div className="nl-dialog-actions"><button type="button" disabled={deleting} onClick={() => deleteDialog.current?.close()}>{t("取消")}</button><button type="submit" className="nl-danger" disabled={deleting}>{deleting ? t("删除中…") : t("删除笔记")}</button></div>

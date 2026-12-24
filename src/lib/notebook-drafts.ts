@@ -34,3 +34,17 @@ export function completeNoteSave(entry: NoteEntry, pending: NoteSave, saved: Stu
     saved, version: entry.version, status: unchanged ? 'saved' : 'dirty',
   };
 }
+
+// Protect edits typed while a conflict-reload request was in flight: only replace
+// the local draft if no new edits occurred since the reload was initiated.
+export function completeNoteReload(entry: NoteEntry, capturedVersion: number, saved: StudyNote): NoteEntry {
+  if (entry.version === capturedVersion) return savedNoteEntry(saved);
+  return {
+    ...entry,
+    note: {...entry.note, revision: saved.revision},
+    saved,
+    pending: undefined,
+    status: 'conflict',
+    error: '读取已保存版本期间检测到新输入，已保留你的最新编辑；可导出草稿后再次确认替换。',
+  };
+}
