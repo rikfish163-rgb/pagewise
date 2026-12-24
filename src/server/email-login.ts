@@ -11,16 +11,22 @@ export const emailCodeLifetimeMs = lifetime * 1000;
 const hour = 3_600_000;
 const day = 24 * hour;
 
-export function emailLoginConfig(bindings: OidcBindings) {
-  const key = bindings.RESEND_API_KEY;
-  const from = normalizeLoginEmail(bindings.AUTH_EMAIL_FROM ?? null);
+export function passwordLoginConfig(bindings: OidcBindings) {
   const siteKey = bindings.TURNSTILE_SITE_KEY?.trim();
   const secretKey = bindings.TURNSTILE_SECRET_KEY?.trim();
   const origin = siteOrigin(bindings.SITE_AUTH_ORIGIN);
-  if (!key || !/^[A-Za-z0-9_-]{1,512}$/.test(key) || !from || !siteKey || !secretKey ||
+  if (!siteKey || !secretKey ||
       !origin || !/^[A-Za-z0-9_-]{1,256}$/.test(siteKey) || !/^[A-Za-z0-9_-]{1,256}$/.test(secretKey)) return;
   if (/^[123]x0+[A-F]{2}$/.test(siteKey) || /^[123]x0+[A-F]{2}$/.test(secretKey)) return;
-  return { key, from, siteKey, secretKey, hostname: new URL(origin).hostname };
+  return { siteKey, secretKey, hostname: new URL(origin).hostname };
+}
+
+export function emailLoginConfig(bindings: OidcBindings) {
+  const human = passwordLoginConfig(bindings);
+  const key = bindings.RESEND_API_KEY;
+  const from = normalizeLoginEmail(bindings.AUTH_EMAIL_FROM ?? null);
+  if (!human || !key || !/^[A-Za-z0-9_-]{1,512}$/.test(key) || !from) return;
+  return { ...human, key, from };
 }
 
 export type EmailConfig = NonNullable<ReturnType<typeof emailLoginConfig>>;
@@ -28,7 +34,7 @@ export type EmailPurpose = "login" | "register" | "reset" | "link";
 export type EmailAction = "send" | "verify" | "password_login" | "register_send" | "reset_send";
 
 export async function verifyHuman(
-  config: EmailConfig, token: string | null, action: EmailAction, request: Request,
+  config: NonNullable<ReturnType<typeof passwordLoginConfig>>, token: string | null, action: EmailAction, request: Request,
 ): Promise<boolean> {
   if (!token || token.length > 2048) return false;
   const response = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
@@ -137,6 +143,20 @@ function verificationCode(): string {
   return String(draw[0] % 1_000_000).padStart(6, "0");
 }
 
+// The send guard below caps each rolling window. The last window to
+// reopen decides the first instant at which another send can be accepted.
+export async function emailRetryAfter(db: D1Database, email: string) {
+  const now = Date.now();
+  const row = await db.prepare(`SELECT MAX(
+    COALESCE(MAX(CASE WHEN email=?1 THEN sent_at END)+60000,0),
+    CASE WHEN COUNT(*) FILTER (WHERE email=?1 AND sent_at>?2)>=3
+      THEN MIN(sent_at) FILTER (WHERE email=?1 AND sent_at>?2)+?3 ELSE 0 END,
+    CASE WHEN COUNT(*)>=90 THEN MIN(sent_at)+?4 ELSE 0 END
+  ) AS until FROM site_email_challenges WHERE sent_at>?5`)
+    .bind(email, now-hour, hour, day, now-day).first<{until:number}>();
+  return Math.max(0, Math.ceil((row!.until-now)/1000));
+}
+
 export async function sendLoginEmail(
   db: D1Database, config: EmailConfig, email: string, returnTo: string, legacyOwner: string | null,
   options: { purpose?: EmailPurpose; locale?: Locale } = {},
@@ -171,16 +191,18 @@ export async function sendLoginEmail(
     });
     if (!response.ok) throw new Error("Email delivery failed");
   } catch {
-    throw new EmailDeliveryError(cookie);
+    throw new EmailDeliveryError(cookie, await emailRetryAfter(db,email));
   }
   return cookie;
 }
 
 export class EmailDeliveryError extends Error {
   readonly cookie: string;
-  constructor(cookie: string) {
+  readonly retryAfter: number;
+  constructor(cookie: string, retryAfter: number) {
     super("Email delivery could not be confirmed");
     this.cookie = cookie;
+    this.retryAfter = retryAfter;
   }
 }
 

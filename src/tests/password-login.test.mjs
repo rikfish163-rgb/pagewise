@@ -439,6 +439,7 @@ test("the password endpoint requires real proof and completes registration, logi
   const resetSend = { ...send, action: "send_reset" };
   assert.equal((await POST(post(resetSend, browser))).status, 400, "registration proof has a different purpose");
   proof = { ...proof, action: "email_reset_send" };
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
   const resetSent = await POST(post(resetSend, browser));
   assert.equal(resetSent.status, 200);
   const resetBrowser = cookiePair(resetSent.headers.getSetCookie()[0]);
@@ -453,4 +454,36 @@ test("the password endpoint requires real proof and completes registration, logi
   assert.equal(await verifyPassword(newPassword, (await getPasswordCredential(db, email)).password_hash), true);
   const resetRetry = await POST(post(resetInput, applyResponseCookies(resetBrowser, reset)));
   assert.equal(resetRetry.status, 200, "password recovery also supports retries after cookie application");
+  const limited = await POST(post(resetSend));
+  assert.equal(limited.status, 429);
+  assert.equal((await limited.json()).retryAfter, 60);
+  t.mock.timers.tick(12345);
+  assert.equal((await (await POST(post(resetSend))).json()).retryAfter, 48);
+  delete bindings.RESEND_API_KEY;
+  delete bindings.AUTH_EMAIL_FROM;
+  proof = { ...proof, action: "email_password_login" };
+  assert.equal((await POST(post({ ...login, password:newPassword }))).status, 200);
+  assert.equal((await POST(post(resetSend))).status, 503);
+  sql.prepare("UPDATE site_auth_rate_limits SET attempts=10,window_start=?").run(Date.now()-130500);
+  const blocked = await POST(post(login));
+  assert.equal(blocked.status, 429);
+  assert.equal((await blocked.json()).retryAfter, 770);
+  assert.equal(blocked.headers.get("Retry-After"), "770");
+
+});
+
+test("resend delay takes the longest of the per-address hour and site day windows", async t=>{
+  const { db } = database(t);
+  const { emailRetryAfter } = await import("../server/email-login.ts");
+  t.mock.timers.enable({apis:["Date"],now:Date.UTC(2026,1,1)});
+  t.mock.method(globalThis,"fetch",async()=>Response.json({id:"mock"}));
+  for (let i=0;i<3;i++) {
+    await sendLoginEmail(db,config,email,"/",null);
+    t.mock.timers.tick(60000);
+  }
+  assert.equal(await emailRetryAfter(db,email),3420);
+  for (let i=0;i<87;i++) await sendLoginEmail(db,config,`other${i}@example.org`,"/",null);
+  assert.equal(await emailRetryAfter(db,email),86220);
+  t.mock.timers.tick(86220000);
+  assert.equal(await emailRetryAfter(db,email),0);
 });

@@ -74,18 +74,19 @@ function ClockDock({ onClockChanged }: DevTimeTravelBarProps) {
     adjust({advanceHours:(target.getTime()-current)/3600000});
   }
   const timestamp=now ? new Date(now).toLocaleString('sv-SE').slice(0,16) : '…';
+  const offset = (days >= 0 ? '+' : '') + days;
   return <aside className="dev-clock" aria-label={t('开发时间控制台')}>
-    <button type="button" title={timestamp} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-      <Clock3 size={14} /> {days >= 0 ? '+' : ''}{days}
+    <button type="button" title={timestamp} aria-label={t('开发时钟，偏移 {days} 天',{days:offset})} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+      <Clock3 size={14} aria-hidden/> {t('调时')} {offset}
       {expanded ? <ChevronDown size={14}/> : <ChevronUp size={14}/>}
     </button>
-    {expanded && <div>
-      <strong>{timestamp}</strong>
-      {[1,2,3].map(advanceDays => <button type="button" disabled={busy} key={advanceDays}
+    {expanded && <div role="group" aria-label={t('开发时间控制台')}>
+      <strong><time dateTime={now ? new Date(now).toISOString() : undefined}>{timestamp}</time></strong>
+      {[1,2,3].map(advanceDays => <button type="button" disabled={busy} key={advanceDays} aria-label={t('开发时钟前进 {days} 天',{days:advanceDays})}
         onClick={() => adjust({ advanceDays })}>{t('+{days} 天',{days:advanceDays})}</button>)}
-      <button type="button" disabled={busy} onClick={evening}>{t('22:00 日报时刻')}</button>
-      <button type="button" disabled={busy} onClick={() => adjust({ reset:true })}>{t('重置时间')}</button>
+      <button type="button" disabled={busy} aria-label={t('跳到本地时间 22:00')} onClick={evening}>{t('22:00 日报时刻')}</button>
+      <button type="button" disabled={busy} aria-label={t('重置时间')} onClick={() => adjust({ reset:true })}>{t('重置时间')}</button>
     </div>}
-    {error && <button type="button" onClick={() => void change()}>{t('读取时间失败，重试')}</button>}
+    {error && <button type="button" aria-label={t('读取时间失败，重试')} onClick={() => void change()}>{t('读取时间失败，重试')}</button>}
   </aside>;
 }

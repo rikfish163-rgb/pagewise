@@ -1,13 +1,17 @@
 import type { FocusActivityKind, FocusSessionState } from './v3-contract.ts';
 
 export const defaultAfkThresholdMs = 90_000;
+export const maxAfkMs = 15 * 60_000;
 export const focusActivities = ['page_turn','scroll','selection','ask','note_edit','flashcard_flip','highlight'] as const satisfies readonly FocusActivityKind[];
 export type FocusCommand = {
   action?: 'heartbeat' | 'pause' | 'resume' | 'complete';
   activity?: FocusActivityKind;
   page?: number;
+  docId?: string | null;
+  course?: string;
 };
-type Span = { start: number; end: number; afk: boolean };
+type Context = { docId?: string; course: string };
+type Span = Context & { start: number; end: number; afk: boolean };
 export type FocusTelemetry = FocusSessionState & {
   cursor: number;
   afkThresholdMs: number;
@@ -16,7 +20,7 @@ export type FocusTelemetry = FocusSessionState & {
   resumed?: boolean;
   breakUntil?: number;
   spans: Span[];
-  visits: { at: number; lastAt?: number; page: number }[];
+  visits: { docId?: string; at: number; lastAt?: number; page: number }[];
 };
 
 export function startFocus(input: Pick<FocusSessionState,'id'|'course'|'mode'|'docId'> & {
@@ -27,7 +31,7 @@ export function startFocus(input: Pick<FocusSessionState,'id'|'course'|'mode'|'d
     ...identity, startedAt: now, lastActivityAt: now, cursor: now, afkThresholdMs,
     targetMinutes: input.mode === 'countup' ? 0 : targetMinutes ?? 25,
     activeMs: 0, afkMs: 0, activeSeconds: 0, afkPausedSeconds: 0, activityEvents: 0,
-    status: 'active', pagesVisited: page ? [page] : [], spans: [], visits: page ? [{at:now,page}] : [],
+    status: 'active', pagesVisited: page ? [page] : [], spans: [], visits: page ? [{at:now,page,docId:input.docId}] : [],
   };
 }
 
@@ -40,8 +44,8 @@ export function advanceFocus(previous: FocusTelemetry, time: number, command: Fo
   function accrue(end: number, afk: boolean) {
     if (end <= s.cursor) return;
     const last = s.spans.at(-1);
-    if (last && last.afk === afk && last.end === s.cursor) s.spans[s.spans.length - 1] = { ...last, end };
-    else s.spans.push({ start: s.cursor, end, afk });
+    if (last && last.afk === afk && last.end === s.cursor && last.docId === s.docId && last.course === s.course) s.spans[s.spans.length - 1] = { ...last, end };
+    else s.spans.push({ start: s.cursor, end, afk, docId:s.docId, course:s.course });
     if (afk) s.afkMs += end - s.cursor;
     else s.activeMs += end - s.cursor;
     s.cursor = end;
@@ -55,7 +59,12 @@ export function advanceFocus(previous: FocusTelemetry, time: number, command: Fo
     if (s.cursor >= goalAt) return { ...s, status:'completed', endedAt:s.cursor, breakUntil:s.cursor + 300000 };
     if (now >= idleAt) s.status = 'paused_afk';
   }
-  if (s.status === 'paused_afk') accrue(now, true);
+  if (s.status === 'paused_afk') {
+    // Timer ticks are not proof of presence. Never extend this deadline on a poll.
+    const expires = s.lastActivityAt + s.afkThresholdMs + maxAfkMs;
+    accrue(Math.min(now, expires), true);
+    if (now >= expires) return { ...s, status:'completed', endedAt:expires };
+  }
   s.cursor = now;
   const { activity, page, action } = command;
   const genuine = activity && focusActivities.includes(activity) && s.status !== 'paused_manual';
@@ -63,13 +72,18 @@ export function advanceFocus(previous: FocusTelemetry, time: number, command: Fo
     s.resumed = s.status === 'paused_afk';
     s.status = 'active';
     s.lastActivityAt = now;
-    if (genuine) {
-      s.activityEvents++;
-      if (page && !s.pagesVisited.includes(page)) s.pagesVisited = [...s.pagesVisited, page];
+    if (command.docId !== undefined && (command.docId ?? undefined) !== s.docId) {
+      s.docId = command.docId ?? undefined;
+      s.course = command.course ?? '';
+      s.pagesVisited = [...new Set(s.visits.filter(v=>v.docId===s.docId).map(v=>v.page))];
+    } else if (command.course !== undefined) s.course = command.course;
+    if (genuine) s.activityEvents++;
+    if (page) {
+      if (!s.pagesVisited.includes(page)) s.pagesVisited = [...s.pagesVisited, page];
       const last = s.visits.at(-1);
-      if (page && last?.page === page && now - (last.lastAt ?? last.at) <= s.afkThresholdMs) {
+      if (last?.page === page && last.docId === s.docId && now - (last.lastAt ?? last.at) <= s.afkThresholdMs) {
         s.visits = [...s.visits.slice(0,-1), { ...last, lastAt:now }];
-      } else if (page) s.visits = [...s.visits, { at:now, page }];
+      } else s.visits = [...s.visits, { at:now, page, docId:s.docId }];
     }
   }
   if (action === 'pause') s.status = 'paused_manual';
@@ -87,12 +101,17 @@ export type FocusRow = {
 // retaining support for the original plain page arrays.
 export function focusSnapshot(s: FocusTelemetry) {
   const { cursor, afkThresholdMs, activeMs, afkMs, pagesVisited, spans, visits, breakUntil } = s;
-  return JSON.stringify({ cursor, afkThresholdMs, activeMs, afkMs, pagesVisited, spans, visits, breakUntil });
+  return JSON.stringify({ perDocument:true, cursor, afkThresholdMs, activeMs, afkMs, pagesVisited, spans, visits, breakUntil });
 }
 
 export function readFocus(row: FocusRow): FocusTelemetry {
   const snapshot = JSON.parse(row.pages_json);
   const legacy = Array.isArray(snapshot);
+  // Before per-document spans, every visit belonged to the initial document.
+  if (!legacy && !snapshot.perDocument) {
+    for (const span of snapshot.spans) Object.assign(span,{docId:row.doc_id ?? undefined,course:row.course});
+    for (const visit of snapshot.visits) visit.docId = row.doc_id ?? undefined;
+  }
   const activeMs = row.active_seconds * 1000, afkMs = row.afk_paused_seconds * 1000;
   return {
     id: row.id, course: row.course, docId: row.doc_id ?? undefined, mode: row.mode, targetMinutes: row.target_minutes,
@@ -105,29 +124,44 @@ export function readFocus(row: FocusRow): FocusTelemetry {
   };
 }
 
-export function focusForDay(rows: FocusRow[], start: number, end: number, now: number) {
+export function focusTotals(sessions: FocusTelemetry[], start: number, end: number) {
   let active = 0, afk = 0;
+  const byDoc = new Map<string, Context & {activeMs:number}>();
+  function addActive({docId,course}:Context, ms:number) {
+    if (!ms) return;
+    active += ms;
+    const key = JSON.stringify([course,docId]);
+    const entry = byDoc.get(key) ?? {docId,course,activeMs:0};
+    entry.activeMs += ms;
+    byDoc.set(key,entry);
+  }
   const pages = new Set<string>();
-  for (const row of rows) {
-    const s = advanceFocus(readFocus(row), now);
+  for (const s of sessions) {
     const startedToday = s.startedAt >= start && s.startedAt < end;
     let recordedActive = 0, recordedAfk = 0;
     for (const span of s.spans) {
-      const ms = Math.max(0, Math.min(end, span.end) - Math.max(start, span.start));
+      // Bound old snapshots as well as newly accrued idle intervals.
+      const stop = span.afk ? Math.min(span.end, span.start + maxAfkMs) : span.end;
+      const ms = Math.max(0, Math.min(end, stop) - Math.max(start, span.start));
       if (span.afk) { afk += ms; recordedAfk += span.end - span.start; }
-      else { active += ms; recordedActive += span.end - span.start; }
+      else { addActive(span,ms); recordedActive += span.end - span.start; }
     }
     if (startedToday) {
-      active += s.activeMs - recordedActive;
-      afk += s.afkMs - recordedAfk;
+      addActive(s,s.activeMs - recordedActive);
+      afk += Math.min(maxAfkMs,s.afkMs - recordedAfk);
+      const timed = new Set(s.visits.filter(v=>v.docId===s.docId).map(v=>v.page));
+      if (s.docId) for (const page of s.pagesVisited) if (!timed.has(page)) pages.add(s.docId + ':' + page);
     }
-    if (!s.docId) continue;
-    const timed = new Set(s.visits.map(v => v.page));
-    const visited = startedToday ? s.pagesVisited.filter(page => !timed.has(page)) : [];
-    for (const v of s.visits) if ((v.lastAt ?? v.at) >= start && v.at < end) visited.push(v.page);
-    for (const page of visited) pages.add(s.docId + ':' + page);
+    for (const v of s.visits) {
+      if (v.docId && (v.lastAt ?? v.at) >= start && v.at < end) pages.add(v.docId + ':' + v.page);
+    }
   }
-  return { activeSeconds: Math.floor(active/1000), afkPausedSeconds: Math.floor(afk/1000), pages };
+  const focusByDocument = [...byDoc.values()].map(({activeMs,...context})=>({...context,activeSeconds:Math.floor(activeMs/1000)}));
+  return { activeSeconds: Math.floor(active/1000), afkPausedSeconds: Math.floor(afk/1000), pages, focusByDocument };
+}
+
+export function focusForDay(rows: FocusRow[], start: number, end: number, now: number) {
+  return focusTotals(rows.map(row=>advanceFocus(readFocus(row),now)),start,end);
 }
 
 export function logicalDay(now: number, timeZone = 'Asia/Shanghai') {

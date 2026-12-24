@@ -11,6 +11,9 @@ type DigestEnv = VaultEnvSecrets & {
 };
 type Context = { db:D1Database; owner:string; origin:string; env?:DigestEnv; vaultSecrets?:readonly string[]; scheduled?:boolean; fetchImpl?:typeof fetch };
 const json = (data:unknown,status=200) => Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
+// An external request times out in 10s. Let the next hourly worker take over
+// interrupted deliveries, including the last slot before local midnight.
+const queueLeaseMs = 5 * 60_000;
 const token = z.string().trim().min(1).max(8192).regex(/^[!-~]+$/);
 const oauth = z.object({ accessToken:token, refreshToken:token.optional(), expiresAt:z.int().positive().optional() });
 const settingsSchema = z.object({
@@ -49,6 +52,10 @@ export async function handleDailyDigest(request:Request, path:string[], {db,owne
       recipient_email recipientEmail,transport,status,subject,html_body htmlBody,deep_link_count deepLinkCount,
       provider_message_id providerMessageId,error_message errorMessage,sent_at sentAt,raw_mime rawMime
       FROM study_digest_deliveries WHERE owner=? ORDER BY sent_at DESC,rowid DESC LIMIT 10`).bind(owner).all<DigestDelivery>()]);
+    if (!settings.recipientEmail) {
+      const account = await db.prepare('SELECT email FROM site_accounts WHERE owner=?').bind(owner).first<{email:string|null}>();
+      settings.recipientEmail = normalizeLoginEmail(account?.email ?? null) ?? '';
+    }
     return json({ settings, digest, deliveries:history.results.map(receiptLabel), local, resend });
   }
   if (request.method !== 'POST') return json({error:'Method not allowed'},405);
@@ -77,15 +84,25 @@ export async function handleDailyDigest(request:Request, path:string[], {db,owne
     return json({ settings:next });
   }
   if (route !== 'digest/send') return json({error:'Not found'},404);
-  if (scheduled) {
-    const hour = new Intl.DateTimeFormat('en-GB',{timeZone:settings.timezone,hour:'2-digit',hourCycle:'h23'}).format(now);
-    if (!settings.enabled || Number(hour) !== settings.sendHour) return json({skipped:true});
-  }
+  if (scheduled && !settings.enabled) return json({skipped:true});
   const recipient = normalizeLoginEmail(settings.recipientEmail);
   if (!recipient) return json({error:'请先保存收件邮箱'},400);
   const transport = settings.gmailTransport === 'auto'
     ? settings.hasGmailToken ? 'gmail_api' : resend ? 'resend' : 'local_eml'
     : settings.gmailTransport;
+  type Stalled = Pick<DigestDelivery,'id'|'sentAt'|'digestDate'|'subject'|'htmlBody'|'deepLinkCount'>;
+  let stalled: Stalled | null = null;
+  if (scheduled) {
+    const hour = new Intl.DateTimeFormat('en-GB',{timeZone:settings.timezone,hour:'2-digit',hourCycle:'h23'}).format(now);
+    stalled = await db.prepare(`SELECT id,sent_at sentAt,digest_date digestDate,subject,html_body htmlBody,deep_link_count deepLinkCount
+      FROM study_digest_deliveries q WHERE owner=? AND recipient_email=? AND transport=? AND status='queued'
+        AND sent_at<=? AND sent_at>? AND NOT EXISTS (
+          SELECT 1 FROM study_digest_deliveries d WHERE d.owner=q.owner AND d.digest_date=q.digest_date
+            AND (d.status='sent' OR (d.status='queued' AND d.sent_at>q.sent_at)))
+      ORDER BY sent_at DESC,id LIMIT 1`)
+      .bind(owner,recipient,transport,now-queueLeaseMs,now-86400000).first<Stalled>();
+    if (!stalled && Number(hour) !== settings.sendHour) return json({skipped:true});
+  }
   if (transport === 'local_eml' && !local) return json({error:'请配置 Gmail 或 Resend 投递通道'},503);
   if (transport === 'resend' && !resend) return json({error:'未配置 Resend 发件人或密钥'},503);
   let accessToken = envToken;
@@ -100,26 +117,35 @@ export async function handleDailyDigest(request:Request, path:string[], {db,owne
     }
   }
   if (transport === 'gmail_api' && !accessToken) return json({error:'请先配置 Gmail 令牌'},400);
-  const digest = await preview();
+  const digest = stalled ?? await preview();
   const { digestDate,subject,htmlBody,deepLinkCount } = digest;
-  const id = crypto.randomUUID();
+  const id = stalled?.id ?? crypto.randomUUID();
   const sender = transport === 'gmail_api' ? normalizeLoginEmail(env.GMAIL_FROM ?? null) ?? from ?? recipient
     : from ?? 'digest@pagewise.local';
-  const { mime,raw } = buildDigestMime(digest,recipient,sender,id);
+  const { mime,raw } = buildDigestMime({subject,htmlBody,generatedAt:stalled?.sentAt ?? now},recipient,sender,id);
   const delivery:DigestDelivery = {
     id,digestDate,subject,htmlBody,deepLinkCount,recipientEmail:recipient,transport,
     status:'queued',sentAt:now,providerMessageId:null,...(transport === 'local_eml' ? { rawMime:mime } : {}),
   };
-  const summary = {
-    pagesReadCount:digest.pagesReadCount,validFocusMinutes:digest.validFocusMinutes,afkPausedMinutes:digest.afkPausedMinutes,
-    newFlashcardsCount:digest.newFlashcardsCount,reviewedFlashcardsCount:digest.reviewedFlashcardsCount,
-    notes:digest.newTraceableNotes.length,conquered:digest.conqueredWeakSpots.length,due:digest.tomorrowDueQueue.length,
-  };
-  const queued = await db.prepare(`INSERT INTO study_digest_deliveries(id,owner,digest_date,recipient_email,transport,status,
-    subject,html_body,raw_mime,deep_link_count,summary_json,sent_at) SELECT ?,?,?,?,?,'queued',?,?,?,?,?,? WHERE ?=0 OR NOT EXISTS (
-      SELECT 1 FROM study_digest_deliveries WHERE owner=? AND digest_date=? AND status IN ('queued','sent')
-    )`)
-    .bind(id,owner,digestDate,recipient,transport,subject,htmlBody,delivery.rawMime ?? null,deepLinkCount,JSON.stringify(summary),now,Number(scheduled),owner,digestDate).run();
+  let queued;
+  if ('id' in digest) {
+    // Compare-and-swap the lease; reuse the stored body and provider key.
+    queued = await db.prepare(`UPDATE study_digest_deliveries SET sent_at=?
+      WHERE owner=? AND id=? AND status='queued' AND sent_at=?
+      AND NOT EXISTS (SELECT 1 FROM study_digest_deliveries WHERE owner=? AND digest_date=? AND status='sent')`)
+      .bind(now,owner,id,digest.sentAt,owner,digestDate).run();
+  } else {
+    const summary = {
+      pagesReadCount:digest.pagesReadCount,validFocusMinutes:digest.validFocusMinutes,afkPausedMinutes:digest.afkPausedMinutes,
+      newFlashcardsCount:digest.newFlashcardsCount,reviewedFlashcardsCount:digest.reviewedFlashcardsCount,
+      weak:digest.weakSpots.length,notes:digest.newTraceableNotes.length,conquered:digest.conqueredWeakSpots.length,due:digest.tomorrowDueQueue.length,
+    };
+    queued = await db.prepare(`INSERT INTO study_digest_deliveries(id,owner,digest_date,recipient_email,transport,status,
+      subject,html_body,raw_mime,deep_link_count,summary_json,sent_at) SELECT ?,?,?,?,?,'queued',?,?,?,?,?,? WHERE ?=0 OR NOT EXISTS (
+        SELECT 1 FROM study_digest_deliveries WHERE owner=? AND digest_date=? AND status IN ('queued','sent')
+      )`)
+      .bind(id,owner,digestDate,recipient,transport,subject,htmlBody,delivery.rawMime ?? null,deepLinkCount,JSON.stringify(summary),now,Number(scheduled),owner,digestDate).run();
+  }
   if (!changed(queued)) return json({skipped:true});
   if (transport !== 'local_eml') {
     const gmail = transport === 'gmail_api';
@@ -138,7 +164,7 @@ export async function handleDailyDigest(request:Request, path:string[], {db,owne
   }
   delivery.status = delivery.errorMessage ? 'failed' : 'sent';
   const receipt = db.prepare(`UPDATE study_digest_deliveries SET status=?,provider_message_id=?,error_message=?
-    WHERE id=? AND owner=?`).bind(delivery.status,delivery.providerMessageId,delivery.errorMessage ?? null,id,owner);
+    WHERE id=? AND owner=? AND status='queued' AND sent_at=?`).bind(delivery.status,delivery.providerMessageId,delivery.errorMessage ?? null,id,owner,now);
   if (delivery.errorMessage) {
     await receipt.run();
     return json({ error:delivery.errorMessage,delivery },502);

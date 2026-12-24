@@ -206,6 +206,15 @@ export default function StudyAccount({ onClose, showAdmin = false }: {
           <dl className="study-account__totals"><div><dt>{t("累计获得")}</dt><dd>{creditNumber.format(account.totalEarned)}<span>{t("分")}</span></dd></div><div><dt>{t("累计支出")}</dt><dd>{creditNumber.format(account.totalSpent)}<span>{t("分")}</span></dd></div></dl>
 
           {account.availableBalance < account.balance && <p className="study-account__note">{t("可用 {0} 分，处理中暂占 {1} 分。", { 0: creditNumber.format(account.availableBalance), 1: creditNumber.format(account.balance - account.availableBalance) })}</p>}
+          <div className="study-account__rewards">
+            <div className="study-account__today"><span>{t("今日奖励 ")}<strong>{creditNumber.format(account.today.earned)} / {creditNumber.format(account.today.dailyLimit)}</strong>{t(" 分")}</span><time dateTime={account.today.date}>{account.today.date}</time></div>
+            <progress aria-label={t("每日奖励进度")} value={account.today.earned} max={account.today.dailyLimit}/>
+            <p>{t("每日奖励按北京时间 00:00 刷新")}</p>
+            <p>{hasPricing(account.pricing)
+              ? t("站点按用量扣分，回答每次最多 {answer} 分，记忆整理每批最多 {memory} 分。", {
+                answer:creditNumber.format(account.pricing.answerCap),memory:creditNumber.format(account.pricing.memoryCap),
+              }) : t("当前站点报价暂不可用。")} {t("个人 API 不扣站内积分。")}</p>
+          </div>
           {account.availableBalance < 0.001 && <p className="study-account__low-balance">{t("积分不足以使用站点额度回答。可先获得学习奖励，或切换个人 API 继续学习。")}</p>}
         </section>
         <section className="study-account__ledger" aria-labelledby={ledgerId}>
@@ -243,7 +252,6 @@ export default function StudyAccount({ onClose, showAdmin = false }: {
         <details className="study-account__disclosure">
           <summary id={rulesId}>{t("免费获得积分")}</summary>
           <div className="study-account__disclosure-body" aria-labelledby={rulesId}>
-            <div className="study-account__today"><span>{t("今日奖励 ")}<strong>{creditNumber.format(account.today.earned)} / {creditNumber.format(account.today.dailyLimit)}</strong>{t(" 分")}</span><time dateTime={account.today.date}>{account.today.date}</time></div>
             <ul className="study-account__reward-list">{account.rules.map(rule => <li key={rule.kind}>
               <div><strong>{t(rule.label)}</strong><p>{t("每日最多 {0} 次 · {1}", { 0: rule.dailyLimit, 1: rule.earnedToday ? t('今日已获得') : t('今日尚未获得') })}</p></div>
               <span className="study-account__credit">+{creditNumber.format(rule.credits)}<small>{t(" 分")}</small></span>

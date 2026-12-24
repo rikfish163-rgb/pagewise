@@ -1,1 +1,22 @@
-export const enW10: Readonly<Record<string, string>> = {};
+export const enW10: Readonly<Record<string, string>> = {
+  '开发时钟，偏移 {days} 天': 'Development clock, offset {days} days',
+  '调时': 'Clock',
+  '开发时钟前进 {days} 天': 'Advance the development clock by {days} days',
+  '跳到本地时间 22:00': 'Set local time to 22:00',
+  '邮箱验证服务暂不可用。': 'Email verification is temporarily unavailable.',
+  '登录尝试次数过多，请稍后再试。': 'Too many sign-in attempts. Try again later.',
+  '自由学习': 'Independent study',
+  '防挂机 · {n} 秒无操作暂停': 'Auto-pause after {n}s idle',
+  '防挂机 · 已离开': 'Auto-paused · Away',
+  '手动暂停': 'Paused manually',
+  '翻页、划选、提问或翻卡可恢复，离开 {n} 分钟自动结束': 'Turn a page, select text, ask a question or flip a card to resume. The session ends after {n} minutes away.',
+  '薄弱点 Top 3 · 待攻克清单': 'Top 3 weak spots to work on',
+  '已复制 Markdown，含原页链接': 'Copied Markdown with links to the original pages',
+  '无法复制，请允许浏览器访问剪贴板后重试': 'Copy failed. Allow clipboard access in your browser and retry.',
+  '高级设置 · Gmail': 'Advanced settings · Gmail',
+  '{n} 分 {s} 秒': '{n} min {s} sec',
+  '每日奖励进度': 'Daily reward progress',
+  '每日奖励按北京时间 00:00 刷新': 'Daily rewards reset at midnight Beijing time',
+  '站点按用量扣分，回答每次最多 {answer} 分，记忆整理每批最多 {memory} 分。': 'Usage is capped at {answer} credits per answer and {memory} per memory indexing batch.',
+  '个人 API 不扣站内积分。': 'Personal API usage costs no site credits.',
+};
