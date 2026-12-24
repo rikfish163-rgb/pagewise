@@ -1,7 +1,7 @@
 import {env} from 'cloudflare:workers';
 import {cookies} from 'next/headers';
-import {oidcConfig,hashSession,sessionCookieName} from '../server/oidc';
-import {emailLoginConfig} from '../server/email-login';
+import {googleIssuer,microsoftIssuer,oidcConfig,hashSession,sessionCookieName} from '../server/oidc';
+import {emailIssuer,passwordLoginConfig} from '../server/email-login';
 
 export type SiteAccount = {
   userId: string;
@@ -29,21 +29,30 @@ export async function getSiteAccount():Promise<SiteAccount|null>{
   const db=env.DB;
   const token=(await cookies()).get(sessionCookieName)?.value;
   if(!db||!token||!/^[A-Za-z0-9_-]{43}$/.test(token))return null;
-  const identity=await db.prepare(`SELECT a.owner,a.display_name,a.email FROM site_sessions s
+  // Legacy accounts store no email provenance. A linked Google identity cannot
+  // vouch for a pre-existing Microsoft profile address. Require a matching OTP
+  // identity for mixed accounts, or migrate the grant to PAGEWISE_ADMIN_OWNERS.
+  const owners=(env as Cloudflare.Env & {PAGEWISE_ADMIN_OWNERS?:string}).PAGEWISE_ADMIN_OWNERS?.trim();
+  const identity=await db.prepare(`SELECT a.owner,a.display_name,a.email,
+    EXISTS(SELECT 1 FROM site_external_identities i WHERE i.owner=a.owner AND i.issuer=? AND i.subject=lower(a.email))
+    OR (EXISTS(SELECT 1 FROM site_external_identities i WHERE i.owner=a.owner AND i.issuer=?)
+      AND NOT EXISTS(SELECT 1 FROM site_external_identities i WHERE i.owner=a.owner AND i.issuer=?)) AS verified
+    FROM site_sessions s
     JOIN site_accounts a ON a.owner=s.owner WHERE s.token_hash=? AND s.expires_at>?`)
-    .bind(await hashSession(token),Date.now()).first<{owner:string;display_name:string;email:string|null}>();
+    .bind(emailIssuer,googleIssuer,microsoftIssuer,await hashSession(token),Date.now()).first<{owner:string;display_name:string;email:string|null;verified:number}>();
   if(!identity)return null;
   return {
     userId:identity.owner,
     displayName:identity.display_name,
     email:identity.email??'',
-    admin:Boolean(identity.email&&containsEmail(env.PAGEWISE_ADMIN_EMAILS,identity.email)),
+    admin:owners ? owners.split(',').some(item=>item.trim()===identity.owner)
+      : Boolean(identity.verified&&identity.email&&containsEmail(env.PAGEWISE_ADMIN_EMAILS,identity.email)),
     source:'oidc',
   };
 }
 
 export function loginMethodsReady(){
-  const email = env.DB && env.SITE_AUTH_ORIGIN ? emailLoginConfig(env) : undefined;
+  const email = env.DB && env.SITE_AUTH_ORIGIN ? passwordLoginConfig(env) : undefined;
   return {
     google: Boolean(env.DB && oidcConfig(env, 'google')),
     github: Boolean(env.DB && oidcConfig(env, 'github')),

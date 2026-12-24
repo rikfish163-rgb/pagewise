@@ -702,3 +702,46 @@ test("the email endpoint checks proof before sending or consuming a code and pre
   assert.equal(sql.prepare("SELECT consumed FROM site_email_challenges").get().consumed, 1);
   assert.equal(sql.prepare("SELECT COUNT(*) AS count FROM site_accounts").get().count, 1);
 });
+
+test("admin owners are exact and Microsoft profile emails cannot grant legacy admin access", async t => {
+  const { db } = database(t);
+  const email = "admin@example.org";
+  const env = globalThis.__adminBindings = { DB: db, PAGEWISE_ADMIN_EMAILS: " ADMIN@example.org " };
+  const hooks = registerHooks({
+    resolve(specifier, context, next) {
+      if (specifier === "cloudflare:workers") return {
+        url: "data:text/javascript,export const env = globalThis.__adminBindings", shortCircuit: true,
+      };
+      if (specifier === "next/headers") return {
+        url: "data:text/javascript,export const cookies = () => ({get:()=>({value:globalThis.__adminToken})})", shortCircuit: true,
+      };
+      if (specifier.startsWith("../server/")) return {
+        url: new URL(specifier + ".ts", context.parentURL).href, shortCircuit: true,
+      };
+      return next(specifier, context);
+    },
+  });
+  t.after(() => {
+    hooks.deregister();
+    delete globalThis.__adminBindings;
+    delete globalThis.__adminToken;
+  });
+  const { getSiteAccount } = await import("../../site-account.ts");
+  async function login(issuer, subject) {
+    const cookie = await createExternalSession(db, request(), { issuer, subject, displayName: "Admin", email });
+    globalThis.__adminToken = cookiePair(cookie).split("=")[1];
+    return getSiteAccount();
+  }
+  const ms = await login("https://login.microsoftonline.com/common/v2.0", "ms");
+  assert.equal(ms.admin, false);
+  await linkExternalIdentity(db, request(), { issuer, subject:"linked", email:"other@example.org", displayName:"Other" }, ms.userId);
+  assert.equal((await getSiteAccount()).admin, false);
+  env.PAGEWISE_ADMIN_OWNERS = ms.userId.toUpperCase();
+  assert.equal((await getSiteAccount()).admin, false);
+  env.PAGEWISE_ADMIN_OWNERS = "other, " + ms.userId;
+  assert.equal((await getSiteAccount()).admin, true);
+  assert.equal((await login(issuer, "google")).admin, false);
+  delete env.PAGEWISE_ADMIN_OWNERS;
+  assert.equal((await getSiteAccount()).admin, true);
+  assert.equal((await login("urn:pagewise:email", email)).admin, true);
+});

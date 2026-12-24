@@ -200,3 +200,7 @@
   .study-account__footer button { min-height: 44px; }
 }
 .study-account input:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.study-account__rewards { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+.study-account__rewards .study-account__today { padding: 0; border: 0; background: transparent; }
+.study-account__rewards progress { display: block; margin: 8px 0; width: 100%; height: 7px; accent-color: var(--accent); }
+.study-account__rewards p { margin: 4px 0 0; color: var(--ink-secondary); font-size: 13px; line-height: 1.6; }

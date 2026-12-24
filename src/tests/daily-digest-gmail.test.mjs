@@ -220,3 +220,67 @@ test('P1-4: digest items include documentName across multi-doc courses, format f
   assert.equal(delivery.transport, 'local_eml');
   assert.equal(delivery.statusLabel, '本地已生成（未发外部邮箱）');
 });
+
+for (const [date, midnight, hours] of [
+  ['2026-03-07T17:00Z','2026-03-08T05:00Z',23],
+  ['2026-10-31T16:00Z','2026-11-01T04:00Z',25],
+]) test(`tomorrow's queue covers exactly the ${hours}-hour local day`, async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.parse(date)});
+  const {call,sql}=fixture(t,handleDailyDigest,'digest');
+  await call('settings',{timezone:'America/New_York'});
+  const start=Date.parse(midnight),end=start+hours*3600000;
+  sql.exec("INSERT INTO documents VALUES('doc','alice','notes.pdf','pdf','Math','key',1)");
+  for(const time of [start-1,start,end-1,end]) sql.prepare(`INSERT INTO study_flashcard_schedules
+    (owner,card_id,doc_id,page,next_review_at,updated_at) VALUES('alice',?,'doc',1,?,1)`).run(String(time),time);
+  assert.deepEqual((await call()).digest.tomorrowDueQueue.map(i=>i.id),[String(start),String(end-1)]);
+});
+
+test('preview suggests the login email and ranks three distinct unresolved topics with source links',async t=>{
+  const {sql,call}=setup(t);
+  sql.exec(`
+    INSERT INTO site_accounts(owner,display_name,email,created_at,last_seen) VALUES('alice','Alice','alice@example.org',1,1);
+    INSERT INTO documents VALUES('d','alice','chapter.pdf','pdf','Math','key',1);
+    INSERT INTO threads(id,owner,doc_id,page,created) VALUES('q','alice','d',4,${now});`);
+  for (const [i,key] of ['low','medium','hard','hard','resolved','invalid','next'].entries()) {
+    sql.prepare(`INSERT OR IGNORE INTO memory_topic_state(owner,course,topic_key,weakness_score,updated_at,resolved_at)
+      VALUES('alice','Math',?,?,?,?)`).run(key,[10,30,80,80,99,98,50][i],now,key==='resolved'?now:null);
+    sql.prepare(`INSERT INTO memory_evidence(owner,thread_id,turn,topic_key,topic,asked_at,invalidated_at)
+      VALUES('alice','q',?,?,?,?,?)`).run(i+1,key,key,now+i,key==='invalid'?now:null);
+  }
+  const {settings,digest}=await call();
+  assert.equal(settings.recipientEmail,'alice@example.org');
+  assert.equal(settings.enabled,false);
+  assert.deepEqual(digest.weakSpots.map(i=>i.title),['hard','next','medium']);
+  assert.equal(digest.deepLinkCount,3);
+  const {digestMarkdown}=await import('../lib/daily-digest.ts');
+  const markdown=digestMarkdown(digest);
+  for(const item of digest.weakSpots) {
+    assert.match(item.deepLink,/document=d&page=4&thread=q#reader/);
+    assert.ok(markdown.includes(']('+item.deepLink+')'));
+    assert.ok(digest.htmlBody.includes(item.deepLink.replaceAll('&','&amp;')));
+  }
+  await call('settings',{recipientEmail});
+  assert.equal((await call()).settings.recipientEmail,recipientEmail);
+});
+
+test('hourly worker reclaims a stalled queued delivery once using its original Resend key and body',async t=>{
+  const {ctx,call,sql}=setup(t);
+  ctx.env={RESEND_API_KEY:'key',AUTH_EMAIL_FROM:'sender@example.org'};
+  await call('settings',{recipientEmail,enabled:true,sendHour:22});
+  sql.prepare(`INSERT INTO study_digest_deliveries(id,owner,digest_date,recipient_email,transport,status,subject,html_body,sent_at)
+    VALUES('original','alice','2026-12-12',?,'resend','queued','Original','<p>First preview</p>',?)`).run(recipientEmail,now);
+  let count=0;
+  ctx.fetchImpl=async (_,init)=>{
+    count++;
+    assert.equal(init.headers['Idempotency-Key'],'original');
+    assert.equal(JSON.parse(init.body).html,'<p>First preview</p>');
+    return Response.json({id:'delivered'});
+  };
+  await dispatchDueDigests(ctx);
+  assert.equal(count,0);
+  t.mock.timers.tick(3600000);
+  await Promise.all([dispatchDueDigests(ctx),dispatchDueDigests(ctx)]);
+  await dispatchDueDigests(ctx);
+  assert.equal(count,1);
+  assert.deepEqual((await call()).deliveries.map(d=>[d.id,d.status,d.providerMessageId]),[['original','sent','delivered']]);
+});

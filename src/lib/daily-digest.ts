@@ -15,6 +15,8 @@ export type DigestDelivery = {
 };
 export type StudyDigestItem = DailyDigestItem & { documentName?: string };
 export type StudyDigest = Omit<DailyDigestPayload, 'conqueredWeakSpots' | 'newTraceableNotes' | 'tomorrowDueQueue'> & {
+  weakSpots: StudyDigestItem[];
+  focusByCourse: {course:string;activeSeconds:number}[];
   conqueredWeakSpots: StudyDigestItem[];
   newTraceableNotes: StudyDigestItem[];
   tomorrowDueQueue: StudyDigestItem[];
@@ -165,8 +167,9 @@ function traceable(rows: Source[], origin: string): StudyDigestItem[] {
 
 export async function generateDailyDigest(db:D1Database, owner:string, origin:string, now:number, timezone = 'Asia/Shanghai'): Promise<StudyDigest> {
   const { start, end, digestDate } = logicalDay(now, timezone);
+  const tomorrowEnd = logicalDay(end,timezone).end;
   const day = (sql:string) => db.prepare(sql).bind(owner,start,end);
-  const [sessions, reading, topics, notes, logs, due, mastery] = await Promise.all([
+  const [sessions, reading, topics, notes, logs, due, mastery, weak] = await Promise.all([
     db.prepare('SELECT * FROM study_focus_sessions WHERE owner=? AND started_at<? AND (ended_at IS NULL OR ended_at>=?)')
       .bind(owner,end,start).all<FocusRow>(),
     day(`SELECT doc_id,page FROM threads WHERE owner=?1 AND created>=?2 AND created<?3
@@ -178,7 +181,7 @@ export async function generateDailyDigest(db:D1Database, owner:string, origin:st
       FROM memory_topic_state m JOIN memory_evidence e ON e.owner=m.owner AND e.topic_key=m.topic_key
       JOIN threads t ON t.owner=m.owner AND t.id=e.thread_id
       JOIN documents d ON d.owner=m.owner AND d.id=t.doc_id AND d.course=m.course
-      WHERE m.owner=? AND e.turn>0 AND m.mastery_score>=90
+      WHERE m.owner=? AND e.turn>0 AND e.invalidated_at IS NULL AND m.mastery_score>=90
       AND COALESCE(m.last_reviewed_at,m.updated_at)>=? AND COALESCE(m.last_reviewed_at,m.updated_at)<?
       ORDER BY e.asked_at DESC`).all<Source>(),
     day(`SELECT n.id,n.title,COALESCE(NULLIF(n.summary,''),n.body) detail,d.course,d.name documentName,d.id docId,
@@ -202,9 +205,24 @@ export async function generateDailyDigest(db:D1Database, owner:string, origin:st
       LEFT JOIN study_highlights h ON h.owner=s.owner AND h.doc_id=d.id
         AND (h.note_id=s.note_id OR h.thread_id=t.id) AND h.page=COALESCE(s.page,t.page,src.page,h.page)
       WHERE s.owner=? AND s.next_review_at>=? AND s.next_review_at<? ORDER BY s.next_review_at,s.card_id,h.id IS NULL,h.note_id=s.note_id DESC,h.updated_at DESC,h.id,src.source_key`)
-      .bind(owner,end,end+86400000).all<Source>(),
+      .bind(owner,end,tomorrowEnd).all<Source>(),
     db.prepare("SELECT count(*) AS cols, max(name='mastered_at') AS dated FROM pragma_table_info('study_mastery')")
       .first<{cols:number;dated:number}>(),
+    db.prepare(`WITH ranked AS (
+      SELECT json_array(m.course,m.topic_key) id, COALESCE(e.topic,m.topic_key) title,
+        COALESCE(NULLIF(m.summary,''),e.misconception,e.detail,'') detail,
+        m.course, d.name documentName, d.id docId, t.id threadId,
+        COALESCE(json_extract(t.messages,'$['||(e.turn-1)||'].page'),t.page) page,
+        m.weakness_score, e.asked_at,
+        ROW_NUMBER() OVER (PARTITION BY m.course,m.topic_key ORDER BY e.asked_at DESC,e.turn DESC,t.id) rn
+      FROM memory_topic_state m JOIN memory_evidence e ON e.owner=m.owner AND e.topic_key=m.topic_key
+      JOIN threads t ON t.owner=m.owner AND t.id=e.thread_id
+      JOIN documents d ON d.owner=m.owner AND d.id=t.doc_id AND d.course=m.course
+      WHERE m.owner=? AND m.weakness_score>0 AND m.mastery_score<90
+        AND m.resolved_at IS NULL AND m.dismissed_at IS NULL
+        AND e.turn>0 AND e.invalidated_at IS NULL AND e.resolved_at IS NULL
+    ) SELECT id,title,detail,course,documentName,docId,threadId,page FROM ranked
+      WHERE rn=1 ORDER BY weakness_score DESC,asked_at DESC,id LIMIT 3`).bind(owner).all<Source>(),
   ]);
   if (mastery?.cols) {
     // Legacy records only have their thread date until the user marks them again.
@@ -215,20 +233,53 @@ export async function generateDailyDigest(db:D1Database, owner:string, origin:st
       WHERE m.owner=? AND ${when}>=? AND ${when}<? ORDER BY ${when} DESC`).all<Source>();
     topics.results.push(...questions.results);
   }
-  const { pages, activeSeconds, afkPausedSeconds } = focusForDay(sessions.results,start,end,now);
+  const { pages, activeSeconds, afkPausedSeconds, focusByDocument } = focusForDay(sessions.results,start,end,now);
   for (const {doc_id,page} of reading.results) pages.add(doc_id + ':' + page);
+  const totals = new Map<string,number>();
+  for (const {course,activeSeconds} of focusByDocument) totals.set(course,(totals.get(course) ?? 0)+activeSeconds);
+  const focusByCourse = [...totals].map(([course,activeSeconds])=>({course, activeSeconds}));
+  const weakSpots = traceable(weak.results, origin);
   const conqueredWeakSpots = traceable(topics.results, origin);
   const newTraceableNotes = traceable(notes.results, origin);
   const tomorrowDueQueue = traceable(due.results, origin);
   const digest: StudyDigest = {
     digestDate, generatedAt:now, pagesReadCount:pages.size, validFocusMinutes:Math.floor(activeSeconds/60),
-    afkPausedMinutes:Math.floor(afkPausedSeconds/60), conqueredWeakSpots, newTraceableNotes, tomorrowDueQueue,
+    afkPausedMinutes:Math.floor(afkPausedSeconds/60), focusByCourse, weakSpots, conqueredWeakSpots, newTraceableNotes, tomorrowDueQueue,
     newFlashcardsCount:logs?.fresh ?? 0, reviewedFlashcardsCount:logs?.reviewed ?? 0,
     subject:'页边学习日报 · ' + digestDate, htmlBody:'',
-    deepLinkCount:conqueredWeakSpots.length + newTraceableNotes.length + tomorrowDueQueue.length,
+    deepLinkCount:weakSpots.length + conqueredWeakSpots.length + newTraceableNotes.length + tomorrowDueQueue.length,
   };
   digest.htmlBody = renderDigestEmail(digest);
   return digest;
+}
+
+export function digestSections(d: StudyDigest) {
+  return [
+    ['薄弱点 Top 3 · 待攻克清单', d.weakSpots],
+    ['已掌握难点', d.conqueredWeakSpots],
+    ['新增笔记', d.newTraceableNotes],
+    ['明日待复习', d.tomorrowDueQueue],
+  ] as const;
+}
+
+export function digestMarkdown(d:StudyDigest) {
+  const plain = (value:string) => value.replace(/\s+/g,' ').replace(/[\\`*_\[\]<>|]/g,'\\$&');
+  const lines = [
+    '# ' + d.subject,
+    `阅读 ${d.pagesReadCount} 页 · 有效专注 ${d.validFocusMinutes} 分钟 · 离开 ${d.afkPausedMinutes} 分钟`,
+    `复习 ${d.reviewedFlashcardsCount} 张，其中新卡 ${d.newFlashcardsCount} 张。`,
+    ...d.focusByCourse.map(({course,activeSeconds})=>`- ${plain(course || '自由学习')} · ${activeSeconds} 秒`),
+  ];
+  for (const [heading,items] of digestSections(d)) {
+    lines.push('', '## ' + heading, '');
+    if (!items.length) lines.push('暂无记录');
+    for (const item of items) {
+      const source = [item.course,item.documentName,`第 ${item.page} 页`].filter(Boolean).join(' · ');
+      lines.push(`- ${items===d.weakSpots?'[ ] ':''}${plain(item.title)} · [${plain(source)}](${item.deepLink})`);
+      if (item.detail) lines.push('  ' + plain(item.detail));
+    }
+  }
+  return lines.join('\n');
 }
 
 const escapeHtml = (text:string) => text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
@@ -257,7 +308,8 @@ export function renderDigestEmail(d:StudyDigest) {
     <h1 style="font:600 28px serif">今日学习日报</h1>
     <table role="presentation" width="100%"><tr>${metric('阅读页数',d.pagesReadCount)}${metric('专注分钟',d.validFocusMinutes)}${metric('已离开（分钟）',d.afkPausedMinutes)}</tr></table>
     <p>今日复习 ${d.reviewedFlashcardsCount} 张，其中新卡 ${d.newFlashcardsCount} 张。</p>
-    ${section('攻克薄弱点',d.conqueredWeakSpots)}${section('新增笔记',d.newTraceableNotes)}${section('明日复习',d.tomorrowDueQueue)}
+    ${d.focusByCourse.map(item=>`<p>${escapeHtml(item.course || '自由学习')} · ${item.activeSeconds} 秒</p>`).join('')}
+    ${digestSections(d).map(([name,items])=>section(name,items)).join('')}
     </div></body></html>`;
 }
 
@@ -268,7 +320,7 @@ function base64(text:string) {
   return btoa(binary);
 }
 
-export function buildDigestMime(d:StudyDigest, recipient:string, from:string, id:string) {
+export function buildDigestMime(d:Pick<StudyDigest,'htmlBody'|'subject'|'generatedAt'>, recipient:string, from:string, id:string) {
   if (!normalizeLoginEmail(recipient) || !normalizeLoginEmail(from) || /[\r\n]/.test(from+recipient) ||
     !/^[\w-]+$/.test(id)) throw new Error('Invalid mail header');
   const encoded = base64(d.htmlBody);

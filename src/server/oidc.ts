@@ -37,7 +37,7 @@ const githubAuthorization = githubIssuer + "/authorize";
 const githubToken = githubIssuer + "/access_token";
 const githubUser = "https://api.github.com/user";
 
-const googleIssuer = "https://accounts.google.com";
+export const googleIssuer = "https://accounts.google.com";
 const googleAuthorization = googleIssuer + "/o/oauth2/v2/auth";
 const googleToken = "https://oauth2.googleapis.com/token";
 const googleJwks = new URL("https://www.googleapis.com/oauth2/v3/certs");
@@ -47,7 +47,7 @@ const xAuthorization = xIssuer + "/authorize";
 const xToken = "https://api.x.com/2/oauth2/token";
 const xUser = "https://api.x.com/2/users/me";
 
-const microsoftIssuer = "https://login.microsoftonline.com/common/v2.0";
+export const microsoftIssuer = "https://login.microsoftonline.com/common/v2.0";
 const microsoftAuthorization = "https://login.microsoftonline.com/common/oauth2/v2.0/authorize";
 const microsoftToken = "https://login.microsoftonline.com/common/oauth2/v2.0/token";
 const microsoftJwks = new URL("https://login.microsoftonline.com/common/discovery/v2.0/keys");
@@ -466,6 +466,7 @@ export async function exchangeExternalCode(
       throw new Error("Microsoft ID token claims do not match the login transaction");
     }
     const displayName = profileName(payload.name) || profileName(payload.preferred_username);
+    // Contact/display only. Neither Microsoft claim proves mailbox ownership.
     const rawEmail = typeof payload.email === "string"
       ? payload.email
       : typeof payload.preferred_username === "string"

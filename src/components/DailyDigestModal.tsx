@@ -3,8 +3,8 @@
 import { useLocale } from './LocaleProvider';
 
 import { useEffect, useRef, useState } from 'react';
-import { ArrowUpRight, Mail, X } from 'lucide-react';
-import type { DigestDelivery, DigestSettings, DigestTransport, StudyDigest } from '../lib/daily-digest';
+import { ArrowUpRight, Copy, Mail, X } from 'lucide-react';
+import { digestMarkdown, digestSections, type DigestDelivery, type DigestSettings, type DigestTransport, type StudyDigest } from '../lib/daily-digest';
 import { parseWorkspaceRoute } from '../lib/workspace-route';
 import { subscribeClientClock } from '../lib/dev-clock';
 import MarkdownAnswer from './MarkdownAnswer';
@@ -32,7 +32,7 @@ function renderTransportLabel(kind: DigestTransport, locale: string, t: (key: st
 
 async function digestRequest<T>(suffix = '', body?:object, signal?:AbortSignal) {
   const response = await fetch('/api/study/digest' + suffix, {
-    cache:'no-store', signal,
+    cache:'no-store', signal:signal ? AbortSignal.any([signal,AbortSignal.timeout(15000)]) : AbortSignal.timeout(15000),
     ...(body && { method:'POST',headers:{ 'Content-Type':'application/json' },body:JSON.stringify(body) }),
   });
   const result = await response.json() as T & {error?:string};
@@ -116,6 +116,17 @@ function DigestDialog({onClose,onNavigateDeepLink}:DailyDigestModalProps) {
   }
 
   const d = overview?.digest;
+  async function copyMarkdown() {
+    if (!d) return;
+    setMessage('');
+    setError('');
+    try {
+      await navigator.clipboard.writeText(digestMarkdown(d));
+      setMessage('已复制 Markdown，含原页链接');
+    } catch {
+      setError('无法复制，请允许浏览器访问剪贴板后重试');
+    }
+  }
   const transport = settings?.gmailTransport === 'auto'
     ? token || (settings.hasGmailToken && !clear) ? 'gmail_api' : overview?.resend ? 'resend' : overview?.local ? 'local_eml' : undefined
     : settings?.gmailTransport;
@@ -154,13 +165,19 @@ function DigestDialog({onClose,onNavigateDeepLink}:DailyDigestModalProps) {
     </div>}
     {!history && d && settings && <div className="digest-columns">
       <article>
-        <h3>{d.digestDate}</h3>
+        <div className="digest-preview-heading">
+          <h3>{d.digestDate}</h3>
+          <button type="button" className="digest-copy" onClick={copyMarkdown}><Copy size={15}/>{t('复制 Markdown')}</button>
+        </div>
         <dl>
           {([['阅读页数',d.pagesReadCount],['专注分钟',d.validFocusMinutes],['已离开（分钟）',d.afkPausedMinutes]] as const)
             .map(([name,n]) => <div key={name}><dt>{t(name)}</dt><dd>{n}</dd></div>)}
         </dl>
         <p>{t('复习 {count} 张，其中新卡 {new} 张。',{count:d.reviewedFlashcardsCount,new:d.newFlashcardsCount})}</p>
-        {([['已掌握难点',d.conqueredWeakSpots],['新增笔记',d.newTraceableNotes],['明日待复习',d.tomorrowDueQueue]] as const)
+        {d.focusByCourse.map(({course,activeSeconds})=><p key={course} className="digest-course">
+          {course || t('自由学习')} · {t('{n} 分 {s} 秒',{n:Math.floor(activeSeconds/60),s:activeSeconds%60})}
+        </p>)}
+        {digestSections(d)
           .map(([name,items]) => <section key={name}>
             <h4>{t(name)} · {items.length}</h4>
             {!items.length && <small>{t('暂无记录')}</small>}
@@ -214,17 +231,15 @@ function DigestDialog({onClose,onNavigateDeepLink}:DailyDigestModalProps) {
             </select></label>
           </>}
           <label>{t('时区')}<input required value={settings.timezone} onChange={e => setSettings({...settings,timezone:e.target.value})}/></label>
-          {isLocalEml && !settings.hasGmailToken ? (
-            <details className="digest-gmail-fold">
-              <summary>{t('Gmail 授权令牌（选填）')}</summary>
-              <div className="digest-gmail-fold-body">{gmailField}</div>
-            </details>
-          ) : gmailField}
+          <details className="digest-gmail-fold">
+            <summary>{t('高级设置 · Gmail')}</summary>
+            <div className="digest-gmail-fold-body">{gmailField}</div>
+          </details>
           <button type="submit">{t('保存设置')}</button>
           {!isLocalEml && (
             <small>{transport ? t('本次使用 {provider}',{provider:renderTransportLabel(transport, locale, t)}) : t('请先选择发送方式')}</small>
           )}
-          <button type="button" className="digest-send" disabled={!transport}
+          <button type="button" className={isLocalEml ? 'digest-export' : 'digest-send'} disabled={!transport}
             onClick={e => { if (e.currentTarget.form?.reportValidity()) void submit(true); }}>
             <Mail size={15}/>{busy ? t('处理中…') : isLocalEml ? t('导出本地提醒邮件 (.eml)') : t('立即生成并发送')}
           </button>

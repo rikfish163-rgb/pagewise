@@ -4,7 +4,9 @@ import { authHeaders, type AuthBindings } from "@/server/oidc";
 export const bindings = env as AuthBindings;
 
 export function authError(status: number, error: string, details?: { field?: string; retryAfter?: number }): Response {
-  return Response.json({ error, ...details }, { status, headers: authHeaders() });
+  const headers = authHeaders();
+  if (details?.retryAfter !== undefined) headers.set("Retry-After", String(details.retryAfter));
+  return Response.json({ error, ...details }, { status, headers });
 }
 
 export function authJson(body: Record<string, unknown>, ...cookies: string[]): Response {

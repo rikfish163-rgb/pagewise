@@ -148,3 +148,57 @@ test('completed document focus records active dwell once, without counting idle 
   assert.equal(after.interactionCount,1);
   assert.deepEqual(after.slots,before.slots);
 });
+
+test('a disconnected count-up expires and never fills a later day with 1320 idle minutes', async t => {
+  t.mock.timers.enable({apis:['Date'],now:Date.UTC(2026,1,1,14)});
+  const {call,sql}=fixture(t,handleFocus,'focus');
+  await call('start',{mode:'countup',course:'Math',docId:'a',page:1});
+  t.mock.timers.tick(2*86400000);
+  const {today,session}=await call();
+  assert.equal(today.afkPausedSeconds,0);
+  assert.equal(today.activeSeconds,0);
+  assert.equal(session,null);
+  const row=sql.prepare('SELECT * FROM study_focus_sessions').get();
+  assert.equal(row.active_seconds,90);
+  assert.equal(row.afk_paused_seconds,900);
+  assert.equal(row.ended_at,row.started_at+990000);
+});
+
+test('switching documents keeps one timer and separates equal page numbers and dwell times',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.UTC(2026,1,1,4)});
+  const {call,sql}=fixture(t,handleFocus,'focus');
+  const {session}=await call('start',{mode:'countup',course:'Math',docId:'a',page:1});
+  t.mock.timers.tick(30000);
+  const sessionId=session.id;
+  await call('heartbeat',{sessionId,activity:'page_turn',docId:'b',course:'Physics',page:1});
+  t.mock.timers.tick(15000);
+  const next=await call();
+  assert.equal(next.session.id,sessionId);
+  assert.equal(next.session.docId,'b');
+  assert.equal(next.today.pagesReadCount,2);
+  assert.equal(next.today.activeSeconds,45);
+  assert.deepEqual(next.today.focusByDocument,[
+    {docId:'a',course:'Math',activeSeconds:30},{docId:'b',course:'Physics',activeSeconds:15},
+  ]);
+  await call('complete',{sessionId});
+  await call();
+  const events=sql.prepare("SELECT * FROM memory_signal_events WHERE source_kind='dwell' ORDER BY doc_id").all();
+  assert.deepEqual(events.map(e=>[e.course,e.doc_id,e.page,JSON.parse(e.payload_json).activeSeconds]),
+    [['Math','a',1,30],['Physics','b',1,15]]);
+});
+
+test('a flashcard in another document resolves its own course and emits one idle transition',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.UTC(2026,1,1,4)});
+  const {call,sql}=fixture(t,handleFocus,'focus');
+  sql.exec("INSERT INTO documents VALUES('b','alice','lecture.pdf','pdf','Physics','key',1)");
+  const {session}=await call('start',{mode:'countup',course:'Math',docId:'a',page:1});
+  const sessionId=session.id;
+  t.mock.timers.tick(1000);
+  await call('heartbeat',{sessionId,activity:'flashcard_flip',docId:'b',page:7});
+  t.mock.timers.tick(91000);
+  await call('heartbeat',{sessionId});
+  t.mock.timers.tick(15000);
+  await call('heartbeat',{sessionId});
+  const events=sql.prepare('SELECT * FROM memory_signal_events').all();
+  assert.deepEqual(events.map(e=>[e.course,e.doc_id,e.page,e.outcome]),[['Physics','b',7,'friction']]);
+});

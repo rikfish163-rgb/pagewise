@@ -1,17 +1,20 @@
+import { recordMemorySignal } from './memory-signals.ts';
 import { recordLearnerSignal } from './learner-profile-service.ts';
 import { z } from 'zod';
-import { advanceFocus, focusActivities, focusForDay, focusSnapshot, logicalDay, readFocus, startFocus,
+import { advanceFocus, focusActivities, focusForDay, focusTotals, focusSnapshot, logicalDay, readFocus, startFocus,
   type FocusRow, type FocusTelemetry } from '../lib/focus-telemetry.ts';
 import { getLogicalNow } from './dev-clock.ts';
 
 const page = z.int().positive().optional();
+const course = z.string().max(512);
+const docId = z.string().min(1).max(512);
 const startSchema = z.object({
-  course: z.string().max(512).default(''), docId: z.string().min(1).max(512).optional(), page,
+  course: course.default(''), docId: docId.optional(), page,
   mode: z.enum(['pomodoro','countup']).default('pomodoro'),
   targetMinutes: z.union([z.literal(25), z.literal(45), z.literal(50)]).optional(),
   afkThresholdMs: z.int().positive().max(90000).optional(),
 });
-const command = z.object({ sessionId:z.string().min(1), activity:z.enum(focusActivities).optional(), page });
+const command = z.object({ sessionId:z.string().min(1), activity:z.enum(focusActivities).optional(), page, docId:docId.nullish(), course:course.optional() });
 const json = (data: unknown, status = 200) => Response.json(data, { status, headers:{'Cache-Control':'private, no-store'} });
 
 export async function handleFocus(request: Request, path: string[], { db, owner }: { db: D1Database; owner: string }) {
@@ -24,13 +27,23 @@ export async function handleFocus(request: Request, path: string[], { db, owner 
     .bind(owner).first<FocusRow>();
 
   async function persist(row: FocusRow, s: FocusTelemetry) {
-    const result = await db.prepare(`UPDATE study_focus_sessions SET active_seconds=?,afk_paused_seconds=?,activity_events=?,
+    const result = await db.prepare(`UPDATE study_focus_sessions SET course=?,doc_id=?,active_seconds=?,afk_paused_seconds=?,activity_events=?,
       pages_json=?,status=?,last_activity_at=?,ended_at=? WHERE owner=? AND id=? AND pages_json=? AND status=?`)
-      .bind(s.activeSeconds,s.afkPausedSeconds,s.activityEvents,focusSnapshot(s),s.status,s.lastActivityAt,s.endedAt ?? null,
+      .bind(s.course,s.docId ?? null,s.activeSeconds,s.afkPausedSeconds,s.activityEvents,focusSnapshot(s),s.status,s.lastActivityAt,s.endedAt ?? null,
         owner,row.id,row.pages_json,row.status).run();
     if (!result.meta.changes) return false;
     if (s.status === 'completed' && s.activeSeconds > 0) {
       await recordLearnerSignal(db, owner, {kind:'focus_completed'}, s.endedAt ?? now);
+    }
+    const idle = s.status === 'paused_afk' && row.status !== 'paused_afk';
+    if (idle || s.status === 'completed') {
+      const {focusByDocument} = focusTotals([s],s.startedAt,s.cursor);
+      for (const {docId,course,activeSeconds} of focusByDocument) {
+        if (!course || !activeSeconds || (idle && (docId !== s.docId || course !== s.course))) continue;
+        const page = s.visits.findLast(v=>v.docId===docId)?.page;
+        const dedupeKey = JSON.stringify(['focus',s.id,course,docId,idle ? s.lastActivityAt : 'end']);
+        await recordMemorySignal(db,owner,{sourceKind:'dwell',outcome:idle?'friction':'neutral',course,docId,page,dedupeKey,payload:{activeSeconds,status:s.status}},s.endedAt ?? now);
+      }
     }
     return true;
   }
@@ -66,6 +79,13 @@ export async function handleFocus(request: Request, path: string[], { db, owner 
   const parsed = command.safeParse(body);
   if (!parsed.success) return json({error:'无效的学习事件'},400);
   if (!current || current.id !== parsed.data.sessionId) return json({error:'未找到专注会话'},404);
-  const session = advanceFocus(readFocus(current),now,{ ...parsed.data, action });
+  const event = parsed.data;
+  if (event.docId && event.docId !== current.doc_id && !event.course) {
+    // Flashcard events carry a document and page but no course.
+    const doc = await db.prepare('SELECT course FROM documents WHERE owner=? AND id=?')
+      .bind(owner,event.docId).first<{course:string}>();
+    event.course = doc?.course;
+  }
+  const session = advanceFocus(readFocus(current),now,{ ...event, action });
   return await persist(current,session) ? snapshot(session) : conflict();
 }

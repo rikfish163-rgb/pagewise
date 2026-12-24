@@ -7,9 +7,9 @@
   top: auto;
   max-width: calc(100vw - 32px);
   display: flex;
-  flex-wrap: nowrap;
-  align-items: center;
-  justify-content: center;
+  flex-direction: column;
+  width: max-content;
+  box-sizing: border-box;
   gap: 3px;
   padding: 5px 8px;
   border-radius: 22px;
@@ -52,30 +52,43 @@
     left: 224px;
   }
 }
-@media (min-width: 901px) {
-  .workspace:has(.dev-clock) .focus-capsule[data-dock="bottom-left"] {
-    left: 96px;
-  }
+.focus-controls {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
-@media (min-width: 1170px) {
-  .workspace:has(.dev-clock):has(> .desk[data-folded="false"]:not([hidden])) .focus-capsule[data-dock="bottom-left"] {
-    left: 224px;
-  }
+.focus-controls > * { flex: none; }
+.focus-controls > :first-child { margin-inline-start: auto; }
+.focus-controls > :last-child { margin-inline-end: auto; }
+.focus-context {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 5px;
+  font-size: 11px;
+  color: var(--muted);
 }
+.focus-context > :first-child { overflow: hidden; text-overflow: ellipsis; max-width: 240px; }
+.focus-badge { flex: none; color: var(--accent-ink); background: var(--accent-soft); padding: 2px 7px; border-radius: 12px; }
+.focus-capsule[data-state="paused"] .focus-badge { color: var(--warning); }
+.workspace:has(> .focus-capsule) { --focus-height: 84px; }
 
 /* Top-left dock reserves a clean strip above workspace content so it never covers tabs, heading, or reader toolbar. */
 .workspace:has(> .focus-capsule[data-dock="top-left"]) > :is(.desk, .home-surface) {
-  margin-top: 52px;
-  height: calc(100dvh - var(--masthead-h, 48px) - 52px);
+  margin-top: var(--focus-height);
+  height: calc(100dvh - var(--masthead-h, 48px) - var(--focus-height));
 }
 .workspace:has(> .focus-capsule[data-dock="top-left"]) .desk > :is(.library.is-open, .margin-panel.is-open) {
-  top: calc(var(--masthead-h, 48px) + 52px);
-  max-height: calc(100dvh - var(--masthead-h, 48px) - 52px);
+  top: calc(var(--masthead-h, 48px) + var(--focus-height));
+  max-height: calc(100dvh - var(--masthead-h, 48px) - var(--focus-height));
 }
 
 /* Bottom docks reserve safe clearance inside the reader column so pagination/hint stay clickable. */
 .workspace:has(> .focus-capsule:not([data-dock="top-left"])) {
-  --focus-bottom-clearance: calc(56px + env(safe-area-inset-bottom));
+  --focus-bottom-clearance: calc(var(--focus-height) + env(safe-area-inset-bottom));
 }
 .workspace:has(> .focus-capsule:not([data-dock="top-left"])) .desk > .reader-column {
   padding-bottom: var(--focus-bottom-clearance, 56px);
@@ -91,7 +104,6 @@
 .focus-capsule .focus-grip:active { cursor: grabbing; }
 .focus-capsule button:hover, .focus-capsule select { background-color: var(--wash); }
 .focus-capsule .focus-start, .focus-capsule .focus-start:hover { padding-inline: 11px; background: var(--ink); color: var(--paper); }
-.focus-afk { color: var(--warning); }
 .focus-pulse { width: 7px; height: 7px; background: var(--muted); border-radius: 50%; }
 .focus-pulse[data-active=true] { background: #e0533c; }
 .focus-tomato-ring {
@@ -176,6 +188,7 @@
     to { transform: rotate(270deg); }
   }
 }
+.focus-toast, .focus-toast button { white-space: normal; overflow-wrap: anywhere; }
 .focus-toast {
   position: absolute; left: 0; right: auto; bottom: calc(100% + 6px);
   padding: 7px 12px; width: max-content; max-width: min(260px, calc(100vw - 32px));
@@ -204,12 +217,9 @@
     left: 50%;
     transform: translateX(-50%);
   }
-  .workspace:has(.dev-clock) .focus-capsule:not([data-dock="top-left"]) {
-    bottom: calc(44px + env(safe-area-inset-bottom));
-  }
-  .workspace:has(.dev-clock):has(> .focus-capsule:not([data-dock="top-left"])) {
-    --focus-bottom-clearance: calc(90px + env(safe-area-inset-bottom));
-  }
+  .workspace:has(> .focus-capsule) { --focus-height: 98px; }
+  .focus-capsule :is(button,select), .focus-capsule .focus-grip { min-height: 44px; min-width: 44px; }
+  .focus-exit-label { display: none; }
   .workspace:has(> .focus-capsule:not([data-dock="top-left"])) .desk > .margin-panel.is-open {
     padding-bottom: var(--focus-bottom-clearance, 56px);
   }
@@ -218,12 +228,11 @@
   .focus-capsule {
     padding: 4px 6px;
     gap: 2px;
-    overflow-x: auto;
-    scrollbar-width: none;
   }
-  .focus-capsule::-webkit-scrollbar { display: none; }
-  .focus-capsule button { padding-inline: 5px; min-height: 30px; min-width: 28px; }
-  .focus-capsule select { min-height: 30px; padding-inline: 6px 22px; background-position: right 6px center; }
+  .focus-controls { gap: 2px; }
+  .focus-tomato-ring { display: none; }
+  .focus-capsule button { padding-inline: 5px; }
+  .focus-capsule select { padding-inline: 4px 16px; background-position: right 6px center; }
   .focus-capsule strong { margin-inline: 3px; font-size: 14px; }
   .focus-capsule[data-dock="top-left"] {
     left: 8px;

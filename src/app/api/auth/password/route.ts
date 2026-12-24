@@ -1,13 +1,13 @@
 import { resolveLocale } from "@/lib/i18n";
 import { normalizeLoginEmail, validatePasswordForm } from "@/lib/password-form";
 import {
-  EmailDeliveryError, emailIssuer, emailLoginConfig, hasEmailChallenge, sendLoginEmail, verifyHuman,
+  EmailDeliveryError, emailIssuer, emailLoginConfig, emailRetryAfter, passwordLoginConfig, hasEmailChallenge, sendLoginEmail, verifyHuman,
 } from "@/server/email-login";
 import {
   authHeaders, createExternalSession, clearSessionCookie, safeAuthReturnTo, sameOriginAuthWrite, SessionCredentialChangedError,
 } from "@/server/oidc";
 import {
-  completeEmailPassword, getPasswordCredential, PasswordAuthError, reservePasswordAttempt, verifyPassword,
+  completeEmailPassword, getPasswordCredential, PasswordAuthError, passwordAttemptRetryAfter, verifyPassword,
 } from "@/server/password-login";
 import { authError, authJson, bindings, linkForm, singleParam } from "../_shared";
 
@@ -16,9 +16,9 @@ const invalidCredentials = () => authError(401, "邮箱或密码不正确，请�
 
 export async function POST(request: Request): Promise<Response> {
   if (!sameOriginAuthWrite(bindings, request)) return authError(403, "跨站请求已拒绝。");
-  const config = emailLoginConfig(bindings);
+  const human = passwordLoginConfig(bindings);
   const db = bindings.DB;
-  if (!config || !db) return authError(503, "邮箱登录暂未开通，请使用其他登录方式。");
+  if (!human || !db) return authError(503, "邮箱登录暂未开通，请使用其他登录方式。");
   try {
     const data = await linkForm(request, 16 * 1024);
     if (!data) return authError(400, "登录请求无效。");
@@ -28,6 +28,25 @@ export async function POST(request: Request): Promise<Response> {
     const returnTo = safeAuthReturnTo(singleParam(data, "return_to"));
     if (!email) return authError(400, "请输入有效的邮箱地址。", { field: "email" });
 
+    if (action === "login") {
+      const validation = validatePasswordForm("login", { email, password });
+      if (validation) return authError(400, validation.message, { field: validation.field });
+      if (!await verifyHuman(human, singleParam(data, "human_token"), "password_login", request)) {
+        return authError(400, "请完成人机验证后再试。", { field: "human" });
+      }
+      const retryAfter = await passwordAttemptRetryAfter(db, email, request);
+      if (retryAfter) return authError(429, "登录尝试次数过多，请稍后再试。", { retryAfter });
+      const credential = await getPasswordCredential(db, email);
+      const verified = await verifyPassword(password, credential?.password_hash);
+      if (!credential || !verified) return invalidCredentials();
+      const cookie = await createExternalSession(db, request, {
+        issuer: emailIssuer, subject: email, email, displayName: credential.display_name,
+      }, { passwordHash: credential.password_hash });
+      return authJson({ ok: true, redirect: returnTo }, cookie);
+    }
+
+    const config = emailLoginConfig(bindings);
+    if (!config) return authError(503, "邮箱验证服务暂不可用。");
     if (action === "send_register" || action === "send_reset") {
       const purpose = action === "send_register" ? "register" : "reset";
       const priorProof = await hasEmailChallenge(db, request, email, purpose);
@@ -37,26 +56,9 @@ export async function POST(request: Request): Promise<Response> {
       const cookie = await sendLoginEmail(db, config, email, returnTo, null, {
         purpose, locale: resolveLocale(singleParam(data, "locale")),
       });
-      if (!cookie) return authError(429, "发送次数已达上限，请稍后再试。", { retryAfter: 60 });
-      return authJson({ ok: true, retryAfter: 60 }, cookie);
-    }
-
-    if (action === "login") {
-      const validation = validatePasswordForm("login", { email, password });
-      if (validation) return authError(400, validation.message, { field: validation.field });
-      if (!await verifyHuman(config, singleParam(data, "human_token"), "password_login", request)) {
-        return authError(400, "请完成人机验证后再试。", { field: "human" });
-      }
-      if (!await reservePasswordAttempt(db, email, request)) {
-        return authError(429, "登录尝试次数过多，请 15 分钟后再试。", { retryAfter: 900 });
-      }
-      const credential = await getPasswordCredential(db, email);
-      const verified = await verifyPassword(password, credential?.password_hash);
-      if (!credential || !verified) return invalidCredentials();
-      const cookie = await createExternalSession(db, request, {
-        issuer: emailIssuer, subject: email, email, displayName: credential.display_name,
-      }, { passwordHash: credential.password_hash });
-      return authJson({ ok: true, redirect: returnTo }, cookie);
+      const retryAfter = await emailRetryAfter(db, email);
+      if (!cookie) return authError(429, "发送次数已达上限，请稍后再试。", { retryAfter });
+      return authJson({ ok: true, retryAfter }, cookie);
     }
 
     if (action !== "register" && action !== "reset") return authError(400, "登录请求无效。");
@@ -81,7 +83,7 @@ export async function POST(request: Request): Promise<Response> {
       return Response.json({
         error: "暂时无法确认邮件是否送达。如果收到验证码，你仍可以继续填写。",
         emailRequested: true,
-        retryAfter: 60,
+        retryAfter: error.retryAfter,
       }, { status: 503, headers });
     }
     return authError(503, "登录服务暂时不可用，请稍后重试。");

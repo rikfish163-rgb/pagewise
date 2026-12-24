@@ -55,6 +55,11 @@ export async function getPasswordCredential(db: D1Database, email: string): Prom
 }
 
 export async function reservePasswordAttempt(db: D1Database, email: string, request: Request): Promise<boolean> {
+  return (await passwordAttemptRetryAfter(db, email, request)) === 0;
+}
+
+// Reserve the attempt and read the limiting windows in the same D1 batch.
+export async function passwordAttemptRetryAfter(db: D1Database, email: string, request: Request) {
   const now = Date.now();
   const scopes = [{ value: "pagewise login email:" + email, limit: 10 }];
   const address = request.headers.get("CF-Connecting-IP");
@@ -67,11 +72,16 @@ export async function reservePasswordAttempt(db: D1Database, email: string, requ
       attempts = CASE WHEN site_auth_rate_limits.window_start <= ? THEN 1 ELSE site_auth_rate_limits.attempts + 1 END
     WHERE site_auth_rate_limits.window_start <= ? OR site_auth_rate_limits.attempts < ?
     RETURNING scope_hash`).bind(hashes[index], now, now - attemptWindowMs, now - attemptWindowMs, now - attemptWindowMs, scope.limit));
-  const [, ...reservations] = await db.batch([
+  const [, ...reservations] = await db.batch<{window_start:number}>([
     db.prepare("DELETE FROM site_auth_rate_limits WHERE window_start <= ?").bind(now - 24 * 60 * 60_000),
     ...statements,
+    db.prepare(`SELECT MAX(window_start) window_start FROM site_auth_rate_limits
+      WHERE ${scopes.map(() => "(scope_hash=? AND attempts>=?)").join(" OR ")}`)
+      .bind(...scopes.flatMap((scope, i) => [hashes[i], scope.limit])),
   ]);
-  return reservations.every(result => result.results.length === 1);
+  const window = reservations.pop()!.results[0];
+  if (reservations.every(result => result.results.length === 1)) return 0;
+  return Math.ceil((window.window_start + attemptWindowMs - now) / 1000);
 }
 
 type EmailPasswordInput = {
