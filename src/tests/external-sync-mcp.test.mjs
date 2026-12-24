@@ -254,3 +254,65 @@ test('Notion OAuth start/callback and saved connection support tokenless page li
   assert.equal(pushRes.status, 200);
   assert.equal(pushRes.pushed, 1);
 });
+
+test('standalone notes have a separate scope and round-trip with no invented page', async () => {
+  const ctx=seed();
+  ctx.sql.exec("INSERT INTO study_notes(id,owner,number,title,body,write_token,created_at,updated_at) VALUES ('solo','alice',3,'Solo','','a',1,1)");
+  const {files}=await sync(ctx,'obsidian',{action:'export',course:''});
+  assert.equal(files.length,1);
+  assert.doesNotMatch(files[0].markdown,/P0|document=/);
+  assert.equal(parseObsidianMarkdownUpdate(files[0].markdown).noteId,'solo');
+  assert.equal((await sync(ctx,'obsidian',{course:'',markdown:files[0].markdown+'hello'})).updated,1);
+  assert.equal((await sync(ctx,'obsidian')).files.length,2);
+});
+
+test('late oversized Markdown fails before the first write',async()=>{
+  const ctx=seed();
+  const {files}=await sync(ctx,'obsidian');
+  const result=await sync(ctx,'obsidian',{files:[{markdown:files[0].markdown+'edit'},{markdown:files[1].markdown+'x'.repeat(250001)}]});
+  assert.equal(result.status,400);
+  assert.equal(ctx.sql.prepare('SELECT max(revision) r FROM study_notes').get().r,1);
+});
+
+test('Notion resumes a partially created remote page even after a lost append response',async()=>{
+  const ctx=seed();
+  ctx.sql.prepare("UPDATE study_notes SET body=? WHERE id='n1'").run(Array.from({length:205},(_,i)=>String(i)).join('\n'));
+  let creates=0,remote=[],failed=false;
+  ctx.fetchImpl=async(url,init)=>{
+    if(init.method==='POST'){ creates++; remote=JSON.parse(init.body).children; return Response.json({id:'partial'}); }
+    if(init.method==='PATCH'){
+      remote.push(...JSON.parse(init.body).children);
+      if(!failed){ failed=true; return new Response(null,{status:502}); }
+      return Response.json({});
+    }
+    if(url.endsWith('/pages/partial'))return Response.json({properties:{title:{title:[{plain_text:'Sampling'}]}}});
+    const offset=Number(new URL(url).searchParams.get('start_cursor'));
+    return Response.json({results:remote.slice(offset,offset+100),has_more:offset+100<remote.length,next_cursor:String(offset+100)});
+  };
+  const run=()=>sync(ctx,'notion',{token:'secret',action:'push',targetRef:'parent',noteId:'n1'});
+  assert.equal((await run()).status,502);
+  assert.equal((await run()).pushed,1);
+  assert.equal(creates,1);
+  assert.equal(remote.length,206);
+  assert.equal((await run()).pushed,0);
+});
+
+test('Notion credential corruption and failed deletes cannot appear disconnected',async()=>{
+  const ctx=seed();
+  ctx.sql.exec("INSERT INTO external_sync_connections(owner,provider,workspace_name,token_enc,updated_at) VALUES('alice','notion','HQ','broken',1)");
+  const call=action=>handleExternalSync(request('sync/notion/'+action,action==='disconnect'?{}:undefined),['sync','notion',action],ctx);
+  const res=await call('status');
+  assert.equal(res.status,500);
+  assert.match((await res.json()).error,/解密/);
+  ctx.sql.exec("CREATE TRIGGER stop_delete BEFORE DELETE ON external_sync_connections BEGIN SELECT RAISE(ABORT,'delete failed'); END");
+  await assert.rejects(call('disconnect'), /delete failed/);
+});
+
+test('OAuth writes the notice to search before the reader hash',async()=>{
+  const ctx={...seed(),env:{NOTION_OAUTH_CLIENT_ID:'id',NOTION_OAUTH_CLIENT_SECRET:'secret'},vaultSecrets:['test-vault-secret-32-bytes-long!'],fetchImpl:async()=>Response.json({access_token:'tok'})};
+  const oauth=(action,params)=>handleExternalSync(request('sync/notion/oauth/'+action+'?'+new URLSearchParams(params)),['sync','notion','oauth',action],ctx);
+  const start=await oauth('start',{returnTo:'/?document=d1&page=3#reader'});
+  const state=new URL(start.headers.get('location')).searchParams.get('state');
+  const cb=await oauth('callback',{state,code:'x'});
+  assert.equal(cb.headers.get('location'),'https://pw.test/?document=d1&page=3&sync=notion_connected#reader');
+});

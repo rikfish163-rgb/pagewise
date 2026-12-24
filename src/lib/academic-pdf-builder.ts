@@ -611,7 +611,7 @@ export async function buildExamPdf(paper: ExamPaper, mode: 'blank' | 'solution')
     marginTopPt: 54,
     marginBottomPt: 58,
     drawSealLine: seal,
-    footerPrefix: `${paper.paperCode} 卷 · ${isBlank ? (zh ? 'Pagewise 模拟练习卷' : 'Practice Exam') : (zh ? '参考答案与评分标准' : 'Solutions & Rubric')}`,
+    footerPrefix: `${paper.paperCode}${zh ? ' 卷' : ''} · ${isBlank ? (zh ? 'Pagewise 模拟练习卷' : 'Practice Exam') : (zh ? '参考答案与评分标准' : 'Solutions & Rubric')}`,
     zh,
   });
 
@@ -705,7 +705,7 @@ export async function buildExamPdf(paper: ExamPaper, mode: 'blank' | 'solution')
           `${zh ? '参考答案与解析' : 'Worked Solution'}${srcTag ? `  ${srcTag}` : ''}`,
           `${zh ? '答案：' : 'Answer: '}${fullQ.answer}\n${zh ? '解析：' : 'Explanation: '}${fullQ.explanation}${
             fullQ.rubric.length > 0
-              ? `\n${zh ? '评分标准：' : 'Rubric: '}${fullQ.rubric.map((r) => `${r.step}（${r.points}分）`).join('；')}`
+              ? `\n${zh ? '评分标准：' : 'Rubric: '}${fullQ.rubric.map((r) => zh ? `${r.step}（${r.points}分）` : `${r.step} (${r.points} pts)`).join(zh ? '；' : ', ')}`
               : ''
           }`,
           '#0f766e',

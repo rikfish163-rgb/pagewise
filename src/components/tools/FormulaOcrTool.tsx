@@ -1,5 +1,7 @@
 'use client';
 
+import { useToolRequest } from './useToolRequest';
+
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Camera,
@@ -87,6 +89,7 @@ export function FormulaOcrTool({
 }: FormulaOcrToolProps) {
   const [image, setImage] = useState(initialImage ?? '');
   const [hint, setHint] = useState('');
+  const postTool = useToolRequest();
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
   const [formulas, setFormulas] = useState<FormulaOcrItem[]>([
@@ -135,17 +138,12 @@ export function FormulaOcrTool({
       setStatus(en ? 'Recognizing formula into LaTeX…' : '正在识别公式并生成 TeX 源码…');
       try {
         const aiParams = await getAiParams(0.5);
-        const res = await fetch('/api/study/tools/formula-ocr', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            requestId: crypto.randomUUID(),
-            image: targetImage,
-            hint: hint.trim() || undefined,
-            ...aiParams,
-          }),
+        const { res, payload: data } = await postTool('formula-ocr', {
+          image: targetImage,
+          hint: hint.trim() || undefined,
+          ...aiParams,
         });
-        const payload = (await res.json()) as {
+        const payload = data as {
           ok?: boolean;
           error?: string;
           data?: { formulas: FormulaOcrItem[]; notes?: string };
@@ -174,7 +172,7 @@ export function FormulaOcrTool({
         setBusy(false);
       }
     },
-    [en, getAiParams, hint, onCreditsChanged],
+    [en, getAiParams, hint, onCreditsChanged, postTool],
   );
 
   useEffect(() => {

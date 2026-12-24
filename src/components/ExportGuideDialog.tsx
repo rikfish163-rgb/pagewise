@@ -7,6 +7,7 @@ import type { ProjectMemoryView, TopicCard } from '../lib/learning-memory';
 import type { StudyNote } from '../lib/notebook-model';
 import { buildReview } from '../lib/review-model';
 import {
+  availableGuideSections,
   buildPrintableStudyGuideHtml,
   buildStudyGuideMarkdown,
   type StudyGuideSections,
@@ -96,6 +97,8 @@ function ExportGuideContent({
 }) {
   const { t, locale } = useLocale();
   const [selectedProject, setSelectedProject] = useState(initialProject ?? '');
+  const [frontmatter, setFrontmatter] = useState(false);
+  const [deepLinks, setDeepLinks] = useState(true);
   const [copied, setCopied] = useState(false);
   const [retry, setRetry] = useState(0);
   const [failedLoad, setFailedLoad] = useState<{ scope: string; retry: number } | null>(null);
@@ -161,6 +164,7 @@ function ExportGuideContent({
       : highlights;
     const baseInput = {
       title: exportTitle,
+      frontmatter, deepLinks, origin: typeof window === 'undefined' ? '' : window.location.origin,
       project: projectScope,
       docs: scopedDocs,
       reviewDocs: review.documents,
@@ -191,11 +195,12 @@ function ExportGuideContent({
         noteCount: allEnabled.stats.noteCount,
       },
     };
-  }, [needsData, exportTitle, projectScope, scopedDocs, scopedCourses, threads, notes, memoryViews, topicCards, highlightsByDoc, highlights, sections, locale]);
+  }, [needsData, exportTitle, projectScope, scopedDocs, scopedCourses, threads, notes, memoryViews, topicCards, highlightsByDoc, highlights, sections, locale, frontmatter, deepLinks]);
 
   const exported = exportPayload?.exported ?? null;
   const availableCounts = exportPayload?.available ?? null;
 
+  const enabled = availableCounts && availableGuideSections(availableCounts);
   const hasContent = !!exported?.stats.sectionCount;
 
   async function copyMarkdown() {
@@ -288,49 +293,63 @@ function ExportGuideContent({
           <label className="eg-toggle-item">
             <input
               type="checkbox"
-              checked={sections.weaknesses}
+              disabled={!enabled?.weaknesses}
+              checked={!!enabled?.weaknesses && sections.weaknesses}
               onChange={e => setSections(prev => ({ ...prev, weaknesses: e.target.checked }))}
             />
             <span>
               {t('薄弱点诊断清单')}
-              {availableCounts && <span className={`eg-toggle-count${sections.weaknesses ? '' : ' is-unchecked'}`}>{` (${availableCounts.weaknessCount})`}</span>}
+              {availableCounts && <span className={`eg-toggle-count${enabled?.weaknesses && sections.weaknesses ? '' : ' is-unchecked'}`}>{` (${availableCounts.weaknessCount})`}</span>}
             </span>
           </label>
           <label className="eg-toggle-item">
             <input
               type="checkbox"
-              checked={sections.highlights}
+              disabled={!enabled?.highlights}
+              checked={!!enabled?.highlights && sections.highlights}
               onChange={e => setSections(prev => ({ ...prev, highlights: e.target.checked }))}
             />
             <span>
               {t('重点高亮与批注')}
-              {availableCounts && <span className={`eg-toggle-count${sections.highlights ? '' : ' is-unchecked'}`}>{` (${availableCounts.highlightCount})`}</span>}
+              {availableCounts && <span className={`eg-toggle-count${enabled?.highlights && sections.highlights ? '' : ' is-unchecked'}`}>{` (${availableCounts.highlightCount})`}</span>}
             </span>
           </label>
           <label className="eg-toggle-item">
             <input
               type="checkbox"
-              checked={sections.qa}
+              disabled={!enabled?.qa}
+              checked={!!enabled?.qa && sections.qa}
               onChange={e => setSections(prev => ({ ...prev, qa: e.target.checked }))}
             />
             <span>
               {t('核心问答复盘')}
-              {availableCounts && <span className={`eg-toggle-count${sections.qa ? '' : ' is-unchecked'}`}>{` (${availableCounts.qaCount})`}</span>}
+              {availableCounts && <span className={`eg-toggle-count${enabled?.qa && sections.qa ? '' : ' is-unchecked'}`}>{` (${availableCounts.qaCount})`}</span>}
             </span>
           </label>
           <label className="eg-toggle-item">
             <input
               type="checkbox"
-              checked={sections.notes}
+              disabled={!enabled?.notes}
+              checked={!!enabled?.notes && sections.notes}
               onChange={e => setSections(prev => ({ ...prev, notes: e.target.checked }))}
             />
             <span>
               {t('精选学习笔记')}
-              {availableCounts && <span className={`eg-toggle-count${sections.notes ? '' : ' is-unchecked'}`}>{` (${availableCounts.noteCount})`}</span>}
+              {availableCounts && <span className={`eg-toggle-count${enabled?.notes && sections.notes ? '' : ' is-unchecked'}`}>{` (${availableCounts.noteCount})`}</span>}
             </span>
           </label>
         </div>
 
+        <div className="eg-toggle-grid">
+          <label className="eg-toggle-item">
+            <input type="checkbox" checked={frontmatter} onChange={e => setFrontmatter(e.target.checked)} />
+            {t('包含 YAML Frontmatter 元数据')}
+          </label>
+          <label className="eg-toggle-item">
+            <input type="checkbox" checked={deepLinks} onChange={e => setDeepLinks(e.target.checked)} />
+            {t('附上原页回跳链接')}
+          </label>
+        </div>
         {exportLoading && <p role="status">{t('正在同步资料…')}</p>}
         {loadFailed && <div role="alert">
           <p>{t('同步失败，请重试')}</p>

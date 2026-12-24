@@ -513,6 +513,7 @@ export async function purifyPdfLocally(
 }
 
 export type ExtractedPdfPagePayload = {
+  truncated?: boolean;
   page: number;
   text: string;
   imageDataUrl?: string;
@@ -552,12 +553,12 @@ export async function extractPdfPagesForAi(
       const pageNum = cleanPages[i];
       const page = await pdfJsDoc.getPage(pageNum);
       const textContent = await page.getTextContent();
-      const text = textContent.items
+      const fullText = textContent.items
         .map((it) => ('str' in it ? it.str : ''))
         .join(' ')
         .replace(/\s+/g, ' ')
-        .trim()
-        .slice(0, maxChars);
+        .trim();
+      const text = fullText.slice(0, maxChars);
 
       const shouldAttachImage =
         attachedImageCount < maxImages
@@ -591,7 +592,7 @@ export async function extractPdfPagesForAi(
         attachedImageCount += 1;
       }
 
-      results.push({ page: pageNum, text, ...(imageDataUrl ? { imageDataUrl } : {}) });
+      results.push({ page: pageNum, text, truncated: fullText.length > maxChars, ...(imageDataUrl ? { imageDataUrl } : {}) });
     }
   } finally {
     await pdfJsDoc.destroy();

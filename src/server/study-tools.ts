@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  examCoverage,
   examPaperSchema,
   examPresetSchema,
   formulaOcrResultSchema,
@@ -156,7 +157,9 @@ async function runToolModel<T>(
     parse: (raw: string) => T;
     onPersist?: (parsed: T) => Promise<D1PreparedStatement | undefined>;
   },
-): Promise<{ ok: true; data: T; receipt?: ReturnType<typeof siteReceipt> } | { ok: false; response: Response }> {
+): Promise<Response> {
+  const success = (parsed: T, receipt?: ReturnType<typeof siteReceipt>) =>
+    args.operationName === 'exam_generate' ? { ok: true, exam: parsed, receipt } : { ok: true, data: parsed, receipt };
   const personal = await ctx.personalFor(args.source, args.revision, args.model);
   const images = (args.images ?? []).slice(0, 6);
   const input: TutorInput = {
@@ -179,50 +182,48 @@ async function runToolModel<T>(
     try {
       parsed = args.parse(raw);
     } catch (err) {
-      return {
-        ok: false,
-        response: json(
-          { error: `模型返回结构无法解析，请重试。${err instanceof Error ? `（${err.message}）` : ''}` },
-          502,
-        ),
-      };
+      return json({ error: '模型返回结构无法解析，请重试。' + (err instanceof Error ? err.message : '') }, 502);
     }
     const stmt = await args.onPersist?.(parsed);
     if (stmt) await stmt.run();
-    return { ok: true, data: parsed };
+    return json(success(parsed));
   }
 
   if (ctx.siteModelPause) {
-    return { ok: false, response: json({ error: ctx.siteModelPause, code: 'site_model_paused' }, 503) };
+    return json({ error: ctx.siteModelPause, code: 'site_model_paused' }, 503);
   }
   if (!ctx.key) {
-    return { ok: false, response: json({ error: '站点模型尚未配置，请在「模型来源」中配置个人视觉 API。' }, 503) };
+    return json({ error: '站点模型尚未配置，请在「模型来源」中配置个人视觉 API。' }, 503);
+  }
+
+  let settings;
+  try {
+    settings = resolveTutorSettings(
+      { model: typeof args.model === 'string' ? args.model : undefined },
+      {
+        allowCustomModel: Boolean(ctx.baseUrl),
+        defaultModel: ctx.defaultModel,
+        preferDefaultForLegacyOpenAi: Boolean(ctx.baseUrl),
+      },
+    );
+  } catch (error) {
+    return json({error: error instanceof Error ? error.message : '模型参数无效。'}, 400);
   }
 
   const reqId = args.requestId ?? crypto.randomUUID();
   const quoted = typeof args.maxCredits === 'number' ? args.maxCredits : args.cap;
-  const opened = await openSiteOperation(ctx.db, ctx.owner, reqId, args.fingerprintParts, quoted, args.billingKind);
+  const opened = await openSiteOperation(ctx.db, ctx.owner, reqId, [...args.fingerprintParts, settings.model], quoted, args.billingKind);
   if (opened.reply) {
-    return { ok: false, response: opened.reply };
+    return opened.reply;
   }
 
   const op = opened.operation;
-  const holdError = await holdForOperation(ctx.db, ctx.owner, op, quoted, args.cap);
-  if (holdError) {
-    await releaseCreditRequest(ctx.db, ctx.owner, op.id, op.token);
-    return { ok: false, response: holdError };
-  }
-
-  const settings = resolveTutorSettings(
-    { model: typeof args.model === 'string' ? args.model : undefined },
-    {
-      allowCustomModel: Boolean(ctx.baseUrl),
-      defaultModel: ctx.defaultModel,
-      preferDefaultForLegacyOpenAi: Boolean(ctx.baseUrl),
-    },
-  );
-
   try {
+    const holdError = await holdForOperation(ctx.db, ctx.owner, op, quoted, args.cap);
+    if (holdError) {
+      await releaseCreditRequest(ctx.db, ctx.owner, op.id, op.token);
+      return holdError;
+    }
     const rawResult = await runSiteCall(
       ctx.db,
       ctx.owner,
@@ -244,7 +245,7 @@ async function runToolModel<T>(
     const receipt = siteReceipt(op);
     const persistStmt = await args.onPersist?.(parsed);
 
-    const payloadJson = JSON.stringify({ data: parsed, receipt });
+    const payload = success(parsed, receipt);
     const settled = await settleSiteMemory(ctx.db, {
       owner: ctx.owner,
       requestId: op.id,
@@ -256,19 +257,19 @@ async function runToolModel<T>(
         meteredCredits: receipt.meteredCredits,
         sponsoredCredits: receipt.sponsoredCredits,
       },
-      response: payloadJson,
+      response: JSON.stringify(payload),
       sourceId: args.sourceId,
       action: persistStmt,
     });
     if (!settled) {
       await releaseCreditRequest(ctx.db, ctx.owner, op.id, op.token);
-      return { ok: false, response: json({ error: '积分结算状态已变更，本次未扣费，请重试。' }, 409) };
+      return json({ error: '积分结算状态已变更，本次未扣费，请重试。' }, 409);
     }
-    return { ok: true, data: parsed, receipt };
+    return json(payload);
   } catch (err) {
     await releaseCreditRequest(ctx.db, ctx.owner, op.id, op.token);
     if (err instanceof UnpricedSiteUsage) {
-      return { ok: false, response: json({ error: '本次调用无法核算用量，已自动释放预扣积分，请稍后重试。' }, 502) };
+      return json({ error: '本次调用无法核算用量，已自动释放预扣积分，请稍后重试。' }, 502);
     }
     const msg =
       err instanceof z.ZodError
@@ -276,7 +277,7 @@ async function runToolModel<T>(
         : err instanceof Error
           ? err.message
           : '模型调用失败，已释放预扣积分。';
-    return { ok: false, response: json({ error: msg }, 502) };
+    return json({ error: msg }, 502);
   }
 }
 
@@ -307,7 +308,7 @@ async function handleFormulaOcr(request: Request, ctx: StudyToolsContext): Promi
     disableThinking: true,
   };
 
-  const result = await runToolModel(ctx, {
+  return runToolModel(ctx, {
     operationName: 'formula_ocr',
     billingKind: 'formula_ocr',
     cap: toolPricing.formulaOcrCap,
@@ -332,9 +333,6 @@ async function handleFormulaOcr(request: Request, ctx: StudyToolsContext): Promi
       };
     },
   });
-
-  if (!result.ok) return result.response;
-  return json({ ok: true, data: result.data, ...(result.receipt ? { receipt: result.receipt } : {}) });
 }
 
 async function handleHandoutLatex(request: Request, ctx: StudyToolsContext): Promise<Response> {
@@ -344,7 +342,7 @@ async function handleHandoutLatex(request: Request, ctx: StudyToolsContext): Pro
   }
   const body = parsedBody.data;
   const pageDigest = await digestShort(
-    JSON.stringify(body.pages.map((p) => [p.page, p.text.slice(0, 200), p.imageDataUrl?.length ?? 0])),
+    JSON.stringify(body.pages),
   );
 
   const images = body.pages
@@ -381,7 +379,7 @@ async function handleHandoutLatex(request: Request, ctx: StudyToolsContext): Pro
     disableThinking: true,
   };
 
-  const result = await runToolModel(ctx, {
+  return runToolModel(ctx, {
     operationName: 'handout_latex',
     billingKind: 'tool',
     cap: toolPricing.toolCap,
@@ -405,50 +403,43 @@ async function handleHandoutLatex(request: Request, ctx: StudyToolsContext): Pro
       return { doc, tex };
     },
   });
-
-  if (!result.ok) return result.response;
-  return json({ ok: true, data: result.data, ...(result.receipt ? { receipt: result.receipt } : {}) });
 }
 
 async function loadCourseWeaknessContext(db: D1Database, owner: string, course: string): Promise<string> {
   if (!course.trim()) return '';
-  try {
-    const [topics, notes] = await Promise.all([
-      db
-        .prepare(
-          `SELECT topic_key, weakness_score, summary FROM memory_topic_state
-           WHERE owner = ? AND course = ? ORDER BY weakness_score DESC LIMIT 8`,
-        )
-        .bind(owner, course)
-        .all<{ topic_key: string; weakness_score: number; summary: string | null }>(),
-      db
-        .prepare(
-          `SELECT n.title, substr(n.body, 1, 240) AS excerpt
-           FROM study_notes n
-           JOIN study_note_sources s ON s.note_id = n.id
-           WHERE n.owner = ? AND s.project = ?
-           GROUP BY n.id
-           ORDER BY n.updated_at DESC LIMIT 6`,
-        )
-        .bind(owner, course)
-        .all<{ title: string; excerpt: string }>(),
-    ]);
-    const parts: string[] = [];
-    if (topics.results.length > 0) {
-      parts.push(
-        '【学生历史薄弱知识点（出题可重点覆盖）】\n'
-          + topics.results.map((t) => `- ${t.topic_key}（薄弱度 ${t.weakness_score}）：${t.summary ?? ''}`).join('\n'),
-      );
-    }
-    if (notes.results.length > 0) {
-      parts.push(
-        '【学生课程笔记摘要】\n' + notes.results.map((n) => `- ${n.title}：${n.excerpt}`).join('\n'),
-      );
-    }
-    return parts.join('\n\n');
-  } catch {
-    return '';
+  const [topics, notes] = await Promise.all([
+    db
+      .prepare(
+        `SELECT topic_key, weakness_score, summary FROM memory_topic_state
+         WHERE owner = ? AND course = ? ORDER BY weakness_score DESC LIMIT 8`,
+      )
+      .bind(owner, course)
+      .all<{ topic_key: string; weakness_score: number; summary: string | null }>(),
+    db
+      .prepare(
+        `SELECT n.title, substr(n.body, 1, 240) AS excerpt
+         FROM study_notes n
+         JOIN study_note_sources s ON s.note_id = n.id
+         WHERE n.owner = ? AND s.project = ?
+         GROUP BY n.id
+         ORDER BY n.updated_at DESC LIMIT 6`,
+      )
+      .bind(owner, course)
+      .all<{ title: string; excerpt: string }>(),
+  ]);
+  const parts: string[] = [];
+  if (topics.results.length > 0) {
+    parts.push(
+      '【学生历史薄弱知识点（出题可重点覆盖）】\n'
+        + topics.results.map((t) => `- ${t.topic_key}（薄弱度 ${t.weakness_score}）：${t.summary ?? ''}`).join('\n'),
+    );
   }
+  if (notes.results.length > 0) {
+    parts.push(
+      '【学生课程笔记摘要】\n' + notes.results.map((n) => `- ${n.title}：${n.excerpt}`).join('\n'),
+    );
+  }
+  return parts.join('\n\n');
 }
 
 async function handleExamGenerate(request: Request, ctx: StudyToolsContext): Promise<Response> {
@@ -463,25 +454,21 @@ async function handleExamGenerate(request: Request, ctx: StudyToolsContext): Pro
     return json({ error: '试卷总题数须在 1 到 35 题之间。' }, 400);
   }
 
+  if (totalCount > body.totalPoints) return json({ error: '每题至少需要 1 分。' }, 400);
+  const coverage = examCoverage(body.pages);
+  if (!coverage.included.length) return json({ error: '没有可用的讲义正文或图片。' }, 400);
+  const { images } = coverage;
   await ensureExamTable(ctx.db);
-  const weaknessContext = body.includeCourseMemory
-    ? await loadCourseWeaknessContext(ctx.db, ctx.owner, body.course)
-    : '';
-  const pagesDigest = await digestShort(
-    JSON.stringify([body.title, body.counts, body.totalPoints, body.pages.map((p) => [p.page, p.text.slice(0, 180)])]),
-  );
-
-  const images = body.pages
-    .map((p) => p.imageDataUrl)
-    .filter((img): img is string => Boolean(img))
-    .slice(0, 6);
-
-  const pagesText = body.pages
-    .map(
-      (p) =>
-        `=== ${p.docName || '课程讲义'} · 第 ${p.page} 页 ===\n${p.text || '（本页含图表/公式，请结合图像出题）'}`,
-    )
-    .join('\n\n');
+  let weaknessContext = '';
+  if (body.includeCourseMemory) {
+    try {
+      weaknessContext = await loadCourseWeaknessContext(ctx.db, ctx.owner, body.course);
+    } catch {
+      return json({error: '读取课程薄弱点和笔记失败，本次未扣费。请重试或取消学习记录加权。'}, 503);
+    }
+  }
+  const { requestId, maxCredits, ...config } = body;
+  const pagesDigest = await digestShort(JSON.stringify(config));
 
   const zh = body.preset === 'cn_university';
   const task: ModelTask = {
@@ -491,10 +478,11 @@ async function handleExamGenerate(request: Request, ctx: StudyToolsContext): Pro
         : 'You are a university professor drafting a rigorous practice exam strictly grounded in the provided course materials.',
       '必须仅返回合法 JSON（不得附带额外解释），结构严格匹配：',
       '{"title":"试卷标题","subtitle":"副标题","course":"课程名","term":"2026-2027学年第一学期","paperCode":"A","preset":"cn_university或en_university","closedBook":true,"showSealLine":true,"durationMinutes":120,"totalPoints":100,"sections":[{"title":"单项选择题","type":"single|blank|calculation|short|proof","instructions":"大题作答说明","questions":[{"id":"q1","type":"single","points":4,"difficulty":2,"stem":"题干，行内公式用 $...$，块级用 $$...$$","options":["A. 选项1","B. 选项2","C. 选项3","D. 选项4"],"answer":"清晰准确的标准答案","explanation":"完整推导过程与易错点分析","rubric":[{"step":"关键步骤描述","points":2}],"sourcePages":[3],"sourceDocName":"讲义名","blankLines":6}]}]}',
+      zh ? '试卷使用中文。' : 'Write all exam content, labels, answers and rubrics in English.',
       '硬性命题质量要求：',
       `1. 题型数量严格按配置生成：单选 ${body.counts.single} 题、填空 ${body.counts.blank} 题、计算 ${body.counts.calculation} 题、简答 ${body.counts.short} 题、证明 ${body.counts.proof} 题（数量为 0 的题型省略该大题）。`,
       `2. 所有题目分值之和严格等于 ${body.totalPoints} 分；每道题的 rubric 分步分值之和等于该题 points。`,
-      '3. 每道题必须标注 sourcePages（取自输入材料真实页码），绝不编造输入材料之外的虚构考纲或无依据题目。',
+      '3. 每道题必须标注原样的 sourceDocName 和 sourcePages（取自输入材料真实页码），绝不编造输入材料之外的虚构考纲或无依据题目。',
       '4. 单选题必须恰好 4 个互斥选项（A/B/C/D），且答案唯一准确；计算题与证明题必须核验每一步代数与逻辑推导。',
       '5. 所有公式采用规范 LaTeX 语法（$...$ / $$...$$），且 JSON 字符串内所有 LaTeX 反斜杠必须双写转义（如 \\\\frac、\\\\sum、\\\\alpha），严禁输出未转义控制换行符；单选/填空题 blankLines 设为 0，计算/证明题设为 6~8。',
     ].join('\n'),
@@ -513,7 +501,7 @@ async function handleExamGenerate(request: Request, ctx: StudyToolsContext): Pro
         counts: body.counts,
       },
       ...(weaknessContext ? { 学习记录与薄弱点: weaknessContext } : {}),
-      上传资料正文: pagesText.slice(0, 18000),
+      上传资料正文: coverage.text,
     }),
     tokenBudget: 14000,
     timeoutMs: 120000,
@@ -525,13 +513,13 @@ async function handleExamGenerate(request: Request, ctx: StudyToolsContext): Pro
   const examId = crypto.randomUUID();
   const now = Date.now();
 
-  const result = await runToolModel<StoredExamPaper>(ctx, {
+  return runToolModel<StoredExamPaper>(ctx, {
     operationName: 'exam_generate',
     billingKind: 'tool',
     cap: toolPricing.toolCap,
-    requestId: body.requestId,
-    fingerprintParts: ['exam_generate', pagesDigest, body.course, body.preset, body.difficulty],
-    maxCredits: body.maxCredits,
+    requestId,
+    fingerprintParts: ['exam_generate', pagesDigest],
+    maxCredits,
     source: body.source,
     revision: body.revision,
     model: body.model,
@@ -540,6 +528,22 @@ async function handleExamGenerate(request: Request, ctx: StudyToolsContext): Pro
     sourceId: `exam:${examId}`,
     parse(raw) {
       const parsed = examPaperSchema.parse(parseRelaxedLatexJson(raw));
+      const remaining = { ...body.counts };
+      const docs = new Set(coverage.included.map(p => p.docName || '课程讲义'));
+      const singleSource = docs.size === 1 ? [...docs][0] : undefined;
+      for (const section of parsed.sections) {
+        for (const q of section.questions) {
+          if (q.type !== section.type || --remaining[q.type] < 0 ||
+              (q.type === 'single' && q.options?.length !== 4))
+            throw new Error('题型、题量或单选题选项与配置不符，本次未扣费。');
+          const source = q.sourceDocName || singleSource;
+          if (!q.sourcePages.length || !q.sourcePages.every(page =>
+            coverage.included.some(p => (p.docName || '课程讲义') === source && p.page === page)))
+            throw new Error('题目引用了未提供的文档或页码，本次未扣费。');
+          q.sourceDocName = source;
+        }
+      }
+      if (Object.values(remaining).some(count => count !== 0)) throw new Error('题量不足，本次未扣费。');
       const paper: ExamPaper = normalizeExamPaper(
         {
           ...parsed,
@@ -597,9 +601,6 @@ async function handleExamGenerate(request: Request, ctx: StudyToolsContext): Pro
         );
     },
   });
-
-  if (!result.ok) return result.response;
-  return json({ ok: true, exam: result.data, ...(result.receipt ? { receipt: result.receipt } : {}) });
 }
 
 type ExamRow = {

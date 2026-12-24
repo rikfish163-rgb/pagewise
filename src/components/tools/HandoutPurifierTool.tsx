@@ -1,5 +1,7 @@
 'use client';
 
+import { useToolRequest } from './useToolRequest';
+
 import { useState } from 'react';
 import { Check, Cloud, Copy, Download, Eye, FileCode2, FileText, ShieldCheck, Sparkles, Upload } from 'lucide-react';
 import MarkdownAnswer from '../MarkdownAnswer';
@@ -67,6 +69,7 @@ export function HandoutPurifierTool({
   const [latexOutput, setLatexOutput] = useState<{ doc: StandardHandoutDoc; tex: string } | null>(null);
   const [showTex, setShowTex] = useState(false);
 
+  const postTool = useToolRequest();
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState('');
   const [status, setStatus] = useState('');
@@ -171,19 +174,14 @@ export function HandoutPurifierTool({
 
       const aiParams = await getAiParams(4);
       const title = latexTitle.trim() || name.replace(/\.pdf$/i, '');
-      const res = await fetch('/api/study/tools/handout-latex', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          requestId: crypto.randomUUID(),
-          title,
-          course,
-          language: latexLang,
-          pages: extracted.pages,
-          ...aiParams,
-        }),
+      const { res, payload: data } = await postTool('handout-latex', {
+        title,
+        course,
+        language: latexLang,
+        pages: extracted.pages,
+        ...aiParams,
       });
-      const payload = (await res.json()) as {
+      const payload = data as {
         ok?: boolean;
         error?: string;
         data?: { doc: StandardHandoutDoc; tex: string };

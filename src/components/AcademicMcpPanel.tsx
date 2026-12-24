@@ -2,7 +2,10 @@
 
 import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from 'react';
 import { useLocale } from './LocaleProvider';
-import { refreshObsidianMarkdown, contentHash, parseObsidianMarkdownUpdate } from '../lib/external-sync-mcp';
+import MarkdownAnswer from './MarkdownAnswer';
+import { DiagnosticQuiz } from './tools/DiagnosticQuiz';
+import type { StudyNote } from '../lib/notebook-model';
+import { exportObsidianMarkdown, refreshObsidianMarkdown, contentHash, parseObsidianMarkdownUpdate } from '../lib/external-sync-mcp';
 import { FormulaOcrTool, type ToolAiParams } from './tools/FormulaOcrTool';
 import { HandoutPurifierTool, type ToolboxDocSummary } from './tools/HandoutPurifierTool';
 import { SmartExamTool } from './tools/SmartExamTool';
@@ -205,28 +208,53 @@ async function localFile(dir: FileSystemDirectoryHandle, name: string) {
     throw e;
   }
 }
-async function syncVault(dir: FileSystemDirectoryHandle, course: string, load: () => Promise<BundleFile[]>) {
-  const originals = new Map<string, string | null>();
+// Filenames are presentation only. Keep existing vault paths across local and remote renames.
+export async function syncVault(dir: FileSystemDirectoryHandle, course: string, load: () => Promise<BundleFile[]>) {
+  const originals = new Map<string, {name: string; text: string}>();
+  const entries = dir as FileSystemDirectoryHandle & { values(): AsyncIterable<FileSystemHandle> };
+  for await (const handle of entries.values()) {
+    if (handle.kind !== 'file' || !/\.md$/i.test(handle.name)) continue;
+    const text = await localFile(dir, handle.name);
+    if (!text || !/^\uFEFF?---\r?\n/.test(text) || !/^pagewise_note_id:/m.test(text)) continue;
+    const local = parseObsidianMarkdownUpdate(text);
+    if (local.course !== course) continue;
+    if (originals.has(local.noteId)) throw new Error('Duplicate note · ' + handle.name);
+    originals.set(local.noteId, {name:handle.name, text});
+  }
   const changes = [];
-  for (const file of await load()) {
-    const original = await localFile(dir, file.filename);
-    originals.set(file.filename, original);
-    if (original === null || original === file.markdown) continue;
-    const vault = parseObsidianMarkdownUpdate(original);
+  const files = await load();
+  const paths = new Map<string,string>();
+  for (const file of files) {
     const cloud = parseObsidianMarkdownUpdate(file.markdown);
-    if (vault.noteId !== cloud.noteId || vault.course !== course)
-      throw new Error('File collision · ' + file.filename);
-    if (vault.title === cloud.title && vault.body === cloud.body) continue;
-    if (vault.revision !== cloud.revision && vault.baseHash === (await contentHash(vault.title, vault.body)))
+    const original = originals.get(cloud.noteId);
+    paths.set(cloud.noteId, original?.name ?? file.filename);
+    if (!original) {
+      if (await localFile(dir, file.filename) !== null) throw new Error('File collision · ' + file.filename);
       continue;
-    changes.push({ markdown: original });
+    }
+    const vault = parseObsidianMarkdownUpdate(original.text);
+    if (vault.title === cloud.title && vault.body === cloud.body) continue;
+    if (vault.revision !== cloud.revision && vault.baseHash === await contentHash(vault.title, vault.body)) continue;
+    changes.push({ markdown: original.text });
   }
   if (changes.length) await call('sync/obsidian', { course, files: changes });
-  const files = await load();
-  for (const file of files) {
-    const original = originals.get(file.filename);
-    if (original === undefined || file.markdown === original) continue;
-    const output = original === null ? file.markdown : refreshObsidianMarkdown(original, file.markdown);
+  const fresh = changes.length ? await load() : files;
+  const aliases = new Map<string,string>();
+  for (const file of fresh) {
+    const id = parseObsidianMarkdownUpdate(file.markdown).noteId;
+    const path = paths.get(id);
+    if (!path) throw new Error('Notebook changed');
+    aliases.set(file.filename.slice(0,-3), path.slice(0,-3));
+  }
+  for (const file of fresh) {
+    const id = parseObsidianMarkdownUpdate(file.markdown).noteId;
+    file.filename = paths.get(id)!;
+    const original = originals.get(id)?.text ?? null;
+    const marker = file.markdown.indexOf('<!-- pagewise:body -->');
+    const header = file.markdown.slice(0, marker).replace(/^- \[\[(Pagewise-[^|\n]+)\|/gm,
+      (match, name) => aliases.has(name) ? '- [[' + aliases.get(name) + '|' : match);
+    const markdown = header + file.markdown.slice(marker);
+    const output = original === null ? markdown : refreshObsidianMarkdown(original, markdown);
     if (output === original) continue;
     if ((await localFile(dir, file.filename)) !== original) throw new Error('File changed · ' + file.filename);
     const handle = await dir.getFileHandle(file.filename, { create: true });
@@ -234,8 +262,16 @@ async function syncVault(dir: FileSystemDirectoryHandle, course: string, load: (
     await writer.write(output);
     await writer.close();
   }
-  return files;
+  return fresh;
 }
+
+export function FormulaPreview({formula}: {formula:string}) {
+  const tex = formula.replace(/\*/g, '\\cdot ').replace(/<=/g, '\\le ').replace(/>=/g, '\\ge ')
+    .replace(/\bpi\b/g, '\\pi ').replace(/_([a-zA-Z0-9]+)/g, '_{$1}')
+    .replace(/\^(-?\d+)/g, '^{$1}').replace(/\b(sin|cos|tan|log|ln|exp)\b/g, '\\$1 ');
+  return <div className="pw-formula-render-box"><MarkdownAnswer content={'$$\n' + tex + '\n$$'}/></div>;
+}
+
 export type ToolboxTabId =
   | 'formula_ocr'
   | 'handout_purify'
@@ -280,66 +316,62 @@ function Tools({
 }: AcademicProps) {
   const { locale: activeLocale } = useLocale();
   const en = activeLocale === 'en';
-  const hasCourse = Boolean(course.trim());
+  const [counts, setCounts] = useState<{course: number; standalone: number}>();
+  const [standalone, setStandalone] = useState<boolean>();
+  const independent = !course || (standalone ?? (counts?.course === 0 && counts.standalone > 0));
+  const syncCourse = independent ? '' : course;
+  const count = independent ? counts?.standalone : counts?.course;
   const defaultTab: ToolboxTabId = initialTab ?? (initialFormula !== undefined ? 'verify' : 'formula_ocr');
   const [activeTab, setActiveTab] = useState<ToolboxTabId>(defaultTab);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState(initialSyncNotice ?? '');
-  const [invariant, setInvariant] = useState('n > 0');
+  const [invariant, setInvariant] = useState('');
   const [mode, setMode] = useState('identity');
   const [formula, setFormula] = useState(initialFormula ?? '(a+b)^2 = a^2 + b^2');
   const [result, setResult] = useState<FormulaResult>();
   const operation = useRef(0);
-  const [vault, setVault] = useState('');
-  const vaultDirRef = useRef<FileSystemDirectoryHandle | null>(null);
+  const [vaultDir, setVaultDir] = useState<FileSystemDirectoryHandle>();
+  const vault = vaultDir?.name;
   const [files, setFiles] = useState<BundleFile[]>([]);
   const [token, setToken] = useState('');
   const [targetRef, setTarget] = useState('');
   const [notionStatus, setNotionStatus] = useState<{
-    loaded: boolean;
     oauthConfigured: boolean;
     connected: boolean;
     workspaceName: string;
     defaultTargetId: string;
-  }>({ loaded: false, oauthConfigured: false, connected: false, workspaceName: '', defaultTargetId: '' });
+  }>({ oauthConfigured: false, connected: false, workspaceName: '', defaultTargetId: '' });
   const [notionPages, setNotionPages] = useState<Array<{ id: string; title: string; url?: string }>>([]);
+  const [notionError, setNotionError] = useState('');
   const [showManualNotion, setShowManualNotion] = useState(false);
 
   useEffect(() => {
-    if (activeTab !== 'sync' || !hasCourse) return;
+    if (activeTab !== 'sync') return;
     let alive = true;
-    (async () => {
-      try {
-        const res = await fetch('/api/study/sync/notion/status', { cache: 'no-store' });
-        if (!res.ok || !alive) return;
-        const st = (await res.json()) as {
-          oauthConfigured?: boolean;
-          connected?: boolean;
-          workspaceName?: string;
-          defaultTargetId?: string;
-        };
-        if (!alive) return;
-        setNotionStatus({
-          loaded: true,
-          oauthConfigured: Boolean(st.oauthConfigured),
-          connected: Boolean(st.connected),
-          workspaceName: st.workspaceName ?? '',
-          defaultTargetId: st.defaultTargetId ?? '',
-        });
-        if (st.defaultTargetId) setTarget((prev) => prev || st.defaultTargetId!);
-        if (st.connected) {
-          const pRes = await fetch('/api/study/sync/notion/pages', { cache: 'no-store' });
-          if (pRes.ok && alive) {
-            const pData = (await pRes.json()) as { pages?: Array<{ id: string; title: string; url?: string }> };
-            const list = pData.pages ?? [];
-            setNotionPages(list);
-            if (!st.defaultTargetId && list[0]?.id) setTarget((prev) => prev || list[0].id);
-          }
-        }
-      } catch { /* non-blocking status load */ }
-    })();
+    const failed = (e: Error) => { if (alive) setMessage(e.message); };
+    void call<{notes: StudyNote[]}>('notes').then(({notes}) => {
+      if (alive) setCounts({
+        standalone: notes.filter(n => !n.sources.length).length,
+        course: notes.filter(n => n.sources.some(s => s.project === course)).length,
+      });
+    }).catch(failed);
+    void call<typeof notionStatus>('sync/notion/status').then(async st => {
+      if (!alive) return;
+      setNotionError('');
+      setNotionStatus(st);
+      if (!st.connected) return;
+      const {pages} = await call<{pages: typeof notionPages}>('sync/notion/pages');
+      if (!alive) return;
+      setNotionPages(pages);
+      setTarget(prev => prev || st.defaultTargetId || pages[0]?.id || '');
+    }).catch((error: Error) => {
+      if (alive) setNotionError(error.message);
+    });
     return () => { alive = false; };
-  }, [activeTab, hasCourse]);
+  }, [activeTab, course]);
+  useEffect(() => {
+    document.querySelector('.pw-nav-primary [aria-pressed="true"]')?.scrollIntoView({block:'nearest',inline:'nearest'});
+  }, [activeTab]);
   const fallbackAiParams = async (cap: number): Promise<ToolAiParams> => ({ maxCredits: cap });
   const resolveAiParams = getToolAiParams ?? fallbackAiParams;
   const canPickDirectory = useSyncExternalStore(
@@ -360,7 +392,7 @@ function Tools({
       if (e instanceof Error && e.name === 'AbortError')
         setMessage(en ? 'Folder selection canceled.' : '已取消选择文件夹。');
       else if (/Notion/.test(error))
-        setMessage(en ? 'Check your Notion token and target page permissions.' : '请检查 Notion 密钥及目标页面的访问权限。');
+        setMessage(error);
       else if (/collision|changed|conflict|duplicate|preserved/i.test(error))
         setMessage(en ? 'The source changed. Reload and review before retrying.' : '来源或版本已变化，请刷新并核对内容后再试。');
       else if (e instanceof SyntaxError || /Obsidian|Markdown|metadata|note title|bundle/i.test(error))
@@ -385,7 +417,7 @@ function Tools({
           setMessage(en ? 'Check the formula, operators and parentheses.' : '请检查公式、运算符和括号是否完整。');
         }
       }
-      else if (/No page-linked notes|暂无关联页码/.test(error)) setMessage(error);
+      else if (/No notes|暂无笔记/.test(error)) setMessage(error);
       else setMessage(en ? 'Could not complete the request. Check your input and connection.' : '操作未完成，请检查输入内容和网络连接。');
     } finally {
       if (operation.current === id) setBusy(false);
@@ -426,33 +458,39 @@ function Tools({
     return () => cancelAnimationFrame(frame);
   }, [initialFormulaImage, autoRunOcrKey]);
 
-  const primaryTabs: { id: ToolboxTabId; label: string }[] = en
+  const tabs: { id: ToolboxTabId; label: string }[] = en
     ? [
-        { id: 'formula_ocr', label: 'Formula Capture (PNG + TeX)' },
-        { id: 'handout_purify', label: 'Purify & LaTeX PDF' },
-        { id: 'smart_exam', label: 'Smart Exam Builder' },
-      ]
-    : [
-        { id: 'formula_ocr', label: '拍照/框选公式 (图+TeX)' },
-        { id: 'handout_purify', label: '讲义去水印 & LaTeX PDF' },
-        { id: 'smart_exam', label: '资料智能组卷' },
-      ];
-
-  const classicTabs: { id: ToolboxTabId; label: string }[] = en
-    ? [
+        { id: 'formula_ocr', label: 'Formula capture' },
+        { id: 'handout_purify', label: 'PDF cleanup' },
+        { id: 'smart_exam', label: 'Exam builder' },
         { id: 'verify', label: 'Formula check' },
         { id: 'sync', label: 'Note sync' },
       ]
     : [
+        { id: 'formula_ocr', label: '公式提取' },
+        { id: 'handout_purify', label: '讲义净化' },
+        { id: 'smart_exam', label: '资料智能组卷' },
         { id: 'verify', label: '公式验算' },
         { id: 'sync', label: '笔记同步' },
       ];
 
   const loadFiles = async (): Promise<BundleFile[]> => {
-    if (!hasCourse) throw new Error(en ? 'No page-linked notes' : '暂无关联页码的笔记');
-    const response = await call<{ files: BundleFile[] }>('sync/obsidian?course=' + encodeURIComponent(course));
-    if (!response.files.length) throw new Error(en ? 'No page-linked notes' : '暂无关联页码的笔记');
+    const response = await call<{ files: BundleFile[] }>('sync/obsidian?course=' + encodeURIComponent(syncCourse));
+    if (!response.files.length) throw new Error(en ? 'No notes in this scope.' : '当前范围暂无笔记。');
     return response.files;
+  };
+  const connectVault = async (switchFolder = false) => {
+    const picker = (window as PickerWindow).showDirectoryPicker;
+    if (!picker) throw new Error('Directory access unavailable');
+    const dir = !switchFolder && vaultDir ? vaultDir : await picker.call(window, {mode:'readwrite'});
+    if (!count) {
+      setVaultDir(dir);
+      return en ? 'Vault selected for this session.' : '已为本次会话选择笔记库。';
+    }
+    const output = await syncVault(dir, syncCourse, loadFiles);
+    setVaultDir(dir);
+    setFiles(output);
+    return (en ? 'Synced with Obsidian · ' : '已与 Obsidian 双向同步 · ') + output.length + (en ? ' notes' : ' 篇笔记');
   };
   const openObsidianUri = (file: BundleFile) =>
     'obsidian://open?' +
@@ -464,23 +502,7 @@ function Tools({
     <section className="pw-academic" aria-busy={busy}>
       <div className="pw-nav-group">
         <nav className="pw-nav-primary" aria-label={en ? 'Core study tools' : '核心效率工具'}>
-          {primaryTabs.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              disabled={busy}
-              aria-pressed={activeTab === item.id}
-              onClick={() => {
-                setActiveTab(item.id);
-                setMessage('');
-              }}
-            >
-              {item.label}
-            </button>
-          ))}
-        </nav>
-        <nav className="pw-nav-secondary" aria-label={en ? 'Course review tools' : '学术核验与同步'}>
-          {classicTabs.map((item) => (
+          {tabs.map((item) => (
             <button
               key={item.id}
               type="button"
@@ -527,14 +549,17 @@ function Tools({
           />
         )}
         {activeTab === 'smart_exam' && (
-          <SmartExamTool
-            en={en}
-            course={course}
-            docs={docs}
-            activeDocId={docId}
-            getAiParams={resolveAiParams}
-            onCreditsChanged={onCreditsChanged}
-          />
+          <>
+            <DiagnosticQuiz course={course} en={en} invoke={invoke}/>
+            <SmartExamTool
+              en={en}
+              course={course}
+              docs={docs}
+              activeDocId={docId}
+              getAiParams={resolveAiParams}
+              onCreditsChanged={onCreditsChanged}
+            />
+          </>
         )}
         {activeTab === 'verify' && (
           <>
@@ -566,6 +591,7 @@ function Tools({
                 setResult(undefined);
               }}
             />
+            {mode !== 'pseudocode' && formula.trim() && <FormulaPreview formula={formula}/>}
             {mode === 'pseudocode' && (
               <label>
                 {en ? 'Loop invariant (n, x)' : '循环不变量（n, x）'}
@@ -591,11 +617,51 @@ function Tools({
           </>
         )}
         {activeTab === 'sync' && (
-          !hasCourse ? (
-            <aside className="academic-empty">
-              <p>{en ? 'Import a document or save a note first to sync notes.' : '请先导入资料或创建笔记后再同步笔记。'}</p>
-            </aside>
-          ) : (
+          <>
+          {course && <label>{en ? 'Sync scope' : '同步范围'}
+            <select value={syncCourse} onChange={e => {setStandalone(!e.target.value); setFiles([]);}}>
+              <option value={course}>{course} ({counts?.course ?? '…'})</option>
+              <option value="">{en ? 'Standalone notes' : '独立笔记'} ({counts?.standalone ?? '…'})</option>
+            </select>
+          </label>}
+          {count === 0 && <aside className="academic-empty">
+            <p>{en ? 'No notes here yet. You can connect now.' : '当前范围暂无笔记，可先连接笔记库或授权 Notion。'}</p>
+            <div>
+              <button type="button" onClick={event => {
+                const dialog = event.currentTarget.closest('dialog');
+                void run(async () => {
+                  const create = document.querySelector<HTMLButtonElement>('.nl-full .nl-create:enabled');
+                  if (create) create.click();
+                  else {
+                    await call('notes', {id: crypto.randomUUID(), title: en ? 'Untitled' : '未命名笔记', body: '',
+                      sources: syncCourse ? [{project:syncCourse}] : []});
+                    window.location.hash = '#notebook';
+                  }
+                  dialog?.dispatchEvent(new Event('cancel'));
+                });
+              }}>{en ? 'New note' : '新建笔记'}</button>
+              <button type="button" onClick={event => {
+                event.currentTarget.closest('dialog')?.dispatchEvent(new Event('cancel'));
+                document.querySelector<HTMLButtonElement>('.sh-import .sh-primary, #study-library .add-document')!.click();
+              }}>{en ? 'Import material' : '导入资料'}</button>
+              <button type="button" onClick={event => {
+                event.currentTarget.closest('dialog')?.dispatchEvent(new Event('cancel'));
+                const sample = document.querySelector<HTMLButtonElement>('.sh-example');
+                if (sample) sample.click();
+                else window.open('/lesson.pdf', '_blank', 'noopener,noreferrer');
+              }}>{en ? 'Open sample' : '打开示例讲义'}</button>
+            </div>
+          </aside>}
+          <details>
+            <summary>{en ? 'Preview export template' : '预览导出模板'}</summary>
+            <pre className="pw-code-preview">{exportObsidianMarkdown({
+              id: 'example', course: syncCourse, revision: 1, filename: 'Pagewise-002.md',
+              title: en ? 'Example note' : '示例笔记', body: '[[#001]]', page: 0, deepLink: '/#notebook',
+            }, ['Pagewise-001|#001'], [], '…')}</pre>
+          </details>
+          <small>{en
+            ? '[[#001]] stays in the body. Matching notes in this scope get a file link above it, not a block anchor. Keep pagewise_note_id when renaming.'
+            : '正文保留 [[#001]]，同范围内的目标会在正文上方映射为文件双链（非块锚点）。改名时保留 pagewise_note_id，用它识别同一篇笔记。'}</small>
           <div className="pw-sync-grid">
             <section className="pw-sync-card" aria-label="Obsidian">
               <header className="pw-sync-card-head">
@@ -614,20 +680,7 @@ function Tools({
                   <button
                     type="button"
                     className="primary"
-                    onClick={() =>
-                      run(async () => {
-                        const win = window as PickerWindow;
-                        if (!win.showDirectoryPicker) {
-                          return en ? 'Folder access requires desktop Chromium.' : '当前浏览器不支持直接选择本地文件夹，请使用下方导入/导出。';
-                        }
-                        const dir = vaultDirRef.current ?? (await win.showDirectoryPicker({ mode: 'readwrite' }));
-                        vaultDirRef.current = dir;
-                        const output = await syncVault(dir, course, loadFiles);
-                        setFiles(output);
-                        setVault(dir.name);
-                        return (en ? 'Synced with Obsidian · ' : '已与 Obsidian 双向同步 · ') + output.length + (en ? ' notes' : ' 篇笔记');
-                      })
-                    }
+                    onClick={() => run(() => connectVault())}
                   >
                     {vault
                       ? (en ? 'Sync Obsidian Vault Now' : '立即双向同步到 Obsidian')
@@ -664,18 +717,7 @@ function Tools({
                 {vault && canPickDirectory && (
                   <button
                     type="button"
-                    onClick={() =>
-                      run(async () => {
-                        const win = window as PickerWindow;
-                        if (!win.showDirectoryPicker) return;
-                        const dir = await win.showDirectoryPicker({ mode: 'readwrite' });
-                        vaultDirRef.current = dir;
-                        const output = await syncVault(dir, course, loadFiles);
-                        setFiles(output);
-                        setVault(dir.name);
-                        return (en ? 'Switched vault & synced · ' : '已切换笔记库并同步 · ') + output.length;
-                      })
-                    }
+                    onClick={() => run(() => connectVault(true))}
                   >
                     {en ? 'Switch vault' : '更换文件夹'}
                   </button>
@@ -718,7 +760,7 @@ function Tools({
                               items.push({ markdown: item.markdown });
                             }
                           }
-                          const response = await call<{ updated: number }>('sync/obsidian', { course, files: items });
+                          const response = await call<{ updated: number }>('sync/obsidian', { course: syncCourse, files: items });
                           setFiles(await loadFiles());
                           return (en ? 'Updated · ' : '已导入更新 · ') + response.updated;
                         });
@@ -758,10 +800,11 @@ function Tools({
                 {notionStatus.connected && <span className="pw-sync-pill is-connected">{en ? 'Connected' : '已授权'}</span>}
               </header>
 
+              {notionError && <p role="alert">{notionError}</p>}
               {notionStatus.connected ? (
                 <>
                   <div className="pw-sync-page-picker">
-                    {notionPages.length > 0 ? (
+                    {notionPages.length > 0 && (
                       <select
                         aria-label={en ? 'Target Notion page' : '选择 Notion 目标页面'}
                         value={targetRef}
@@ -774,14 +817,13 @@ function Tools({
                           </option>
                         ))}
                       </select>
-                    ) : (
-                      <input
-                        aria-label={en ? 'Target Notion page ID' : '目标 Notion 页面 ID'}
-                        placeholder={en ? 'Target Notion page ID' : '未读取到共享页面，请先在 Notion 授权页面或填入页面 ID'}
-                        value={targetRef}
-                        onChange={(e) => setTarget(e.target.value)}
-                      />
                     )}
+                    <input
+                      aria-label={en ? 'Target Notion page ID' : '目标 Notion 页面 ID'}
+                      placeholder={en ? 'Target Notion page ID' : '也可直接输入目标页面 ID'}
+                      value={targetRef}
+                      onChange={(e) => setTarget(e.target.value)}
+                    />
                     <button
                       type="button"
                       onClick={() =>
@@ -790,6 +832,7 @@ function Tools({
                           if (!pRes.ok) throw new Error('Notion 页面刷新失败');
                           const pData = (await pRes.json()) as { pages?: Array<{ id: string; title: string; url?: string }> };
                           const list = pData.pages ?? [];
+                          setNotionError('');
                           setNotionPages(list);
                           if (!targetRef && list[0]?.id) setTarget(list[0].id);
                           return (en ? 'Loaded pages · ' : '已刷新可访问页面 · ') + list.length;
@@ -804,11 +847,11 @@ function Tools({
                     <button
                       type="button"
                       className="primary"
-                      disabled={!targetRef.trim()}
+                      disabled={!count || !targetRef.trim()}
                       onClick={() =>
                         run(async () => {
                           const { pushed, pulled } = await call<{ pushed: number; pulled: number }>('sync/notion', {
-                            course,
+                            course: syncCourse,
                             action: 'sync',
                             targetRef: targetRef.trim(),
                           });
@@ -820,11 +863,11 @@ function Tools({
                     </button>
                     <button
                       type="button"
-                      disabled={!targetRef.trim()}
+                      disabled={!count || !targetRef.trim()}
                       onClick={() =>
                         run(async () => {
                           const { pushed } = await call<{ pushed: number; pulled: number }>('sync/notion', {
-                            course,
+                            course: syncCourse,
                             action: 'push',
                             targetRef: targetRef.trim(),
                           });
@@ -836,11 +879,11 @@ function Tools({
                     </button>
                     <button
                       type="button"
-                      disabled={!targetRef.trim()}
+                      disabled={!count || !targetRef.trim()}
                       onClick={() =>
                         run(async () => {
                           const { pulled } = await call<{ pushed: number; pulled: number }>('sync/notion', {
-                            course,
+                            course: syncCourse,
                             action: 'pull',
                             targetRef: targetRef.trim(),
                           });
@@ -854,8 +897,9 @@ function Tools({
                       type="button"
                       onClick={() =>
                         run(async () => {
-                          await fetch('/api/study/sync/notion/disconnect', { method: 'POST' });
+                          await call('sync/notion/disconnect', {});
                           setNotionStatus((prev) => ({ ...prev, connected: false, workspaceName: '', defaultTargetId: '' }));
+                          setNotionError('');
                           setNotionPages([]);
                           setTarget('');
                           return en ? 'Disconnected Notion.' : '已断开 Notion 授权。';
@@ -918,11 +962,11 @@ function Tools({
                             }>('sync/notion/connect', { token: token.trim() });
                             setNotionStatus((prev) => ({
                               ...prev,
-                              loaded: true,
                               connected: true,
                               workspaceName: res.workspaceName,
                               defaultTargetId: res.pages[0]?.id ?? '',
                             }));
+                            setNotionError('');
                             setNotionPages(res.pages);
                             if (res.pages[0]?.id) setTarget(res.pages[0].id);
                             setToken('');
@@ -939,7 +983,7 @@ function Tools({
               )}
             </section>
           </div>
-          )
+          </>
         )}
       </fieldset>
       <output aria-live="polite">{busy ? (en ? 'Working…' : '处理中…') : message}</output>

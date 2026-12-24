@@ -364,25 +364,31 @@
 /* ==================== Upgraded Toolbox Hub & 3 Flagship Tools ==================== */
 
 .pw-academic .pw-nav-group {
-  display: grid;
-  gap: 6px;
-  width: 100%;
+  min-width: 0;
+  display: block;
 }
 .pw-academic .pw-nav-primary {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: thin;
   background: color-mix(in srgb, var(--accent) 8%, var(--wash));
   border: 1px solid color-mix(in srgb, var(--accent) 20%, var(--line));
 }
 .pw-academic .pw-nav-primary button {
+  white-space: nowrap;
+  min-height: 32px;
+  padding: 4px 8px;
   font-weight: 500;
 }
-.pw-academic .pw-nav-secondary {
-  padding: 3px;
+.pw-academic .pw-quiz {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
 }
-.pw-academic .pw-nav-secondary button {
-  min-height: 32px;
-  font-size: 12.5px;
-  padding: 4px 8px;
+.pw-academic .pw-formula-render-box .markdown-answer {
+  display: block;
+  overflow-x: auto;
 }
+.pw-academic .pw-formula-render-box { box-sizing: border-box; }
 
 .pw-academic .pw-tool-pane {
   display: grid;

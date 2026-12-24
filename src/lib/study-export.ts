@@ -6,6 +6,7 @@ import { renderMarkdown } from './markdown.ts';
 import { noteNumber, type StudyNote } from './notebook-model.ts';
 import type { ReviewDocument } from './review-model.ts';
 import { docTitle } from './study-search.ts';
+import { buildStudyDeepLink, type StudyDeepLinkTarget } from './v3-contract.ts';
 import type { StudyDoc } from './workspace-model.ts';
 
 export type StudyGuideSections = {
@@ -26,6 +27,9 @@ export type StudyGuideInput = {
   sections: StudyGuideSections;
   locale?: Locale;
   exportedAt?: number;
+  frontmatter?: boolean;
+  deepLinks?: boolean;
+  origin?: string;
 };
 
 export type StudyGuideExport = {
@@ -40,6 +44,13 @@ export type StudyGuideExport = {
     highlightCount: number;
   };
 };
+
+export function availableGuideSections(stats: Pick<StudyGuideExport['stats'], 'weaknessCount' | 'qaCount' | 'noteCount' | 'highlightCount'>): StudyGuideSections {
+  return {
+    weaknesses: stats.weaknessCount > 0, qa: stats.qaCount > 0,
+    notes: stats.noteCount > 0, highlights: stats.highlightCount > 0,
+  };
+}
 
 export function sanitizeExportFilename(title: string): string {
   const clean = title
@@ -264,14 +275,17 @@ export function buildStudyGuideMarkdown({
   sections,
   locale = 'zh-CN',
   exportedAt = Date.now(),
+  frontmatter = false,
+  deepLinks = false,
+  origin = '',
 }: StudyGuideInput): StudyGuideExport {
   const t = (msg: string, values?: Record<string, string | number>) => translate(locale, msg, values);
   const dateStr = new Intl.DateTimeFormat(locale, { year: 'numeric', month: '2-digit', day: '2-digit' }).format(exportedAt);
   const docNameById = new Map(docs.map(d => [d.id, docTitle(d)]));
 
-  const scopedReviewDocs = project
+  const scopedReviewDocs = (project
     ? reviewDocs.filter(item => item.doc.course === project)
-    : [...reviewDocs];
+    : reviewDocs).filter(item => item.entries.length);
   const scopedNotes = (project
     ? notes.filter(note => note.sources.some(src => src.project === project))
     : [...notes]
@@ -293,6 +307,10 @@ export function buildStudyGuideMarkdown({
   // Deduplicate highlights already embedded in exported notes, while preserving
   // any highlight annotation that isn't already inside the linked note body.
   const exportedNoteById = new Map(scopedNotes.map(note => [note.id, note]));
+  const sourceLink = (target: StudyDeepLinkTarget) => deepLinks && scopedDocIds.has(target.docId)
+    ? ' [' + (locale === 'en' ? 'Open p. ' : '回跳原页 P') + target.page + '](' + buildStudyDeepLink(target, origin) + ')'
+    : '';
+  const linkedHighlights = new Map<string, StudyHighlight[]>();
   const extraAnnotationsByNoteId = new Map<string, string[]>();
   const scopedHighlights = sections.notes
     ? allScopedHighlights.filter(h => {
@@ -305,6 +323,9 @@ export function buildStudyGuideMarkdown({
         );
       }
       if (!linkedNote) return true;
+      const linked = linkedHighlights.get(linkedNote.id) ?? [];
+      linked.push(h);
+      linkedHighlights.set(linkedNote.id, linked);
       const annotation = h.annotation?.trim();
       if (annotation && !linkedNote.body.includes(annotation)) {
         const list = extraAnnotationsByNoteId.get(linkedNote.id) ?? [];
@@ -339,6 +360,11 @@ export function buildStudyGuideMarkdown({
   };
 
   const lines: string[] = [];
+  if (frontmatter) {
+    const tags = sections.notes ? [...new Set(scopedNotes.flatMap(note => note.tags ?? []))] : [];
+    lines.push('---', 'title: ' + JSON.stringify(title), 'course: ' + JSON.stringify(project),
+      'exported_at: ' + JSON.stringify(new Date(exportedAt).toISOString()), 'tags: ' + JSON.stringify(tags), '---', '');
+  }
   lines.push(`# ${title}`);
   lines.push('');
   lines.push(`> ${t('由页边 Pagewise 导出')} · ${dateStr}${project ? ` · ${project}` : ''}`);
@@ -391,7 +417,7 @@ export function buildStudyGuideMarkdown({
       for (const h of items) {
         const label = t(HIGHLIGHT_COLOR_LABELS[h.color]);
         const quote = h.quote?.trim() ? formatExportContent(h.quote.trim(), docCtx).replace(/\n+/g, ' ') : t('区域高亮');
-        lines.push(`- **[P${h.page} · ${label}]** ${quote}`);
+        lines.push(`- **[P${h.page} · ${label}]** ${quote}` + sourceLink({docId, page: h.page, highlightId: h.id}));
         if (h.annotation?.trim()) {
           const ann = formatExportContent(h.annotation.trim(), docCtx).replace(/\n+/g, ' ');
           lines.push(`  - ${t('批注')}：${ann}`);
@@ -414,7 +440,7 @@ export function buildStudyGuideMarkdown({
       lines.push('');
       for (const entry of entries) {
         const qText = formatExportContent(entry.question.trim(), docCtx).replace(/\n+/g, ' ');
-        lines.push(`#### Q（${t('第 {0} 页', { 0: entry.page })}）：${qText}`);
+        lines.push(`#### Q（${t('第 {0} 页', { 0: entry.page })}）：${qText}` + sourceLink({docId: doc.id, page: entry.page, threadId: entry.threadId}));
         lines.push('');
         if (entry.answer?.trim()) {
           const aText = formatExportContent(entry.answer.trim(), docCtx);
@@ -437,6 +463,17 @@ export function buildStudyGuideMarkdown({
       const tags = note.tags?.length ? ` · ${note.tags.map(tag => `\`${tag}\``).join(' ')}` : '';
       lines.push(`### ${noteNumber(note.number)} ${note.title || t('未命名笔记')}${tags}`);
       lines.push('');
+      if (deepLinks) {
+        const links = new Set<string>();
+        for (const src of note.sources) {
+          if (src.docId && src.page && src.available)
+            links.add(sourceLink({docId: src.docId, page: src.page, threadId: src.threadId}));
+        }
+        for (const h of linkedHighlights.get(note.id) ?? [])
+          links.add(sourceLink({docId: h.docId, page: h.page, highlightId: h.id}));
+        links.delete('');
+        if (links.size) lines.push([...links].join(' · ').trim(), '');
+      }
       const primarySource = note.sources.find(src => src.docId || src.documentName);
       const fallbackDocName = (primarySource?.docId ? docNameById.get(primarySource.docId) : undefined)
         || primarySource?.documentName?.replace(/\.(pdf|pptx)$/i, '');
@@ -490,7 +527,7 @@ function prepareMarkdownForPrint(markdown: string, locale: Locale): string {
     noteByTitle: new Map(),
     locale,
   };
-  const lines = markdown.replace(/\r\n/g, '\n').split('\n');
+  const lines = markdown.replace(/\r\n/g, '\n').replace(/^---\ntitle: [\s\S]*?\n---\n/, '').split('\n');
   let inFence = '';
   return lines
     .map(rawLine => {
