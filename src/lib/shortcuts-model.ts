@@ -19,8 +19,49 @@ export const STUDY_SHORTCUTS: readonly ShortcutDefinition[] = [
   { id: 'reader-outline', category: 'reader', keys: ['O'], label: '打开 / 收起文档章节大纲' },
   { id: 'reader-focus-ask', category: 'reader', keys: ['/'], label: '聚焦页边提问输入框' },
   { id: 'fc-flip', category: 'flashcard', keys: ['Space'], label: '闪卡自测：翻转查看答案' },
-  { id: 'fc-rate', category: 'flashcard', keys: ['1', '2', '3'], label: '闪卡自评：1 遗忘 / 2 模糊 / 3 掌握' },
+  { id: 'fc-rate', category: 'flashcard', keys: ['1', '2', '3', '4'], label: '闪卡自评：1 忘记 / 2 吃力 / 3 良好 / 4 轻松' },
 ] as const;
+
+export const SINGLE_KEY_SHORTCUTS_STORAGE_KEY = 'pagewise:disable-single-key-shortcuts';
+export const SINGLE_KEY_SHORTCUTS_EVENT = 'pagewise:shortcuts-changed';
+
+let sessionSingleKeyDisabled: boolean | undefined;
+
+export function isSingleKeyShortcutsDisabled(): boolean {
+  if (sessionSingleKeyDisabled !== undefined) return sessionSingleKeyDisabled;
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(SINGLE_KEY_SHORTCUTS_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setSingleKeyShortcutsDisabled(disabled: boolean): void {
+  sessionSingleKeyDisabled = disabled;
+  if (typeof window === 'undefined') return;
+  try {
+    if (disabled) window.localStorage.setItem(SINGLE_KEY_SHORTCUTS_STORAGE_KEY, '1');
+    else window.localStorage.removeItem(SINGLE_KEY_SHORTCUTS_STORAGE_KEY);
+    sessionSingleKeyDisabled = undefined;
+  } catch {
+    // Keep session-only state when storage is restricted.
+  }
+  window.dispatchEvent(new Event(SINGLE_KEY_SHORTCUTS_EVENT));
+}
+
+export function subscribeSingleKeyShortcuts(listener: () => void): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === null || event.key === SINGLE_KEY_SHORTCUTS_STORAGE_KEY) listener();
+  };
+  window.addEventListener(SINGLE_KEY_SHORTCUTS_EVENT, listener);
+  window.addEventListener('storage', onStorage);
+  return () => {
+    window.removeEventListener(SINGLE_KEY_SHORTCUTS_EVENT, listener);
+    window.removeEventListener('storage', onStorage);
+  };
+}
 
 export function parsePageJumpQuery(query: string, maxPages: number): number | null {
   if (!Number.isInteger(maxPages) || maxPages <= 0) return null;
