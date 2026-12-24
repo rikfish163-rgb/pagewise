@@ -1,4 +1,17 @@
 import { translate, type Locale } from './i18n.ts';
+import {
+  advanceTopicFsrsCard,
+  clampPercent,
+  classifyMemoryBand,
+  computeFsrsRetrievability,
+  DAY_MS,
+  DEFAULT_BKT_PARAMS,
+  serializeFsrsCard,
+  updateBktState,
+  type BktState,
+} from './memory-bkt.ts';
+import type { MemoryBand } from './v4-memory-contract.ts';
+import { Rating, type Card } from 'ts-fsrs';
 
 export type MemoryKind = 'gap' | 'practice' | 'progress';
 export type MemoryStage = 'review' | 'practice' | 'mastered';
@@ -16,6 +29,9 @@ export function isMemoryErrorType(value: unknown): value is MemoryErrorType {
 export type Evidence = {
   documentId?: string;
   threadId: string;
+  turn?: number;
+  turnId?: string;
+  sourceKind?: string;
   file: string;
   page: number;
   pages?: number[];
@@ -26,6 +42,13 @@ export type Evidence = {
   confidence?: number;
   misconception?: string;
   errorType?: MemoryErrorType;
+};
+
+export type TopicDiagnosticsOptions = {
+  /** Timestamp when the learner manually marked this topic mastered (D3: newer gap breaks shield). */
+  masteredAt?: number | null;
+  /** Optional persisted FSRS card JSON to anchor retrievability. */
+  fsrsStateJson?: string | null;
 };
 
 export type TopicDiagnostics = {
@@ -40,14 +63,30 @@ export type TopicDiagnostics = {
   latestMisconception?: string;
   latestErrorType?: MemoryErrorType;
   recommendedAction: RecommendedAction;
-  /** FSRS-inspired estimated memory retrievability percentage (0..100). */
+  /** Official ts-fsrs@5.4.2 estimated memory retrievability percentage (0..100). */
   retrievability?: number;
-  /** Estimated memory stability in days derived from verified recovery vs gap lapses. */
+  /** Estimated memory stability in days derived from ts-fsrs / verified recovery. */
   stabilityDays?: number;
   /** Most frequent error category observed on gap turns for this topic. */
   dominantErrorType?: MemoryErrorType;
   /** Concise human-readable reason explaining the weakness/stability diagnosis. */
   diagnosticSummary?: string;
+  /** Pure-TS BKT capability probability K in [0, 1]. */
+  bktMastery?: number;
+  /** Diagnostic confidence C in [0, 1]. */
+  diagnosticConfidence?: number;
+  /** Unified v4 MemoryBand ('weak' | 'shaky' | 'solid' | 'mastered' | 'unverified'). */
+  memoryBand?: MemoryBand;
+  /** True when a newer gap occurred strictly after `masteredAt` and broke manual mastery. */
+  masteryBroken?: boolean;
+  /** Consecutive unresolved gap streak from the latest turns (distinct from cumulative gapCount). */
+  gapStreak?: number;
+  /** Most recent gap timestamp across ALL evidence (never truncated to 6). */
+  lastGapAt?: number | null;
+  /** Most recent progress timestamp across ALL evidence (never truncated to 6). */
+  lastProgressAt?: number | null;
+  /** Serialized official ts-fsrs@5.4.2 card snapshot for persistence. */
+  fsrsStateJson?: string;
 };
 
 export type TopWeakness = {
@@ -111,6 +150,7 @@ export type IndexJob = { token: string; task: ModelTask };
 export type IndexSample = {
   threadId: string;
   turn: number;
+  turnId?: string;
   file: string;
   page: number;
   question: string;
@@ -120,7 +160,6 @@ export type IndexSample = {
   askedAt: number;
 };
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 const HALF_LIFE_MS = 14 * DAY_MS;
 
 const ERROR_TYPE_SEVERITY: Record<MemoryErrorType, number> = {
@@ -132,14 +171,13 @@ const ERROR_TYPE_SEVERITY: Record<MemoryErrorType, number> = {
 };
 
 function clampScore(value: number): number {
-  if (!Number.isFinite(value)) return 0;
-  return Math.max(0, Math.min(100, Math.round(value)));
+  return clampPercent(value);
 }
 
 function recencyWeight(askedAt: number, now: number): number {
   const timestamp = Number.isFinite(askedAt) ? askedAt : now;
   const ageMs = Math.max(0, now - timestamp);
-  return Math.max(0.4, Math.pow(0.5, ageMs / HALF_LIFE_MS));
+  return Math.max(0.25, Math.pow(0.5, ageMs / HALF_LIFE_MS));
 }
 
 function confidenceFactor(confidence?: number): number {
@@ -149,14 +187,22 @@ function confidenceFactor(confidence?: number): number {
 }
 
 /**
- * Pure deterministic multi-signal scoring of a topic's mastery, weakness,
- * memory retrievability (FSRS power-law decay), and spaced-repetition schedule.
- * Preserves the evidence-grounded invariant: practice turns alone never reach mastered.
+ * Pure deterministic multi-signal scoring of a topic's mastery (BKT K), weakness,
+ * memory retrievability (official ts-fsrs@5.4.2 R), diagnostic confidence (C),
+ * and spaced-repetition schedule.
+ *
+ * Key v4 invariants (D3 / D8):
+ * - Practice turns alone never reach mastered (capped at <= 55).
+ * - Sustained recovery (3+ verified progress turns after latest gap with high BKT K)
+ *   graduates a topic out of permanent `shaky`.
+ * - Manual mastery with `masteredAt` is broken when a newer `gap` occurs after `masteredAt`.
+ * - `lastGapAt` and `lastProgressAt` are computed over ALL evidence (never truncated to 6).
  */
 export function computeTopicDiagnostics(
   evidence: readonly Evidence[],
   manuallyMastered: boolean,
   now: number = Date.now(),
+  options?: TopicDiagnosticsOptions,
 ): TopicDiagnostics {
   const sorted = evidence
     .map((item, index) => ({ item, index }))
@@ -169,6 +215,8 @@ export function computeTopicDiagnostics(
   let rawWeakness = 0;
   let masteryDelta = 0;
   let practiceBonus = 0;
+  let lastGapAt: number | null = null;
+  let lastProgressAt: number | null = null;
   const gapThreads = new Set<string>();
   const gapDocs = new Set<string>();
   const errorTypeCounts = new Map<MemoryErrorType, number>();
@@ -181,6 +229,7 @@ export function computeTopicDiagnostics(
     if (item.kind === 'gap') {
       gapCount++;
       if (latestGapIndex < 0) latestGapIndex = i;
+      if (lastGapAt === null || item.askedAt > lastGapAt) lastGapAt = item.askedAt;
       const severity = item.errorType ? ERROR_TYPE_SEVERITY[item.errorType] : 1;
       rawWeakness += 28 * weight * severity * conf;
       masteryDelta -= 14 * weight * severity;
@@ -189,6 +238,7 @@ export function computeTopicDiagnostics(
       if (item.errorType) errorTypeCounts.set(item.errorType, (errorTypeCounts.get(item.errorType) ?? 0) + 1);
     } else if (item.kind === 'progress') {
       progressCount++;
+      if (lastProgressAt === null || item.askedAt > lastProgressAt) lastProgressAt = item.askedAt;
       masteryDelta += 16 * weight * conf;
     } else {
       practiceCount++;
@@ -209,31 +259,48 @@ export function computeTopicDiagnostics(
   if (gapDocs.size >= 2) rawWeakness += 4;
   if (gapStreak >= 2) rawWeakness += Math.min(16, (gapStreak - 1) * 8);
 
-  // Chronological FSRS-inspired memory stability (oldest -> newest)
-  let stabilityDays = sorted.length === 0 ? 7 : 3;
+  // Chronological pure-TS BKT (K, C) and official ts-fsrs@5.4.2 retention (R, S)
+  let bkt: BktState = { pKnown: DEFAULT_BKT_PARAMS.pInit, confidence: 0.25 };
+  let fsrsCard: Card | null = null;
   const chronological = [...sorted].reverse();
-  for (let i = 0; i < chronological.length; i++) {
-    const item = chronological[i];
-    if (i === 0) {
-      stabilityDays = item.kind === 'gap' ? 1.8 : item.kind === 'progress' ? 6.5 : 5;
-      continue;
-    }
+
+  for (const item of chronological) {
+    const confScale = confidenceFactor(item.confidence);
     if (item.kind === 'gap') {
-      stabilityDays = Math.max(0.8, stabilityDays * 0.55);
+      bkt = updateBktState(bkt, { sourceKind: 'qa', outcome: 'negative', weight: Math.min(1.1, confScale) });
+      fsrsCard = advanceTopicFsrsCard(fsrsCard, Rating.Again, item.askedAt);
     } else if (item.kind === 'progress') {
-      stabilityDays = Math.min(45, stabilityDays * 1.7 + 1.5);
+      bkt = updateBktState(bkt, { sourceKind: 'qa', outcome: 'positive', weight: Math.min(1.1, confScale) });
+      fsrsCard = advanceTopicFsrsCard(fsrsCard, Rating.Good, item.askedAt);
     } else {
-      stabilityDays = Math.min(20, stabilityDays * 1.12);
+      bkt = updateBktState(bkt, { sourceKind: 'qa', outcome: 'neutral', weight: 0.4 });
+      fsrsCard = advanceTopicFsrsCard(fsrsCard, Rating.Hard, item.askedAt);
     }
   }
-  if (manuallyMastered) {
-    stabilityDays = Math.max(21, stabilityDays);
+
+  // D3: Manual mastery shield is broken if a newer gap occurred strictly after `masteredAt`.
+  const masteredAt = typeof options?.masteredAt === 'number' && Number.isFinite(options.masteredAt)
+    ? options.masteredAt
+    : null;
+  const masteryBroken = Boolean(
+    manuallyMastered && masteredAt !== null && lastGapAt !== null && lastGapAt > masteredAt,
+  );
+  const effectiveMastered = manuallyMastered && !masteryBroken;
+
+  if (effectiveMastered) {
+    bkt = {
+      pKnown: Math.max(bkt.pKnown, 0.92),
+      confidence: Math.max(bkt.confidence, 0.72),
+    };
+    const anchorTime = masteredAt ?? sorted[0]?.askedAt ?? now;
+    fsrsCard = advanceTopicFsrsCard(fsrsCard, Rating.Easy, anchorTime);
   }
 
   const lastActivity = sorted[0]?.askedAt ?? now;
-  const elapsedDays = Math.max(0, (now - lastActivity) / DAY_MS);
-  // FSRS power-law retrievability: R(t, S) = (1 + t / (9 * S))^-1
-  const retrievabilityRatio = 1 / (1 + elapsedDays / (9 * Math.max(0.5, stabilityDays)));
+  const stabilityDays = fsrsCard && fsrsCard.stability > 0
+    ? Math.max(effectiveMastered ? 21 : 0.4, fsrsCard.stability)
+    : (effectiveMastered ? 21 : sorted.length === 0 ? 7 : 3);
+  const retrievabilityRatio = computeFsrsRetrievability(fsrsCard, now, stabilityDays, lastActivity);
   const retrievability = clampScore(retrievabilityRatio * 100);
 
   // Verified recovery dampening after latest gap
@@ -247,15 +314,20 @@ export function computeTopicDiagnostics(
     }
   }
   if (progressAfterLatestGap > 0) {
-    rawWeakness = rawWeakness * Math.pow(0.66, progressAfterLatestGap) - progressAfterLatestGap * 9;
-  } else if (gapCount > 0 && !manuallyMastered) {
+    rawWeakness = rawWeakness * Math.pow(0.62, progressAfterLatestGap) - progressAfterLatestGap * 10;
+  } else if (gapCount > 0 && !effectiveMastered) {
     // Unresolved gaps grow more urgent as retrievability decays over time
     rawWeakness += (1 - retrievabilityRatio) * 14;
   }
 
   let weaknessScore = clampScore(rawWeakness);
-  let masteryScore = clampScore(45 + masteryDelta + (progressCount === 0 ? practiceBonus : 0));
-  if (!manuallyMastered) {
+  const bktMasteryPct = clampScore(bkt.pKnown * 100);
+  const legacyMasteryPct = clampScore(45 + masteryDelta + (progressCount === 0 ? practiceBonus : 0));
+  let masteryScore = progressCount > 0 || gapCount > 0
+    ? clampScore(0.55 * bktMasteryPct + 0.45 * legacyMasteryPct)
+    : legacyMasteryPct;
+
+  if (!effectiveMastered) {
     const cap = progressCount > 0 ? 85 : 55;
     masteryScore = Math.min(masteryScore, cap);
   } else {
@@ -263,14 +335,28 @@ export function computeTopicDiagnostics(
     weaknessScore = Math.min(weaknessScore, 10);
   }
 
+  // D3: Sustained verified recovery (3+ progress after latest gap with strong BKT K & low weakness)
+  // graduates a topic out of permanent `shaky` into `developing` (and v4 `solid`).
+  const graduatedFromGap = progressAfterLatestGap >= 3 && bkt.pKnown >= 0.78 && weaknessScore < 15;
   const latestKind = sorted[0]?.kind;
-  const band: MasteryBand = manuallyMastered
+  const band: MasteryBand = effectiveMastered
     ? 'mastered'
     : (weaknessScore >= 55 || (gapCount >= 2 && latestKind === 'gap'))
       ? 'weak'
-      : (gapCount >= 1 || weaknessScore >= 25)
-        ? 'shaky'
-        : 'developing';
+      : graduatedFromGap
+        ? 'developing'
+        : (gapCount >= 1 || weaknessScore >= 25)
+          ? 'shaky'
+          : 'developing';
+
+  const memoryBand: MemoryBand = classifyMemoryBand({
+    pKnown: bkt.pKnown,
+    confidence: bkt.confidence,
+    weaknessScore,
+    manuallyMastered,
+    masteryBroken,
+    hasDirectEvidence: gapCount > 0 || progressCount > 0,
+  });
 
   const reviewIntervalDays = band === 'weak' ? 1 : band === 'shaky' ? 3 : band === 'developing' ? 7 : 21;
   const nextReviewAt = lastActivity + reviewIntervalDays * DAY_MS;
@@ -294,12 +380,13 @@ export function computeTopicDiagnostics(
         : (progressCount > 0 ? 'verify_mastery' : 'drill');
 
   const summaryParts: string[] = [];
+  if (masteryBroken) summaryParts.push('此前标记为已掌握，但近期再次出现卡点');
   if (gapDocs.size >= 2) summaryParts.push(`跨 ${gapDocs.size} 份讲义反复卡壳`);
   else if (gapThreads.size >= 2) summaryParts.push(`跨 ${gapThreads.size} 次讨论反复出现`);
   else if (gapCount >= 1) summaryParts.push(`出现 ${gapCount} 次卡点`);
   if (dominantErrorType) summaryParts.push(`主因：${errorTypeLabels[dominantErrorType]}`);
   if (progressAfterLatestGap > 0) summaryParts.push(`最近已有 ${progressAfterLatestGap} 次有效推进`);
-  else if (gapCount > 0 && !manuallyMastered) summaryParts.push(`记忆保持率 ${retrievability}%`);
+  else if (gapCount > 0 && !effectiveMastered) summaryParts.push(`记忆保持率 ${retrievability}%`);
   const diagnosticSummary = summaryParts.join(' · ') || undefined;
 
   return {
@@ -318,6 +405,14 @@ export function computeTopicDiagnostics(
     stabilityDays: Math.round(stabilityDays * 10) / 10,
     ...(dominantErrorType ? { dominantErrorType } : {}),
     ...(diagnosticSummary ? { diagnosticSummary } : {}),
+    bktMastery: Number(bkt.pKnown.toFixed(4)),
+    diagnosticConfidence: Number(bkt.confidence.toFixed(4)),
+    memoryBand,
+    ...(masteryBroken ? { masteryBroken } : {}),
+    gapStreak,
+    lastGapAt,
+    lastProgressAt,
+    ...(fsrsCard ? { fsrsStateJson: serializeFsrsCard(fsrsCard) } : {}),
   };
 }
 
@@ -440,6 +535,29 @@ export function memoryMatches(output: string, candidates: TopicCard[]): TopicCar
     throw Error('模型未返回有效的检索结果。');
   }
   return [...new Set<number>(matches)].slice(0, 4).map(id => candidates[id - 1]);
+}
+
+/**
+ * Optional LLM rerank merger (Memory D2):
+ * An empty array `[]` or failed optional LLM rerank NEVER clobbers non-empty primary retrieval results.
+ */
+export function mergeRerankedMemories(
+  primary: readonly TopicCard[],
+  reranked: readonly TopicCard[] | null | undefined,
+  limit = 4,
+): TopicCard[] {
+  if (!reranked || reranked.length === 0) {
+    return primary.slice(0, limit);
+  }
+  const merged: TopicCard[] = [];
+  const seen = new Set<string>();
+  for (const card of [...reranked, ...primary]) {
+    if (seen.has(card.key)) continue;
+    seen.add(card.key);
+    merged.push(card);
+    if (merged.length >= limit) break;
+  }
+  return merged;
 }
 
 export function evidencePageLabel(source: Pick<Evidence, 'page' | 'pages'>, locale: Locale = 'zh-CN') {

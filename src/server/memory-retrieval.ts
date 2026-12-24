@@ -1,4 +1,5 @@
 import type { PendingSignal } from '../lib/learning-memory.ts';
+import { SHORT_TECH_TERMS } from '../lib/memory-fts.ts';
 
 type Turn = { role: string; content: string; page?: number };
 export type MemoryCandidate = { id: string; selection_text: string | null; messages: string };
@@ -16,18 +17,36 @@ type Query = { selection?: string | null; question: string };
 // UI actions and conversational wording are instructions, not topic evidence.
 const boilerplate = /上下文|为什么|讲义|选区|内容|解释|翻译|中文|英文|原文|保留|公式|术语|直观|例子|结合|给出|这个|如果|已经|如何|理解|图中|中的|一下|继续|问题|回答|说明|以及|一个|我们|可以|进行|相关|请|并|的|是|与|和|或|把|成|了|它/g;
 const englishBoilerplate = new Set(('the and with for from into onto about above below under over between among through during without within before after this that these those their them they its our your you are was were been being have has had does did not can could would should will may might must also than then when where what which why how all any each other same such more most some only very using used use based given following shown show shows figure figures table tables example examples please explain explanation describe description translate translation understand understanding give keep already original text content context selected selection question answer course lecture').split(' '));
+const MATH_SYMBOL_ANCHORS: ReadonlyArray<[RegExp, string]> = [
+  [/ω|\\omega\b/i, 'sym_omega'],
+  [/∇|\\nabla\b/i, 'sym_nabla'],
+  [/∂|\\partial\b/i, 'sym_partial'],
+  [/λ|\\lambda\b/i, 'sym_lambda'],
+  [/∫|\\int\b/i, 'sym_integral'],
+  [/∑|\\sum\b/i, 'sym_sum'],
+];
+
 function features(text: string) {
   const normalized = text.normalize('NFKC').toLowerCase().trim();
   const topic = normalized.replace(boilerplate, ' ');
   const grams = new Set<string>();
   const anchors = new Set<string>();
+  for (const [pattern, symToken] of MATH_SYMBOL_ANCHORS) {
+    if (pattern.test(text)) {
+      grams.add(symToken);
+      anchors.add(symToken);
+    }
+  }
   for (const run of topic.match(/[\p{Script=Han}]+/gu) ?? []) {
     for (let i = 0; i < run.length - 1; i++) grams.add(run.slice(i, i + 2));
     for (let i = 0; i < run.length - 2; i++) anchors.add(run.slice(i, i + 3));
   }
-  for (const word of topic.match(/[a-z][a-z0-9_-]{2,}/g) ?? []) {
+  for (const word of topic.match(/[a-z][a-z0-9_-]{1,}/g) ?? []) {
     if (englishBoilerplate.has(word)) continue;
-    grams.add(word); anchors.add(word);
+    if (word.length >= 3 || SHORT_TECH_TERMS.has(word)) {
+      grams.add(word);
+      anchors.add(word);
+    }
   }
   // This exception is an exact full selection, never a shared substring.
   const shortTerm = /^[\p{Script=Han}]{2}$/u.test(normalized) && topic === normalized ? normalized : undefined;
