@@ -14,6 +14,7 @@
   --auth-input-hover: rgba(20, 20, 22, 0.44);
   --auth-focus: #1c54b2;
   --auth-link: #174696;
+  --auth-link-hover: #103370;
   --auth-error: #a41d32;
   --auth-success: #146348;
   --ring: var(--auth-focus);
@@ -48,11 +49,12 @@
   --auth-input-hover: rgba(255, 255, 255, 0.42);
   --auth-focus: #5c92f5;
   --auth-link: #82b0ff;
+  --auth-link-hover: #a8c7ff;
   --auth-error: #ff9aa9;
   --auth-success: #87dcb7;
 }
 
-.shell a { text-decoration: none; }
+.shell a { color: inherit; text-decoration: none; }
 .shell :is(a, button, input) { scroll-margin-block: 72px; }
 .shell :is(a, button):focus-visible { outline: 2px solid var(--auth-focus); outline-offset: 2px; }
 .shell svg { flex-shrink: 0; }
@@ -271,11 +273,15 @@
 
 .backToLogin,
 .textAction { color: var(--auth-link); font-weight: 550; }
-.shell :is(.backToLogin, .textAction):hover { text-decoration: underline; text-underline-offset: 3px; }
+.shell :is(.backToLogin, .textAction):hover { color: var(--auth-link-hover); text-decoration: underline; text-underline-offset: 3px; }
 .backToLogin { display: inline-flex; align-items: center; min-height: 36px; margin-bottom: 12px; font-size: 13px; }
 .textAction { display: inline-flex; align-items: center; gap: 5px; justify-self: start; font-size: 13px; }
 .notice { margin: 0 0 16px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--wash); color: var(--ink-secondary); font-size: 13px; line-height: 1.55; }
 .notice .textAction { display: inline; }
+.devNotice { margin: 0 0 14px; padding: 0; border: 0; background: transparent; color: var(--ink-secondary); font-size: 13px; }
+.devSummary { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 10px; color: var(--ink-secondary); font-size: 12px; font-weight: 500; cursor: pointer; list-style: none; opacity: 0.78; }
+.devSummary::-webkit-details-marker { display: none; }
+.devSummary:hover { opacity: 1; color: var(--ink); }
 
 .passwordForm, .emailForm { display: grid; gap: 14px; }
 .field { display: grid; min-width: 0; gap: 6px; }
@@ -283,7 +289,7 @@
 .fieldLabel { display: flex; align-items: center; gap: 8px; }
 .labelRow { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 
-.shell input:not([type="hidden"]):not([type="range"]) {
+.shell input:not([type="hidden"]):not([type="range"]):not([type="checkbox"]):not([type="radio"]) {
   width: 100%;
   min-width: 0;
   height: 43px;
@@ -299,9 +305,9 @@
   transition: border-color 150ms var(--ease-state), box-shadow 150ms var(--ease-state);
 }
 
-.shell input:not([type="hidden"]):not([type="range"]):hover:not(:disabled) { border-color: var(--auth-input-hover); }
-.shell input[aria-invalid="true"]:not([type="range"]) { border-color: var(--auth-error); }
-.shell input:not([type="hidden"]):not([type="range"]):focus {
+.shell input:not([type="hidden"]):not([type="range"]):not([type="checkbox"]):not([type="radio"]):hover:not(:disabled) { border-color: var(--auth-input-hover); }
+.shell input[aria-invalid="true"]:not([type="range"]):not([type="checkbox"]):not([type="radio"]) { border-color: var(--auth-error); }
+.shell input:not([type="hidden"]):not([type="range"]):not([type="checkbox"]):not([type="radio"]):focus {
   border-color: var(--auth-focus);
   outline: none;
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--auth-focus) 16%, transparent);
@@ -310,7 +316,7 @@
 .shell input::placeholder { color: var(--ink-secondary); opacity: 0.72; }
 .shell input[readonly] { background: var(--wash); color: var(--ink-secondary); }
 .passwordInput { position: relative; }
-.shell .passwordInput input:not([type="hidden"]):not([type="range"]) { padding-right: 44px; }
+.shell .passwordInput input:not([type="hidden"]):not([type="range"]):not([type="checkbox"]):not([type="radio"]) { padding-right: 44px; }
 .passwordToggle { position: absolute; top: 1px; right: 1px; width: 41px; height: 41px; border-radius: 9px; color: var(--ink-secondary); }
 .passwordToggle:hover:not(:disabled) { background: var(--wash); color: var(--ink); }
 
@@ -412,24 +418,33 @@
 }
 .agreementLabel {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 8px;
   cursor: pointer;
   color: var(--ink-secondary);
   font-size: 12.5px;
   line-height: 1.55;
 }
-.agreementCheckbox {
+.shell .agreementCheckbox {
   flex: 0 0 auto;
-  width: 15px;
-  height: 15px;
-  margin-top: 2.5px;
+  width: 16px;
+  height: 16px;
+  min-width: 16px;
+  min-height: 16px;
+  margin: 0;
+  padding: 0;
   accent-color: var(--auth-focus);
   cursor: pointer;
 }
+.shell .agreementCheckbox:focus-visible {
+  outline: 2px solid var(--auth-focus);
+  outline-offset: 2px;
+}
 .agreementText {
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
+  overflow-wrap: break-word;
+  white-space: normal;
 }
 .agreementLink {
   display: inline;
@@ -444,7 +459,7 @@
   text-underline-offset: 2px;
 }
 .agreementLink:hover {
-  opacity: 0.82;
+  color: var(--auth-link-hover);
 }
 .agreementError {
   margin: 6px 0 0 23px;
@@ -617,7 +632,7 @@
 }
 
 @media (max-width: 560px) {
-  .shell input:not([type="hidden"]):not([type="range"]) { font-size: 16px; }
+  .shell input:not([type="hidden"]):not([type="range"]):not([type="checkbox"]):not([type="radio"]) { font-size: 16px; }
 }
 
 @media (max-width: 380px) {
@@ -631,7 +646,7 @@
 }
 
 @media (forced-colors: active) {
-  .shell input:not([type="hidden"]):not([type="range"]):focus { outline: 2px solid Highlight; outline-offset: 1px; }
+  .shell input:not([type="hidden"]):not([type="range"]):not([type="checkbox"]):not([type="radio"]):focus { outline: 2px solid Highlight; outline-offset: 1px; }
   .authNavigation a[aria-current="page"] { outline: 1px solid ButtonText; }
 }
 

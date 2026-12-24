@@ -182,7 +182,7 @@ export default function EmailPasswordForm({ mode, ready, siteKey, returnTo, hasA
       {mode === 'register' && <div className={styles.field}>
         <label htmlFor={`${id}-name`}>{t('账号名称')}</label>
         <Input id={`${id}-name`} name="name" autoComplete="nickname" placeholder={t('你的名字或昵称')}
-          maxLength={60} required disabled={!ready} readOnly={busy}
+          aria-label={t('账号名称')} maxLength={60} required disabled={!ready} readOnly={busy}
           aria-invalid={fieldError?.field === 'name'} aria-describedby={`${id}-name-error`}
           onChange={() => clearFieldError('name')} />
         <p id={`${id}-name-error`} className={styles.fieldError} role="alert">{fieldMessage('name')}</p>
@@ -190,7 +190,7 @@ export default function EmailPasswordForm({ mode, ready, siteKey, returnTo, hasA
       <div className={styles.field}>
         <label htmlFor={`${id}-email`}>{t('邮箱地址')}</label>
         <Input id={`${id}-email`} type="email" name="email" autoComplete={mode === 'login' ? 'username' : 'email'}
-          placeholder="name@example.com" maxLength={254} value={email} required disabled={!ready} readOnly={busy}
+          placeholder="name@example.com" aria-label={t('邮箱地址')} maxLength={254} value={email} required disabled={!ready} readOnly={busy}
           aria-invalid={fieldError?.field === 'email'} aria-describedby={`${id}-email-error`}
           onChange={event => {
             setEmail(event.target.value);
@@ -213,7 +213,7 @@ export default function EmailPasswordForm({ mode, ready, siteKey, returnTo, hasA
         <div className={styles.passwordInput}>
           <Input id={`${id}-password`} type={showPassword ? 'text' : 'password'} name="password"
             autoComplete={mode === 'login' ? 'current-password' : 'new-password'} maxLength={256} required
-            placeholder={t(mode === 'login' ? '输入你的密码' : '设置至少 8 位密码')} disabled={!ready} readOnly={busy}
+            placeholder={t(mode === 'login' ? '输入你的密码' : '设置至少 8 位密码')} aria-label={t(mode === 'reset' ? '新密码' : '密码')} disabled={!ready} readOnly={busy}
             aria-invalid={fieldError?.field === 'password'} aria-describedby={`${id}-password-help ${id}-password-error`}
             onChange={() => clearFieldError('password')} />
           <button className={styles.passwordToggle} type="button" disabled={busy || !ready}
@@ -240,7 +240,7 @@ export default function EmailPasswordForm({ mode, ready, siteKey, returnTo, hasA
         <div className={styles.codeField}>
           <Input id={`${id}-code`} className={styles.codeInput} name="code" inputMode="numeric"
             autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} placeholder={t('6 位验证码')}
-            required disabled={!ready} readOnly={busy} aria-invalid={fieldError?.field === 'code'}
+            aria-label={t('邮箱验证码')} required disabled={!ready} readOnly={busy} aria-invalid={fieldError?.field === 'code'}
             aria-describedby={`${id}-code-help ${id}-code-error`} onChange={() => clearFieldError('code')} />
           <Button className={styles.sendCode} variant="outline" type="button" disabled={busy || !ready || seconds > 0}
             onClick={() => { void perform('send'); }}>

@@ -2,25 +2,27 @@
 
 import {
   ArrowUp,
-  ChevronDown,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   FileText,
   GitBranch,
   KeyRound,
+  Layers,
   MessageSquare,
   Moon,
   Network,
   NotebookPen,
-  Paperclip,
+  RotateCw,
   ScanLine,
+  Sparkles,
 } from 'lucide-react';
 import { m, useReducedMotion, useScroll, useSpring } from 'motion/react';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { INSTANT_TRANSITION, SPRING_GENTLE, resolveMotionTransition } from '../lib/motion-tokens';
 import AmbientDustCanvas from './AmbientDustCanvas';
-import LanguageSwitcher from './LanguageSwitcher';
+import './language-switcher.css';
 import { useLocale } from './LocaleProvider';
 import MotionProvider from './MotionProvider';
 import PagewiseLogo from './PagewiseLogo';
@@ -31,6 +33,74 @@ import styles from './landing-page.module.css';
 const signalY = (x: number) => 72 - 38 * Math.sin((x - 20) * Math.PI / 68);
 const waveform = Array.from({ length: 273 }, (_, i) => `${i === 0 ? 'M' : 'L'}${i + 20} ${signalY(i + 20).toFixed(2)}`).join(' ');
 const samples = Array.from({ length: 17 }, (_, i) => 20 + i * 17);
+
+export type DemoPromptId = 'spectrum' | 'boundary' | 'filter';
+export type DemoRegion = 'chart' | 'theorem';
+
+export const LANDING_DEMO_SCENARIOS: ReadonlyArray<{
+  id: DemoPromptId;
+  region: DemoRegion;
+  conceptZh: string;
+  conceptEn: string;
+  questionZh: string;
+  questionEn: string;
+  leadZh: string;
+  leadEn: string;
+  detailZh: string;
+  detailEn: string;
+  sourceZh: string;
+  sourceEn: string;
+}> = [
+  {
+    id: 'spectrum',
+    region: 'chart',
+    conceptZh: '傅里叶频谱',
+    conceptEn: 'Fourier spectrum',
+    questionZh: '为什么采样频率至少要翻倍？',
+    questionEn: 'Why sample at least twice as fast?',
+    leadZh: '采样会周期性复制原信号的频谱。',
+    leadEn: 'Sampling repeats the signal spectrum periodically.',
+    detailZh: '相邻频谱副本相隔一个采样频率 fs；若间隔小于 2fmax，高频副本就会重叠进低频区，形成不可逆混叠。',
+    detailEn: 'Adjacent copies are spaced by fs. If fs drops below 2fmax, copies overlap and high frequencies fold into lower ones.',
+    sourceZh: '图表选区 · 第 1 页',
+    sourceEn: 'Chart selection · Page 1',
+  },
+  {
+    id: 'boundary',
+    region: 'theorem',
+    conceptZh: '奈奎斯特准则',
+    conceptEn: 'Nyquist criterion',
+    questionZh: '刚好等于 2fmax 还会混叠吗？',
+    questionEn: 'Can aliasing still happen at exactly 2fmax?',
+    leadZh: '一般带限信号要求严格大于 2fmax。',
+    leadEn: 'General band-limited signals need strictly greater than 2fmax.',
+    detailZh: '例如正弦波在刚好 2fmax 采样时，若采样点全落在过零点，读到的全是 0，无法还原原信号振幅。',
+    detailEn: 'At exactly 2fmax, a sinusoid sampled at its zero crossings yields all zeros and loses its original amplitude.',
+    sourceZh: '定理定义 · 第 1 页',
+    sourceEn: 'Theorem box · Page 1',
+  },
+  {
+    id: 'filter',
+    region: 'chart',
+    conceptZh: '混叠与低通滤波',
+    conceptEn: 'Aliasing & low-pass filter',
+    questionZh: '发生混叠后还能用滤波器还原吗？',
+    questionEn: 'Can a filter undo aliasing afterwards?',
+    leadZh: '一旦混叠发生，事后低通滤波也无法还原。',
+    leadEn: 'Once aliasing occurs, post-sampling filtering cannot undo it.',
+    detailZh: '折叠进低频区的虚假分量与真实低频已混在一起；必须在采样前先加抗混叠低通滤波器限制最高频率。',
+    detailEn: 'Folded frequencies mix permanently with true baseband components; an anti-aliasing filter must run before sampling.',
+    sourceZh: '图表选区 · 第 1 页',
+    sourceEn: 'Chart selection · Page 1',
+  },
+];
+
+function matchDemoScenario(input: string): DemoPromptId {
+  const lower = input.toLowerCase();
+  if (/滤|filter|恢复|还原|undo/.test(lower)) return 'filter';
+  if (/等于|刚好|边界|2f|exact|boundary|equal/.test(lower)) return 'boundary';
+  return 'spectrum';
+}
 
 function ScrollProgressHairline({ visible }: { visible: boolean }) {
   const { scrollYProgress } = useScroll();
@@ -51,13 +121,21 @@ function ScrollProgressHairline({ visible }: { visible: boolean }) {
 }
 
 function LandingPageContent() {
-  const { locale, t } = useLocale();
+  const { locale, setLocale, t } = useLocale();
   const copy = (zh: string, en: string) => (locale === 'en' ? en : zh);
   const reduced = Boolean(useReducedMotion());
   const [scrolled, setScrolled] = useState(false);
   const [heroVideoReady, setHeroVideoReady] = useState(false);
   const [allowMotion, setAllowMotion] = useState(false);
+  const [activePromptId, setActivePromptId] = useState<DemoPromptId>('spectrum');
+  const [customQuestion, setCustomQuestion] = useState('');
+  const [submittedCustomQuestion, setSubmittedCustomQuestion] = useState('');
+  const [demoNoteSaved, setDemoNoteSaved] = useState(false);
+  const [flashcardFlipped, setFlashcardFlipped] = useState(false);
+  const [flashcardRating, setFlashcardRating] = useState<'forgot' | 'recalled' | null>(null);
   const heroRef = useRef<HTMLElement>(null);
+  const activeScenario = LANDING_DEMO_SCENARIOS.find(item => item.id === activePromptId) ?? LANDING_DEMO_SCENARIOS[0];
+  const activeRegion = activeScenario.region;
   const gallerySpring = resolveMotionTransition(SPRING_GENTLE, reduced);
   const sectionLiftProps = reduced
     ? { initial: false as const, animate: { y: 0 }, transition: INSTANT_TRANSITION }
@@ -154,7 +232,26 @@ function LandingPageContent() {
             <a className={`${styles.navLink} ${styles.sectionLink}`} href="#preview">{copy('工作区', 'Workspace')}</a>
             <a className={`${styles.navLink} ${styles.sectionLink}`} href="#workflow">{copy('使用流程', 'Workflow')}</a>
             <a className={`${styles.navLink} ${styles.sectionLink}`} href="#features">{copy('产品能力', 'Features')}</a>
-            <LanguageSwitcher compact />
+            <div className="language-switcher" data-compact="true" role="group" aria-label={t('界面语言')}>
+              <button
+                type="button"
+                lang="zh-CN"
+                title={t('切换到中文')}
+                aria-pressed={locale === 'zh-CN'}
+                onClick={() => setLocale('zh-CN')}
+              >
+                中文
+              </button>
+              <button
+                type="button"
+                lang="en"
+                title={t('切换到英文')}
+                aria-pressed={locale === 'en'}
+                onClick={() => setLocale('en')}
+              >
+                EN
+              </button>
+            </div>
             <a className={styles.navLink} href="/login">{t('登录')}</a>
             <a className={styles.navCta} href="/login?mode=register">{copy('注册', 'Sign up')}</a>
           </nav>
@@ -231,81 +328,254 @@ function LandingPageContent() {
           <m.div className={styles.showcaseInner} {...sectionLiftProps}>
             <div className={styles.showcaseHeading}>
               <h2 id="showcase-title">{copy('一面讲义，一面思考。', 'The source on the left. Understanding on the right.')}</h2>
-              <p>{copy('从第 1 页的采样图发起页边讨论，再把解释存成可回到原页的笔记。', 'Start from a figure on page 1, discuss it in the margin, and save the explanation as a note linked to the exact source.')}</p>
+              <p>{copy('30 秒互动试玩：点击左侧图表或定理、切换下方预设追问，并翻转一张示例闪卡体验复习闭环。', '30-second interactive preview: click a figure or theorem on the left, switch follow-up prompts, and flip a sample recall card.')}</p>
             </div>
 
             <figure className={styles.previewWrap}>
               <m.div
                 className={styles.previewCard}
-                aria-hidden="true"
+                role="region"
+                aria-label={copy('30 秒交互式学习微演示', '30-second interactive study demo')}
+                data-demo-isolated="true"
                 whileHover={reduced ? undefined : { y: -2 }}
-                whileTap={reduced ? undefined : { scale: 0.997 }}
                 transition={gallerySpring}
               >
                 <PointerSpotlight />
                 <div className={styles.previewBar}>
-                  <span className={styles.windowDots}><i /><i /><i /></span>
-                  <span className={styles.previewDoc}><FileText size={13} /><span>{copy('采样与混叠 · 第 04 讲.pdf', 'Sampling & aliasing · Lecture 04.pdf')}</span></span>
-                  <span className={styles.pageCount}><ChevronLeft size={13} />1 / 24<ChevronRight size={13} /></span>
+                  <span className={styles.windowDots} aria-hidden="true"><i /><i /><i /></span>
+                  <span className={styles.previewDoc}>
+                    <FileText size={13} aria-hidden="true" />
+                    <span>{copy('采样与混叠 · 第 04 讲.pdf', 'Sampling & aliasing · Lecture 04.pdf')}</span>
+                  </span>
+                  <span className={styles.demoIsolationBadge}>
+                    <Sparkles size={12} aria-hidden="true" />
+                    {copy('演示数据 · 与真实记忆隔离', 'Demo data · Isolated from real memory')}
+                  </span>
+                  <span className={styles.pageCount} aria-hidden="true"><ChevronLeft size={13} />1 / 24<ChevronRight size={13} /></span>
                 </div>
                 <div className={styles.previewSpread}>
                   <div className={styles.previewReader}>
                     <div className={styles.previewPage}>
                       <div className={styles.sheetMeta}><span>{copy('信号与系统', 'Signals & systems')}</span><span>{copy('第 04 讲', 'Lecture 04')}</span></div>
-                      <h2>{copy('采样与混叠', 'Sampling & aliasing')}</h2>
-                      <p className={styles.sheetIntro}>{copy('如何用离散样本还原连续信号？', 'How do discrete samples preserve a continuous signal?')}</p>
-                      <div className={styles.cropSelection}>
-                        <div className={styles.previewFig}>
-                          <svg viewBox="0 0 320 137" fill="none">
-                            {[34, 53, 72, 91, 110].map((y) => <path key={y} d={`M20 ${y}H300`} className={styles.plotGrid} />)}
-                            {[54, 88, 122, 156, 190, 224, 258, 292].map((x) => <path key={x} d={`M${x} 19V120`} className={styles.plotGrid} />)}
-                            <path d="M20 18V120M20 72H300" className={styles.plotAxis} />
-                            <path d={waveform} stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
-                            {samples.map((x) => <g key={x} className={styles.plotSample}>
-                              <line x1={x} y1="72" x2={x} y2={signalY(x)} stroke="currentColor" strokeWidth="1.2" />
-                              <circle cx={x} cy={signalY(x)} r="2.5" fill="currentColor" />
-                            </g>)}
-                            <text x="8" y="14">x(t)</text>
-                            <text x="304" y="76">t</text>
-                          </svg>
+                      <h3>{copy('采样与混叠', 'Sampling & aliasing')}</h3>
+                      <p className={styles.sheetIntro}>{copy('点击下方图表或定理区域，查看页边联动讲解。', 'Click the waveform or theorem below to link with margin explanations.')}</p>
+                      <div className={styles.cropSelection} data-highlighted={activeRegion === 'chart' ? 'true' : 'false'}>
+                        <button
+                          type="button"
+                          className={styles.demoHotspot}
+                          aria-pressed={activeRegion === 'chart'}
+                          aria-label={copy('聚焦波形采样图并查看频谱解释', 'Focus sampling figure and view spectrum explanation')}
+                          onClick={() => {
+                            setSubmittedCustomQuestion('');
+                            setActivePromptId('spectrum');
+                          }}
+                        >
+                          <div className={styles.previewFig}>
+                            <svg viewBox="0 0 320 137" fill="none" aria-hidden="true">
+                              {[34, 53, 72, 91, 110].map((y) => <path key={y} d={`M20 ${y}H300`} className={styles.plotGrid} />)}
+                              {[54, 88, 122, 156, 190, 224, 258, 292].map((x) => <path key={x} d={`M${x} 19V120`} className={styles.plotGrid} />)}
+                              <path d="M20 18V120M20 72H300" className={styles.plotAxis} />
+                              <path d={waveform} stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
+                              {samples.map((x) => <g key={x} className={styles.plotSample}>
+                                <line x1={x} y1="72" x2={x} y2={signalY(x)} stroke="currentColor" strokeWidth="1.2" />
+                                <circle cx={x} cy={signalY(x)} r="2.5" fill="currentColor" />
+                              </g>)}
+                              <text x="8" y="14">x(t)</text>
+                              <text x="304" y="76">t</text>
+                            </svg>
+                          </div>
+                          <div className={styles.figureLegend}><span><i />{copy('连续信号', 'Signal')}</span><span><i />{copy('离散采样', 'Samples')}</span></div>
+                        </button>
+                        <div className={styles.cropToolbar}>
+                          <button
+                            type="button"
+                            className={styles.cropToolbarBtn}
+                            onClick={() => {
+                              setSubmittedCustomQuestion('');
+                              setActivePromptId('spectrum');
+                            }}
+                          >
+                            <MessageSquare size={12} aria-hidden="true" />
+                            {copy('解释频谱', 'Explain spectrum')}
+                          </button>
+                          <button
+                            type="button"
+                            className={styles.cropToolbarBtn}
+                            aria-pressed={demoNoteSaved}
+                            onClick={() => setDemoNoteSaved(value => !value)}
+                          >
+                            <NotebookPen size={12} aria-hidden="true" />
+                            {demoNoteSaved ? copy('已模拟存入演示笔记', 'Saved in demo') : copy('存入笔记', 'Save note')}
+                          </button>
                         </div>
-                        <div className={styles.figureLegend}><span><i />{copy('连续信号', 'Signal')}</span><span><i />{copy('离散采样', 'Samples')}</span></div>
-                        <div className={styles.cropToolbar}><span><MessageSquare size={12} />{copy('推导公式', 'Derive formula')}</span><span><NotebookPen size={12} />{copy('存入笔记', 'Save note')}</span></div>
                       </div>
-                      <div className={styles.theorem}>
-                        <strong>{copy('奈奎斯特采样准则', 'Nyquist criterion')}</strong>
-                        <p>{copy('采样频率应至少达到信号最高频率的两倍。', 'Sample at least twice the highest frequency in the signal.')}</p>
-                        <span className={styles.formula}>f<sub>s</sub> ≥ 2f<sub>max</sub></span>
-                      </div>
+                      <button
+                        type="button"
+                        className={styles.theoremButton}
+                        data-highlighted={activeRegion === 'theorem' ? 'true' : 'false'}
+                        aria-pressed={activeRegion === 'theorem'}
+                        onClick={() => {
+                          setSubmittedCustomQuestion('');
+                          setActivePromptId('boundary');
+                        }}
+                      >
+                        <span className={styles.theorem}>
+                          <strong>{copy('奈奎斯特采样准则', 'Nyquist criterion')}</strong>
+                          <span>{copy('采样频率应严格高于信号最高频率的两倍。', 'Sample strictly above twice the highest frequency in the signal.')}</span>
+                          <span className={styles.formula}>f<sub>s</sub> &gt; 2f<sub>max</sub></span>
+                        </span>
+                      </button>
+                      {demoNoteSaved && (
+                        <p className={styles.demoNoteToast} role="status">
+                          <CheckCircle2 size={13} aria-hidden="true" />
+                          {copy('演示反馈：已为第 1 页生成溯源锚点（仅本次试玩，不写入真实记忆）', 'Demo preview: page 1 anchor attached (sandbox only, not saved to real memory)')}
+                        </p>
+                      )}
                       <div className={styles.sheetFooter}><span>{copy('采样定理', 'Sampling theorem')}</span><span>01</span></div>
                     </div>
                   </div>
 
                   <div className={styles.previewMargin}>
                     <div className={styles.marginHeader}>
-                      <span><MessageSquare size={13} />{copy('页边讨论', 'Margin discussion')}</span>
+                      <span><MessageSquare size={13} aria-hidden="true" />{copy('页边讨论 · 互动体验', 'Margin discussion · Interactive')}</span>
                       <span>{copy('第 1 页', 'Page 1')}</span>
                     </div>
                     <div className={styles.marginBody}>
-                      <p className={styles.previewQuestion}>{copy('为什么采样频率至少要翻倍？', 'Why sample at least twice as fast?')}</p>
-                      <div className={styles.explanation}>
+                      <div className={styles.demoPresetRow} role="group" aria-label={copy('切换预设追问', 'Switch sample follow-up questions')}>
+                        {LANDING_DEMO_SCENARIOS.map(scenario => (
+                          <button
+                            key={scenario.id}
+                            type="button"
+                            className={styles.demoPresetChip}
+                            aria-pressed={activePromptId === scenario.id && !submittedCustomQuestion}
+                            onClick={() => {
+                              setSubmittedCustomQuestion('');
+                              setActivePromptId(scenario.id);
+                            }}
+                          >
+                            {copy(scenario.questionZh, scenario.questionEn)}
+                          </button>
+                        ))}
+                      </div>
+
+                      <p className={styles.previewQuestion}>
+                        {submittedCustomQuestion || copy(activeScenario.questionZh, activeScenario.questionEn)}
+                      </p>
+                      <div className={styles.explanation} aria-live="polite">
                         <span className={styles.answerLabel}><PagewiseLogo size={16} />Pagewise</span>
-                        <p><strong>{copy('采样会复制频谱。', 'Sampling repeats the spectrum. ')}</strong>{copy('相邻副本相隔一个采样频率。', 'The copies are spaced by the sampling rate.')}</p>
-                        <p>{copy('间隔太小，副本就会重叠，高频会被误读为低频。这就是混叠。', 'When the copies overlap, high frequencies appear as lower ones. That’s aliasing.')}</p>
+                        <p>
+                          <strong>{copy(activeScenario.leadZh, activeScenario.leadEn)}</strong>{' '}
+                          {copy(activeScenario.detailZh, activeScenario.detailEn)}
+                        </p>
                       </div>
+
                       <div className={styles.marginLink}>
-                        <span className={styles.marginLinkLabel}><Network size={14} />{t('知识网络')}</span>
-                        <div className={styles.linkedConcepts}><span>{copy('傅里叶频谱', 'Fourier spectrum')}</span><span>{copy('奈奎斯特准则', 'Nyquist criterion')}</span></div>
-                      </div>
-                      <div className={styles.composer}>
-                        <span className={styles.composerSource}><ScanLine size={12} />{copy('图表选区 · 第 1 页', 'Chart selection · Page 1')}</span>
-                        <p>{copy('继续提问…', 'Ask a follow-up…')}</p>
-                        <div className={styles.composerTools}>
-                          <Paperclip size={14} />
-                          <span className={styles.composerModel}>qwen3-vl-plus <ChevronDown size={12} /></span>
-                          <span className={styles.composerSend}><ArrowUp size={16} /></span>
+                        <span className={styles.marginLinkLabel}><Network size={14} aria-hidden="true" />{copy('概念高亮联动', 'Linked concept highlights')}</span>
+                        <div className={styles.linkedConcepts} role="group" aria-label={copy('点击概念联动讲义高亮', 'Click a concept to highlight the slide')}>
+                          {LANDING_DEMO_SCENARIOS.map(scenario => (
+                            <button
+                              key={scenario.id}
+                              type="button"
+                              className={styles.conceptChipBtn}
+                              aria-pressed={activePromptId === scenario.id}
+                              onClick={() => {
+                                setSubmittedCustomQuestion('');
+                                setActivePromptId(scenario.id);
+                              }}
+                            >
+                              {copy(scenario.conceptZh, scenario.conceptEn)}
+                            </button>
+                          ))}
                         </div>
                       </div>
+
+                      <div className={styles.demoFlashcard} data-flipped={flashcardFlipped ? 'true' : 'false'}>
+                        <div className={styles.demoFlashcardHead}>
+                          <span className={styles.demoFlashcardTitle}>
+                            <Layers size={13} aria-hidden="true" />
+                            {copy('示例主动回忆闪卡', 'Sample recall flashcard')}
+                          </span>
+                          <button
+                            type="button"
+                            className={styles.demoFlipBtn}
+                            aria-pressed={flashcardFlipped}
+                            onClick={() => setFlashcardFlipped(value => !value)}
+                          >
+                            <RotateCw size={12} aria-hidden="true" />
+                            {flashcardFlipped ? copy('看题面', 'Show prompt') : copy('翻转看解析', 'Flip card')}
+                          </button>
+                        </div>
+                        {!flashcardFlipped ? (
+                          <p className={styles.demoFlashcardBody}>
+                            {copy('若信号最高频率为 4 kHz，以 6 kHz 采样会出现什么现象？', 'If a signal peaks at 4 kHz and is sampled at 6 kHz, what happens?')}
+                          </p>
+                        ) : (
+                          <div className={styles.demoFlashcardAnswer}>
+                            <p>
+                              {copy('会发生频谱混叠：4 kHz 会折叠成 |6 − 4| = 2 kHz 的虚假低频，且无法靠事后低通滤波恢复。（依据：第 1 页 · 奈奎斯特准则）', 'Aliasing occurs: 4 kHz folds into a false |6 − 4| = 2 kHz tone that post-filtering cannot remove. (Source: Page 1 · Nyquist criterion)')}
+                            </p>
+                            <div className={styles.demoRatingRow}>
+                              <button
+                                type="button"
+                                className={styles.demoRatingBtn}
+                                aria-pressed={flashcardRating === 'forgot'}
+                                onClick={() => setFlashcardRating('forgot')}
+                              >
+                                {copy('没想起来', 'Forgot')}
+                              </button>
+                              <button
+                                type="button"
+                                className={styles.demoRatingBtn}
+                                aria-pressed={flashcardRating === 'recalled'}
+                                onClick={() => setFlashcardRating('recalled')}
+                              >
+                                {copy('答对了', 'Got it')}
+                              </button>
+                            </div>
+                            {flashcardRating && (
+                              <p className={styles.demoRatingNote} role="status">
+                                {flashcardRating === 'forgot'
+                                  ? copy('演示排期：系统将标出「边界条件」薄弱点，并在 10 分钟后复测（演示数据不写入账户）。', 'Demo schedule: flagged as a boundary gap for a 10-minute retry (demo only).')
+                                  : copy('演示排期：已记为演示掌握，真实账号将在 3 天后自动安排复测。', 'Demo schedule: marked recalled in demo; real accounts re-test in 3 days.')}
+                              </p>
+                            )}
+                          </div>
+                        )}
+                      </div>
+
+                      <form
+                        className={styles.composer}
+                        onSubmit={event => {
+                          event.preventDefault();
+                          const trimmed = customQuestion.trim();
+                          if (!trimmed) return;
+                          setSubmittedCustomQuestion(trimmed);
+                          setActivePromptId(matchDemoScenario(trimmed));
+                          setCustomQuestion('');
+                        }}
+                      >
+                        <span className={styles.composerSource}>
+                          <ScanLine size={12} aria-hidden="true" />
+                          {copy(activeScenario.sourceZh, activeScenario.sourceEn)}
+                        </span>
+                        <div className={styles.composerInputRow}>
+                          <input
+                            type="text"
+                            className={styles.composerInput}
+                            value={customQuestion}
+                            onChange={event => setCustomQuestion(event.target.value)}
+                            placeholder={copy('试试问：刚好等于 2fmax 会混叠吗？', 'Try asking: does aliasing happen at 2fmax?')}
+                            aria-label={copy('在演示讲义旁输入问题', 'Ask a demo question beside the slide')}
+                          />
+                          <button
+                            type="submit"
+                            className={styles.composerSend}
+                            aria-label={copy('发送演示问题', 'Send demo question')}
+                          >
+                            <ArrowUp size={16} aria-hidden="true" />
+                          </button>
+                        </div>
+                      </form>
                     </div>
                   </div>
                 </div>

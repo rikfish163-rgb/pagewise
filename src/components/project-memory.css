@@ -275,6 +275,31 @@
   color: var(--error);
 }
 
+.memory-feedback-ok {
+  color: var(--success, #246a4e);
+  font-weight: 500;
+}
+
+.memory-diagnostic-basis {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.memory-diagnostic-basis strong {
+  color: var(--ink-secondary);
+  font-weight: 600;
+}
+
+.memory-dismiss-btn {
+  color: var(--muted);
+}
+
+.memory-dismiss-btn:hover:not(:disabled) {
+  color: var(--ink);
+}
+
 .memory-inline-cta {
   min-height: 30px;
   padding: 0 12px;

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { chargeLimit, type CreditAccount } from './useStudyCredits';
 import type { ProjectMemoryView, TopicCard } from '../lib/learning-memory';
+import type { MemoryFeedbackRequest } from '../lib/v4-memory-contract';
 
 const MEMORY_PREFERENCE_KEY = 'pagewise:automatic-memory';
 export const MEMORY_BACKOFF_MS = [1200, 4000, 12000] as const;
@@ -83,6 +84,7 @@ export type UseProjectMemoryResult = {
   analyze: (course: string, priorityThread?: string, limit?: number) => Promise<void>;
   enqueue: (course: string, priorityThread?: string, limit?: number) => void;
   mark: (course: string, card: TopicCard, mastered: boolean) => Promise<void>;
+  submitFeedback: (req: MemoryFeedbackRequest) => Promise<void>;
   invalidate: (course?: string) => void;
 };
 
@@ -139,6 +141,7 @@ export function useProjectMemory(options: UseProjectMemoryOptions): UseProjectMe
   const [runs, setRuns] = useState<Record<string, MemoryRun>>({});
 
   const inFlight = useRef(new Set<string>());
+  const inFlightLoads = useRef(new Map<string, Promise<ProjectMemoryView>>());
   const failedIndexes = useRef(new Map<string, FailedIndexAttempt>());
   const failureCounts = useRef(new Map<string, number>());
   const drainTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
@@ -200,11 +203,22 @@ export function useProjectMemory(options: UseProjectMemoryOptions): UseProjectMe
   }, []);
 
   const load = useCallback(async (course: string): Promise<ProjectMemoryView> => {
-    const view = await studyRequest<ProjectMemoryView>('/memory?course=' + encodeURIComponent(course));
-    if (mounted.current) {
-      setViews(previous => ({ ...previous, [course]: view }));
-    }
-    return view;
+    const existing = inFlightLoads.current.get(course);
+    if (existing) return existing;
+    const promise = studyRequest<ProjectMemoryView>('/memory?course=' + encodeURIComponent(course))
+      .then(view => {
+        if (mounted.current) {
+          setViews(previous => ({ ...previous, [course]: view }));
+        }
+        return view;
+      })
+      .finally(() => {
+        if (inFlightLoads.current.get(course) === promise) {
+          inFlightLoads.current.delete(course);
+        }
+      });
+    inFlightLoads.current.set(course, promise);
+    return promise;
   }, []);
 
   const invalidate = useCallback((course?: string) => {
@@ -436,6 +450,12 @@ export function useProjectMemory(options: UseProjectMemoryOptions): UseProjectMe
     if (mounted.current) setRevision(n => n + 1);
   }, [load]);
 
+  const submitFeedback = useCallback(async (req: MemoryFeedbackRequest) => {
+    await studyRequest('/memory/feedback', postJson(req));
+    if (req.course) await load(req.course).catch(() => null);
+    if (mounted.current) setRevision(n => n + 1);
+  }, [load]);
+
   const toggleAutomatic = useCallback(() => {
     if (!latestConfig.current.freeQuestion) {
       siteAutomaticRef.current = !siteAutomaticRef.current;
@@ -510,6 +530,7 @@ export function useProjectMemory(options: UseProjectMemoryOptions): UseProjectMe
     analyze,
     enqueue,
     mark,
+    submitFeedback,
     invalidate,
   };
 }

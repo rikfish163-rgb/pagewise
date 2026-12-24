@@ -8,6 +8,7 @@ import {
   CircleCheck,
   Clock,
   FileText,
+  Flag,
   HelpCircle,
   PencilLine,
   RefreshCw,
@@ -17,7 +18,7 @@ import {
 } from 'lucide-react';
 import './project-memory.css';
 import { creditNumber } from './useStudyCredits';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   bandLabels,
   computeProjectDiagnostics,
@@ -32,6 +33,8 @@ import {
   type TopicCard,
   type TopicDiagnostics,
 } from '../lib/learning-memory';
+import type { Locale } from '../lib/i18n';
+import type { MemoryFeedbackAction, MemoryFeedbackRequest } from '../lib/v4-memory-contract';
 import type { MemoryRun } from './useProjectMemory';
 
 export type { MemoryRun };
@@ -56,6 +59,7 @@ export type ProjectMemoryProps = {
   load: (course: string) => Promise<ProjectMemoryView>;
   analyze: (course: string) => void;
   mark: (course: string, card: TopicCard, mastered: boolean) => Promise<void>;
+  onFeedback?: (req: MemoryFeedbackRequest) => Promise<void>;
   openSource: (source: Evidence) => void;
   startReview: (card: TopicCard) => void;
   onOpenPendingSignal?: (signal: PendingSignal) => void;
@@ -92,6 +96,35 @@ function focusEvidence(card: TopicCard): Evidence {
   return card.evidence.find(source => source.kind === 'gap') ?? card.evidence[0];
 }
 
+export function formatGapSummaryLabel(gapCount: number, t: (key: string, values?: Record<string, string | number>) => string): string {
+  if (gapCount >= 2) return t('累计 {0} 次卡点', { 0: gapCount });
+  if (gapCount === 1) return t('累计 1 次卡点');
+  return t('待巩固验证');
+}
+
+export function buildDiagnosticBasis(
+  card: TopicCard,
+  diag: TopicDiagnostics,
+  t: (key: string, values?: Record<string, string | number>) => string,
+  locale: Locale,
+): string {
+  if (diag.diagnosticSummary) return diag.diagnosticSummary;
+  const parts: string[] = [];
+  if (diag.gapCount > 0) {
+    parts.push(t('累计 {0} 次卡点', { 0: diag.gapCount }));
+  }
+  if (diag.progressCount > 0) {
+    parts.push(t('{0} 次突破记录', { 0: diag.progressCount }));
+  }
+  if (diag.latestErrorType) {
+    parts.push(t('主要失分：{0}', { 0: t(errorTypeLabels[diag.latestErrorType]) }));
+  }
+  const focus = focusEvidence(card);
+  if (focus) {
+    parts.push(`${focus.file} · ${evidencePageLabel(focus, locale)}`);
+  }
+  return parts.join(' · ');
+}
 function compactCapFromLabels(automaticPriceLabel: string, priceLabel: string): string | null {
   const source = automaticPriceLabel || priceLabel;
   const match = source.match(/(?:最多|up to|limit)\s*(\d+(?:\.\d+)?)\s*(?:分|积分|credits?)/i);
@@ -161,31 +194,105 @@ export default function ProjectMemory(props: ProjectMemoryProps) {
   const [search, setSearch] = useState('');
   const [changing, setChanging] = useState<string | null>(null);
   const [actionError, setActionError] = useState('');
-  const [requestCount, reload] = useState(0);
+  const [feedbackNotice, setFeedbackNotice] = useState<{ course: string; message: string } | null>(null);
+  const [dismissedKeys, setDismissedKeys] = useState<ReadonlySet<string>>(() => new Set());
+  const [reloading, setReloading] = useState(false);
+
+  const mountedRef = useRef(true);
+  const loadSeqRef = useRef(0);
+  const hasInitialView = Boolean(initialView);
+  const activeFeedbackNotice = feedbackNotice?.course === course ? feedbackNotice.message : '';
 
   useEffect(() => {
-    if (initialView && requestCount === 0) return;
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  // MEM D8 fix: depend only on boolean `hasInitialView` (never the `initialView` object reference),
+  // so parent `views` updates after a manual reload never re-trigger an infinite fetch loop.
+  useEffect(() => {
+    if (hasInitialView) return;
+    const seq = ++loadSeqRef.current;
     let current = true;
     load(course)
       .then(value => {
-        if (current) {
+        if (current && mountedRef.current && loadSeqRef.current === seq) {
           setLoadedView(value);
           setLoadError('');
         }
       })
       .catch(error => {
-        if (current) setLoadError(error instanceof Error ? error.message : '记忆暂时无法读取。');
+        if (current && mountedRef.current && loadSeqRef.current === seq) {
+          setLoadError(error instanceof Error ? error.message : '记忆暂时无法读取。');
+        }
       });
     return () => { current = false; };
-  }, [course, requestCount, load, initialView]);
+  }, [course, load, hasInitialView]);
+
+  const handleReload = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
+    setReloading(true);
+    try {
+      const value = await load(course);
+      if (mountedRef.current && loadSeqRef.current === seq) {
+        setLoadedView(value);
+        setLoadError('');
+      }
+    } catch (error) {
+      if (mountedRef.current && loadSeqRef.current === seq) {
+        setLoadError(error instanceof Error ? error.message : '记忆暂时无法读取。');
+      }
+    } finally {
+      if (mountedRef.current && loadSeqRef.current === seq) {
+        setReloading(false);
+      }
+    }
+  }, [course, load]);
 
   async function mark(card: TopicCard) {
     setChanging(card.key);
     setActionError('');
+    setFeedbackNotice(null);
     try {
       await props.mark(course, card, card.stage !== 'mastered');
     } catch (error) {
       setActionError((error as Error).message);
+    } finally {
+      setChanging(null);
+    }
+  }
+
+  async function submitCardFeedback(card: TopicCard, action: MemoryFeedbackAction) {
+    setChanging(card.key);
+    setActionError('');
+    setFeedbackNotice(null);
+    const req: MemoryFeedbackRequest = { course, topicKey: card.key, action };
+    try {
+      if (props.onFeedback) {
+        await props.onFeedback(req);
+      } else if (action === 'confirm_mastered') {
+        await props.mark(course, card, true);
+      } else {
+        const res = await fetch('/api/study/memory/feedback', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(req),
+        });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({})) as { error?: string };
+          throw new Error(data.error || '纠偏反馈提交失败，请重试。');
+        }
+      }
+      if (action === 'dismiss_false_positive') {
+        setDismissedKeys(previous => new Set([...previous, `${course}::${card.key}`]));
+        setFeedbackNotice({ course, message: t('已记录「判断有误」，后续将降低「{0}」的薄弱权重。', { 0: card.topic }) });
+      } else if (action === 'confirm_mastered') {
+        setFeedbackNotice({ course, message: t('已将「{0}」标记为已掌握。', { 0: card.topic }) });
+      }
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : '纠偏反馈提交失败，请重试。');
     } finally {
       setChanging(null);
     }
@@ -235,10 +342,10 @@ export default function ProjectMemory(props: ProjectMemoryProps) {
   const ringFilled = Math.round((masteryPct / 100) * ringCircumference * 100) / 100;
 
   const priorityCard = useMemo(() => {
-    const top = diagnostics.topWeaknesses[0];
+    const top = diagnostics.topWeaknesses.find(item => !dismissedKeys.has(`${course}::${item.topicKey}`));
     if (!top) return null;
     return cards.find(card => card.key === top.topicKey) ?? null;
-  }, [diagnostics.topWeaknesses, cards]);
+  }, [diagnostics.topWeaknesses, cards, dismissedKeys, course]);
 
   const phrase = search.trim().toLowerCase();
   const visible = useMemo(() => {
@@ -373,9 +480,10 @@ export default function ProjectMemory(props: ProjectMemoryProps) {
                 <button
                   type="button"
                   className="memory-action-chip"
-                  onClick={() => reload(n => n + 1)}
+                  disabled={reloading}
+                  onClick={() => void handleReload()}
                 >
-                  {t('重新加载')}
+                  {reloading ? t('正在重新加载…') : t('重新加载')}
                 </button>
               </div>
 
@@ -403,7 +511,7 @@ export default function ProjectMemory(props: ProjectMemoryProps) {
         {loadError ? (
           <>
             <span role="alert">{t(loadError)}</span>
-            <button type="button" className="text-button" onClick={() => reload(n => n + 1)}>{t('重新加载')}</button>
+            <button type="button" className="text-button" disabled={reloading} onClick={() => void handleReload()}>{t('重新加载')}</button>
           </>
         ) : run?.error ? (
           <>
@@ -432,6 +540,7 @@ export default function ProjectMemory(props: ProjectMemoryProps) {
         ) : cards.length > 0 ? (
           <span>{t('{0} 个主题 · 来自 {1} 轮已整理问答', { 0: cards.length, 1: view.indexed })}</span>
         ) : null}
+        {activeFeedbackNotice && <span className="memory-feedback-ok" role="status">{activeFeedbackNotice}</span>}
         {actionError && <span role="alert">{t(actionError)}</span>}
       </div>
 
@@ -522,6 +631,7 @@ export default function ProjectMemory(props: ProjectMemoryProps) {
       {showPriorityCallout && priorityCard && (() => {
         const diag = diagnosticsFor(priorityCard);
         const focus = focusEvidence(priorityCard);
+        const basis = buildDiagnosticBasis(priorityCard, diag, t, locale);
         return (
           <section className="memory-priority-callout" data-band={diag.band} aria-label={t('建议优先攻克')}>
             <div className="memory-priority-eyebrow">
@@ -529,11 +639,7 @@ export default function ProjectMemory(props: ProjectMemoryProps) {
                 <Target size={13} aria-hidden="true" />
                 {t('建议优先攻克')}
               </span>
-              {diag.gapCount >= 2 ? (
-                <span className="memory-priority-stat">{t('连续 {0} 次卡点', { 0: diag.gapCount })}</span>
-              ) : (
-                <span className="memory-priority-stat">{t('弱项指数 {0}', { 0: diag.weaknessScore })}</span>
-              )}
+              <span className="memory-priority-stat">{formatGapSummaryLabel(diag.gapCount, t)}</span>
               {diag.latestErrorType && (
                 <span className="memory-error-badge">{t(errorTypeLabels[diag.latestErrorType])}</span>
               )}
@@ -547,6 +653,11 @@ export default function ProjectMemory(props: ProjectMemoryProps) {
                 {diag.latestMisconception ? t('核心误区') : t('核心卡点')}
               </span>
               <p>{diag.latestMisconception ?? focus.detail}</p>
+              {basis && (
+                <p className="memory-diagnostic-basis">
+                  <strong>{t('诊断依据')}：</strong>{basis}
+                </p>
+              )}
             </div>
             <div className="memory-priority-actions">
               <button type="button" className="memory-drill-primary" onClick={() => drillCard(priorityCard)}>
@@ -561,10 +672,19 @@ export default function ProjectMemory(props: ProjectMemoryProps) {
                 type="button"
                 className="memory-action-chip"
                 disabled={changing !== null}
-                onClick={() => void mark(priorityCard)}
+                onClick={() => void submitCardFeedback(priorityCard, 'confirm_mastered')}
               >
                 <CircleCheck size={14} aria-hidden="true" />
-                {t('标记已掌握')}
+                {t('我已经会了')}
+              </button>
+              <button
+                type="button"
+                className="memory-action-chip"
+                disabled={changing !== null}
+                onClick={() => void submitCardFeedback(priorityCard, 'dismiss_false_positive')}
+              >
+                <Flag size={13} aria-hidden="true" />
+                {t('判断有误')}
               </button>
             </div>
           </section>
@@ -640,6 +760,8 @@ export default function ProjectMemory(props: ProjectMemoryProps) {
           {listCards.map(card => {
             const diag = diagnosticsFor(card);
             const focus = focusEvidence(card);
+            const basis = buildDiagnosticBasis(card, diag, t, locale);
+            const isDismissed = dismissedKeys.has(`${course}::${card.key}`);
             const BandIcon = bandIcons[diag.band];
             const showMisconception = !!diag.latestMisconception;
             const detailDistinct = !showMisconception || diag.latestMisconception !== focus.detail;
@@ -661,7 +783,7 @@ export default function ProjectMemory(props: ProjectMemoryProps) {
                   )}
                   <span className={`memory-evidence-pill${diag.gapCount >= 2 ? ' is-recurring' : ''}`}>
                     {diag.gapCount > 0
-                      ? t('{0} 次卡点 · {1} 条实证', { 0: diag.gapCount, 1: card.count })
+                      ? t('累计 {0} 次卡点 · {1} 条实证', { 0: diag.gapCount, 1: card.count })
                       : t('{0} 条实证', { 0: card.count })}
                   </span>
                   {diag.dueForReview && diag.band !== 'mastered' && (
@@ -687,6 +809,12 @@ export default function ProjectMemory(props: ProjectMemoryProps) {
                         {focus.kind === 'gap' ? t('核心卡点') : focus.kind === 'progress' ? t('当前进展') : t('学习线索')}
                       </span>
                       <p>{focus.detail}</p>
+                    </div>
+                  )}
+                  {basis && (
+                    <div className="memory-diagnosis-row">
+                      <span className="memory-diagnosis-kicker">{t('诊断依据')}</span>
+                      <p className="memory-diagnostic-basis">{basis}</p>
                     </div>
                   )}
                 </div>
@@ -730,6 +858,16 @@ export default function ProjectMemory(props: ProjectMemoryProps) {
                       <button type="button" className="text-button" onClick={() => props.openSource(focus)}>
                         {t('回看原文')}
                       </button>
+                      {!isDismissed && (
+                        <button
+                          type="button"
+                          className="text-button memory-dismiss-btn"
+                          disabled={changing !== null}
+                          onClick={() => void submitCardFeedback(card, 'dismiss_false_positive')}
+                        >
+                          {t('判断有误')}
+                        </button>
+                      )}
                     </>
                   )}
                   <button
@@ -739,7 +877,7 @@ export default function ProjectMemory(props: ProjectMemoryProps) {
                     disabled={changing !== null}
                     onClick={() => void mark(card)}
                   >
-                    {card.stage === 'mastered' ? t('撤销已掌握') : t('标记为已掌握')}
+                    {card.stage === 'mastered' ? t('撤销已掌握') : t('我已经会了')}
                   </button>
                 </div>
               </article>
