@@ -49,7 +49,10 @@ test('student20 P0: login.module.css prevents checkbox stretching and unifies br
   assert.match(css, /\.shell \.agreementCheckbox\s*\{[\s\S]*?width:\s*16px;[\s\S]*?height:\s*16px;/);
   assert.match(css, /\.agreementLabel\s*\{[\s\S]*?display:\s*flex;[\s\S]*?gap:\s*8px;/);
   assert.match(css, /\.shell a\s*\{\s*color:\s*inherit;/);
-  assert.doesNotMatch(css, /--auth-link:\s*#174696/);
+  assert.match(css, /--auth-focus:\s*#1c54b2/);
+  assert.match(css, /--auth-link:\s*#174696/);
+  assert.match(css, /--auth-focus:\s*#5c92f5/);
+  assert.match(css, /--auth-link:\s*#82b0ff/);
 });
 
 test('student20 P0/P2: LoginScreen, EmailPasswordForm, and EmailLoginForm include placeholder/aria-label and softened dev copy', () => {

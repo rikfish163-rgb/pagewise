@@ -12,9 +12,9 @@
   --accent-foreground: #ffffff;
   --auth-input-border: rgba(20, 20, 22, 0.24);
   --auth-input-hover: rgba(20, 20, 22, 0.44);
-  --auth-focus: #87431f;
-  --auth-link: #87431f;
-  --auth-link-hover: #5e2c12;
+  --auth-focus: #1c54b2;
+  --auth-link: #174696;
+  --auth-link-hover: #103370;
   --auth-error: #a41d32;
   --auth-success: #146348;
   --ring: var(--auth-focus);
@@ -47,9 +47,9 @@
   --accent-foreground: #0c0c0e;
   --auth-input-border: rgba(255, 255, 255, 0.22);
   --auth-input-hover: rgba(255, 255, 255, 0.42);
-  --auth-focus: #e6a680;
-  --auth-link: #e6a680;
-  --auth-link-hover: #f3c4a7;
+  --auth-focus: #5c92f5;
+  --auth-link: #82b0ff;
+  --auth-link-hover: #a8c7ff;
   --auth-error: #ff9aa9;
   --auth-success: #87dcb7;
 }
