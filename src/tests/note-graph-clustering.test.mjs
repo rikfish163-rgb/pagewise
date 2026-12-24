@@ -263,7 +263,7 @@ test('upgraded feature components render cleanly via SSR in both zh-CN and en wi
       onDiscoverLinks: async () => {},
     }),
   ));
-  assert.match(emptyGraphHtml, /\+ 新建第一条笔记/);
+  assert.match(emptyGraphHtml, /新建第一条笔记/);
   assert.match(emptyGraphHtml, /打开示例讲义/);
   assert.match(emptyGraphHtml, /至少需要 2 条笔记/);
 

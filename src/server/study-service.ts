@@ -341,8 +341,8 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
       // Keep legacy samples reusable. New attempts always own distinct R2 keys,
       // so a losing conditional insert can only remove its own object.
       const duplicate=`SELECT id FROM documents WHERE owner=? AND name=? AND kind=? AND course=?
-        AND (? OR object_key GLOB ?) ORDER BY created LIMIT 1`;
-      const identity=[owner,file.name,kind,course,Number(form.get('sample')==='1'),prefix+'*'];
+        AND (? OR substr(object_key, 1, ?) = ?) ORDER BY created LIMIT 1`;
+      const identity=[owner,file.name,kind,course,Number(form.get('sample')==='1'),prefix.length,prefix];
       const lookup=()=>db.prepare(duplicate).bind(...identity).first<{id:string}>();
       const existing=await lookup();
       if(existing)return json(existing);

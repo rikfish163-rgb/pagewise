@@ -1006,7 +1006,7 @@ export default function NoteGraphView({
                     onClick={onCreateNote}
                   >
                     <Plus size={15} aria-hidden="true" />
-                    {creatingNote ? t('创建中…') : t('+ 新建第一条笔记')}
+                    {creatingNote ? t('创建中…') : t('新建第一条笔记')}
                   </button>
                 )}
                 <button
