@@ -21,6 +21,8 @@ type StoredDocRecord = {
 };
 
 const byteCache = new Map<string, ArrayBuffer>();
+// Deleted document IDs are never reused. Late PDF/PPTX work can outlive the reader.
+const deletedUrls = new Set<string>();
 const inflightBytes = new Map<string, Promise<ArrayBuffer>>();
 const deckCache = new Map<string, unknown>();
 let totalCachedBytes = 0;
@@ -80,7 +82,7 @@ async function readIdbBytes(url: string): Promise<ArrayBuffer | null> {
 async function writeIdbBytes(url: string, bytes: ArrayBuffer): Promise<void> {
   if (bytes.byteLength === 0 || bytes.byteLength > IDB_MAX_BYTES) return;
   const db = await openCacheDb();
-  if (!db) return;
+  if (!db || deletedUrls.has(url)) return;
   try {
     const copy = bytes.slice(0);
     await new Promise<void>((resolve) => {
@@ -155,9 +157,9 @@ export function getCachedDocumentBytes(url: string): ArrayBuffer | null {
 export async function getCachedDocumentBytesAsync(url: string): Promise<ArrayBuffer | null> {
   const mem = getCachedDocumentBytes(url);
   if (mem) return mem;
-  if (!url) return null;
+  if (!url || deletedUrls.has(url)) return null;
   const persisted = await readIdbBytes(url);
-  if (persisted) {
+  if (persisted && !deletedUrls.has(url)) {
     setCachedDocumentBytesMemoryOnly(url, persisted);
     return persisted;
   }
@@ -177,23 +179,22 @@ function setCachedDocumentBytesMemoryOnly(url: string, bytes: ArrayBuffer): void
 }
 
 export function setCachedDocumentBytes(url: string, bytes: ArrayBuffer): void {
-  if (!url || bytes.byteLength === 0 || bytes.byteLength > MAX_TOTAL_BYTES) return;
+  if (!url || deletedUrls.has(url) || bytes.byteLength === 0 || bytes.byteLength > MAX_TOTAL_BYTES) return;
   setCachedDocumentBytesMemoryOnly(url, bytes);
   void writeIdbBytes(url, bytes);
 }
 
 export async function fetchDocumentBytesCached(url: string, signal?: AbortSignal): Promise<ArrayBuffer> {
+  if (deletedUrls.has(url)) throw new DOMException('Document deleted', 'AbortError');
   const cached = getCachedDocumentBytes(url);
   if (cached) return cached;
 
   let pending = inflightBytes.get(url);
   if (!pending) {
     pending = (async () => {
-      const persisted = await readIdbBytes(url);
-      if (persisted) {
-        setCachedDocumentBytesMemoryOnly(url, persisted);
-        return persisted;
-      }
+      const persisted = await getCachedDocumentBytesAsync(url);
+      if (deletedUrls.has(url)) throw new DOMException('Document deleted', 'AbortError');
+      if (persisted) return persisted;
       const response = await fetch(url, { credentials: 'same-origin' });
       if (!response.ok) throw new Error(`读取文件失败（${response.status}）`);
       const bytes = await response.arrayBuffer();
@@ -224,7 +225,7 @@ export async function fetchDocumentBytesCached(url: string, signal?: AbortSignal
 }
 
 export function prefetchDocumentBytes(url: string): void {
-  if (!url || byteCache.has(url) || inflightBytes.has(url)) return;
+  if (!url || deletedUrls.has(url) || byteCache.has(url) || inflightBytes.has(url)) return;
   void fetchDocumentBytesCached(url).catch(() => {});
 }
 
@@ -237,7 +238,7 @@ export function getCachedPptxDeck<T>(url: string): T | null {
 }
 
 export function setCachedPptxDeck<T>(url: string, deck: T): void {
-  if (!url) return;
+  if (!url || deletedUrls.has(url)) return;
   deckCache.delete(url);
   deckCache.set(url, deck);
   while (deckCache.size > MAX_DECK_ENTRIES) {
@@ -248,6 +249,7 @@ export function setCachedPptxDeck<T>(url: string, deck: T): void {
 }
 
 export function evictCachedDocument(url: string): void {
+  deletedUrls.add(url);
   const prev = byteCache.get(url);
   if (prev) {
     totalCachedBytes = Math.max(0, totalCachedBytes - prev.byteLength);

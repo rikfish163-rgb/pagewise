@@ -296,7 +296,9 @@
 
 /* Right-click Context Menu for Crops, Text Selections & Highlights */
 .reader-ctx-menu {
-  position: fixed;
+  position: absolute;
+  width: max-content;
+  max-width: calc(100% - 8px);
   z-index: 60;
   min-width: 148px;
   padding: 5px;
