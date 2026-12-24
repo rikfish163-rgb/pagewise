@@ -151,10 +151,11 @@ export default function EmailLoginForm({ ready, siteKey, link, challenge, return
         {challenge ? (
           <input id={`email-${action}`} className={styles.codeInput} name="code" inputMode="numeric"
             autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} placeholder="000000"
+            aria-label={t('邮箱验证码')}
             required autoFocus readOnly={submitting} aria-describedby="email-help" />
         ) : (
           <input id={`email-${action}`} type="email" name="email" autoComplete="email" maxLength={254}
-            placeholder="name@example.com" required disabled={!ready} readOnly={submitting}
+            placeholder="name@example.com" aria-label={t('邮箱地址')} required disabled={!ready} readOnly={submitting}
             aria-describedby="email-help" />
         )}
         <p id="email-help" className={styles.fieldHelp}>

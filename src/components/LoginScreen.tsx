@@ -70,10 +70,11 @@ function DevLogin({
   beforeSubmit?: () => boolean;
 }) {
   const {t} = useLocale();
+  const fieldId = useId();
   const [error,setError] = useState('');
   const [pending,setPending] = useState(false);
-  return <details open={expanded} className={styles.notice}>
-    <summary>{t('本地开发邮箱注册 / 登录')}</summary>
+  return <details open={expanded} className={styles.devNotice}>
+    <summary className={styles.devSummary}>{t('邮箱密码认证（本地预览）')}</summary>
     <form className={styles.passwordForm} method="post" action="/api/auth/dev-login" onSubmit={async event => {
       event.preventDefault();
       if (beforeSubmit && !beforeSubmit()) return;
@@ -86,22 +87,58 @@ function DevLogin({
         if (response.ok && result.ok) window.location.assign(readerPath);
         else setError(result.error || '登录请求无效。');
       } catch {
-        setError('本地登录失败，请重试。');
+        setError('登录暂时失败，请重试。');
       } finally {
         setPending(false);
       }
     }}>
       <input type="hidden" name="mode" value={registering?'register':'login'}/>
-      {registering && <label className={styles.field}>{t('账号名称')}<input name="name" autoComplete="nickname" required minLength={2} maxLength={30}/></label>}
-      <label className={styles.field}>{t('邮箱')}<input name="email" type="email" autoComplete="username" required/></label>
-      <label className={styles.field}>{t('密码')}<input name="password" type="password" autoComplete={registering?'new-password':'current-password'} required minLength={8} maxLength={128}/></label>
+      {registering && <div className={styles.field}>
+        <label htmlFor={`${fieldId}-name`}>{t('账号名称')}</label>
+        <input
+          id={`${fieldId}-name`}
+          name="name"
+          autoComplete="nickname"
+          placeholder={t('你的名字或昵称')}
+          aria-label={t('账号名称')}
+          required
+          minLength={2}
+          maxLength={30}
+        />
+      </div>}
+      <div className={styles.field}>
+        <label htmlFor={`${fieldId}-email`}>{t('邮箱地址')}</label>
+        <input
+          id={`${fieldId}-email`}
+          name="email"
+          type="email"
+          autoComplete={registering ? 'email' : 'username'}
+          placeholder="name@example.com"
+          aria-label={t('邮箱地址')}
+          required
+        />
+      </div>
+      <div className={styles.field}>
+        <label htmlFor={`${fieldId}-password`}>{t('密码')}</label>
+        <input
+          id={`${fieldId}-password`}
+          name="password"
+          type="password"
+          autoComplete={registering?'new-password':'current-password'}
+          placeholder={t(registering ? '设置至少 8 位密码' : '输入你的密码')}
+          aria-label={t('密码')}
+          required
+          minLength={8}
+          maxLength={128}
+        />
+      </div>
       {error && <p role="alert" className={styles.fieldError}>{t(error)}</p>}
-      <button type="submit" className={styles.primary} disabled={pending}>{registering?t('本地注册'):t('本地登录')}</button>
+      <button type="submit" className={styles.primary} disabled={pending}>{registering?t('创建账号'):t('登录')}</button>
       <button type="button" className={styles.textAction} disabled={pending} onClick={()=>{
         setError('');
         onToggleMode?.(registering ? 'login' : 'register');
       }}>
-        {registering?t('返回登录'):t('注册本地账号')}
+        {registering?t('已有账号？返回登录'):t('还没有账号？立即注册')}
       </button>
     </form>
   </details>;
@@ -123,9 +160,21 @@ export default function LoginScreen({ account, ready, localPreview = false, mode
   const { locale, t } = useLocale();
   const agreementId = useId();
   const agreementCheckboxRef = useRef<HTMLInputElement>(null);
+  const agreementCloseRef = useRef<HTMLButtonElement>(null);
+  const agreementTriggerRef = useRef<HTMLElement | null>(null);
   const [agreed, setAgreed] = useState(false);
   const [agreementError, setAgreementError] = useState('');
   const [openAgreement, setOpenAgreement] = useState<AgreementKind | null>(null);
+  const closeAgreementDialog = useCallback(() => {
+    setOpenAgreement(null);
+    const trigger = agreementTriggerRef.current;
+    agreementTriggerRef.current = null;
+    if (trigger) queueMicrotask(() => trigger.focus());
+  }, []);
+  const openAgreementDialog = useCallback((kind: AgreementKind, trigger: HTMLElement | null) => {
+    agreementTriggerRef.current = trigger;
+    setOpenAgreement(kind);
+  }, []);
   const [allowMotion, setAllowMotion] = useState(false);
   const [videoReady, setVideoReady] = useState(false);
   const devAuthOnly = process.env.NODE_ENV !== 'production' && localPreview && !ready.email;
@@ -144,12 +193,13 @@ export default function LoginScreen({ account, ready, localPreview = false, mode
 
   useEffect(() => {
     if (!openAgreement) return;
+    agreementCloseRef.current?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpenAgreement(null);
+      if (event.key === 'Escape') closeAgreementDialog();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [openAgreement]);
+  }, [openAgreement, closeAgreementDialog]);
 
   useEffect(() => {
     const media = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -345,11 +395,11 @@ export default function LoginScreen({ account, ready, localPreview = false, mode
                     />
                     <span className={styles.agreementText}>
                       {t('我已阅读并同意')}{' '}
-                      <button type="button" className={styles.agreementLink} onClick={() => setOpenAgreement('terms')}>
+                      <button type="button" className={styles.agreementLink} onClick={event => openAgreementDialog('terms', event.currentTarget)}>
                         {t('《用户服务协议》')}
                       </button>{' '}
                       {t('与')}{' '}
-                      <button type="button" className={styles.agreementLink} onClick={() => setOpenAgreement('privacy')}>
+                      <button type="button" className={styles.agreementLink} onClick={event => openAgreementDialog('privacy', event.currentTarget)}>
                         {t('《隐私政策》')}
                       </button>
                     </span>
@@ -387,7 +437,7 @@ export default function LoginScreen({ account, ready, localPreview = false, mode
             className={styles.agreementBackdrop}
             role="presentation"
             onClick={event => {
-              if (event.target === event.currentTarget) setOpenAgreement(null);
+              if (event.target === event.currentTarget) closeAgreementDialog();
             }}
           >
             <section
@@ -418,10 +468,11 @@ export default function LoginScreen({ account, ready, localPreview = false, mode
                   </button>
                 </div>
                 <button
+                  ref={agreementCloseRef}
                   type="button"
                   className={styles.agreementClose}
                   aria-label={t('关闭')}
-                  onClick={() => setOpenAgreement(null)}
+                  onClick={closeAgreementDialog}
                 >
                   <X size={18} aria-hidden="true" />
                 </button>
@@ -440,7 +491,7 @@ export default function LoginScreen({ account, ready, localPreview = false, mode
                 ))}
               </div>
               <footer className={styles.agreementDialogFooter}>
-                <button type="button" className={styles.agreementSecondaryBtn} onClick={() => setOpenAgreement(null)}>
+                <button type="button" className={styles.agreementSecondaryBtn} onClick={closeAgreementDialog}>
                   {t('关闭')}
                 </button>
                 <button
@@ -449,7 +500,7 @@ export default function LoginScreen({ account, ready, localPreview = false, mode
                   onClick={() => {
                     setAgreed(true);
                     setAgreementError('');
-                    setOpenAgreement(null);
+                    closeAgreementDialog();
                   }}
                 >
                   {t('阅读并同意')}
