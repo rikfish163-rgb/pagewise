@@ -1,3 +1,4 @@
+import { recordMemorySignal } from './memory-signals.ts';
 import { recordLearnerSignal } from './learner-profile-service.ts';
 import { getLogicalNow } from './dev-clock.ts';
 import {
@@ -38,7 +39,7 @@ type HighlightRow = {
 };
 
 function isMissingStyleColumnError(error: unknown): boolean {
-  return error instanceof Error && /no such column:\s*style_json/i.test(error.message);
+  return error instanceof Error && /(?:no such column:\s*(?:study_highlights\.)?|table (?:main\.)?study_highlights has no column named\s+)style_json\b/i.test(error.message);
 }
 
 class HighlightError extends Error {
@@ -275,9 +276,9 @@ export async function handleHighlights(
       }
 
       const doc = await db
-        .prepare('SELECT id FROM documents WHERE id=? AND owner=?')
+        .prepare('SELECT course FROM documents WHERE id=? AND owner=?')
         .bind(docId, owner)
-        .first<{ id: string }>();
+        .first<{ course: string }>();
       if (!doc) throw new HighlightError('找不到对应的讲义，或不属于当前账户。', 404);
 
       if (threadId) await verifyThreadOwnership(db, owner, threadId, docId);
@@ -354,12 +355,13 @@ export async function handleHighlights(
         throw new HighlightError('这个高亮标识已被使用，请重试。', 409, 'highlight_exists');
       }
 
+      await recordMemorySignal(db, owner, { course: doc.course, docId, page: input.page, sourceKind: 'highlight', outcome: 'friction', dedupeKey: `highlight:${highlightId}` }, now);
       await recordLearnerSignal(db, owner, { kind:'note_edit', excerpt:annotation || quote || '' }, now);
       const created = await db
         .prepare('SELECT * FROM study_highlights WHERE id=? AND owner=?')
         .bind(highlightId, owner)
         .first<HighlightRow>();
-      return reply({ highlight: rowToHighlight(created!) });
+      return created ? reply({ highlight: rowToHighlight(created) }) : reply({ error: '找不到这条高亮。' }, 404);
     }
 
     if ((request.method === 'PATCH' || request.method === 'POST') && id) {
@@ -374,81 +376,65 @@ export async function handleHighlights(
         throw new HighlightError('高亮更新格式无效。');
       }
 
-      let nextColor = existing.color;
-      let nextAnnotation = existing.annotation;
-      let nextThreadId = existing.thread_id;
-      let nextNoteId = existing.note_id;
-      let nextRectsJson = existing.rects;
-      let nextStyleJson = existing.style_json ?? null;
-
+      // Compare only the supplied columns. SQLite IS also compares NULL safely.
+      type Field = 'color' | 'annotation' | 'thread_id' | 'note_id' | 'rects' | 'style_json';
+      const patch = new Map<Field, string | null>();
       if (input.color !== undefined) {
         if (!isHighlightColor(input.color)) throw new HighlightError('高亮颜色无效。');
-        nextColor = input.color;
+        patch.set('color', input.color);
       }
-      if (input.style !== undefined) {
-        if (input.style === null) {
-          nextStyleJson = null;
-        } else {
-          const parsedStyle = sanitizeHighlightStyle(input.style, nextColor);
-          nextStyleJson = parsedStyle ? JSON.stringify(parsedStyle) : null;
-        }
+      // SELECT * omits style_json on databases awaiting migration 0016.
+      if (input.style !== undefined && 'style_json' in existing) {
+        const style = input.style === null ? null : sanitizeHighlightStyle(input.style, input.color ?? existing.color);
+        patch.set('style_json', style ? JSON.stringify(style) : null);
       }
       if (input.annotation !== undefined) {
-        nextAnnotation = parseOptionalText(input.annotation, MAX_HIGHLIGHT_ANNOTATION_LENGTH, '高亮批注');
+        patch.set('annotation', parseOptionalText(input.annotation, MAX_HIGHLIGHT_ANNOTATION_LENGTH, '高亮批注'));
       }
       if (input.threadId !== undefined) {
         if (input.threadId === null) {
-          nextThreadId = null;
+          patch.set('thread_id', null);
         } else {
           if (!validId(input.threadId)) throw new HighlightError('关联讨论标识无效。');
           await verifyThreadOwnership(db, owner, input.threadId, existing.doc_id);
-          nextThreadId = input.threadId;
+          patch.set('thread_id', input.threadId);
         }
       }
       if (input.noteId !== undefined) {
         if (input.noteId === null) {
-          nextNoteId = null;
+          patch.set('note_id', null);
         } else {
           if (!validId(input.noteId)) throw new HighlightError('关联笔记标识无效。');
           await verifyNoteOwnership(db, owner, input.noteId);
-          nextNoteId = input.noteId;
+          patch.set('note_id', input.noteId);
         }
       }
       if (input.rects !== undefined) {
-        nextRectsJson = JSON.stringify(parseRects(input.rects));
+        patch.set('rects', JSON.stringify(parseRects(input.rects)));
       }
 
+      if (!patch.size) return reply({ highlight: rowToHighlight(existing) });
       const now = await getLogicalNow(db, owner);
-      let saved: D1Result;
-      try {
-        saved = await db
-          .prepare(
-            `UPDATE study_highlights
-               SET color=?, annotation=?, thread_id=?, note_id=?, rects=?, style_json=?, updated_at=?
-             WHERE id=? AND owner=?`,
-          )
-          .bind(nextColor, nextAnnotation, nextThreadId, nextNoteId, nextRectsJson, nextStyleJson, now, id, owner)
-          .run();
-      } catch (err) {
-        if (!isMissingStyleColumnError(err)) throw err;
-        saved = await db
-          .prepare(
-            `UPDATE study_highlights
-               SET color=?, annotation=?, thread_id=?, note_id=?, rects=?, updated_at=?
-             WHERE id=? AND owner=?`,
-          )
-          .bind(nextColor, nextAnnotation, nextThreadId, nextNoteId, nextRectsJson, now, id, owner)
-          .run();
-      }
-
-      if (changed(saved) && nextAnnotation && nextAnnotation !== existing.annotation) {
-        await recordLearnerSignal(db, owner, { kind:'note_edit', excerpt:nextAnnotation }, now);
-      }
+      const fields = [...patch.keys()];
       const updated = await db
-        .prepare('SELECT * FROM study_highlights WHERE id=? AND owner=?')
-        .bind(id, owner)
+        .prepare(
+          `UPDATE study_highlights
+             SET ${fields.map(field => `${field}=?`).join(', ')}, updated_at=?
+           WHERE id=? AND owner=? AND ${fields.map(field => `${field} IS ?`).join(' AND ')}
+           RETURNING *`,
+        )
+        .bind(...patch.values(), now, id, owner, ...fields.map(field => existing[field]))
         .first<HighlightRow>();
-      return reply({ highlight: rowToHighlight(updated!) });
+      if (!updated) {
+        const present = await db.prepare('SELECT id FROM study_highlights WHERE id=? AND owner=?').bind(id, owner).first();
+        if (!present) return reply({ error: '找不到这条高亮。' }, 404);
+        throw new HighlightError('这条高亮已被修改，请刷新后重试。', 409, 'highlight_conflict');
+      }
+      const annotation = patch.get('annotation');
+      if (annotation && annotation !== existing.annotation) {
+        await recordLearnerSignal(db, owner, { kind:'note_edit', excerpt:annotation }, now);
+      }
+      return reply({ highlight: rowToHighlight(updated) });
     }
 
     return reply({ error: '不支持此高亮操作。' }, 405);

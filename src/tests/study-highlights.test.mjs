@@ -11,10 +11,10 @@ import { mergeSelectionRects, rectsBounds } from '../components/reader-geometry.
 import { parseWorkspaceRoute, workspaceRouteUrl } from '../lib/workspace-route.ts';
 import { applyMigrations } from './sqlite-migrations.mjs';
 
-function setup({ preMigration = false } = {}) {
+function setup({ preMigration = false, to } = {}) {
   const sql = new DatabaseSync(':memory:');
   sql.exec('PRAGMA foreign_keys = ON');
-  applyMigrations(sql, preMigration ? { to: 10 } : {});
+  applyMigrations(sql, preMigration ? { to: 10 } : { to });
 
   const db = {
     async batch(statements) {
@@ -522,4 +522,57 @@ test('highlights persist and update Obsidian pen styles (penType, strokeWidth, 8
   assert.equal(patched.data.highlight.style?.penType, 'squiggly');
   assert.equal(patched.data.highlight.style?.strokeWidth, 'thin');
   assert.equal(patched.data.highlight.style?.paletteColor, 'teal');
+});
+
+test('concurrent highlight patches merge disjoint fields and reject stale writes to the same field', async t => {
+  const s = setup();
+  t.after(() => s.sql.close());
+  const docId = await s.createDoc();
+  const id = crypto.randomUUID();
+  const payload = { id, docId, page: 2, rects: [[0, 0, 0.5, 0.1]] };
+  const path = 'highlights/' + id;
+  assert.equal((await s.req('highlights', 'POST', payload)).status, 200);
+  const patch = value => s.req(path, 'PATCH', value);
+  const edits = await Promise.all([patch({ annotation: 'new' }), patch({ color: 'sky' })]);
+  assert.deepEqual(edits.map(r => r.status), [200, 200]);
+  const { data: { highlight } } = await s.req(path);
+  assert.equal(highlight.annotation, 'new');
+  assert.equal(highlight.color, 'sky');
+
+  const writes = await Promise.all([patch({ annotation: null }), patch({ annotation: 'other' })]);
+  assert.deepEqual(writes.map(r => r.status).sort(), [200, 409]);
+  assert.equal(writes.find(r => r.status === 409).data.code, 'highlight_conflict');
+  const winner = writes.find(r => r.status === 200).data.highlight;
+  assert.equal((await s.req(path)).data.highlight.annotation, winner.annotation);
+});
+
+test('highlight create retries record one friction event for the owned course and page', async t => {
+  const s = setup();
+  t.after(() => s.sql.close());
+  const docId = await s.createDoc();
+  const id = crypto.randomUUID();
+  const payload = { id, docId, course: 'other', page: 3, rects: [[0, 0, 0.5, 0.1]] };
+  for (let i = 0; i < 2; i++) assert.equal((await s.req('highlights', 'POST', payload)).status, 200);
+  const events = s.sql.prepare("SELECT * FROM memory_signal_events WHERE source_kind='highlight'").all();
+  assert.equal(events.length, 1);
+  const [event] = events;
+  assert.equal(event.owner, 'alice');
+  assert.equal(event.course, '信号处理');
+  assert.equal(event.doc_id, docId);
+  assert.equal(event.page, 3);
+  assert.equal(event.outcome, 'friction');
+  assert.equal(event.dedupe_key, 'highlight:' + id);
+});
+
+test('0015 accepts highlights and patches base fields before style_json and memory tables exist', async t => {
+  const s = setup({ to: 16 });
+  t.after(() => s.sql.close());
+  const docId = await s.createDoc();
+  const style = { penType: 'underline', strokeWidth: 'medium', color: 'sky' };
+  const created = await s.req('highlights', 'POST', { docId, page: 1, rects: [[0, 0, 0.5, 0.1]], style });
+  assert.equal(created.status, 200);
+  const saved = await s.req('highlights/' + created.data.highlight.id, 'PATCH', { annotation: 'legacy', style });
+  assert.equal(saved.status, 200);
+  assert.equal(saved.data.highlight.annotation, 'legacy');
+  assert.equal(saved.data.highlight.style, undefined);
 });

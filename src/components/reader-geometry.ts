@@ -15,6 +15,13 @@ export function pixelRect(rect: number[], width: number, height: number): Rect {
 }
 export function pageWithin(page: number, count: number) { return Math.max(1, Math.min(Math.max(1,count), Math.floor(page) || 1)); }
 
+// Compare with the workspace's raw page, even when the visible page was already clamped.
+export function syncReaderPage(requested: number, count: number, workspacePage: number, onPage: (page: number) => void) {
+  const page = pageWithin(requested, count);
+  if (count > 0 && page !== workspacePage) onPage(page);
+  return page;
+}
+
 export type TextRunBounds = {left: number; right: number; top: number; bottom: number};
 export type PageBoxBounds = {left: number; top: number; width: number; height: number};
 export type ClientRectLike = {left: number; top: number; right: number; bottom: number; width: number; height: number};

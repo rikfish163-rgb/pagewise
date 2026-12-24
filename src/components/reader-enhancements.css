@@ -34,16 +34,6 @@
   }
 }
 
-@media (max-width: 767px) {
-  .reader-tools-body .reader-outline-menu[open] > .reader-outline-popover {
-    position: static;
-    width: 100%;
-    max-width: 100%;
-    margin-top: 6px;
-    box-shadow: none;
-  }
-}
-
 .reader-outline-head {
   display: flex;
   align-items: center;

@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { nearestTextRun, normalizedRect, pixelRect, pageWithin, selectionMenuPosition } from './reader-geometry.ts';
+import { evictCachedDocument, fetchDocumentBytesCached, getCachedDocumentBytes, getCachedDocumentBytesAsync, prefetchDocumentBytes } from '../lib/document-cache.ts';
+import { nearestTextRun, normalizedRect, pixelRect, pageWithin, syncReaderPage, selectionMenuPosition } from './reader-geometry.ts';
 import { locateAnchor, pageProgressAt, scrollTopFor, scrollTopForProgress } from './reading-position.ts';
 import { isSparseText, layoutPdfText } from './reader-text.ts';
-import { annotationsVisible, pageRenderState } from './reader-page-state.ts';
+import { annotationsVisible, pageRenderState, pageWeakness } from './reader-page-state.ts';
 
 test('crop aligns CSS drag coordinates to backing pixels at any zoom', () => {
   const rect = normalizedRect([250, 150], [150, 100], { left: 100, top: 50, width: 400, height: 200 });
@@ -33,6 +34,18 @@ test('pages use a one-based bounded contract', () => {
   assert.equal(pageWithin(0, 4), 1);
   assert.equal(pageWithin(99, 4), 4);
   assert.equal(pageWithin(2.8, 4), 2);
+});
+
+test('workspace page correction waits for page count and handles deep links, highlights and resume', () => {
+  const pages = [];
+  const report = page => pages.push(page);
+  syncReaderPage(99, 0, 99, report);
+  assert.deepEqual(pages, []);
+  assert.equal(syncReaderPage(99, 3, 99, report), 3);
+  assert.equal(syncReaderPage(3, 3, 3, report), 3);
+  assert.equal(syncReaderPage(0, 3, 3, report), 1);
+  assert.equal(syncReaderPage(2, 3, 1, report), 2);
+  assert.deepEqual(pages, [3, 1, 2]);
 });
 
 test('the passage menu sits beside the selected line and flips above the bottom line', () => {
@@ -187,4 +200,72 @@ test('page render state gates annotations and visible feedback', () => {
   assert.equal(annotationsVisible('empty-text'), true);
   assert.equal(annotationsVisible('loading'), false);
   assert.equal(annotationsVisible('error'), false);
+});
+
+test('deletion during coalesced hover prefetch prevents late cache writes', async t => {
+  const url = '/api/study/docs/deleted/file';
+  const started = Promise.withResolvers();
+  const download = Promise.withResolvers();
+  const fetchMock = t.mock.method(globalThis, 'fetch', () => {
+    started.resolve();
+    return download.promise;
+  });
+  prefetchDocumentBytes(url);
+  await started.promise;
+  const pending = fetchDocumentBytesCached(url);
+  evictCachedDocument(url);
+  download.resolve(new Response('old bytes'));
+  await pending;
+  assert.equal(fetchMock.mock.callCount(), 1);
+  assert.equal(getCachedDocumentBytes(url), null);
+  assert.equal(await getCachedDocumentBytesAsync(url), null);
+});
+
+test('page badge picks the least retrievable weakness on this page of this document', () => {
+  const weak = { docId: 'a', page: 3, band: 'weak', retrievabilityPct: 20 };
+  const other = { ...weak, retrievabilityPct: 10 };
+  const badges = [
+    { ...other, docId: 'b' }, { ...other, page: 2 }, { ...other, band: 'solid' },
+    { ...weak, band: 'shaky', retrievabilityPct: 40 }, weak,
+  ];
+  assert.equal(pageWeakness(badges, 'a', 3), weak);
+  assert.equal(pageWeakness(badges, 'a', 1), undefined);
+  assert.equal(pageWeakness(undefined, 'a', 3), undefined);
+});
+
+test('PDF reader renders a single-input jump form and keeps navigation outside the tools menu', async t => {
+  const { registerHooks } = await import('node:module');
+  const { register } = await import('tsx/esm/api');
+  const { createElement } = await import('react');
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const css = registerHooks({
+    resolve(specifier, context, next) {
+      if (specifier.endsWith('.css')) return { url: 'data:text/javascript,export {};', shortCircuit: true };
+      return next(specifier, context);
+    },
+  });
+  t.after(() => css.deregister());
+  const unregister = register();
+  t.after(unregister);
+  const { default: Reader } = await import('./Reader.tsx');
+  const { default: ThemeProvider } = await import('./ThemeProvider.tsx');
+  const html = renderToStaticMarkup(createElement(ThemeProvider, { initialAppearance: { background: 'black' } },
+    createElement(Reader, {
+      documentId: 'sample', kind: 'pdf', url: '/lesson.pdf', page: 1,
+      lookup: { current: null }, navigation: { resume: false, revision: 0 },
+    })));
+  const jump = html.match(/<form class="reader-jump".*?<\/form>/s)[0];
+  assert.equal(jump.match(/<input /g).length, 1);
+  assert.match(jump, /enterKeyHint="go"/i);
+  assert.doesNotMatch(jump, /<button/);
+  for (const input of html.match(/<input[^>]*>/g)) assert.match(input, /aria-label="[^"]+"/);
+  const start = html.indexOf('<details class="reader-tools"');
+  const end = html.lastIndexOf('</details>');
+  assert.ok(start > 0 && end > start);
+  const primary = html.slice(0, start) + html.slice(end);
+  for (const name of ['上一页', '下一页', '缩小', '放大']) assert.ok(primary.includes('aria-label="' + name + '"'));
+  assert.match(primary, /100%/);
+  assert.match(html.slice(start, end), /aria-label="缩放比例"/);
+  assert.match(html, /data-paper="soft"/);
+  assert.match(html, /aria-label="深色护眼页"/);
 });
