@@ -218,7 +218,7 @@ export function noteExcerpt(body: string): string {
     .replace(/^#{1,6}\s+/gm, '')
     .replace(/^\s*>\s?/gm, '')
     .replace(/^\s*[-*+]\s+/gm, '')
-    .replace(/==([^=\n]+)==/g, '$1')
+    .replace(/==(?:\[(?:重点|疑问|公式|考点|例题)\]\s*)?([^=\n]+)==/g, '$1')
     .replace(/\*\*([^*\n]+)\*\*/g, '$1')
     .replace(/__([^_\n]+)__/g, '$1')
     .replace(/~~([^~\n]+)~~/g, '$1')
@@ -242,4 +242,112 @@ export function matchingNotes(notes: StudyNote[], {
       note.sources.map(source => `${source.project} ${source.documentName ?? ''} ${source.discussionTitle ?? ''}`).join(' ')
     }`.toLocaleLowerCase().includes(term)),
   ).sort((a, b) => b.updatedAt - a.updatedAt || b.number - a.number);
+}
+
+export type NoteSemanticHighlightKey = 'key' | 'question' | 'formula' | 'exam' | 'example';
+export type NoteSemanticHighlightColor = 'amber' | 'coral' | 'sky' | 'lavender' | 'sage';
+
+export type NoteSemanticHighlightDef = {
+  key: NoteSemanticHighlightKey;
+  color: NoteSemanticHighlightColor;
+  tag: '重点' | '疑问' | '公式' | '考点' | '例题';
+  placeholder: string;
+};
+
+export const NOTE_SEMANTIC_HIGHLIGHTS: readonly NoteSemanticHighlightDef[] = [
+  { key: 'key', color: 'amber', tag: '重点', placeholder: '重点内容' },
+  { key: 'question', color: 'coral', tag: '疑问', placeholder: '待澄清疑问' },
+  { key: 'formula', color: 'sky', tag: '公式', placeholder: '关键公式或定理' },
+  { key: 'exam', color: 'lavender', tag: '考点', placeholder: '高频考点与边界' },
+  { key: 'example', color: 'sage', tag: '例题', placeholder: '典型例题思路' },
+] as const;
+
+const SEMANTIC_TAG_TO_DEF = new Map<string, NoteSemanticHighlightDef>(
+  NOTE_SEMANTIC_HIGHLIGHTS.map(item => [item.tag, item]),
+);
+
+const SEMANTIC_PREFIX_RE = /^\[(重点|疑问|公式|考点|例题)\]\s*/;
+
+export function wrapSemanticHighlightText(selected: string, key: NoteSemanticHighlightKey): {
+  text: string;
+  selectionOffset: number;
+  selectionLength: number;
+} {
+  const def = NOTE_SEMANTIC_HIGHLIGHTS.find(item => item.key === key) ?? NOTE_SEMANTIC_HIGHLIGHTS[0];
+  const inner = selected
+    .replace(/^==/, '')
+    .replace(/==$/, '')
+    .replace(SEMANTIC_PREFIX_RE, '');
+  const prefix = `==[${def.tag}] `;
+  const suffix = '==';
+  const content = inner || def.placeholder;
+  return {
+    text: `${prefix}${content}${suffix}`,
+    selectionOffset: prefix.length,
+    selectionLength: content.length,
+  };
+}
+
+export function enhanceSemanticHighlightsHtml(html: string, locale: Locale = 'zh-CN'): string {
+  if (!html.includes('<mark>')) return html;
+  return html.replace(/<mark>([\s\S]*?)<\/mark>/g, (_full, inner: string) => {
+    const match = inner.match(/^\[(重点|疑问|公式|考点|例题)\]\s*([\s\S]*)$/);
+    if (match) {
+      const def = SEMANTIC_TAG_TO_DEF.get(match[1])!;
+      const label = translate(locale, def.tag);
+      const body = match[2];
+      return `<mark class="nb-hl nb-hl-${def.color}" data-hl="${def.color}" data-hl-key="${def.key}"><span class="nb-hl-tag">${label}</span>${body}</mark>`;
+    }
+    return `<mark class="nb-hl nb-hl-amber" data-hl="amber" data-hl-key="key">${inner}</mark>`;
+  });
+}
+
+export type NotebookViewTarget = {
+  project?: string;
+  threadId?: string;
+  noteId?: string;
+  mode?: 'document' | 'graph' | 'split';
+};
+
+export type NotebookViewState = {
+  project: string;
+  threadId: string;
+  query: string;
+  activeId: string;
+  mobileEditing: boolean;
+  surfaceMode: 'document' | 'graph' | 'split';
+};
+
+/**
+ * Separates pure surface-mode switches (document / graph / split) from external
+ * navigation requests so switching views never wipes the active note or search query
+ * (UX P1-08).
+ */
+export function resolveNotebookViewTransition(
+  prevView: NotebookViewTarget,
+  nextView: NotebookViewTarget,
+  current: NotebookViewState,
+): NotebookViewState {
+  const sameProject = (prevView.project ?? '') === (nextView.project ?? '');
+  const sameThread = (prevView.threadId ?? '') === (nextView.threadId ?? '');
+  const sameNote = (prevView.noteId ?? '') === (nextView.noteId ?? '');
+  const modeChanged = prevView.mode !== nextView.mode;
+
+  // Pure mode toggle (e.g. graph -> document after clicking "Open note", or top view switch):
+  // preserve activeId, search query, filters, and mobileEditing state.
+  if (modeChanged && sameProject && sameThread && sameNote) {
+    return {
+      ...current,
+      surfaceMode: nextView.mode ?? current.surfaceMode,
+    };
+  }
+
+  return {
+    project: nextView.project ?? '',
+    threadId: nextView.threadId ?? '',
+    query: '',
+    activeId: nextView.noteId ?? '',
+    mobileEditing: !!nextView.noteId,
+    surfaceMode: nextView.mode ?? current.surfaceMode,
+  };
 }

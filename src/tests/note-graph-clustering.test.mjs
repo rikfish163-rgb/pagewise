@@ -247,7 +247,25 @@ test('upgraded feature components render cleanly via SSR in both zh-CN and en wi
   assert.match(filterToggle[2], /Filters<span class="ng-filter-count">1<\/span>/);
   assert.ok(graphHtml.includes(`id="${filterToggle[1]}" class="ng-toolbar-filters"`));
   assert.match(graphHtml, /Cluster by Knowledge type/);
+  assert.match(graphHtml, /Review view/);
   assert.match(graphHtml, /Legend/);
+
+  // 0-note empty state renders primary CTAs and disabled AI link discovery tooltip
+  const emptyGraphHtml = renderToStaticMarkup(React.createElement(
+    LocaleProvider,
+    { initialLocale: 'zh-CN' },
+    React.createElement(NoteGraphView, {
+      notes: [],
+      persistedEdges: [],
+      projects: [],
+      onSelectNote() {},
+      onCreateNote() {},
+      onDiscoverLinks: async () => {},
+    }),
+  ));
+  assert.match(emptyGraphHtml, /\+ 新建第一条笔记/);
+  assert.match(emptyGraphHtml, /打开示例讲义/);
+  assert.match(emptyGraphHtml, /至少需要 2 条笔记/);
 
   const fcHtml = renderToStaticMarkup(React.createElement(
     LocaleProvider,

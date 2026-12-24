@@ -621,19 +621,22 @@ export function synthesizeNoteDeterministic(input: NoteSynthesisInput): Synthesi
     const cards: string[] = [];
     if (qaPairs.length) {
       qaPairs.slice(0, 8).forEach((pair, idx) => {
-        const pagePrefix = pair.page ? ` · 第 ${pair.page} 页` : '';
-        const front = cleanLine(pair.q || `核心概念 ${idx + 1}`, 150);
+        const pageSuffix = pair.page ? `（第 ${pair.page} 页）` : '';
+        const front = cleanLine(pair.q || `核心概念 ${idx + 1} 的关键原理是什么？`, 150);
         const backLines = extractSentences(pair.a, 3);
-        const back = backLines.length ? backLines.join('；') : (cleanLine(pair.a, 240) || '待补充答案');
-        cards.push(`### 卡片 ${idx + 1}${pagePrefix}\n- **正面（提问）**：${front}\n- **背面（要点）**：${back}`);
+        const back = backLines.length ? backLines.join('；') : (cleanLine(pair.a, 240) || '回看原讲义并补全关键推导步骤。');
+        cards.push(`### Q${idx + 1}：${front}\n\nA：${back}${pageSuffix}`);
       });
     } else if (weaknesses.length) {
       weaknesses.slice(0, 6).forEach((w, idx) => {
-        cards.push(`### 卡片 ${idx + 1}\n- **正面（提问）**：${cleanLine(w.topic, 80)} 的关键条件与易错点是什么？\n- **背面（要点）**：${cleanLine(w.detail, 240)}`);
+        const front = `${cleanLine(w.topic, 80)}的关键条件与易错点是什么？`;
+        const back = cleanLine(w.detail, 240) || '回看原讲义确认成立条件、边界与常见误区。';
+        cards.push(`### Q${idx + 1}：${front}\n\nA：${back}`);
       });
     } else {
       corePoints.slice(0, 5).forEach((point, idx) => {
-        cards.push(`### 卡片 ${idx + 1}\n- **正面（回忆提示）**：请复述「${title}」要点 ${idx + 1}\n- **背面（要点）**：${point}`);
+        const front = `请复述「${title}」的核心要点 ${idx + 1}`;
+        cards.push(`### Q${idx + 1}：${front}\n\nA：${point}`);
       });
     }
     sections.push(`## 速记问答卡\n\n${cards.join('\n\n')}`);
@@ -699,7 +702,7 @@ const STYLE_INSTRUCTIONS: Record<NoteSynthesisStyle, string> = {
   structured: '采用清晰的结构化学习笔记风格，突出核心结论、前提条件、推导步骤与原文锚点。',
   weakness_review: '采用错题与薄弱点复盘风格，重点剖析误解原因、易混边界、正确推导与自测检查点。',
   feynman: '采用费曼学习法通俗讲解风格，先用直觉类比阐明本质，再衔接严谨公式与原文依据。',
-  flashcards: '采用主动回忆速记卡风格，将关键概念与问答提炼为简洁的「问 / 答」复习条目。',
+  flashcards: '采用主动回忆速记卡风格，在「## 速记问答卡」下严格使用标准卡片分块：每张卡以「### Q1：简明问题」开头，空一行后以「A：简明答案要点」作答，确保每张卡均可被闪卡复习系统独立拆卡。',
 };
 
 export function makeNoteSynthesisTask(input: NoteSynthesisInput): ModelTask {
@@ -782,6 +785,31 @@ function ensureSourceAnchors(body: string, fallback: NoteSynthesisInput, sources
   return `${body.trimEnd()}\n\n## 来源锚点\n\n${anchorLines.join('\n')}`;
 }
 
+function normalizeFlashcardMarkdown(body: string): string {
+  // Already uses standard `### Q1: ...` / `### 问题: ...` headings compatible with W2 flashcard parser.
+  if (/^###\s*(?:Q\d+[\s:：.-]*|问题[\s:：.-]*).+/m.test(body)) return body;
+  let cardIdx = 0;
+  // Convert legacy `### 卡片 N\n- **正面（...）**：...\n- **背面（...）**：...` blocks into `### QN：...\n\nA：...`
+  const converted = body.replace(
+    /^###\s*卡片\s*\d+[^\n]*\n+\s*[-*+]?\s*\*\*正面[^*]*\*\*\s*[：:]\s*([^\n]+)\n+\s*[-*+]?\s*\*\*背面[^*]*\*\*\s*[：:]\s*([^\n]+)/gm,
+    (_m, front: string, back: string) => {
+      cardIdx += 1;
+      return `### Q${cardIdx}：${front.trim()}\n\nA：${back.trim()}`;
+    },
+  );
+  if (cardIdx > 0) return converted;
+  // Convert plain `Q: ... / A: ...` pairs into `### QN：...\n\nA：...`
+  let qaIdx = 0;
+  const convertedQA = body.replace(
+    /^(?:[-*+]\s*)?(?:\*\*)?Q\d*\s*[：:](?:\*\*)?\s*([^\n]+)\n+(?:[-*+]\s*)?(?:\*\*)?A\d*\s*[：:](?:\*\*)?\s*([^\n]+)/gm,
+    (_m, front: string, back: string) => {
+      qaIdx += 1;
+      return `### Q${qaIdx}：${front.trim()}\n\nA：${back.trim()}`;
+    },
+  );
+  return qaIdx > 0 ? convertedQA : body;
+}
+
 export function parseNoteSynthesisOutput(raw: string, fallback: NoteSynthesisInput): SynthesizedNoteDraft {
   const base = synthesizeNoteDeterministic(fallback);
   const trimmed = raw.trim();
@@ -791,12 +819,13 @@ export function parseNoteSynthesisOutput(raw: string, fallback: NoteSynthesisInp
   if (obj) {
     const rawBody = typeof obj.body === 'string' ? obj.body.trim() : '';
     if (!rawBody) return base;
+    const normalizedBody = fallback.style === 'flashcards' ? normalizeFlashcardMarkdown(rawBody) : rawBody;
     const title = typeof obj.title === 'string' && obj.title.trim()
       ? cleanLine(obj.title, 120)
       : base.title;
     const summary = typeof obj.summary === 'string' && obj.summary.trim()
       ? cleanLine(obj.summary, 300)
-      : cleanLine(extractSentences(rawBody, 1)[0] ?? base.summary, 200);
+      : cleanLine(extractSentences(normalizedBody, 1)[0] ?? base.summary, 200);
     const rawTags = Array.isArray(obj.tags)
       ? obj.tags
           .filter((item): item is string => typeof item === 'string')
@@ -816,7 +845,7 @@ export function parseNoteSynthesisOutput(raw: string, fallback: NoteSynthesisInp
       title,
       summary,
       tags,
-      body: ensureSourceAnchors(rawBody, fallback, base.sources),
+      body: ensureSourceAnchors(normalizedBody, fallback, base.sources),
       origin: 'auto_refined',
       sources: base.sources,
     };
@@ -827,7 +856,8 @@ export function parseNoteSynthesisOutput(raw: string, fallback: NoteSynthesisInp
   if (unwrapped.length >= 30 && /^#{1,3}\s+/m.test(unwrapped)) {
     const headingMatch = unwrapped.match(/^#\s+(.+)$/m);
     const title = headingMatch ? cleanLine(headingMatch[1], 120) : base.title;
-    const body = headingMatch ? unwrapped.replace(/^#\s+.+\n+/, '').trim() : unwrapped;
+    const rawFallbackBody = headingMatch ? unwrapped.replace(/^#\s+.+\n+/, '').trim() : unwrapped;
+    const body = fallback.style === 'flashcards' ? normalizeFlashcardMarkdown(rawFallbackBody) : rawFallbackBody;
     return {
       title,
       summary: cleanLine(extractSentences(body, 1)[0] ?? base.summary, 200),

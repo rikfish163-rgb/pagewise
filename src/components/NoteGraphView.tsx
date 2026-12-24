@@ -13,8 +13,11 @@ import {
 } from 'react';
 import {
   AlertTriangle,
+  BookOpen,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Clock,
   Compass,
   ExternalLink,
   Focus,
@@ -28,13 +31,15 @@ import {
   Plus,
   Search,
   SlidersHorizontal,
+  Target,
   Trash2,
   X,
 } from 'lucide-react';
 import { useLocale } from './LocaleProvider';
-import type { TopicCard } from '../lib/learning-memory';
+import type { MemoryInsightsResponse, NoteGraphV4Props } from '../lib/v4-memory-contract';
 import {
   buildNoteGraph,
+  collectClusterPracticeTopicKeys,
   computeGraphClusters,
   extractFocusSubgraph,
   layoutNoteGraph,
@@ -46,6 +51,8 @@ import {
   NOTE_KNOWLEDGE_KIND_LABELS,
   NOTE_MASTERY_LABELS,
   NOTE_MASTERY_STATES,
+  NOTE_REVIEW_STATUS_LABELS,
+  NOTE_REVIEW_STATUSES,
   nodeClusterKey,
   type NoteClusterDimension,
   type NoteGraph,
@@ -53,8 +60,10 @@ import {
   type NoteGraphNode,
   type NoteKnowledgeKind,
   type NoteMasteryState,
+  type NoteReviewStatus,
   type PersistedEdgeRelation,
   type PersistedNoteEdge,
+  type ScopedTopicCard,
 } from '../lib/note-graph';
 import { parseWorkspaceRoute, workspaceRouteUrl } from '../lib/workspace-route';
 import { noteNumber, type StudyNote } from '../lib/notebook-model';
@@ -64,10 +73,11 @@ import './note-graph-clusters.css';
 
 export type EdgeFilterGroup = 'all' | 'explicit_manual' | 'source' | 'topic' | 'semantic';
 
-export type NoteGraphViewProps = {
+export type NoteGraphViewProps = NoteGraphV4Props & {
   notes: StudyNote[];
   persistedEdges: PersistedNoteEdge[];
-  topicCards?: TopicCard[];
+  topicCards?: ScopedTopicCard[];
+  docCourseById?: ReadonlyMap<string, string> | Record<string, string>;
   projects: string[];
   initialProject?: string;
   selectedNoteId?: string;
@@ -75,6 +85,9 @@ export type NoteGraphViewProps = {
   enriching?: boolean;
   enrichError?: string;
   canDiscoverLinks?: boolean;
+  creatingNote?: boolean;
+  onCreateNote?: () => void;
+  onOpenSample?: () => void;
   onSelectNote: (noteId: string) => void;
   onOpenNote?: (noteId: string) => void;
   onCreateEdge?: (input: {
@@ -88,6 +101,13 @@ export type NoteGraphViewProps = {
   onDiscoverLinks?: (project: string) => Promise<void>;
   onDismissError?: () => void;
 };
+
+function ReviewStatusIcon({ status, size = 12 }: { status: NoteReviewStatus; size?: number }) {
+  if (status === 'weak') return <AlertTriangle size={size} aria-hidden="true" />;
+  if (status === 'unverified') return <HelpCircle size={size} aria-hidden="true" />;
+  if (status === 'due') return <Clock size={size} aria-hidden="true" />;
+  return <CheckCircle2 size={size} aria-hidden="true" />;
+}
 
 const NODE_W = 208;
 const NODE_H = 72;
@@ -194,7 +214,7 @@ function cleanPreviewExcerpt(raw: string): string {
     .replace(/\[\[#?(\d+)\]\]/g, '#$1')
     .replace(/^#{1,6}\s+/gm, '')
     .replace(/^\s*>\s?/gm, '')
-    .replace(/==([^=\n]+)==/g, '$1')
+    .replace(/==(?:\[(?:重点|疑问|公式|考点|例题)\]\s*)?([^=\n]+)==/g, '$1')
     .replace(/\*\*([^*\n]+)\*\*/g, '$1')
     .replace(/__([^_\n]+)__/g, '$1')
     .replace(/`([^`\n]+)`/g, '$1')
@@ -208,6 +228,8 @@ export default function NoteGraphView({
   notes,
   persistedEdges,
   topicCards,
+  insights = null,
+  docCourseById,
   projects,
   initialProject = '',
   selectedNoteId = '',
@@ -215,6 +237,10 @@ export default function NoteGraphView({
   enriching = false,
   enrichError = '',
   canDiscoverLinks = true,
+  creatingNote = false,
+  onCreateNote,
+  onOpenSample,
+  onPracticeCluster,
   onSelectNote,
   onOpenNote,
   onCreateEdge,
@@ -231,6 +257,8 @@ export default function NoteGraphView({
   const [edgeFilter, setEdgeFilter] = useState<EdgeFilterGroup>('all');
   const [showWeakSources, setShowWeakSources] = useState(false);
   const [weaknessOnly, setWeaknessOnly] = useState(false);
+  const [reviewView, setReviewView] = useState(true);
+  const [reviewFilter, setReviewFilter] = useState<NoteReviewStatus | 'all'>('all');
   const [kindFilter, setKindFilter] = useState<NoteKnowledgeKind | 'all'>('all');
   const [masteryFilter, setMasteryFilter] = useState<NoteMasteryState | 'all'>('all');
   const [clusterBy, setClusterBy] = useState<NoteClusterDimension>('kind');
@@ -239,6 +267,7 @@ export default function NoteGraphView({
   const activeFilterCount = [
     clusterBy !== 'kind',
     masteryFilter !== 'all',
+    reviewFilter !== 'all',
     projectFilter !== '',
     edgeFilter !== 'all',
     showWeakSources,
@@ -276,7 +305,7 @@ export default function NoteGraphView({
   const panOrigin = useRef<{ x: number; y: number; startX: number; startY: number } | null>(null);
 
   // Manual dragged node offsets keyed by current layout parameters
-  const layoutKey = `${layoutMode}|${clusterBy}|${projectFilter}|${weaknessOnly}|${kindFilter}|${masteryFilter}|${activeClusterKey ?? ''}|${focusHops}|${edgeFilter}|${showWeakSources}`;
+  const layoutKey = `${layoutMode}|${clusterBy}|${projectFilter}|${weaknessOnly}|${reviewFilter}|${kindFilter}|${masteryFilter}|${activeClusterKey ?? ''}|${focusHops}|${edgeFilter}|${showWeakSources}`;
   const [draggedState, setDraggedState] = useState<{ key: string; map: Record<string, { x: number; y: number }> }>({ key: '', map: {} });
   const draggedPos = useMemo(
     () => (draggedState.key === layoutKey ? draggedState.map : {}),
@@ -313,10 +342,21 @@ export default function NoteGraphView({
     return () => observer.disconnect();
   }, [viewMode]);
 
-  // Build Layer A + Layer B graph
+  // Build Layer A + Layer B graph with v4 review insights & strict course isolation
   const rawGraph: NoteGraph = useMemo(
-    () => buildNoteGraph(notes, { topics: topicCards, persistedEdges, project: projectFilter || undefined }),
-    [notes, topicCards, persistedEdges, projectFilter],
+    () => buildNoteGraph(notes, {
+      topics: topicCards,
+      persistedEdges,
+      project: projectFilter || undefined,
+      insights,
+      docCourseById,
+    }),
+    [notes, topicCards, persistedEdges, projectFilter, insights, docCourseById],
+  );
+
+  const reviewAttentionCount = useMemo(
+    () => rawGraph.nodes.filter(n => n.reviewStatus !== 'stable').length,
+    [rawGraph.nodes],
   );
 
   const filteredGraph: NoteGraph = useMemo(() => {
@@ -329,12 +369,15 @@ export default function NoteGraphView({
     if (masteryFilter !== 'all') {
       nodes = nodes.filter(n => n.masteryState === masteryFilter);
     }
+    if (reviewFilter !== 'all') {
+      nodes = nodes.filter(n => n.reviewStatus === reviewFilter || (reviewFilter === 'due' && n.isDueToday));
+    }
     if (activeClusterKey) {
       nodes = nodes.filter(n => nodeClusterKey(n, clusterBy) === activeClusterKey);
     }
     let keptIds = new Set(nodes.map(n => n.id));
     if (weaknessOnly) {
-      const weakIds = new Set(nodes.filter(n => n.weaknessLevel !== 'none').map(n => n.id));
+      const weakIds = new Set(nodes.filter(n => n.weaknessLevel !== 'none' || n.reviewStatus === 'weak' || n.reviewStatus === 'due').map(n => n.id));
       const expanded = new Set(weakIds);
       for (const edge of filteredEdges) {
         if (!keptIds.has(edge.sourceNoteId) || !keptIds.has(edge.targetNoteId)) continue;
@@ -350,7 +393,7 @@ export default function NoteGraphView({
       nodes,
       edges: filteredEdges.filter(e => keptIds.has(e.sourceNoteId) && keptIds.has(e.targetNoteId)),
     };
-  }, [rawGraph, edgeFilter, showWeakSources, weaknessOnly, kindFilter, masteryFilter, activeClusterKey, clusterBy]);
+  }, [rawGraph, edgeFilter, showWeakSources, weaknessOnly, reviewFilter, kindFilter, masteryFilter, activeClusterKey, clusterBy]);
 
   const graph = useMemo(() => focusHops > 0 && selectedNoteId
     ? extractFocusSubgraph(filteredGraph, selectedNoteId, focusHops)
@@ -525,10 +568,29 @@ export default function NoteGraphView({
   }, [graph.edges, hoveredEdgeId, selectedEdgeId]);
 
   const previewNote=notes.find(note=>note.id===selectedNoteId);
-  const source=previewNote?.sources.find(item=>item.available&&item.docId&&item.page);
+  const source=(projectFilter
+    ? previewNote?.sources.find(item=>item.available&&item.docId&&item.page&&item.project===projectFilter)
+    : undefined) ?? previewNote?.sources.find(item=>item.available&&item.docId&&item.page);
   const linkedSource=previewNote?.body.match(/\?[^\s)]+#reader/g)?.map(parseWorkspaceRoute)
     .find(route=>route.document===source?.docId&&route.page===source?.page&&route.highlight);
   const selectedNode = selectedNoteId ? nodeMap.get(selectedNoteId) ?? null : null;
+  const hoveredNode = hoveredNodeId ? nodeMap.get(hoveredNodeId) ?? null : null;
+  const showHoverCard = viewMode === 'canvas'
+    && Boolean(hoveredNode)
+    && (compactPreview || previewDismissed || hoveredNode?.id !== selectedNode?.id);
+  const selectedSourceHref = source
+    ? workspaceRouteUrl({pathname:'/',hash:'#reader'},{
+        document:source.docId,page:source.page,discussion:source.threadId,highlight:linkedSource?.highlight,
+      })
+    : selectedNode?.reviewSourceDeepLink;
+  const discoverDisabled = enriching || !canDiscoverLinks || graph.nodes.length < 2;
+  const discoverTooltip = enriching
+    ? t('正在分析笔记语义关联…')
+    : !canDiscoverLinks
+      ? t('请先在「模型来源」配置可用模型后再使用 AI 发现关联')
+      : graph.nodes.length < 2
+        ? t('至少需要 2 条笔记，才能使用 AI 发现跨笔记关联')
+        : t('用 AI 自动发现跨笔记的先修、对比与薄弱点关联');
 
   const fitView = useCallback(() => {
     setPan({ x: 0, y: 0 });
@@ -676,6 +738,18 @@ export default function NoteGraphView({
 
           <button
             type="button"
+            className="ng-chip-btn ng-review-toggle"
+            aria-pressed={reviewView}
+            title={t('在节点上叠加薄弱、待验、到期、稳定复习状态与关联路径')}
+            onClick={() => setReviewView(v => !v)}
+          >
+            <Target size={14} aria-hidden="true" />
+            <span>{t('复习视图')}</span>
+            {reviewAttentionCount > 0 && <span className="ng-filter-count">{reviewAttentionCount}</span>}
+          </button>
+
+          <button
+            type="button"
             className="ng-chip-btn ng-filter-toggle"
             aria-controls={toolbarFiltersId}
             aria-expanded={mobileFiltersOpen}
@@ -687,6 +761,18 @@ export default function NoteGraphView({
           </button>
 
           <div id={toolbarFiltersId} className={`ng-toolbar-filters${mobileFiltersOpen ? ' is-open' : ''}`}>
+            <select
+              className="ng-select"
+              aria-label={t('按复习状态筛选')}
+              value={reviewFilter}
+              onChange={e => setReviewFilter(e.target.value as NoteReviewStatus | 'all')}
+            >
+              <option value="all">{t('全部复习状态')}</option>
+              {NOTE_REVIEW_STATUSES.map(st => (
+                <option key={st} value={st}>{t(NOTE_REVIEW_STATUS_LABELS[st])}</option>
+              ))}
+            </select>
+
             <select
               className="ng-select"
               aria-label={t('按聚类维度分组')}
@@ -824,17 +910,19 @@ export default function NoteGraphView({
               </button>
             )}
             {onDiscoverLinks && (
-              <button
-                type="button"
-                className="ng-chip-btn is-primary"
-                aria-label={discoverLabel}
-                title={discoverLabel}
-                disabled={enriching || !canDiscoverLinks || graph.nodes.length < 2}
-                onClick={() => { void onDiscoverLinks(projectFilter); }}
-              >
-                <Network size={14} strokeWidth={1.7} aria-hidden="true" />
-                <span>{discoverLabel}</span>
-              </button>
+              <span className="ng-btn-tip-wrap" title={discoverTooltip}>
+                <button
+                  type="button"
+                  className="ng-chip-btn is-primary"
+                  aria-label={discoverDisabled ? `${discoverLabel}（${discoverTooltip}）` : discoverLabel}
+                  title={discoverTooltip}
+                  disabled={discoverDisabled}
+                  onClick={() => { void onDiscoverLinks(projectFilter); }}
+                >
+                  <Network size={14} strokeWidth={1.7} aria-hidden="true" />
+                  <span>{discoverLabel}</span>
+                </button>
+              </span>
             )}
           </div>
         </div>
@@ -895,8 +983,60 @@ export default function NoteGraphView({
       {!graph.nodes.length ? (
         <div className="ng-empty">
           <Network size={32} strokeWidth={1.5} aria-hidden="true" />
-          <h3>{weaknessOnly ? t('当前筛选下没有薄弱点关联笔记') : t('还没有可展示的笔记节点')}</h3>
-          <p>{t('保存几条学习笔记，或在正文中使用 [[#001]] 引用其他笔记，知识网络会自动生长出来。')}</p>
+          <h3>
+            {notes.length === 0
+              ? t('还没有可展示的笔记节点')
+              : weaknessOnly
+                ? t('当前筛选下没有薄弱点关联笔记')
+                : t('当前筛选条件下没有匹配的笔记节点')}
+          </h3>
+          <p>
+            {notes.length === 0
+              ? t('创建第一条学习笔记，或打开示例讲义体验划词摘录与 [[#001]] 双链，知识网络会自动生长出来。')
+              : t('尝试清除部分筛选条件或切换课程项目，查看完整知识脉络。')}
+          </p>
+          <div className="ng-empty-actions">
+            {notes.length === 0 ? (
+              <>
+                {onCreateNote && (
+                  <button
+                    type="button"
+                    className="ng-empty-cta is-primary"
+                    disabled={creatingNote}
+                    onClick={onCreateNote}
+                  >
+                    <Plus size={15} aria-hidden="true" />
+                    {creatingNote ? t('创建中…') : t('+ 新建第一条笔记')}
+                  </button>
+                )}
+                <a
+                  className="ng-empty-cta"
+                  href="/?document=sample&page=1#reader"
+                  onClick={onOpenSample ? (e => { e.preventDefault(); onOpenSample(); }) : undefined}
+                >
+                  <BookOpen size={15} aria-hidden="true" />
+                  {t('打开示例讲义')}
+                </a>
+              </>
+            ) : (
+              <button
+                type="button"
+                className="ng-empty-cta is-primary"
+                onClick={() => {
+                  setWeaknessOnly(false);
+                  setReviewFilter('all');
+                  setMasteryFilter('all');
+                  setKindFilter('all');
+                  setEdgeFilter('all');
+                  setProjectFilter('');
+                  setActiveClusterKey(null);
+                  setQuery('');
+                }}
+              >
+                {t('重置筛选条件')}
+              </button>
+            )}
+          </div>
         </div>
       ) : viewMode === 'list' ? (
         <div className="ng-list-view" role="region" aria-label={t('笔记关联清单')}>
@@ -904,8 +1044,9 @@ export default function NoteGraphView({
             .filter(n => !matchedSearchIds || matchedSearchIds.has(n.id))
             .map(node => {
               const links = adjacency.get(node.id) ?? [];
+              const clusterKeys = collectClusterPracticeTopicKeys(graph, node.id, { activeClusterKey, clusterBy });
               return (
-                <section key={node.id} className={`ng-list-card ${node.id === selectedNoteId ? 'is-selected' : ''}`}>
+                <section key={node.id} className={`ng-list-card ${node.id === selectedNoteId ? 'is-selected' : ''}`} data-review-status={reviewView ? node.reviewStatus : undefined}>
                   <div className="ng-list-card-head">
                     <span className="ng-preview-num">{noteNumber(node.number)}</span>
                     <button
@@ -917,7 +1058,12 @@ export default function NoteGraphView({
                     >
                       {node.title}
                     </button>
-                    {node.weaknessLevel !== 'none' && (
+                    {reviewView ? (
+                      <span className="ng-review-badge" data-review-status={node.reviewStatus}>
+                        <ReviewStatusIcon status={node.reviewStatus} size={11} />
+                        {t(NOTE_REVIEW_STATUS_LABELS[node.reviewStatus])}
+                      </span>
+                    ) : node.weaknessLevel !== 'none' && (
                       <span className={`ng-weak-badge ${node.weaknessLevel === 'shaky' ? 'is-shaky' : ''}`}>
                         {node.weaknessLevel === 'weak' ? t('薄弱') : t('待巩固')}
                       </span>
@@ -926,7 +1072,28 @@ export default function NoteGraphView({
                   <div className="ng-preview-meta">
                     <span>{node.project}</span>
                     <span>· {t('{0} 条关联', { 0: links.length })}</span>
+                    {reviewView && node.isDueToday && node.reviewStatus !== 'due' && (
+                      <span className="ng-due-pill">
+                        <Clock size={11} aria-hidden="true" />
+                        {t('今日到期')}
+                      </span>
+                    )}
                   </div>
+                  {reviewView && node.reviewReason && (
+                    <p className="ng-list-reason">{node.reviewReason}</p>
+                  )}
+                  {onPracticeCluster && clusterKeys.length > 0 && (
+                    <div className="ng-list-cluster-row">
+                      <button
+                        type="button"
+                        className="ng-cluster-practice-btn"
+                        onClick={() => onPracticeCluster(clusterKeys)}
+                      >
+                        <Target size={12} aria-hidden="true" />
+                        {t('只练这个知识簇')}
+                      </button>
+                    </div>
+                  )}
                   {links.length > 0 ? (
                     <ul className="ng-list-edges">
                       {links.map(({ neighbor, edge }) => (
@@ -1071,10 +1238,16 @@ export default function NoteGraphView({
                 const edgeLabelText = truncateLabel(formatEdgeLabel(edge.label, t), 15);
                 const pillWidth = Math.max(70, Math.min(156, edgeLabelText.length * 10 + 20));
 
+                const touchesReviewNode = reviewView && (
+                  nodeMap.get(edge.sourceNoteId)?.reviewStatus === 'weak'
+                  || nodeMap.get(edge.targetNoteId)?.reviewStatus === 'weak'
+                  || nodeMap.get(edge.sourceNoteId)?.reviewStatus === 'due'
+                  || nodeMap.get(edge.targetNoteId)?.reviewStatus === 'due'
+                );
                 return (
                   <g
                     key={edge.id}
-                    className={`ng-edge-group ${dimmed ? 'is-dimmed' : ''} ${highlighted ? 'is-highlighted' : ''}`}
+                    className={`ng-edge-group ${dimmed ? 'is-dimmed' : ''} ${highlighted ? 'is-highlighted' : ''} ${touchesReviewNode ? 'is-review-path' : ''}`}
                     onPointerEnter={() => setHoveredEdgeId(edge.id)}
                     onPointerLeave={() => setHoveredEdgeId(prev => (prev === edge.id ? null : prev))}
                     onClick={e => {
@@ -1110,14 +1283,16 @@ export default function NoteGraphView({
                 const w = NODE_W * scale;
                 const h = NODE_H * scale;
 
+                const statusLabel = t(NOTE_REVIEW_STATUS_LABELS[node.reviewStatus]);
                 return (
                   <g
                     key={node.id}
-                    className={`ng-node ${isSelected ? 'is-selected' : ''} ${dimmed ? 'is-dimmed' : ''}`}
+                    className={`ng-node ${isSelected ? 'is-selected' : ''} ${dimmed ? 'is-dimmed' : ''} ${reviewView ? `is-review-${node.reviewStatus}` : ''}`}
+                    data-review-status={reviewView ? node.reviewStatus : 'off'}
                     transform={`translate(${pos.x}, ${pos.y})`}
                     role="button"
                     tabIndex={0}
-                    aria-label={`${noteNumber(node.number)} ${node.title} · ${node.project}`}
+                    aria-label={`${noteNumber(node.number)} ${node.title} · ${node.project} · ${statusLabel}`}
                     onPointerDown={e => onNodePointerDown(e, node.id)}
                     onPointerEnter={() => setHoveredNodeId(node.id)}
                     onPointerLeave={() => setHoveredNodeId(prev => (prev === node.id ? null : prev))}
@@ -1136,10 +1311,10 @@ export default function NoteGraphView({
                       }
                     }}
                   >
-                    {/* Soft breathing glow halo on weakness-linked nodes (solid soft luminance, never dashed) */}
-                    {node.weaknessLevel !== 'none' && (
+                    {/* Soft emphasis halo on weak/due nodes */}
+                    {(node.weaknessLevel !== 'none' || (reviewView && (node.reviewStatus === 'weak' || node.reviewStatus === 'due'))) && (
                       <rect
-                        className={`ng-node-halo ${node.weaknessLevel === 'shaky' ? 'is-shaky' : 'is-weak'}`}
+                        className={`ng-node-halo ${node.reviewStatus === 'weak' || node.weaknessLevel === 'weak' ? 'is-weak' : 'is-shaky'}`}
                         x={-w / 2 - 4}
                         y={-h / 2 - 4}
                         width={w + 8}
@@ -1148,9 +1323,9 @@ export default function NoteGraphView({
                         filter="url(#ng-weak-glow)"
                       />
                     )}
-                    {/* Main sculpted paper/glass card plate */}
+                    {/* Main card plate (dashed outline for unverified, solid emphasis for weak) */}
                     <rect
-                      className="ng-node-card"
+                      className={`ng-node-card ${reviewView ? `is-review-${node.reviewStatus}` : ''}`}
                       x={-w / 2}
                       y={-h / 2}
                       width={w}
@@ -1176,21 +1351,59 @@ export default function NoteGraphView({
                       height={h - 22}
                       rx={2}
                     />
-                    <title>{`${noteNumber(node.number)} ${node.title} (${t(NOTE_KNOWLEDGE_KIND_LABELS[node.knowledgeKind])} · ${t(NOTE_MASTERY_LABELS[node.masteryState])})`}</title>
-                    {/* Top row: tabular mono badge + kind & degree */}
+                    <title>{`${noteNumber(node.number)} ${node.title} (${statusLabel}${node.isDueToday ? ` · ${t('今日到期')}` : ''} · ${t(NOTE_KNOWLEDGE_KIND_LABELS[node.knowledgeKind])})`}</title>
+                    {/* Top row: tabular mono badge + review status or kind & degree */}
                     <text className="ng-node-num" x={-w / 2 + 16} y={-h / 2 + 20}>
                       {noteNumber(node.number)}
                     </text>
-                    <text className="ng-node-meta" x={w / 2 - 22} y={-h / 2 + 20} textAnchor="end">
-                      {`${t(NOTE_KNOWLEDGE_KIND_LABELS[node.knowledgeKind])} · ${filteredDegree}`}
+                    <text className="ng-node-meta" x={w / 2 - (reviewView ? 28 : 22)} y={-h / 2 + 20} textAnchor="end">
+                      {reviewView
+                        ? `${statusLabel} · ${filteredDegree}`
+                        : `${t(NOTE_KNOWLEDGE_KIND_LABELS[node.knowledgeKind])} · ${filteredDegree}`}
                     </text>
-                    <circle
-                      className="ng-node-mastery-dot"
-                      data-mastery={node.masteryState}
-                      cx={w / 2 - 11}
-                      cy={-h / 2 + 16}
-                      r={4}
-                    />
+                    {/* Non-color-only shape + icon review glyph */}
+                    {reviewView ? (
+                      <g className={`ng-review-glyph is-${node.reviewStatus}`} transform={`translate(${w / 2 - 15}, ${-h / 2 + 16})`}>
+                        {node.reviewStatus === 'weak' && (
+                          <>
+                            <polygon points="0,-7.5 7.5,0 0,7.5 -7.5,0" className="ng-glyph-shape" />
+                            <text className="ng-glyph-mark" textAnchor="middle" dy="3.2">!</text>
+                          </>
+                        )}
+                        {node.reviewStatus === 'unverified' && (
+                          <>
+                            <circle r={7} className="ng-glyph-shape" />
+                            <text className="ng-glyph-mark" textAnchor="middle" dy="3.2">?</text>
+                          </>
+                        )}
+                        {node.reviewStatus === 'due' && (
+                          <>
+                            <circle r={7} className="ng-glyph-shape" />
+                            <path d="M 0 -3.5 L 0 0 L 2.8 1.8" className="ng-glyph-clock" />
+                          </>
+                        )}
+                        {node.reviewStatus === 'stable' && (
+                          <>
+                            <circle r={6.5} className="ng-glyph-shape" />
+                            <path d="M -2.8 0.3 L -0.7 2.4 L 3.1 -2" className="ng-glyph-check" />
+                          </>
+                        )}
+                        {node.isDueToday && node.reviewStatus !== 'due' && (
+                          <g className="ng-glyph-due-pip" transform="translate(-14, 0)">
+                            <circle r={5.5} className="ng-glyph-due-bg" />
+                            <path d="M 0 -2.6 L 0 0 L 2.1 1.3" className="ng-glyph-clock" />
+                          </g>
+                        )}
+                      </g>
+                    ) : (
+                      <circle
+                        className="ng-node-mastery-dot"
+                        data-mastery={node.masteryState}
+                        cx={w / 2 - 11}
+                        cy={-h / 2 + 16}
+                        r={4}
+                      />
+                    )}
                     {/* Readable 2-line title (up to ~24 chars instead of 11-char cutoff) */}
                     {(() => {
                       const [line1, line2] = splitNodeTitleLines(node.title, 13);
@@ -1208,6 +1421,33 @@ export default function NoteGraphView({
               })}
             </g>
           </svg>
+
+          {/* Lightweight Hover Summary Preview Card */}
+          {showHoverCard && hoveredNode && (
+            <div className="ng-hover-card" role="status" aria-live="polite">
+              <div className="ng-hover-card-head">
+                <span className="ng-preview-num">{noteNumber(hoveredNode.number)}</span>
+                <strong>{hoveredNode.title}</strong>
+                <span className="ng-review-badge" data-review-status={hoveredNode.reviewStatus}>
+                  <ReviewStatusIcon status={hoveredNode.reviewStatus} size={11} />
+                  {t(NOTE_REVIEW_STATUS_LABELS[hoveredNode.reviewStatus])}
+                </span>
+              </div>
+              {hoveredNode.reviewReason && (
+                <p className="ng-hover-card-reason">{hoveredNode.reviewReason}</p>
+              )}
+              {hoveredNode.summary && (
+                <p className="ng-hover-card-summary">{cleanPreviewExcerpt(hoveredNode.summary)}</p>
+              )}
+              <div className="ng-hover-card-foot">
+                <span>{hoveredNode.project}</span>
+                {hoveredNode.sourceDocument && hoveredNode.sourceDocument !== '独立笔记' && (
+                  <span>· {hoveredNode.sourceDocument}</span>
+                )}
+                <span>· {t('{0} 条关联', { 0: adjacency.get(hoveredNode.id)?.length ?? 0 })}</span>
+              </div>
+            </div>
+          )}
 
           {/* Edge Evidence Tooltip Pill */}
           {activeEdge && (
@@ -1271,15 +1511,37 @@ export default function NoteGraphView({
           </div>
           <div className="ng-preview-meta">
             <span>{selectedNode.project}</span>
+            <span className="ng-review-badge" data-review-status={selectedNode.reviewStatus}>
+              <ReviewStatusIcon status={selectedNode.reviewStatus} size={11} />
+              {t(NOTE_REVIEW_STATUS_LABELS[selectedNode.reviewStatus])}
+            </span>
+            {selectedNode.isDueToday && selectedNode.reviewStatus !== 'due' && (
+              <span className="ng-due-pill">
+                <Clock size={11} aria-hidden="true" />
+                {t('今日到期')}
+              </span>
+            )}
             <span className="ng-kind-badge">
               <span className="ng-kind-dot" data-kind={selectedNode.knowledgeKind} aria-hidden="true" />
               {t(NOTE_KNOWLEDGE_KIND_LABELS[selectedNode.knowledgeKind])}
             </span>
-            <span className="ng-mastery-badge" data-mastery={selectedNode.masteryState}>
-              {t(NOTE_MASTERY_LABELS[selectedNode.masteryState])}
-            </span>
             <span>· {t('{0} 条关联', { 0: adjacency.get(selectedNode.id)?.length ?? 0 })}</span>
           </div>
+          {(selectedNode.reviewReason || selectedNode.reviewMasteryPct !== undefined || selectedNode.reviewRetrievabilityPct !== undefined) && (
+            <div className="ng-review-insight" data-review-status={selectedNode.reviewStatus}>
+              {selectedNode.reviewReason && <p>{selectedNode.reviewReason}</p>}
+              {(selectedNode.reviewMasteryPct !== undefined || selectedNode.reviewRetrievabilityPct !== undefined) && (
+                <div className="ng-review-metrics">
+                  {selectedNode.reviewMasteryPct !== undefined && (
+                    <span>{t('理解度 {0}%', { 0: Math.round(selectedNode.reviewMasteryPct) })}</span>
+                  )}
+                  {selectedNode.reviewRetrievabilityPct !== undefined && (
+                    <span>{t('记忆保鲜度 {0}%', { 0: Math.round(selectedNode.reviewRetrievabilityPct) })}</span>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
           {selectedNode.summary && (
             /(?<!\\)\$|\\\(/.test(selectedNode.summary) ? (
               <div className="ng-preview-summary"><MarkdownAnswer content={selectedNode.summary} /></div>
@@ -1312,9 +1574,25 @@ export default function NoteGraphView({
             </div>
           )}
           <div className="ng-preview-actions">
-            {source&&<a href={workspaceRouteUrl({pathname:'/',hash:'#reader'},{
-              document:source.docId,page:source.page,discussion:source.threadId,highlight:linkedSource?.highlight,
-            })}><ExternalLink size={14} aria-hidden="true"/>{t('直达原页')}</a>}
+            {onPracticeCluster && (
+              <button
+                type="button"
+                className="is-cluster-practice"
+                onClick={() => {
+                  const topicKeys = collectClusterPracticeTopicKeys(graph, selectedNode.id, { activeClusterKey, clusterBy });
+                  if (topicKeys.length) onPracticeCluster(topicKeys);
+                }}
+              >
+                <Target size={13} aria-hidden="true" />
+                {t('只练这个知识簇')}
+              </button>
+            )}
+            {selectedSourceHref && (
+              <a href={selectedSourceHref}>
+                <ExternalLink size={14} aria-hidden="true" />
+                {t('直达原页')}
+              </a>
+            )}
             {onOpenNote && (
               <button type="button" className="is-primary" onClick={() => onOpenNote(selectedNode.id)}>
                 <ExternalLink size={13} aria-hidden="true" />
@@ -1385,6 +1663,27 @@ export default function NoteGraphView({
             </button>
             {legendOpen && (
               <div className="ng-legend-popover" role="region" aria-label={t('知识网络图例')}>
+                <div className="ng-legend-section">
+                  <h4>{t('复习状态（图标与边框）')}</h4>
+                  <div className="ng-legend-grid">
+                    <span className="ng-legend-item">
+                      <span className="ng-legend-review-icon is-weak" aria-hidden="true"><AlertTriangle size={11} /></span>
+                      {t('薄弱 · 实心强调')}
+                    </span>
+                    <span className="ng-legend-item">
+                      <span className="ng-legend-review-icon is-unverified" aria-hidden="true"><HelpCircle size={11} /></span>
+                      {t('待验 · 虚线轮廓')}
+                    </span>
+                    <span className="ng-legend-item">
+                      <span className="ng-legend-review-icon is-due" aria-hidden="true"><Clock size={11} /></span>
+                      {t('到期 · 时钟标记')}
+                    </span>
+                    <span className="ng-legend-item">
+                      <span className="ng-legend-review-icon is-stable" aria-hidden="true"><CheckCircle2 size={11} /></span>
+                      {t('稳定 · 常规节点')}
+                    </span>
+                  </div>
+                </div>
                 <div className="ng-legend-section">
                   <h4>{t('知识类型（左侧色条）')}</h4>
                   <div className="ng-legend-grid">

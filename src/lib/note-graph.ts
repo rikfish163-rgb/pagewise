@@ -1,5 +1,6 @@
 import { stageLabels, type ModelTask, type TopicCard } from './learning-memory.ts';
 import { noteExcerpt, noteNumber, type StudyNote } from './notebook-model.ts';
+import type { MemoryInsightsResponse, PageHighlightBadge, TodayReviewItem } from './v4-memory-contract.ts';
 
 export const NOTE_EDGE_RELATIONS = [
   'prerequisite',
@@ -74,6 +75,18 @@ export const NOTE_MASTERY_LABELS: Record<NoteMasteryState, string> = {
   untracked: '未评估',
 };
 
+export const NOTE_REVIEW_STATUSES = ['weak', 'unverified', 'due', 'stable'] as const;
+export type NoteReviewStatus = typeof NOTE_REVIEW_STATUSES[number];
+
+export const NOTE_REVIEW_STATUS_LABELS: Record<NoteReviewStatus, string> = {
+  weak: '薄弱',
+  unverified: '待验',
+  due: '到期',
+  stable: '稳定',
+};
+
+export type ScopedTopicCard = TopicCard & { course?: string };
+
 export const NOTE_CLUSTER_DIMENSIONS = ['kind', 'mastery', 'project', 'document'] as const;
 export type NoteClusterDimension = typeof NOTE_CLUSTER_DIMENSIONS[number];
 
@@ -107,8 +120,15 @@ export type NoteGraphNode = {
   degree: number;
   weaknessLevel: 'none' | 'shaky' | 'weak';
   masteryState: NoteMasteryState;
+  reviewStatus: NoteReviewStatus;
+  isDueToday?: boolean;
   knowledgeKind: NoteKnowledgeKind;
   matchedTopics: string[];
+  matchedTopicKeys: string[];
+  reviewReason?: string;
+  reviewMasteryPct?: number;
+  reviewRetrievabilityPct?: number;
+  reviewSourceDeepLink?: string;
   updatedAt: number;
 };
 
@@ -133,10 +153,12 @@ export type NoteGraph = {
 export type NoteGraphLayoutPoint = { id: string; x: number; y: number };
 
 export type BuildNoteGraphOptions = {
-  topics?: readonly TopicCard[];
-  topicCards?: readonly TopicCard[];
+  topics?: readonly ScopedTopicCard[];
+  topicCards?: readonly ScopedTopicCard[];
   persistedEdges?: readonly PersistedNoteEdge[];
   project?: string;
+  insights?: MemoryInsightsResponse | null;
+  docCourseById?: ReadonlyMap<string, string> | Record<string, string>;
 };
 
 export type BuildNoteGraphObjectInput = BuildNoteGraphOptions & {
@@ -533,23 +555,234 @@ function topicWeaknessSeverity(card: TopicCard): 'none' | 'shaky' | 'weak' {
   return 'none';
 }
 
-function matchTopicsForNote(note: StudyNote, topics: readonly TopicCard[]): TopicCard[] {
+function inferCardCourses(
+  card: ScopedTopicCard,
+  docCourseMap: ReadonlyMap<string, string>,
+  threadCourseMap: ReadonlyMap<string, string>,
+): Set<string> {
+  const courses = new Set<string>();
+  if (card.course?.trim()) courses.add(card.course.trim());
+  for (const ev of card.evidence) {
+    if (ev.documentId) {
+      const c = docCourseMap.get(ev.documentId);
+      if (c) courses.add(c);
+    }
+    if (ev.threadId) {
+      const c = threadCourseMap.get(ev.threadId);
+      if (c) courses.add(c);
+    }
+  }
+  return courses;
+}
+
+function matchTopicsForNote(
+  note: StudyNote,
+  topics: readonly ScopedTopicCard[],
+  docCourseMap: ReadonlyMap<string, string>,
+  threadCourseMap: ReadonlyMap<string, string>,
+): ScopedTopicCard[] {
   if (!topics.length) return [];
+  const noteCourses = new Set(note.sources.map(s => s.project.trim()).filter(Boolean));
   const noteThreads = new Set(note.sources.flatMap(s => (s.threadId ? [s.threadId] : [])));
   const noteDocPages = new Set(note.sources.flatMap(s => (s.docId && s.page !== undefined ? [`${s.docId}:${s.page}`] : [])));
   const searchable = `${note.title} ${note.summary ?? ''} ${(note.tags ?? []).join(' ')} ${note.body.slice(0, 3000)}`.toLocaleLowerCase();
 
-  const matched: TopicCard[] = [];
+  const matched: ScopedTopicCard[] = [];
   for (const card of topics) {
     const viaThread = card.evidence.some(ev => noteThreads.has(ev.threadId));
     const viaDocPage = !viaThread && card.evidence.some(ev =>
       ev.documentId && (ev.pages?.length ? ev.pages : [ev.page]).some(p => noteDocPages.has(`${ev.documentId}:${p}`)),
     );
     const topicClean = card.topic.trim().toLocaleLowerCase();
-    const viaText = !viaThread && !viaDocPage && topicClean.length >= 2 && searchable.includes(topicClean);
+    // Strict cross-course isolation (UX P1-09): text-only matching must never bleed across courses.
+    const cardCourses = inferCardCourses(card, docCourseMap, threadCourseMap);
+    const courseCompatible = noteCourses.size === 0
+      || cardCourses.size === 0
+      || [...cardCourses].some(c => noteCourses.has(c));
+    const viaText = !viaThread && !viaDocPage && courseCompatible && topicClean.length >= 2 && searchable.includes(topicClean);
     if (viaThread || viaDocPage || viaText) matched.push(card);
   }
   return matched;
+}
+
+function parseDeepLinkDocPage(deepLink?: string): { docId?: string; page?: number } {
+  if (!deepLink) return {};
+  const queryStart = deepLink.indexOf('?');
+  if (queryStart < 0) return {};
+  const hashStart = deepLink.indexOf('#', queryStart);
+  const qs = deepLink.slice(queryStart + 1, hashStart >= 0 ? hashStart : undefined);
+  const params = new URLSearchParams(qs);
+  const docId = params.get('document')?.trim() || undefined;
+  const rawPage = Number(params.get('page'));
+  const page = Number.isInteger(rawPage) && rawPage > 0 ? rawPage : undefined;
+  return { docId, page };
+}
+
+type NoteReviewOverlay = {
+  reviewStatus: NoteReviewStatus;
+  isDueToday: boolean;
+  weaknessLevel: 'none' | 'shaky' | 'weak';
+  matchedTopicKeys: string[];
+  matchedTopicNames: string[];
+  reviewReason?: string;
+  reviewMasteryPct?: number;
+  reviewRetrievabilityPct?: number;
+  reviewSourceDeepLink?: string;
+};
+
+function computeNoteReviewOverlay(
+  note: StudyNote,
+  matchedTopics: readonly ScopedTopicCard[],
+  baseWeakness: 'none' | 'shaky' | 'weak',
+  insights?: MemoryInsightsResponse | null,
+): NoteReviewOverlay {
+  const topicKeys = new Set<string>(matchedTopics.map(c => c.key).filter(Boolean));
+  const topicNames = new Set<string>(matchedTopics.map(c => c.topic).filter(Boolean));
+  const noteCourses = new Set(note.sources.map(s => s.project.trim()).filter(Boolean));
+  const noteDocPages = new Set(note.sources.flatMap(s => (s.docId && s.page !== undefined ? [`${s.docId}:${s.page}`] : [])));
+  const searchable = `${note.title} ${note.summary ?? ''} ${(note.tags ?? []).join(' ')} ${note.body.slice(0, 3000)}`.toLocaleLowerCase();
+
+  const matchesItem = (item: TodayReviewItem): boolean => {
+    const courseOk = noteCourses.size === 0 || !item.course || noteCourses.has(item.course);
+    if (!courseOk) return false;
+    if (topicKeys.has(item.topicKey)) return true;
+    const dl = parseDeepLinkDocPage(item.actions?.sourceDeepLink);
+    if (dl.docId && dl.page !== undefined && noteDocPages.has(`${dl.docId}:${dl.page}`)) return true;
+    const clean = item.topic.trim().toLocaleLowerCase();
+    return clean.length >= 2 && searchable.includes(clean);
+  };
+
+  const matchedToday: TodayReviewItem[] = [];
+  const matchedExtra: TodayReviewItem[] = [];
+  const matchedBadges: PageHighlightBadge[] = [];
+
+  if (insights) {
+    for (const item of insights.todayQueue ?? []) {
+      if (matchesItem(item)) matchedToday.push(item);
+    }
+    for (const item of insights.extraRecommended ?? []) {
+      if (matchesItem(item)) matchedExtra.push(item);
+    }
+    for (const badge of insights.pageHighlights ?? []) {
+      if (noteDocPages.has(`${badge.docId}:${badge.page}`)) {
+        matchedBadges.push(badge);
+      }
+    }
+  }
+
+  for (const item of [...matchedToday, ...matchedExtra]) {
+    if (item.topicKey) topicKeys.add(item.topicKey);
+    if (item.topic) topicNames.add(item.topic);
+  }
+  for (const badge of matchedBadges) {
+    if (badge.topicKey) topicKeys.add(badge.topicKey);
+    if (badge.topic) topicNames.add(badge.topic);
+  }
+
+  const allInsightItems = [...matchedToday, ...matchedExtra].sort((a, b) => b.urgencyScore - a.urgencyScore);
+  const topInsight = allInsightItems[0];
+  const topBadge = matchedBadges[0];
+  const topTopic = matchedTopics.find(c => topicWeaknessSeverity(c) === 'weak')
+    ?? matchedTopics.find(c => topicWeaknessSeverity(c) === 'shaky')
+    ?? matchedTopics[0];
+
+  const hasWeakInsight = allInsightItems.some(item => item.band === 'weak' || item.taskKind === 'repair')
+    || matchedBadges.some(b => b.band === 'weak');
+  const hasUnverifiedInsight = allInsightItems.some(item => item.band === 'unverified' || item.taskKind === 'probe' || item.band === 'shaky')
+    || matchedBadges.some(b => b.band === 'unverified' || b.band === 'shaky');
+  const hasDueToday = matchedToday.length > 0
+    || matchedTopics.some(c => c.stage !== 'mastered' && Boolean(c.diagnostics?.dueForReview))
+    || matchedBadges.some(b => b.band !== 'mastered' && b.retrievabilityPct < 70);
+
+  let weaknessLevel: 'none' | 'shaky' | 'weak' = baseWeakness;
+  if (hasWeakInsight) weaknessLevel = 'weak';
+  else if (weaknessLevel === 'none' && hasUnverifiedInsight) weaknessLevel = 'shaky';
+
+  let reviewStatus: NoteReviewStatus = 'stable';
+  if (weaknessLevel === 'weak') {
+    reviewStatus = 'weak';
+  } else if (hasDueToday && (matchedToday.some(i => i.taskKind === 'retain') || (!hasUnverifiedInsight && baseWeakness === 'none'))) {
+    reviewStatus = 'due';
+  } else if (hasUnverifiedInsight || weaknessLevel === 'shaky') {
+    reviewStatus = 'unverified';
+  } else if (hasDueToday) {
+    reviewStatus = 'due';
+  }
+
+  const reviewReason = topInsight?.humanSummary?.trim()
+    || topInsight?.latestMisconception?.trim()
+    || topBadge?.reasonShort?.trim()
+    || topTopic?.diagnostics?.diagnosticSummary?.trim()
+    || topTopic?.diagnostics?.latestMisconception?.trim()
+    || (weaknessLevel !== 'none' ? topTopic?.evidence[0]?.detail?.trim() : undefined);
+
+  const reviewMasteryPct = topInsight?.masteryPct ?? topTopic?.diagnostics?.masteryScore;
+  const reviewRetrievabilityPct = topInsight?.retrievabilityPct ?? topBadge?.retrievabilityPct ?? topTopic?.diagnostics?.retrievability;
+  const reviewSourceDeepLink = topInsight?.actions?.sourceDeepLink;
+
+  return {
+    reviewStatus,
+    isDueToday: hasDueToday,
+    weaknessLevel,
+    matchedTopicKeys: [...topicKeys],
+    matchedTopicNames: [...topicNames],
+    ...(reviewReason ? { reviewReason } : {}),
+    ...(typeof reviewMasteryPct === 'number' ? { reviewMasteryPct } : {}),
+    ...(typeof reviewRetrievabilityPct === 'number' ? { reviewRetrievabilityPct } : {}),
+    ...(reviewSourceDeepLink ? { reviewSourceDeepLink } : {}),
+  };
+}
+
+export function collectClusterPracticeTopicKeys(
+  graph: NoteGraph,
+  focusNoteId: string,
+  options?: { activeClusterKey?: string | null; clusterBy?: NoteClusterDimension },
+): string[] {
+  const nodeMap = new Map(graph.nodes.map(n => [n.id, n]));
+  const focusNode = nodeMap.get(focusNoteId);
+  if (!focusNode) return [];
+
+  const clusterNodes: NoteGraphNode[] = [focusNode];
+  const seenNodeIds = new Set<string>([focusNode.id]);
+
+  // Include 1-hop connected neighbors
+  for (const edge of graph.edges) {
+    if (edge.sourceNoteId === focusNode.id && !seenNodeIds.has(edge.targetNoteId)) {
+      const neighbor = nodeMap.get(edge.targetNoteId);
+      if (neighbor) { seenNodeIds.add(neighbor.id); clusterNodes.push(neighbor); }
+    } else if (edge.targetNoteId === focusNode.id && !seenNodeIds.has(edge.sourceNoteId)) {
+      const neighbor = nodeMap.get(edge.sourceNoteId);
+      if (neighbor) { seenNodeIds.add(neighbor.id); clusterNodes.push(neighbor); }
+    }
+  }
+
+  // If currently isolated to a semantic cluster, include all nodes in that cluster
+  if (options?.activeClusterKey && options?.clusterBy) {
+    for (const node of graph.nodes) {
+      if (!seenNodeIds.has(node.id) && nodeClusterKey(node, options.clusterBy) === options.activeClusterKey) {
+        seenNodeIds.add(node.id);
+        clusterNodes.push(node);
+      }
+    }
+  }
+
+  const keys = new Set<string>();
+  for (const node of clusterNodes) {
+    for (const key of node.matchedTopicKeys) {
+      if (key.trim()) keys.add(key.trim());
+    }
+  }
+  if (!keys.size) {
+    for (const node of clusterNodes) {
+      for (const topic of node.matchedTopics) {
+        if (topic.trim()) keys.add(topic.trim());
+      }
+    }
+  }
+  if (!keys.size && focusNode.title.trim()) {
+    keys.add(focusNode.title.trim());
+  }
+  return [...keys];
 }
 
 type EdgeAccumulator = NoteGraphEdge & {
@@ -760,11 +993,35 @@ export function buildNoteGraph(
   }
   for (const edge of strongSources.values()) mergeEdge(edgesByPair, edge);
 
-  // 3. Shared memory topics & weakness tagging
-  const matchedTopicsByNote = new Map<string, TopicCard[]>();
-  const weaknessByNote = new Map<string, 'none' | 'shaky' | 'weak'>();
+  // 3. Shared memory topics & weakness/review status tagging (strictly course-isolated)
+  const docCourseMap = new Map<string, string>();
+  const threadCourseMap = new Map<string, string>();
+  if (options.docCourseById) {
+    if (options.docCourseById instanceof Map) {
+      for (const [docId, course] of options.docCourseById.entries()) {
+        if (docId && course) docCourseMap.set(docId, course);
+      }
+    } else {
+      for (const [docId, course] of Object.entries(options.docCourseById)) {
+        if (docId && course) docCourseMap.set(docId, course);
+      }
+    }
+  }
+  for (const note of rawNotes) {
+    for (const source of note.sources) {
+      if (source.docId && source.project && !docCourseMap.has(source.docId)) {
+        docCourseMap.set(source.docId, source.project);
+      }
+      if (source.threadId && source.project && !threadCourseMap.has(source.threadId)) {
+        threadCourseMap.set(source.threadId, source.project);
+      }
+    }
+  }
+
+  const matchedTopicsByNote = new Map<string, ScopedTopicCard[]>();
+  const reviewOverlayByNote = new Map<string, NoteReviewOverlay>();
   for (const note of filteredNotes) {
-    const cards = matchTopicsForNote(note, topics);
+    const cards = matchTopicsForNote(note, topics, docCourseMap, threadCourseMap);
     matchedTopicsByNote.set(note.id, cards);
     let level: 'none' | 'shaky' | 'weak' = 'none';
     for (const card of cards) {
@@ -772,16 +1029,18 @@ export function buildNoteGraph(
       if (sev === 'weak') { level = 'weak'; break; }
       if (sev === 'shaky') level = 'shaky';
     }
-    weaknessByNote.set(note.id, level);
+    reviewOverlayByNote.set(note.id, computeNoteReviewOverlay(note, cards, level, options.insights));
   }
 
   if (topics.length > 0) {
-    const notesByTopic = new Map<string, { card: TopicCard; noteIds: string[] }>();
+    const notesByTopic = new Map<string, { card: ScopedTopicCard; noteIds: string[] }>();
     for (const note of filteredNotes) {
       for (const card of matchedTopicsByNote.get(note.id) ?? []) {
-        const bucket = notesByTopic.get(card.key) ?? { card, noteIds: [] };
+        const cardCourse = card.course?.trim() || [...inferCardCourses(card, docCourseMap, threadCourseMap)][0] || '';
+        const topicBucketKey = cardCourse ? `${cardCourse}\0${card.key}` : card.key;
+        const bucket = notesByTopic.get(topicBucketKey) ?? { card, noteIds: [] };
         bucket.noteIds.push(note.id);
-        notesByTopic.set(card.key, bucket);
+        notesByTopic.set(topicBucketKey, bucket);
       }
     }
     const pairTopics = new Map<string, { a: string; b: string; cards: TopicCard[] }>();
@@ -977,14 +1236,28 @@ export function buildNoteGraph(
 
   const nodes: NoteGraphNode[] = filteredNotes.map(note => {
     const matchedTopics = matchedTopicsByNote.get(note.id) ?? [];
-    const weaknessLevel = weaknessByNote.get(note.id) ?? 'none';
-    const primarySource = note.sources.find(source => source.docId) ?? note.sources.find(source => source.documentName);
+    const overlay = reviewOverlayByNote.get(note.id) ?? {
+      reviewStatus: 'stable' as NoteReviewStatus,
+      isDueToday: false,
+      weaknessLevel: 'none' as const,
+      matchedTopicKeys: [],
+      matchedTopicNames: [],
+    };
+    const weaknessLevel = overlay.weaknessLevel;
+    const scopedSource = project
+      ? note.sources.find(source => source.project === project && source.docId)
+        ?? note.sources.find(source => source.project === project && source.documentName)
+      : undefined;
+    const primarySource = scopedSource
+      ?? note.sources.find(source => source.docId)
+      ?? note.sources.find(source => source.documentName);
     const primarySourceDoc = primarySource?.documentName?.replace(/\.(pdf|pptx)$/i, '') ?? '';
+    const primaryProject = (project && note.sources.some(s => s.project === project) ? project : note.sources[0]?.project) ?? '独立笔记';
     return {
       id: note.id,
       number: note.number,
       title: note.title || '未命名笔记',
-      project: note.sources[0]?.project ?? '独立笔记',
+      project: primaryProject,
       sourceDocument: primarySourceDoc || '独立笔记',
       ...(primarySource?.docId ? { sourceDocumentId: primarySource.docId } : {}),
       summary: note.summary?.trim() || noteExcerpt(note.body),
@@ -993,8 +1266,15 @@ export function buildNoteGraph(
       degree: degree.get(note.id) ?? 0,
       weaknessLevel,
       masteryState: classifyNoteMasteryState(matchedTopics, weaknessLevel),
+      reviewStatus: overlay.reviewStatus,
+      ...(overlay.isDueToday ? { isDueToday: true } : {}),
       knowledgeKind: classifyNoteKnowledgeKind(note, matchedTopics, weaknessLevel),
-      matchedTopics: matchedTopics.map(c => c.topic),
+      matchedTopics: overlay.matchedTopicNames,
+      matchedTopicKeys: overlay.matchedTopicKeys,
+      ...(overlay.reviewReason ? { reviewReason: overlay.reviewReason } : {}),
+      ...(overlay.reviewMasteryPct !== undefined ? { reviewMasteryPct: overlay.reviewMasteryPct } : {}),
+      ...(overlay.reviewRetrievabilityPct !== undefined ? { reviewRetrievabilityPct: overlay.reviewRetrievabilityPct } : {}),
+      ...(overlay.reviewSourceDeepLink ? { reviewSourceDeepLink: overlay.reviewSourceDeepLink } : {}),
       updatedAt: note.updatedAt,
     };
   });
