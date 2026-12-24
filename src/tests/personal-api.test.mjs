@@ -183,3 +183,10 @@ test('personal and site chat keep skill and profile separate and never inject ei
    }
  }
 });
+
+test('timeouts, authentication, rate limits and server failures leave vision unconfirmed',async()=>{
+ const {PersonalError}=await import('../server/personal-api.ts');
+ for(const status of [401,403,429,502,504]){
+  assert.equal(await probeVision(profileFrom(input),async()=>{throw new PersonalError('unavailable',status)}),null);
+ }
+});

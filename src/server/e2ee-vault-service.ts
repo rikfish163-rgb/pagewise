@@ -9,6 +9,10 @@ export async function handleE2EEVault(request: Request, path: string[], {db,owne
  if(path.length!==1||path[0]!=='vault-e2ee')return reply({error:'路径无效。'},404);
  if(!owner)return reply({error:'请先登录。'},401);
  if(request.method==='GET'){
+  if(new URL(request.url).searchParams.get('view')==='status'){
+   const row=await db.prepare('SELECT 1 AS present FROM user_e2ee_vaults WHERE owner=?').bind(owner).first();
+   return reply({exists:!!row});
+  }
   const row=await db.prepare(`SELECT version,kdf,kdf_iterations AS kdfIterations,cipher,salt,iv,ciphertext,
    key_check AS keyCheck,revision,updated_at AS updatedAt FROM user_e2ee_vaults WHERE owner=?`)
    .bind(owner).first<E2EEVaultEnvelope>();

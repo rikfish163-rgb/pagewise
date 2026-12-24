@@ -243,3 +243,63 @@ test('cold worker respects persisted circuit state, isolation and cooldown',asyn
  assert.equal((await check('a')).circuitState,'closed');
  sql.close();
 });
+
+test('mapped model circuits are isolated in memory and after D1 restore',async()=>{
+ const sql=new DatabaseSync(':memory:');
+ sql.exec(migration('0014_pagewise_v3'));
+ const db={prepare(stmt){
+  const s=sql.prepare(stmt);
+  return {bind:(...args)=>({all:()=>({results:s.all(...args)}),run:()=>s.run(...args)})};
+ }};
+ const ctx={db,owner:'per-model'};
+ const p=profile('multi','chat',{modelMap:{alias:'test'}});
+ const down=async()=>new Response('',{status:503});
+ const ok=async()=>sse(...deltas.chat);
+ for(let i=0;i<4;i++)await streamHealthCheck(p,down,verify,ctx);
+ assert.equal((await streamHealthCheck({...p,model:'alias'},ok,verify,ctx)).ok,false);
+ assert.equal((await streamHealthCheck({...p,model:'second'},ok,verify,ctx)).ok,true);
+ const cold={...p,revision:crypto.randomUUID()};
+ assert.equal((await streamHealthCheck({...cold,model:'third'},ok,verify,ctx)).ok,true);
+ assert.equal((await streamHealthCheck(cold,ok,verify,ctx)).ok,false);
+ sql.close();
+});
+
+test('failed OAuth refresh skips that backup without sending it the question',async()=>{
+ const primary=profile('source');
+ const expired={...profile('expired'),backupEnabled:true,authType:'oauth',oauth:{provider:'qwen',expiresAt:1,refreshToken:'expired'}};
+ const last={...profile('last'),backupEnabled:true};
+ const profiles=[primary,expired,last];
+ const bucket={get:async()=>({arrayBuffer:async()=>new TextEncoder().encode(JSON.stringify({profiles})).buffer})};
+ const hosts=[];
+ const answer=await askPersonal(primary,question,async(url,init)=>{
+  const host=new URL(url).hostname;
+  hosts.push(host);
+  if(host==='chat.qwen.ai'){
+   assert.doesNotMatch(String(init.body),/why/);
+   return Response.json({error:'invalid_grant'},{status:401});
+  }
+  return host==='source.example.org'?new Response('',{status:503}):sse(...deltas.chat);
+ },verify,{owner:'test',bucket,profiles,vaultSecrets:['test-only']});
+ assert.equal(answer,'答');
+ assert.deepEqual(hosts,['source.example.org','chat.qwen.ai','last.example.org']);
+});
+
+test('slow or failed health inserts never delay a completed answer',async t=>{
+ const log=t.mock.method(console,'warn',()=>{});
+ const pending=Promise.withResolvers();
+ const db={prepare:()=>({bind:()=>({all:()=>({results:[]}),run:()=>pending.promise})})};
+ const result=askPersonal(profile('telemetry'),question,async()=>sse(...deltas.chat),verify,{db,owner:'test'});
+ const delivered=await Promise.race([result,new Promise(resolve=>setImmediate(()=>resolve('blocked')))]);
+ pending.reject(Error('database unavailable'));
+ await Promise.allSettled([result]);
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(delivered,'答');
+ assert.equal(log.mock.callCount(),1);
+});
+
+test('truncated streams cannot be rescued by a later stop or a bare Responses terminator',async()=>{
+ const chat=await readStream('chat',sse({choices:[{delta:{content:'partial'},finish_reason:'length'}]},
+  {choices:[{finish_reason:'stop'}]},'[DONE]'));
+ assert.equal(chat.complete,false);
+ assert.equal((await readStream('responses',sse(deltas.responses[0],'[DONE]'))).complete,false);
+});

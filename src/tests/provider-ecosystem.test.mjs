@@ -20,7 +20,10 @@ import {
   publicVault,
   profilePath,
 } from '../server/personal-api.ts';
+import { decodeVaultBytes } from '../server/vault-crypto.ts';
 import { handleProviderSettings } from '../server/provider-settings.ts';
+
+const vaultSecrets = ['provider-ecosystem-fixture'];
 
 registerHooks({
   resolve(specifier, context, next) {
@@ -78,6 +81,7 @@ async function callSettings(bucket, owner, subPath, method = 'GET', body, overri
   const res = await handleProviderSettings(req, path, {
     bucket,
     owner,
+    vaultSecrets,
     probe: overrides.probe ?? (async () => false),
     diagnose: overrides.diagnose,
     send: overrides.send, verify: overrides.verify,
@@ -250,7 +254,8 @@ test('multi-profile R2 vault supports backward-compat upgrade, CRUD, zero-token 
   assert.ok(!JSON.stringify(created.data).includes('sk-legacy-secret-1111'));
 
   // Top-level R2 JSON mirrors active profile for backward compatibility
-  const rawStored = JSON.parse(new TextDecoder().decode(bucket.store.get(profilePath(owner)).bytes));
+  const {raw:rawStored,wasEncrypted} = await decodeVaultBytes(bucket.store.get(profilePath(owner)).bytes,vaultSecrets);
+  assert.equal(wasEncrypted,true);
   assert.equal(rawStored.schemaVersion, 3);
   assert.equal(rawStored.base, 'https://api.deepseek.com/v1');
   assert.equal(rawStored.model, 'deepseek-chat');
@@ -268,7 +273,7 @@ test('multi-profile R2 vault supports backward-compat upgrade, CRUD, zero-token 
   assert.equal(activated.status, 200);
   assert.equal(activated.data.activeProfileId, 'default');
   assert.equal(activated.data.profile.name, 'Legacy OpenAI');
-  assert.equal((await loadProfile(bucket, owner)).key, 'sk-legacy-secret-1111');
+  assert.equal((await loadProfile(bucket, owner, vaultSecrets)).key, 'sk-legacy-secret-1111');
 
   // 4. Reveal specific non-active profile key using its own profileId + revision
   const deepseekProfile = activated.data.profiles.find((p) => p.id === deepseekId);
@@ -331,4 +336,49 @@ test('routing settings enforce revision, preserve credentials, and probe only th
  });
  assert.equal(result.data.ok,true);
  assert.equal(result.data.profileId,profileId);
+});
+
+test('preset search includes suggested model IDs alongside vendor names',async()=>{
+ const {matchesProviderQuery}=await import('../lib/provider-presets.ts');
+ const preset=PROVIDER_PRESETS.find(p=>p.id==='openai');
+ assert.ok(matchesProviderQuery(preset,'OpenAI  GPT-5.4-MINI'));
+ assert.equal(matchesProviderQuery(preset,'OpenAI absent-model'),false);
+});
+
+test('deleting the last profile and clearing the vault use the read ETag',async()=>{
+ for(const path of ['profiles/default','']){
+  const bucket=memoryBucket(),owner='concurrent';
+  const create=key=>callSettings(bucket,owner,'','POST',{createNew:true,key,base:'https://api.openai.com',model:'a',protocol:'chat'});
+  await create('first');
+  const put=bucket.put;
+  bucket.put=async(...args)=>{
+   bucket.put=put;
+   assert.equal((await create('second')).status,200);
+   return put(...args);
+  };
+  assert.equal((await callSettings(bucket,owner,path,'DELETE')).status,409);
+  assert.equal((await callSettings(bucket,owner,'')).data.profiles.length,2);
+  assert.equal((await callSettings(bucket,owner,'','DELETE')).status,200);
+  assert.equal(await loadVault(bucket,owner,vaultSecrets),null);
+  assert.equal((await create('third')).data.profiles.length,1);
+ }
+});
+
+test('vision uncertainty preserves confirmed results per model, including on edit',async()=>{
+ const bucket=memoryBucket(),owner='visual';
+ const body={key:'first',base:'https://api.openai.com',model:'a',models:['a','b'],protocol:'chat'};
+ const post=async(path,data,value)=>(await callSettings(bucket,owner,path,'POST',data,{probe:async()=>value})).data;
+ const {profile}=await post('',body,true);
+ const revision=profile.revision;
+ const unknown=await post('vision',{revision},null);
+ assert.equal(unknown.visionProbe,'unknown');
+ assert.deepEqual(unknown.profile.visionModels,['a']);
+ const failed=await post('vision',{revision,model:'b'},false);
+ assert.deepEqual(failed.profile.unsupportedVisionModels,['b']);
+ const edited=await post('',{...body,revision,name:'new name',key:''},null);
+ assert.equal(edited.profile.vision,true);
+ assert.deepEqual(edited.profile.unsupportedVisionModels,['b']);
+ const changed=await post('',{...body,revision:edited.profile.revision,key:'new'},null);
+ assert.deepEqual(changed.profile.visionModels,[]);
+ assert.equal(changed.profile.unsupportedVisionModels,undefined);
 });
