@@ -7,7 +7,7 @@ import {
   createLearnerProfileState,
   distillLearnerProfile,
   estimateProfileTokens,
-  normalizeSlots,
+  compactToBudget,
   resetLearnerProfile,
   sanitizeBlindSpotTopic,
   learnerProfileInstructionText,
@@ -71,7 +71,7 @@ type ProfileRow = {
 function rowToState(row: ProfileRow): LearnerProfileState {
   const state: LearnerProfileState = {
     owner: row.owner,
-    slots: normalizeSlots(JSON.parse(row.slots_json)),
+    slots: JSON.parse(row.slots_json),
     directives: JSON.parse(row.directives_json),
     summary: row.summary || '',
     tokenCount: row.token_count,
@@ -80,8 +80,7 @@ function rowToState(row: ProfileRow): LearnerProfileState {
     version: row.version,
     updatedAt: row.updated_at,
   };
-  state.tokenCount = estimateProfileTokens(state);
-  return state;
+  return compactToBudget(state);
 }
 
 async function loadProfile(ctx: LearnerProfileContext): Promise<LearnerProfileState | null> {
@@ -201,6 +200,17 @@ export async function handleLearnerProfile(
 ): Promise<Response> {
   const segments = Array.isArray(path) ? path.filter(Boolean) : path.split('/').filter(Boolean);
   const subpath = segments.includes('profile') ? segments.slice(segments.indexOf('profile') + 1) : segments;
+  if (subpath.length === 1 && subpath[0] === 'export' && request.method === 'GET') {
+    const profile = await getLearnerProfile(ctx);
+    const instruction = learnerProfileInstructionText(profile);
+    return new Response(`---\nname: study-preferences\ndescription: Personal tutoring preferences\n---\n\n${instruction}\n`, {
+      headers: {
+        'Content-Type': 'text/markdown; charset=utf-8',
+        'Cache-Control': 'private, no-store',
+        'Content-Disposition': 'attachment; filename="SKILL.md"',
+      },
+    });
+  }
   if (subpath.length > 1 || (subpath.length && subpath[0] !== 'signal')) return json({ error: 'Not found' }, 404);
   if (!subpath.length && request.method === 'GET') return json({ profile: await getLearnerProfile(ctx) });
   const now = await getLogicalNow(ctx.db, ctx.owner);

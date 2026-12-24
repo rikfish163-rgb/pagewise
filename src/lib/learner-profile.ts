@@ -15,10 +15,10 @@ export type { LearnerProfileState, LearnerInteractionSignal, LearnerCognitiveSlo
 // Count ordinary recall and focus without inferring a teaching preference from them.
 export type StudySignal = LearnerInteractionSignal | { kind: 'flashcard_good' | 'focus_completed' };
 export const DEFAULT_LEARNER_SLOTS: LearnerCognitiveSlots = {
-  rigorPreference: 56,
+  rigorPreference: 50,
   proofVsIntuitionWeight: 50,
   stepGranularity: 'balanced',
-  socraticTolerance: 48,
+  socraticTolerance: 50,
   crossCourseBlindSpots: [],
   noteFormattingStyle: 'structured_outline',
 };
@@ -241,8 +241,17 @@ export function createLearnerProfileState(owner: string, now = Date.now()): Lear
   return state;
 }
 
-function slotDirection(value: number, low: string, high: string): string {
-  return value >= 68 ? high : value <= 35 ? low : '保持适度平衡';
+function slotDirection(value: number, low: string, high: string, middle='保持适度平衡'): string {
+  return value >= 68 ? high : value <= 35 ? low : middle;
+}
+
+export function learnerStylePreview(slots: LearnerCognitiveSlots): string[] {
+  return [
+    slotDirection(slots.rigorPreference, '从直觉切入', '先列假设再证明', '解释关键依据'),
+    slotDirection(slots.proofVsIntuitionWeight, '侧重符号推导', '多用图像和例子', '推导与举例并重'),
+    slots.stepGranularity === 'micro_steps' ? '逐步展开' : slots.stepGranularity === 'compact' ? '先给短结论' : '详略适中',
+    slots.socraticTolerance >= 65 ? '先提问再讲解' : '减少连续追问',
+  ];
 }
 
 export function dominantLearnerErrors(
@@ -433,7 +442,7 @@ function applySignal(slots: LearnerCognitiveSlots, signal: StudySignal): Learner
   return normalizeSlots(next);
 }
 
-function compactToBudget(state: LearnerProfileState): LearnerProfileState {
+export function compactToBudget(state: LearnerProfileState): LearnerProfileState {
   const next = { ...state, slots: normalizeSlots(state.slots), directives: [...state.directives] };
   next.tokenCount = estimateProfileTokens(next);
   while (next.tokenCount > MAX_LEARNER_PROFILE_TOKENS && next.slots.crossCourseBlindSpots.length) {
@@ -452,6 +461,7 @@ function compactToBudget(state: LearnerProfileState): LearnerProfileState {
     next.directives.pop();
     next.tokenCount = estimateProfileTokens(next);
   }
+  if (next.tokenCount > MAX_LEARNER_PROFILE_TOKENS) throw new RangeError('Learner profile exceeds budget');
   return next;
 }
 
@@ -481,7 +491,7 @@ export function distillLearnerProfile(
     updatedAt: now,
     summary: presetLabel
       ? `采用「${presetLabel}」偏好，${slots.stepGranularity === 'micro_steps' ? '微步骤' : slots.stepGranularity === 'compact' ? '紧凑' : '平衡'}讲解。`
-      : `偏好${slots.stepGranularity === 'micro_steps' ? '微步骤' : slots.stepGranularity === 'compact' ? '紧凑' : '平衡'}讲解，${slots.proofVsIntuitionWeight >= 65 ? '重视直觉联系' : '重视形式推导'}。`,
+      : `偏好${slots.stepGranularity === 'micro_steps' ? '微步骤' : slots.stepGranularity === 'compact' ? '紧凑' : '平衡'}讲解，${slotDirection(slots.proofVsIntuitionWeight, '重视形式推导', '重视直觉联系', '推导与举例并重')}。`,
     directives: generateDirectives(slots),
   };
   next.slots.crossCourseBlindSpots = mergeBlindSpots(base.slots.crossCourseBlindSpots, list);

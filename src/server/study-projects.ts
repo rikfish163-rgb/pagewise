@@ -7,6 +7,19 @@ export function projectName(value:unknown){
 const exists=`(EXISTS(SELECT 1 FROM study_projects WHERE owner=?1 AND name=?2)
   OR EXISTS(SELECT 1 FROM documents WHERE owner=?1 AND course=?2))`;
 
+// Only application-owned course keys move. Ledger details and note snapshots stay historical.
+const courseTables=[
+  'documents','course_skill_bindings','external_sync_links','study_flashcard_schedules',
+  'study_review_logs','study_focus_sessions','study_exam_papers','memory_mastery','memory_topic_state',
+  'memory_concept_aliases','memory_topic_edges','memory_signal_events','study_diagnostic_sessions',
+  'memory_search_docs','memory_fts',
+];
+
+export async function studyTables(db:D1Database){
+  const rows=await db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all<{name:string}>();
+  return new Set(rows.results.map(row=>row.name));
+}
+
 export async function manageProject(db:D1Database,owner:string,input:unknown){
   const reply=(error:string,status:number)=>({body:{error},status});
   const v=input as {action?:unknown;project?:unknown;target?:unknown}|null;
@@ -24,17 +37,16 @@ export async function manageProject(db:D1Database,owner:string,input:unknown){
   if(!target&&(await db.prepare('SELECT 1 FROM documents WHERE owner=? AND course=? LIMIT 1').bind(owner,from).first()))
     return reply('项目仍有资料，请先选择移入的项目。',409);
 
-  const hasTopicState = Boolean(
-    await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='memory_topic_state'").first(),
-  );
+  const tables=await studyTables(db);
+  const hasTopicState=tables.has('memory_topic_state');
   const removeEmpty=db.prepare(`DELETE FROM study_projects WHERE owner=?1 AND name=?2
     AND NOT EXISTS(SELECT 1 FROM documents WHERE owner=?1 AND course=?2)`).bind(owner,from);
   if(!target){
     const abandoned=`NOT ${exists}`;
-    await db.batch([removeEmpty,
-      db.prepare('DELETE FROM memory_jobs WHERE owner=?1 AND course=?2 AND '+abandoned).bind(owner,from),
-      db.prepare('DELETE FROM memory_mastery WHERE owner=?1 AND course=?2 AND '+abandoned).bind(owner,from),
-      ...(hasTopicState ? [db.prepare('DELETE FROM memory_topic_state WHERE owner=?1 AND course=?2 AND '+abandoned).bind(owner,from)] : [])]);
+    const cleanup=['memory_jobs','memory_mastery','memory_topic_state','memory_concept_aliases','memory_topic_edges',
+      'memory_signal_events','memory_search_docs','memory_fts','study_diagnostic_sessions','course_skill_bindings','external_sync_links'];
+    await db.batch([removeEmpty,...cleanup.filter(table=>tables.has(table)).map(table=>
+      db.prepare(`DELETE FROM ${table} WHERE owner=?1 AND course=?2 AND ${abandoned}`).bind(owner,from))]);
     if((await check(from))?.present)return reply('项目仍有资料，请先选择移入的项目。',409);
     return {body:{name:from},status:200};
   }
@@ -48,15 +60,20 @@ export async function manageProject(db:D1Database,owner:string,input:unknown){
     db.prepare(`INSERT INTO study_projects(owner,name)
       VALUES(?1,CASE WHEN ${exists} THEN ?2 END) ON CONFLICT(owner,name) DO NOTHING`).bind(owner,target);
 
-  try{
-    await db.batch([sourceGuard,
-      db.prepare('UPDATE documents SET course=? WHERE owner=? AND course=?').bind(target,owner,from),
-      db.prepare('UPDATE study_note_sources SET project=? WHERE owner=? AND project=?').bind(target,owner,from),
+  // Rename in place so new columns (including mastery timestamps, FSRS and BKT)
+  // survive without needing to enumerate them in the existing merge policy.
+  const moves=courseTables.filter(table=>tables.has(table)&&(rename||
+    !['memory_mastery','memory_topic_state','course_skill_bindings','external_sync_links'].includes(table)))
+    .map(table=>db.prepare(`UPDATE ${table} SET course=? WHERE owner=? AND course=?`).bind(target,owner,from));
+  if(tables.has('study_note_sources'))moves.push(
+    db.prepare('UPDATE study_note_sources SET project=? WHERE owner=? AND project=?').bind(target,owner,from));
+  if(!rename&&tables.has('memory_mastery'))moves.push(
       db.prepare(`INSERT INTO memory_mastery(owner,course,topic_key)
         SELECT owner,?,topic_key FROM memory_mastery WHERE owner=? AND course=?
         ON CONFLICT(owner,course,topic_key) DO NOTHING`).bind(target,owner,from),
       db.prepare('DELETE FROM memory_mastery WHERE owner=? AND course=?').bind(owner,from),
-      ...(hasTopicState ? [
+  );
+  if(!rename&&hasTopicState)moves.push(
         db.prepare(`INSERT INTO memory_topic_state(owner,course,topic_key,mastery_score,weakness_score,gap_count,progress_count,practice_count,last_gap_at,last_progress_at,last_reviewed_at,next_review_at,summary,updated_at)
           SELECT owner,?,topic_key,mastery_score,weakness_score,gap_count,progress_count,practice_count,last_gap_at,last_progress_at,last_reviewed_at,next_review_at,summary,updated_at
           FROM memory_topic_state WHERE owner=? AND course=?
@@ -73,9 +90,11 @@ export async function manageProject(db:D1Database,owner:string,input:unknown){
             summary=COALESCE(memory_topic_state.summary,excluded.summary),
             updated_at=MAX(memory_topic_state.updated_at,excluded.updated_at)`).bind(target,owner,from),
         db.prepare('DELETE FROM memory_topic_state WHERE owner=? AND course=?').bind(owner,from),
-      ] : []),
-      db.prepare('DELETE FROM memory_jobs WHERE owner=? AND course IN (?,?)').bind(owner,from,target),
-      removeEmpty]);
+  );
+  if(tables.has('memory_jobs'))moves.push(
+    db.prepare('DELETE FROM memory_jobs WHERE owner=? AND course IN (?,?)').bind(owner,from,target));
+  try{
+    await db.batch([sourceGuard,...moves,removeEmpty]);
   }catch(error){
     if(error instanceof Error&&/constraint|unique/i.test(error.message))return reply('项目已变更，请刷新后重试。',409);
     throw error;

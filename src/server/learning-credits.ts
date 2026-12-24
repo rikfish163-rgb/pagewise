@@ -123,19 +123,41 @@ function settlementReceipt(db:D1Database, args:UsageSettlement) {
     WHERE owner=? AND request_id=? AND token=? AND changes()>0`).bind(args.response,args.owner,args.requestId,args.token);
 }
 
-export async function settleSiteAnswer(db:D1Database,args:UsageSettlement & {
-  threadId:string; pending:string; messages:string; refs:string;
-}) {
-  const now=Date.now();
-  const milli=toMilli(args.charge);
-  const saved=db.prepare(`UPDATE threads SET messages=?,refs=? WHERE id=? AND owner=? AND messages=? AND ${canSettleSQL}`)
-    .bind(args.messages,args.refs,args.threadId,args.owner,args.pending,...settlementValues(args,now,milli));
-  const expense=usageExpense(db,args,'site_answer',args.threadId,milli,now,'changes()>0');
-  const reward=db.prepare(`INSERT INTO learning_credits(id,owner,kind,credits,study_date,created_at,source_id)
-    SELECT ?,?,'discussion_completed',?,?,?,? WHERE changes()>0 ON CONFLICT(owner,study_date,kind) DO NOTHING`)
-    .bind(crypto.randomUUID(),args.owner,creditRules[0].credits,studyDate(now),now,args.threadId);
-  const [result]=await db.batch([saved,expense,settlementReceipt(db,args),reward]);
-  return changed(result);
+type AnswerWrite = {
+  owner:string; threadId:string; pending:string; messages:string; refs:string;
+  version?:number; page?:number; course?:string; following?:D1PreparedStatement[];
+};
+
+export function settleSiteAnswer(db:D1Database,args:UsageSettlement & AnswerWrite) {
+  return commitAnswer(db,args,Date.now(),args);
+}
+
+// A lost CAS must roll back even unconditional memory statements. The CHECK
+// guard runs directly after the write (or its changes()-chained debit/receipt).
+export async function commitAnswer(db:D1Database,args:AnswerWrite,now:number,billing?:UsageSettlement) {
+  const milli=billing?toMilli(billing.charge):0;
+  // Pre-0018 threads have only the original messages CAS.
+  const versioned=args.version!==undefined;
+  const saved=db.prepare(`UPDATE threads SET messages=?,refs=?,page=COALESCE(?,page)${versioned?',version=version+1':''}
+    WHERE id=? AND owner=? AND messages=?${versioned?' AND version=?':''}
+    AND (? IS NULL OR EXISTS(SELECT 1 FROM documents d WHERE d.id=threads.doc_id AND d.owner=threads.owner AND d.course=?))
+    ${billing?'AND '+canSettleSQL:''}`)
+    .bind(args.messages,args.refs,args.page??null,args.threadId,args.owner,args.pending,
+      ...(versioned?[args.version]:[]),args.course??null,args.course??null,...(billing?settlementValues(billing,now,milli):[]));
+  const statements=[saved];
+  if(billing)statements.push(usageExpense(db,billing,'site_answer',args.threadId,milli,now,'changes()>0'),settlementReceipt(db,billing));
+  const guarded=!!args.following?.length;
+  if(guarded)statements.push(db.prepare('INSERT INTO credit_settlement_guard(rejected) SELECT 1 WHERE changes()=0'));
+  statements.push(db.prepare(`INSERT INTO learning_credits(id,owner,kind,credits,study_date,created_at,source_id)
+    SELECT ?,?,'discussion_completed',?,?,?,? WHERE ${guarded?'1':'changes()>0'} ON CONFLICT(owner,study_date,kind) DO NOTHING`)
+    .bind(crypto.randomUUID(),args.owner,creditRules[0].credits,studyDate(now),now,args.threadId),...args.following??[]);
+  try {
+    const [result]=await db.batch(statements);
+    return changed(result);
+  } catch(error) {
+    if(guarded&&error instanceof Error&&/CHECK constraint failed: credit_settlement_requires_live_hold/.test(error.message))return false;
+    throw error;
+  }
 }
 
 export async function settleSiteMemory(db:D1Database,args:UsageSettlement & {sourceId:string; action?:D1PreparedStatement}) {

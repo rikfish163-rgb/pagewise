@@ -111,3 +111,14 @@ test('universal university course matcher recognizes nuclear fusion, papers, and
   assert.equal(econ.skillId, 'econ_mgmt_modeling');
   assert.ok(econ.confidence >= 55);
 });
+
+test('W3 template preview and all mountable course instructions fit the contract',async()=>{
+  const {GENERAL_TUTOR_DIRECTIVES,COURSE_SKILL_IDS}=await import('../lib/course-skills.ts');
+  assert.ok(GENERAL_TUTOR_DIRECTIVES.length>=2);
+  assert.ok(estimateContractTokens(GENERAL_TUTOR_DIRECTIVES.join('\n'))<=420);
+  for(const skill of COURSE_SKILL_IDS){
+    const state=createCourseSkillState('Signals',skill);
+    assert.ok(estimateContractTokens(skillInstructionText(state))<=420);
+    assert.match(exportSkillAsMarkdown(state),/token_budget: 420/);
+  }
+});

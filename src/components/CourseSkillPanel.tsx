@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useLocale } from './LocaleProvider';
 import {
   mapSkillToPrimaryCategory,
+  GENERAL_TUTOR_DIRECTIVES,
   PRIMARY_COURSE_SKILL_IDS,
   type CourseSkillId,
   type CourseSkillRecommendation,
@@ -28,7 +29,54 @@ async function load(url: string, body?: unknown) {
   return data;
 }
 
-export function CourseSkillPanel(props: Props) {
+type EmptyCourseActions = {
+  onCreateProject: (name: string) => Promise<void>;
+  onOpenSample: () => void;
+};
+
+function TemplatePreview() {
+  const { t } = useLocale();
+  return (
+    <aside className="skill-preview">
+      <strong>{t('通用辅导模板预览')}</strong>
+      <ol>{GENERAL_TUTOR_DIRECTIVES.map(item => <li key={item}>{t(item)}</li>)}</ol>
+    </aside>
+  );
+}
+
+function EmptyCourse({ onCreateProject, onOpenSample }: EmptyCourseActions) {
+  const { t } = useLocale();
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  return (
+    <section className="pw-skills" aria-busy={busy}>
+      <p>{t('创建项目或打开示例讲义，即可选择本课的辅导方式。')}</p>
+      <form onSubmit={async event => {
+        event.preventDefault();
+        setBusy(true);
+        setError('');
+        try {
+          await onCreateProject(name.trim());
+        } catch (e) {
+          setError(String(e));
+        } finally {
+          setBusy(false);
+        }
+      }}>
+        <input required maxLength={100} aria-label={t('项目名称')} placeholder={t('项目名称')}
+          disabled={busy} value={name} onChange={event => setName(event.target.value)} />
+        <button className="mount" disabled={busy || !name.trim()}>{t('新建项目')}</button>
+        <button type="button" disabled={busy} onClick={onOpenSample}>{t('打开示例讲义')}</button>
+      </form>
+      {error && <p role="alert">{error}</p>}
+      <TemplatePreview />
+    </section>
+  );
+}
+
+export function CourseSkillPanel(props: Props | EmptyCourseActions) {
+  if ('onCreateProject' in props) return <EmptyCourse {...props} />;
   return <Binding key={props.course} {...props} />;
 }
 
@@ -160,7 +208,12 @@ function Binding({ course, documentNames, sampleText, chapterHeading }: Props) {
       <header>
         <strong>{en ? 'Course tutoring style' : '本课辅导方式'}</strong>
         <small>{course}</small>
+        {state && <a className="skill-download" href={endpoint + '/export' + query} download="SKILL.md">
+          {t('导出 SKILL.md')}
+        </a>}
       </header>
+
+      {!state && !busy && <TemplatePreview />}
 
       {showRecommendation && rec && recCategory && (
         <aside>
@@ -289,10 +342,6 @@ function Binding({ course, documentNames, sampleText, chapterHeading }: Props) {
             </div>
             <footer>
               {en ? 'Export config: ' : '导出配置：'}
-              <a href={endpoint + '/export' + query} download="SKILL.md">
-                Markdown
-              </a>{' '}
-              ·{' '}
               <a href={endpoint + '/export' + query + '&format=json'} download>
                 JSON
               </a>

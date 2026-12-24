@@ -1,1 +1,21 @@
-export const enW3: Readonly<Record<string, string>> = {};
+export const enW3: Readonly<Record<string, string>> = {
+  '导出 SKILL.md': 'Export SKILL.md',
+  '导出已保存的学习习惯为 SKILL.md': 'Export saved preferences as SKILL.md',
+  '通用辅导模板预览': 'General tutoring template',
+  '创建项目或打开示例讲义，即可选择本课的辅导方式。': 'Create a project or open the sample lecture to choose a tutoring style.',
+  '先用一句话说明核心概念，再列出适用条件。': 'Explain the core idea in one sentence and list when it applies.',
+  '用一个具体例子演示步骤，指出最容易混淆的地方。': 'Work through an example and point out a common pitfall.',
+  '最后给一道简短自测题，让我检查自己的理解。': 'Finish with a short question to check my understanding.',
+  '讲解风格预览': 'Explanation style preview',
+  '从直觉切入': 'Start with intuition',
+  '先列假设再证明': 'State assumptions before proofs',
+  '解释关键依据': 'Explain key steps',
+  '侧重符号推导': 'Focus on derivations',
+  '多用图像和例子': 'Use visuals and examples',
+  '推导与举例并重': 'Balance derivations and examples',
+  '逐步展开': 'Go step by step',
+  '先给短结论': 'Lead with a short answer',
+  '详略适中': 'Moderate detail',
+  '先提问再讲解': 'Ask before explaining',
+  '减少连续追问': 'Limit follow-up questions',
+};

@@ -57,7 +57,7 @@
   cursor: pointer;
 }
 .pw-profile :is(button, select):disabled {
-  opacity: 0.55;
+  opacity: 1;
   cursor: default;
 }
 .pw-profile button:hover:enabled {
@@ -99,6 +99,19 @@
   background: var(--primary-fill);
   color: var(--accent-foreground);
   border-color: var(--accent);
+}
+.pw-profile button:disabled {
+  background: var(--wash);
+  color: var(--ink);
+  border-color: var(--line-strong);
+  cursor: not-allowed;
+}
+.pw-profile .profile-preview {
+  border-inline-start: 3px solid var(--accent);
+}
+.pw-profile .profile-preview p {
+  margin-top: 3px;
+  color: var(--ink);
 }
 .pw-profile ul {
   padding-inline-start: 20px;

@@ -1263,3 +1263,216 @@ test('guide, visit and course mastery use the logical day of the action',async t
   await change(false);
   assert.deepEqual((await req('digest')).data.digest.conqueredWeakSpots,[]);
 });
+
+test('W3 edit keeps history until success, fences stale versions and invalidates only replaced turns',async()=>{
+  const s=setup(), course='电路', id=await s.thread(await s.doc(course));
+  const ask=body=>s.req('threads/'+id+'/ask','POST',body);
+  const snapshot=()=>s.sql.prepare('SELECT messages,version,page,refs FROM threads WHERE id=?').get(id);
+  await ask({question:'第一问'});
+  await ask({question:'旧问题'});
+  const before=snapshot(), original=JSON.parse(before.messages);
+  const insert=s.sql.prepare("INSERT INTO memory_evidence(owner,thread_id,turn,asked_at,topic_key,topic,kind) VALUES('alice',?,?,1,'topic','相位','gap')");
+  insert.run(id,1);insert.run(id,3);
+  s.sql.prepare("INSERT INTO memory_jobs VALUES('alice',?,'lease',?,'[]')").run(course,Date.now()+60000);
+  const active=()=>s.sql.prepare('SELECT turn FROM memory_evidence WHERE invalidated_at IS NULL ORDER BY turn').all().map(r=>r.turn);
+  const leased=()=>s.sql.prepare('SELECT count(*) n FROM memory_jobs').get().n;
+  const body={question:'新问题',replaceFromIndex:2};
+  let during;
+  s.ctx.answer=async()=>{during=snapshot();throw Error('timeout');};
+  assert.equal((await ask(body)).status,502);
+  assert.deepEqual(during,before);
+  assert.deepEqual(snapshot(),before);
+  s.ctx.answer=async()=>{s.sql.prepare('UPDATE threads SET version=version+1 WHERE id=?').run(id);return '过时回答';};
+  assert.equal((await ask(body)).status,409);
+  assert.deepEqual(active(),[1,3]);assert.equal(leased(),1);
+  assert.equal(snapshot().messages,before.messages);
+  s.ctx.answer=async()=> '替换成功';
+  s.sql.exec("CREATE TRIGGER fail_cancel BEFORE DELETE ON memory_jobs BEGIN SELECT RAISE(ABORT,'rollback'); END");
+  assert.equal((await ask(body)).status,502);
+  assert.equal(snapshot().messages,before.messages);assert.deepEqual(active(),[1,3]);
+  assert.equal(s.sql.prepare('SELECT COUNT(*) n FROM model_credit_expenses').get().n,2);
+  s.sql.exec('DROP TRIGGER fail_cancel');
+  assert.equal((await ask(body)).status,200);
+  assert.equal(snapshot().version,before.version+2);
+  const saved=JSON.parse(snapshot().messages);
+  assert.deepEqual(saved.slice(0,2),original.slice(0,2));
+  assert.ok(saved[0].turnId && saved[2].turnId);
+  assert.equal(saved[0].turnId,saved[1].turnId);
+  assert.equal(saved[2].turnId,saved[3].turnId);
+  assert.notEqual(saved[2].turnId,original[2].turnId);
+  assert.deepEqual(active(),[1]);assert.equal(leased(),0);
+  assert.equal((await s.req('memory?course='+encodeURIComponent(course))).data.remaining,1);
+});
+
+test('W3 stop during inference then regenerate debits once and replays the operation across request IDs',async()=>{
+  const s=setup(), id=await s.thread(await s.doc()), path='threads/'+id+'/ask';
+  const controller=new AbortController(), question='电路', operationId=crypto.randomUUID();
+  const body={question,requestId:crypto.randomUUID(),maxCredits:4};
+  const paid={answer:'有效答案',usage:{costUsd:0.001}};
+  s.ctx.answer=async()=>{controller.abort();return paid;};
+  const stopped=await handleStudy(new Request('https://test/'+path,{method:'POST',signal:controller.signal,body:JSON.stringify(body)}),path.split('/'),s.ctx);
+  assert.equal(stopped.status,499);
+  assert.equal((await s.req('account?view=quote')).data.availableBalance,200);
+  assert.equal(s.sql.prepare('SELECT count(*) n FROM model_credit_expenses').get().n,0);
+  let calls=0;s.ctx.answer=async()=>{calls++;return paid;};
+  const retry=()=>s.req(path,'POST',{question,operationId,replaceFromIndex:0});
+  const result=await retry();
+  assert.equal(result.status,200);assert.deepEqual(await retry(),result);
+  assert.equal(calls,1);
+  assert.equal((await s.req(path,'POST',{question:'篡改',operationId,replaceFromIndex:0})).status,409);
+  assert.deepEqual(s.sql.prepare('SELECT credits_milli FROM model_credit_expenses').all().map(r=>r.credits_milli),[-100]);
+  assert.equal((await s.req('state')).data.threads[0].messages.length,2);
+});
+
+test('W3 partial indexing and empty semantic matches keep only the unanswered indexing backlog in local retrieval',async()=>{
+  const s=setup(), doc=await s.doc(), a=await s.thread(doc), b=await s.thread(doc);
+  for(const question of ['已经索引','尚未索引'])await s.req('threads/'+a+'/ask','POST',{question});
+  s.sql.prepare("INSERT INTO memory_evidence(owner,thread_id,turn,asked_at,topic_key,topic,kind,detail) VALUES('alice',?,1,1,'topic','相位','gap','相位差')").run(a);
+  let input, searches=0;
+  s.ctx.answer=async v=>{if(v.modelTask){searches++;return '{"matches":[]}';}input=v;return '完成';};
+  const result=await s.req('threads/'+b+'/ask','POST',{question:'傅里叶变换'});
+  assert.equal(searches,1);assert.deepEqual(result.data.refs,[a]);
+  assert.match(input.memories[0],/尚未索引/);assert.doesNotMatch(input.memories[0],/已经索引/);
+  assert.equal(input.learningContext[0].问过,'尚未索引');
+});
+
+test('W3 rename preserves owner-scoped v4 state, bindings and every course column',async()=>{
+  const s=setup(),doc=await s.doc('A');
+  s.sql.exec(`
+    INSERT INTO course_skill_bindings(owner,course,skill_id,discipline,title,updated_at) VALUES
+      ('alice','A','cs_systems_trace','cs','原规则',1),('bob','A','cs_systems_trace','cs','他人规则',1);
+    INSERT INTO external_sync_links(id,owner,provider,course,target_ref,updated_at) VALUES('link','alice','notion','A','ref',1);
+    INSERT INTO study_flashcard_schedules(owner,card_id,course,next_review_at,updated_at) VALUES('alice','card','A',1,1);
+    INSERT INTO study_review_logs(id,owner,card_id,course,rating,reviewed_at) VALUES('log','alice','card','A','good',1);
+    INSERT INTO study_focus_sessions(id,owner,course,started_at,last_activity_at) VALUES('focus','alice','A',1,1);
+    INSERT INTO study_exam_papers(id,owner,course,title,paper_json,tex_blank,tex_solution,created_at,updated_at)
+      VALUES('exam','alice','A','title','{}','','',1,1);
+    INSERT INTO memory_mastery VALUES('alice','A','t',42);
+    INSERT INTO memory_topic_state(owner,course,topic_key,updated_at,bkt_mastery,revision) VALUES('alice','A','t',1,0.9,7);
+    INSERT INTO memory_concept_aliases(owner,course,alias_norm,topic_key,canonical_name,updated_at) VALUES('alice','A','alias','t','name',1);
+    INSERT INTO memory_topic_edges(owner,course,from_topic_key,to_topic_key,relation,updated_at) VALUES('alice','A','t','u','extends',1);
+    INSERT INTO memory_signal_events(id,owner,course,source_kind,outcome,dedupe_key,occurred_at) VALUES('event','alice','A','qa','positive','dedupe',1);
+    INSERT INTO study_diagnostic_sessions VALUES('session','alice','A','[]',1,2);
+    INSERT INTO memory_search_docs VALUES('key','alice','A','t','tokens',1);
+    INSERT INTO memory_jobs VALUES('alice','A','token',123,'[]');
+  `);
+  const rename=()=>s.req('projects/manage','POST',{action:'rename',project:'A',target:'B'});
+  assert.equal((await rename()).status,200);
+  for(const table of ['documents','course_skill_bindings','external_sync_links','study_flashcard_schedules','study_review_logs',
+    'study_focus_sessions','study_exam_papers','memory_mastery','memory_topic_state','memory_concept_aliases','memory_topic_edges',
+    'memory_signal_events','study_diagnostic_sessions','memory_search_docs']){
+    assert.deepEqual(s.sql.prepare("SELECT course FROM "+table+" WHERE owner='alice'").all().map(x=>x.course),['B'],table);
+  }
+  assert.equal(s.sql.prepare("SELECT course FROM course_skill_bindings WHERE owner='bob'").get().course,'A');
+  assert.equal(s.sql.prepare('SELECT revision FROM memory_topic_state').get().revision,7);
+  assert.equal(s.sql.prepare('SELECT mastered_at FROM memory_mastery').get().mastered_at,42);
+  assert.equal(s.sql.prepare('SELECT count(*) n FROM memory_jobs').get().n,0);
+  assert.equal((await s.req('state')).data.docs[0].id,doc);
+  s.sql.exec('DROP TABLE memory_topic_edges; DROP TABLE course_skill_bindings; DROP TABLE external_sync_links');
+  assert.equal((await s.req('projects/manage','POST',{action:'rename',project:'B',target:'C'})).status,200);
+});
+
+test('W3 document deletion rolls back before R2 and fences a selection uploaded during deletion',async()=>{
+  const s=setup(),docId=await s.doc(),path='docs/'+docId;
+  const selection=()=>s.req('threads','POST',{docId,page:1,image:'data:image/png;base64,AAAA'});
+  await selection();
+  s.sql.exec("CREATE TRIGGER fail_doc BEFORE DELETE ON documents BEGIN SELECT RAISE(ABORT,'db failure'); END");
+  assert.equal((await s.req(path,'DELETE')).status,503);
+  assert.equal(s.objects.size,2);
+  assert.equal((await s.req(path+'/file')).status,200);
+  assert.equal((await s.req('state')).data.threads.length,1);
+  s.sql.exec('DROP TRIGGER fail_doc');
+  const put=s.ctx.bucket.put.bind(s.ctx.bucket);
+  let deletion;
+  s.ctx.bucket.put=async(k,v)=>{await put(k,v);deletion=await s.req(path,'DELETE');};
+  const late=await selection();
+  assert.equal(deletion.status,200);assert.ok([404,409].includes(late.status));
+  assert.equal(s.objects.size,0);
+  assert.equal(s.sql.prepare('SELECT count(*) n FROM threads').get().n,0);
+});
+
+test('W3 upload rejects truncated magic and deduplicates identical retries within each owner and course',async()=>{
+  const s=setup();
+  const upload=(text,course='A')=>{
+    const form=new FormData();form.set('course',course);form.set('file',new File([text],'lecture.pdf',{type:'application/pdf'}));
+    return s.req('docs','POST',form);
+  };
+  assert.equal((await upload('%PDF-')).status,400);
+  assert.equal((await upload('%PDF-1.7\n')).status,400);
+  const pdf='%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF';
+  const first=await upload(pdf);
+  assert.equal(first.status,200);
+  assert.equal((await upload(pdf)).data.id,first.data.id);
+  assert.notEqual((await upload(pdf,'B')).data.id,first.data.id);
+  s.ctx.owner='bob';assert.notEqual((await upload(pdf)).data.id,first.data.id);
+  assert.equal(s.objects.size,3);
+});
+
+test('W3 PPIO base URL reports unmatched pricing to the caller and ledger without a fabricated rate',async()=>{
+  const s=setup(),id=await s.thread(await s.doc()),model='qwen/qwen3.5-plus';
+  Object.assign(s.ctx,{baseUrl:'https://api.ppio.com/v1',defaultModel:model,siteUsagePricing:false,
+    answer:async()=>({model,answer:'已回答',usage:{inputTokens:5000,outputTokens:1000}})});
+  const result=await s.req('threads/'+id+'/ask','POST',{question:'报价',model});
+  assert.equal(result.status,200);
+  assert.equal(result.data.pricingStatus,'unmatched');assert.equal(result.data.creditsCharged,0);
+  const expense=(await s.req('account')).data.ledger.find(row=>row.kind==='site_answer');
+  assert.equal(expense.detail.pricingStatus,'unmatched');
+  assert.equal(expense.detail.calls[0].chargeable,false);
+});
+
+test('W3 a real outstanding memory lease cannot attach old evidence after regeneration',async()=>{
+  const s=setup(),course='电路',id=await s.thread(await s.doc(course)),path='threads/'+id+'/ask';
+  await s.req(path,'POST',{question:'混叠'});
+  const start=()=>s.req('memory/start','POST',{course});
+  const {job}=(await start()).data;
+  assert.ok(job.token);
+  assert.equal((await s.req(path,'POST',{question:'牛顿第二定律',replaceFromIndex:0})).status,200);
+  const late=await s.req('memory/finish','POST',{course,token:job.token,
+    output:JSON.stringify({records:[{n:1,kind:'gap',topic:'混叠',detail:'采样频率不足'}]})});
+  assert.equal(late.status,422);
+  assert.equal(s.sql.prepare('SELECT COUNT(*) n FROM memory_evidence').get().n,0);
+  assert.match((await start()).data.job.task.input,/牛顿第二定律/);
+});
+
+test('W3 competing sample uploads keep the winning R2 object only',async()=>{
+  const s=setup();
+  const upload=()=>{
+    const form=new FormData();form.set('course','信号');form.set('sample','1');
+    form.set('file',new File(['%PDF-1.7\nlecture'],'sample.pdf',{type:'application/pdf'}));
+    return s.req('docs','POST',form);
+  };
+  const put=s.ctx.bucket.put.bind(s.ctx.bucket);
+  let second;
+  s.ctx.bucket.put=async(k,v)=>{
+    await put(k,v);
+    s.ctx.bucket.put=put;
+    second=await upload();
+  };
+  const first=await upload();
+  assert.equal(first.status,200);assert.deepEqual(first,second);
+  assert.equal((await s.req('state')).data.docs.length,1);
+  assert.equal(s.objects.size,1);
+  assert.equal((await s.req('docs/'+first.data.id+'/file')).status,200);
+});
+
+test('W3 stop frees an in-flight hold before the supplier returns and the same operation can regenerate',async()=>{
+  const s=setup(), id=await s.thread(await s.doc()), path='threads/'+id+'/ask';
+  const requestId=crypto.randomUUID(), question='请解释相位', controller=new AbortController();
+  const started=Promise.withResolvers(),supplier=Promise.withResolvers();
+  s.ctx.answer=async()=>{started.resolve();return supplier.promise;};
+  const first=handleStudy(new Request('https://test/'+path,{method:'POST',signal:controller.signal,
+    body:JSON.stringify({question,requestId,maxCredits:4})}),path.split('/'),s.ctx);
+  await started.promise;
+  assert.equal((await s.req('account?view=quote')).data.availableBalance,196);
+  controller.abort();
+  assert.equal((await s.req('account?view=quote')).data.availableBalance,200);
+  const body={operationId:requestId,question,replaceFromIndex:0};
+  s.ctx.answer=async()=>({answer:'第二次回答',usage:{costUsd:0.001}});
+  const retry=await s.req(path,'POST',body);
+  supplier.resolve({answer:'迟到的回答',usage:{costUsd:0.002}});
+  assert.equal((await first).status,499);
+  assert.equal(retry.status,200);
+  assert.deepEqual(await s.req(path,'POST',body),retry);
+  assert.equal((await s.req('state')).data.threads[0].messages.at(-1).content,'第二次回答');
+  assert.deepEqual(s.sql.prepare('SELECT credits_milli FROM model_credit_expenses').all().map(r=>r.credits_milli),[-100]);
+});
