@@ -260,3 +260,18 @@ test('supplier audit supports multiple invocations per operation and validates o
   assert.deepEqual(sql.prepare('PRAGMA index_info(site_model_usage_owner_operation)').all().map(c=>c.name),['owner','operation_id']);
   assert.throws(()=>sql.exec("INSERT INTO model_credit_expenses VALUES('bad','alice','r',-1.5,1,'day','source','{}','site_memory')"),/model_credit_expenses_debit/);
 });
+
+test('W3 an unknown PPIO model cannot borrow another model rate or manufacture a zero price',async t=>{
+  const {pricePpioUsage}=await import('../server/ppio-usage-pricing.ts');
+  const {runSiteCall,UnpricedSiteUsage}=await import('../server/site-billing.ts');
+  const usage={inputTokens:300,outputTokens:80};
+  const model='qwen/qwen3-vl-plus-other';
+  assert.equal(pricePpioUsage(model,usage),undefined);
+  const {db,sql}=setup(t);
+  const op={id:'unknown',calls:[],token:'claim',cap:1};
+  await assert.rejects(runSiteCall(db,'alice',op,'answer',{model,siteUsagePricing:true,baseUrl:'https://api.ppio.com/v1'},
+    async()=>({answer:'answer',model,usage})),UnpricedSiteUsage);
+  const detail=JSON.parse(sql.prepare('SELECT detail FROM site_model_usage').get().detail);
+  assert.equal(detail.pricingStatus,'unmatched');assert.equal(detail.usagePricing,undefined);
+  assert.equal(op.calls[0].chargeable,false);
+});

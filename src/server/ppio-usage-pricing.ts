@@ -13,8 +13,6 @@ const PPIO_RATES: Record<string, CnyRate> = {
   'deepseek/deepseek-r1': [4.0, 16.0],
 };
 
-const DEFAULT_FALLBACK_RATE: CnyRate = [1.5, 10.0];
-
 export function isPpioBaseUrl(baseUrl?: string): boolean {
   if (!baseUrl) return false;
   try {
@@ -30,13 +28,12 @@ export function pricePpioUsage(
   usage: { inputTokens?: number; outputTokens?: number },
 ) {
   const { inputTokens, outputTokens } = usage;
-  if (inputTokens == null || outputTokens == null || inputTokens < 0 || outputTokens < 0) {
+  if (inputTokens == null || outputTokens == null || !Number.isSafeInteger(inputTokens) || !Number.isSafeInteger(outputTokens) || inputTokens < 0 || outputTokens < 0) {
     return undefined;
   }
   const normalized = model.trim().toLowerCase();
-  const rate = PPIO_RATES[normalized]
-    ?? Object.entries(PPIO_RATES).find(([k]) => normalized.includes(k))?.[1]
-    ?? DEFAULT_FALLBACK_RATE;
+  if (!Object.hasOwn(PPIO_RATES, normalized)) return undefined;
+  const rate = PPIO_RATES[normalized];
   const cny = (inputTokens * rate[0] + outputTokens * rate[1]) / 1_000_000;
   const usd = cny / CNY_PER_USD;
   return {

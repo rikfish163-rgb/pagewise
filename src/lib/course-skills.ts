@@ -428,6 +428,11 @@ const TEMPLATES: Record<CourseSkillId, SkillTemplate> = {
 
 export { MAX_SKILL_RULE_TOKENS };
 export type { CourseSkillState };
+export const GENERAL_TUTOR_DIRECTIVES = [
+  '先用一句话说明核心概念，再列出适用条件。',
+  '用一个具体例子演示步骤，指出最容易混淆的地方。',
+  '最后给一道简短自测题，让我检查自己的理解。',
+] as const;
 export const COURSE_SKILL_TEMPLATES = TEMPLATES;
 export const COURSE_SKILL_IDS = Object.keys(TEMPLATES) as CourseSkillId[];
 
@@ -493,6 +498,7 @@ export function createCourseSkillState(
     updatedAt: now,
   };
   state.tokenCount = calculateCourseSkillTokenCount(state);
+  if (state.tokenCount > MAX_SKILL_RULE_TOKENS) throw new RangeError('Skill template exceeds budget');
   return state;
 }
 

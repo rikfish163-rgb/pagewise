@@ -193,3 +193,23 @@ test('customPreference, 985/211 presets, note format alignment, blind-spot scrub
   assert.ok(p.directives.some(d => d.includes('边界')));
   assert.ok(p.tokenCount <= 480);
 });
+
+test('W3 neutral defaults, live preview and saved profile export stay independent of course data',async()=>{
+  const {learnerStylePreview,resetLearnerProfile}=await import('../lib/learner-profile.ts');
+  const ctx=setup();
+  const initial=createLearnerProfileState('alice');
+  for(const {slots} of [initial,resetLearnerProfile('alice')]){
+    assert.deepEqual([slots.rigorPreference,slots.proofVsIntuitionWeight,slots.socraticTolerance],[50,50,50]);
+  }
+  const preview=learnerStylePreview(initial.slots);
+  for(const key of ['rigorPreference','proofVsIntuitionWeight','socraticTolerance']){
+    assert.notDeepEqual(learnerStylePreview({...initial.slots,[key]:90}),preview);
+  }
+  const saved=await handleLearnerProfile(request('profile',{slots:{rigorPreference:90,customPreference:'举例'.repeat(100)}},'PATCH'),'profile',ctx);
+  assert.equal(saved.status,200);
+  const exported=await handleLearnerProfile(request('profile/export'),'profile/export',ctx);
+  assert.match(exported.headers.get('Content-Disposition'),/SKILL\.md/);
+  const markdown=await exported.text();
+  assert.match(markdown,/rigor=90/);assert.doesNotMatch(markdown,/alice|interactionCount/);
+  assert.ok(estimateContractTokens(markdown.split('---\n').at(-1))<=480);
+});

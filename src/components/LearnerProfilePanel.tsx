@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import {
   dominantLearnerErrors,
+  learnerStylePreview,
   NOTE_FORMAT_OPTIONS,
 } from '../lib/learner-profile';
 import { errorTypeLabels } from '../lib/learning-memory';
@@ -191,6 +192,10 @@ export function LearnerProfilePanel() {
               </label>
             ))}
 
+            <aside className="profile-preview" aria-live="polite" aria-atomic="true">
+              <strong>{t('讲解风格预览')}</strong>
+              <p>{learnerStylePreview(slots).map(item => t(item)).join(' · ')}</p>
+            </aside>
             <div className="profile-actions">
               <button type="button" className="save" disabled={!dirty} onClick={() => save('PATCH')}>
                 {en ? 'Save preferences' : '保存偏好'}
@@ -216,6 +221,10 @@ export function LearnerProfilePanel() {
               </button>
             </div>
           </fieldset>
+
+          <a href="/api/study/profile/export" download="SKILL.md">
+            {t('导出已保存的学习习惯为 SKILL.md')}
+          </a>
 
           {dominantErrors.length > 0 && (
             <aside className="profile-fingerprint">

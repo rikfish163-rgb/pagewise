@@ -147,3 +147,21 @@
 .pw-skills .skill-mode-btn.is-active strong {
   color: var(--accent-ink, var(--accent));
 }
+
+.pw-skills .skill-preview ol {
+  margin: 0;
+  padding-inline-start: 1.5em;
+}
+.pw-skills .skill-preview li {
+  padding: 2px 0;
+}
+.pw-skills .skill-preview li::before {
+  content: none;
+}
+.pw-skills .skill-download {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  font-weight: 600;
+  color: var(--accent-ink, var(--ink));
+}

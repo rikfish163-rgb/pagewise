@@ -10,6 +10,7 @@ import {
   exportSkillAsJson,
   exportSkillAsMarkdown,
   recommendCourseSkill,
+  pruneCourseSkillRules,
   templateForSkill,
   COURSE_SKILL_TEMPLATES,
   type CourseSkillId,
@@ -60,8 +61,7 @@ function rowToState(row: SkillRow): CourseSkillState {
     autoRecommended: !!row.auto_recommended,
     updatedAt: row.updated_at,
   };
-  state.tokenCount = calculateCourseSkillTokenCount(state);
-  return state;
+  return pruneCourseSkillRules(state);
 }
 
 async function loadSkill(ctx: CourseSkillsContext, course: string): Promise<CourseSkillState | null> {

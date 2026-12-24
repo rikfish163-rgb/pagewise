@@ -1,3 +1,4 @@
+import {inflateRawSync} from 'node:zlib';
 import { handleE2EEVault } from './e2ee-vault-service.ts';
 import { handleCourseSkills } from './course-skills-service.ts';
 import { handleLearnerProfile, buildDecoupledPromptContext, recordFollowUp } from './learner-profile-service.ts';
@@ -9,8 +10,9 @@ import { handleFocus } from './focus-service.ts';
 import { handleDailyDigest } from './daily-digest-service.ts';
 import { handleMemoryRoutes } from './memory-routes.ts';
 import { handleDevClockRequest, getLogicalNow } from './dev-clock.ts';
-import {manageProject,projectName} from './study-projects.ts';
-import {learningAccount,persistWithCredit,parseCreditCursor,validRequestId,requestFingerprint,claimCreditRequest,releaseCreditRequest,creditQuote,sitePricing,settleSiteAnswer} from './learning-credits.ts';
+import {buildInvalidateEvidenceStmt,buildCancelMemoryJobsStmt,retrieveMemoryForAsk} from './memory-signals.ts';
+import {manageProject,projectName,studyTables} from './study-projects.ts';
+import {learningAccount,commitAnswer,changed,parseCreditCursor,validRequestId,requestFingerprint,claimCreditRequest,releaseCreditRequest,creditQuote,sitePricing,settleSiteAnswer} from './learning-credits.ts';
 import {holdForOperation,openSiteOperation,runSiteCall,siteReceipt,UnpricedSiteUsage,type SiteOperation} from './site-billing.ts';
 import {makeSearchTask, memoryMatches, memoryPromptData, type ModelTask, type MemorySourceRef} from '../lib/learning-memory.ts';
 import {ProjectMemory, memorySourceRefs} from './project-memory.ts';
@@ -29,10 +31,10 @@ import { lastAnsweredQuestion, memoryContent, difficultyQuestions, projectLearni
 import {sanitizeMessageSources} from '../lib/workspace-sources.ts';
 import type {MessageSource} from '../lib/workspace-model.ts';
 
-type Message = { requestId?:string; role: string; content: string; processing?:TutorProcessing; createdAt?:number; page?:number; excerpt?:string; memorySources?:MemorySourceRef[]; sources?:MessageSource[] };
+type Message = { turnId?:string; requestId?:string; role: string; content: string; processing?:TutorProcessing; createdAt?:number; page?:number; excerpt?:string; memorySources?:MemorySourceRef[]; sources?:MessageSource[] };
 type Context = { origin?:string; env?:Cloudflare.Env; waitUntil?:(task:Promise<unknown>)=>void; diagnose?:typeof probePersonal; probe?:typeof probeVision; db:D1Database|undefined; bucket:R2Bucket|undefined; owner:string; displayName?:string|null; key?:string; baseUrl?:string; defaultModel?:string; siteModelPause?:string; siteUsagePricing?:boolean; vaultSecrets?:readonly string[]; answer:(input:TutorInput)=>Promise<string|TutorAnswer>; models?:(key:string)=>Promise<TutorModelDiscovery>; latexCompilerFetch?:typeof fetch };
 type Doc = {id:string; owner:string; name:string; kind:string; course:string; object_key:string};
-type Thread = {mastered?:string;id:string; created:number; owner:string; doc_id:string; page:number; selection_text:string|null; image:string|null; rect:string|null; messages:string; refs:string};
+type Thread = {version?:number;mastered?:string;id:string; created:number; owner:string; doc_id:string; page:number; selection_text:string|null; image:string|null; rect:string|null; messages:string; refs:string};
 const json=(data:unknown,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}});
 const pausedSiteModel=(message:string)=>json({error:message,code:'site_model_paused'},503);
 const MAX_FILE=50*1024*1024;
@@ -97,13 +99,22 @@ async function boundedBody(request:Request,max:number):Promise<Uint8Array|null> 
   for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>max){await reader.cancel();return null;}chunks.push(value);}
   const result=new Uint8Array(size);let offset=0;for(const chunk of chunks){result.set(chunk,offset);offset+=chunk.length;}return result;
 }
-/** Inspect ZIP directory without inflating untrusted PPTX entries. */
+function hasPdfHeader(bytes:ArrayBuffer){
+  const header=new TextDecoder().decode(bytes.slice(0,1024));
+  if(!header.startsWith('%PDF-'))return false;
+  // A magic prefix alone (including an empty version line) is not a payload.
+  const payload=header.slice(5);
+  return /^\d/.test(payload)?/^(?:1\.[0-7]|2\.0)[\t ]*[\r\n]+\s*\S/.test(payload):payload.trim().length>=4;
+}
+
+/** Inspect local headers as well as the directory. Only inflate bounded metadata. */
 function safePptx(bytes:ArrayBuffer):boolean {
   const v=new DataView(bytes);const decoder=new TextDecoder();let end=-1;
   for(let p=v.byteLength-22;p>=Math.max(0,v.byteLength-65557);p--)if(v.getUint32(p,true)===0x06054b50){end=p;break;}
-  if(end<0||v.getUint16(end+4,true)||v.getUint16(end+6,true))return false;
+  if(end<0||v.getUint32(0,true)!==0x04034b50||v.getUint16(end+4,true)||v.getUint16(end+6,true))return false;
   const count=v.getUint16(end+10,true);let p=v.getUint32(end+16,true);let total=0;const names=new Set<string>();
-  if(!count||count>3000||p>=end)return false;
+  const directory=p;
+  if(!count||count>3000||p>=end||p+v.getUint32(end+12,true)!==end)return false;
   for(let i=0;i<count;i++) {
     if(p+46>end||v.getUint32(p,true)!==0x02014b50||(v.getUint16(p+8,true)&1))return false;
     const compressed=v.getUint32(p+20,true),size=v.getUint32(p+24,true),len=v.getUint16(p+28,true),extra=v.getUint16(p+30,true),comment=v.getUint16(p+32,true);
@@ -111,9 +122,31 @@ function safePptx(bytes:ArrayBuffer):boolean {
     total+=size;if(total>200*1024*1024)return false;
     const name=decoder.decode(bytes.slice(p+46,p+46+len));
     if(name.startsWith('/')||name.includes('\\')||name.split('/').includes('..')||names.has(name))return false;
+    const local=v.getUint32(p+42,true),method=v.getUint16(p+10,true);
+    if(local+30>directory||v.getUint32(local,true)!==0x04034b50||v.getUint16(local+8,true)!==method||
+      (method!==0&&method!==8)||v.getUint16(local+26,true)!==len)return false;
+    const data=local+30+len+v.getUint16(local+28,true);
+    if(data+compressed>directory||decoder.decode(bytes.slice(local+30,local+30+len))!==name)return false;
+    if(name==='[Content_Types].xml'||name==='ppt/presentation.xml'){
+      if(!size||size>1024*1024)return false;
+      const packed=new Uint8Array(bytes,data,compressed);
+      let xml:Uint8Array;
+      try{xml=method===0?packed:inflateRawSync(packed,{maxOutputLength:size});}
+      catch(error){
+        if(error instanceof Error&&'code' in error&&['Z_DATA_ERROR','Z_BUF_ERROR','ERR_BUFFER_TOO_LARGE'].includes(String(error.code)))return false;
+        throw error;
+      }
+      if(xml.length!==size)return false;
+      const text=decoder.decode(xml);
+      if(name==='[Content_Types].xml'){
+        const overrides=text.match(/<(?:\w+:)?Override\b[^>]*>/g)??[];
+        if(!overrides.some(tag=>/\bPartName\s*=\s*["']\/ppt\/presentation\.xml["']/.test(tag)&&
+          /\bContentType\s*=\s*["']application\/vnd\.openxmlformats-officedocument\.presentationml\.presentation\.main\+xml["']/.test(tag)))return false;
+      }else if(!/<(?:\w+:)?presentation\b/.test(text))return false;
+    }
     names.add(name);p+=46+len+extra+comment;
   }
-  return names.has('[Content_Types].xml')&&names.has('ppt/presentation.xml');
+  return p===end&&names.has('[Content_Types].xml')&&names.has('ppt/presentation.xml');
 }
 const imageMime=(key:string)=>`image/${key.split('.').pop()}`;
 function imageDataUri(key:string,buffer:ArrayBuffer):string {
@@ -121,7 +154,7 @@ function imageDataUri(key:string,buffer:ArrayBuffer):string {
   for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
   return `data:${imageMime(key)};base64,${btoa(binary)}`;
 }
-const parseThread=(t:Thread)=>({id:t.id,createdAt:t.created,docId:t.doc_id,page:t.page,...(t.mastered&&t.mastered!=='[]'?{mastered:JSON.parse(t.mastered)}:{}),text:t.selection_text??undefined,image:t.image?`/api/study/threads/${t.id}/image`:undefined,rect:t.rect?JSON.parse(t.rect):undefined,messages:JSON.parse(t.messages),refs:JSON.parse(t.refs)});
+const parseThread=(t:Thread)=>({id:t.id,version:t.version,createdAt:t.created,docId:t.doc_id,page:t.page,...(t.mastered&&t.mastered!=='[]'?{mastered:JSON.parse(t.mastered)}:{}),text:t.selection_text??undefined,image:t.image?`/api/study/threads/${t.id}/image`:undefined,rect:t.rect?JSON.parse(t.rect):undefined,messages:JSON.parse(t.messages),refs:JSON.parse(t.refs)});
 
 /** Request identity is provided exclusively by the standalone session auth helper. */
 export async function handleStudy(request:Request,path:string[],ctx:Context):Promise<Response> {
@@ -146,7 +179,33 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
   const ensureMastery=()=>db.prepare('CREATE TABLE IF NOT EXISTS study_mastery (owner TEXT NOT NULL, thread_id TEXT NOT NULL, question TEXT NOT NULL, mastered_at INTEGER, PRIMARY KEY(owner, thread_id, question), FOREIGN KEY(thread_id) REFERENCES threads(id) ON DELETE CASCADE)').run();
   async function projectCandidates(thread:Thread,course:string){
     await ensureMastery();
-    return (await db.prepare('SELECT t.*, '+masteryColumn+', d.name AS document_name FROM threads t JOIN documents d ON d.id=t.doc_id WHERE t.owner=? AND d.owner=? AND d.course=? AND t.id<>? AND NOT EXISTS (SELECT 1 FROM memory_evidence e WHERE e.owner=t.owner AND e.thread_id=t.id) ORDER BY t.created DESC LIMIT 100').bind(owner,owner,course,thread.id).all<Thread & {document_name:string}>()).results;
+    // Evidence.turn is the assistant message index. Include exactly its user/assistant pair.
+    const live=thread.version===undefined?'':' AND e.invalidated_at IS NULL';
+    return (await db.prepare(`WITH pending AS (
+      SELECT t.id,t.doc_id,t.page,t.created,t.selection_text,t.owner,d.name AS document_name,
+        (SELECT json_group_array(json(m.value) ORDER BY m.key)
+         FROM json_each(t.messages) m
+         WHERE json_extract(m.value,'$.role') IN ('user','assistant')
+           AND CASE json_extract(m.value,'$.role')
+             WHEN 'user' THEN json_extract(t.messages,'$['||(m.key+1)||'].role')='assistant'
+             ELSE m.key>0 AND json_extract(t.messages,'$['||max(0,m.key-1)||'].role')='user' END
+           AND NOT EXISTS(SELECT 1 FROM memory_evidence e WHERE e.owner=t.owner AND e.thread_id=t.id
+             AND e.turn=m.key+(json_extract(m.value,'$.role')='user')${live})) AS messages
+      FROM threads t JOIN documents d ON d.id=t.doc_id AND d.owner=t.owner
+      WHERE t.owner=? AND d.course=? AND t.id<>?)
+      SELECT t.*, ${masteryColumn} FROM pending t WHERE messages<>'[]' ORDER BY created DESC LIMIT 100`)
+      .bind(owner,course,thread.id).all<Thread & {document_name:string}>()).results;
+  }
+  async function askMemory(thread:Thread,course:string,question:string,selectionText:string|null,context:string){
+    const candidates=await projectCandidates(thread,course);
+    const relevant=retrieveMemories({selection:selectionText,question},candidates);
+    const learningContext=projectLearningContext(candidates,relevant);
+    const query=question+' '+[selectionText,context].filter(Boolean).join('\n');
+    const {topicKeys,snippets}=await retrieveMemoryForAsk({db,owner,course,threadId:thread.id,question,selectionText});
+    const catalog=await projectMemory.searchCatalog(course,query,thread.id);
+    const preferred=new Set(topicKeys);
+    if(preferred.size)catalog.sort((a,b)=>Number(preferred.has(b.key))-Number(preferred.has(a.key)));
+    return {candidates,relevant,learningContext,catalog,snippets};
   }
   const projectMemory=new ProjectMemory(db,owner);
   async function personalFor(source:unknown,revision:unknown,model:unknown){
@@ -197,7 +256,7 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
       const body=await boundedBody(request,maxBody);
       if(!body)return json({error:'请求过大，请缩小文件或选区。'},413);
       if(isDocumentUpload)bodyReceivedAt=performance.now();
-      request=new Request(request.url,{method:request.method,headers:request.headers,body:body as BodyInit});
+      request=new Request(request.url,{method:request.method,headers:request.headers,signal:request.signal,body:body as BodyInit});
     }
     if(path.join('/')==='notebook' && ['GET','POST'].includes(request.method))return notebook(request,db,owner);
     if(path[0]==='highlights')return await handleHighlights(request,path,db,owner);
@@ -275,22 +334,37 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
       const mime=kind==='pdf'?'application/pdf':'application/vnd.openxmlformats-officedocument.presentationml.presentation';
       const invalidFile=()=>json({error:'文件格式不符，或 PPTX 压缩包超过安全限制。'},400);
       if(file.type&&file.type!==mime&&file.type!=='application/octet-stream')return invalidFile();
-      const content=kind==='pdf'?file:await file.arrayBuffer();
-      const valid=content instanceof File
-        ? new TextDecoder().decode(await content.slice(0,5).arrayBuffer())==='%PDF-'
-        : safePptx(content);
-      if(!valid)return invalidFile();
-      if(form.get('sample')==='1'){
-        const existing=await db.prepare('SELECT id FROM documents WHERE owner=? AND name=? AND kind=? AND course=? ORDER BY created ASC LIMIT 1')
-          .bind(owner,file.name,kind,course).first<{id:string}>();
-        if(existing)return json({id:existing.id});
-      }
-      const id=crypto.randomUUID();const objectKey=`documents/${id}`;
+      const content=await file.arrayBuffer();
+      if(!(kind==='pdf'?hasPdfHeader(content):safePptx(content)))return invalidFile();
+      const digest=await crypto.subtle.digest('SHA-256',content);
+      const prefix='documents/'+Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('')+'/';
+      // Keep legacy samples reusable. New attempts always own distinct R2 keys,
+      // so a losing conditional insert can only remove its own object.
+      const duplicate=`SELECT id FROM documents WHERE owner=? AND name=? AND kind=? AND course=?
+        AND (? OR object_key GLOB ?) ORDER BY created LIMIT 1`;
+      const identity=[owner,file.name,kind,course,Number(form.get('sample')==='1'),prefix+'*'];
+      const lookup=()=>db.prepare(duplicate).bind(...identity).first<{id:string}>();
+      const existing=await lookup();
+      if(existing)return json(existing);
+      const id=crypto.randomUUID(),objectKey=prefix+id;
       const r2StartedAt=performance.now();
       await bucket.put(objectKey,content);
       const d1StartedAt=performance.now();
-      try {await db.prepare('INSERT INTO documents (id,owner,name,kind,course,object_key,created) VALUES (?,?,?,?,?,?,?)').bind(id,owner,file.name,kind,course,objectKey,await getLogicalNow(db,owner)).run();}
-      catch(e){await bucket.delete(objectKey);throw e;}
+      let inserted;
+      try{
+        inserted=await db.prepare(`INSERT INTO documents (id,owner,name,kind,course,object_key,created)
+          SELECT ?,?,?,?,?,?,? WHERE NOT EXISTS (${duplicate})`)
+          .bind(id,owner,file.name,kind,course,objectKey,await getLogicalNow(db,owner),...identity).run();
+      }catch(error){
+        // A lost D1 response can follow a successful commit.
+        if(!await getDoc(id))await bucket.delete(objectKey);
+        throw error;
+      }
+      if(!changed(inserted)){
+        await bucket.delete(objectKey);
+        const winner=await lookup();
+        return winner?json(winner):json({error:'资料已变更，请重试。'},409);
+      }
       const response=json({id});
       response.headers.set('Server-Timing',[
         `body;dur=${(bodyReceivedAt-uploadStartedAt).toFixed(1)}`,
@@ -336,14 +410,44 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
         return await readDocumentFile(request,bucket,doc);
       }
       if(path.length===2&&request.method==='DELETE') {
-        // Delete the binary first: a storage failure leaves the record available for retry.
-        const images=await db.prepare('SELECT image FROM threads WHERE doc_id=? AND owner=? AND image IS NOT NULL').bind(doc.id,owner).all<{image:string}>();
-        for(const {image} of images.results)await bucket.delete(image);
-        await bucket.delete(doc.object_key);
-        await db.prepare('UPDATE threads SET refs=(SELECT json_group_array(value) FROM json_each(threads.refs) WHERE value NOT IN (SELECT id FROM threads WHERE doc_id=? AND owner=?)) WHERE owner=?').bind(doc.id,owner,owner).run();
-        await cleanupHighlights(db.prepare('DELETE FROM study_highlights WHERE doc_id=? AND owner=?').bind(doc.id,owner));
-        await db.prepare('DELETE FROM threads WHERE doc_id=? AND owner=?').bind(doc.id,owner).run();
-        await db.prepare('DELETE FROM documents WHERE id=? AND owner=?').bind(doc.id,owner).run();
+        const tables=await studyTables(db);
+        const images=await db.prepare('SELECT image FROM threads WHERE doc_id=? AND owner=? AND image IS NOT NULL')
+          .bind(doc.id,owner).all<{image:string}>();
+        const keys=images.results.map(row=>row.image);
+        const threads='SELECT id FROM threads WHERE owner=?1 AND doc_id=?2';
+        // Reject a stale image snapshot inside the transaction. A selection arriving
+        // after the commit must instead fail its document-existence check below.
+        const deletes=[
+          db.prepare(`INSERT INTO credit_settlement_guard(rejected)
+            SELECT 1 WHERE EXISTS(SELECT 1 FROM threads WHERE owner=? AND doc_id=? AND image IS NOT NULL
+              AND image NOT IN (SELECT value FROM json_each(?)))`).bind(owner,doc.id,JSON.stringify(keys)),
+          db.prepare(`UPDATE threads SET refs=(SELECT json_group_array(value) FROM json_each(threads.refs)
+            WHERE value NOT IN (${threads})) WHERE owner=?1 AND doc_id<>?2 AND refs<>'[]'`).bind(owner,doc.id),
+        ];
+        const cleanup:Record<string,string>={
+          study_highlights:'doc_id=?2',
+          study_flashcard_schedules:`doc_id=?2 OR thread_id IN (${threads})`,
+          memory_signal_events:`doc_id=?2 OR thread_id IN (${threads})`,
+          study_mastery:`thread_id IN (${threads})`,
+          memory_evidence:`thread_id IN (${threads})`,
+          memory_jobs:'course IN (SELECT course FROM documents WHERE owner=?1 AND id=?2)',
+        };
+        for(const [table,where] of Object.entries(cleanup)){
+          if(tables.has(table))deletes.push(db.prepare(`DELETE FROM ${table} WHERE owner=?1 AND (${where})`).bind(owner,doc.id));
+        }
+        if(tables.has('shelf'))deletes.push(db.prepare('DELETE FROM shelf WHERE doc=?').bind(doc.id));
+        if(tables.has('study_focus_sessions'))deletes.push(db.prepare('UPDATE study_focus_sessions SET doc_id=NULL WHERE owner=? AND doc_id=?').bind(owner,doc.id));
+        // Preserve source snapshots on independent notes, and historical ledger rows.
+        deletes.push(db.prepare('DELETE FROM threads WHERE doc_id=? AND owner=?').bind(doc.id,owner),
+          db.prepare('DELETE FROM documents WHERE id=? AND owner=?').bind(doc.id,owner));
+        try{await db.batch(deletes);}
+        catch(error){
+          if(error instanceof Error&&/CHECK constraint failed: credit_settlement_requires_live_hold/.test(error.message))
+            return json({error:'资料选区已变更，请重新删除。'},409);
+          throw error;
+        }
+        keys.push(doc.object_key);
+        for(let i=0;i<keys.length;i+=1000)await bucket.delete(keys.slice(i,i+1000));
         return json({ok:true});
       }
     }
@@ -373,15 +477,20 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
           await bucket.put(imageKey,Uint8Array.from(binary,c=>c.charCodeAt(0)));
         }
         const values=[id,owner,v.docId,v.page,text??null,imageKey,v.rect?JSON.stringify(v.rect):null,'[]','[]',await getLogicalNow(db,owner)];
-        if(creationKey){
-          const [inserted]=await db.batch([
-            db.prepare('INSERT INTO threads (id,owner,doc_id,page,selection_text,image,rect,messages,refs,created) SELECT ?,?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM credit_requests WHERE owner=? AND request_id=? AND token=? AND response IS NULL)').bind(...values,owner,creationKey,creationClaim!.token),
-            db.prepare('UPDATE credit_requests SET response=? WHERE owner=? AND request_id=? AND token=? AND changes()>0').bind(JSON.stringify({id}),owner,creationKey,creationClaim!.token),
-          ]);
-          if((inserted.meta?.changes??(inserted as unknown as {changes:number}).changes)===0){if(imageKey)await bucket.delete(imageKey);return json({error:'选区保存冲突，请重试。'},409);}
-        }else await db.prepare('INSERT INTO threads (id,owner,doc_id,page,selection_text,image,rect,messages,refs,created) VALUES (?,?,?,?,?,?,?,?,?,?)').bind(...values).run();
+        const insert=db.prepare(`INSERT INTO threads (id,owner,doc_id,page,selection_text,image,rect,messages,refs,created)
+          SELECT ?,?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM documents WHERE id=? AND owner=?)
+          ${creationKey?'AND EXISTS(SELECT 1 FROM credit_requests WHERE owner=? AND request_id=? AND token=? AND response IS NULL)':''}`)
+          .bind(...values,v.docId,owner,...(creationKey?[owner,creationKey,creationClaim!.token]:[]));
+        const inserted=creationKey?(await db.batch([insert,
+          db.prepare('UPDATE credit_requests SET response=? WHERE owner=? AND request_id=? AND token=? AND changes()>0')
+            .bind(JSON.stringify({id}),owner,creationKey,creationClaim!.token),
+        ]))[0]:await insert.run();
+        if(!changed(inserted)){
+          if(imageKey)await bucket.delete(imageKey);
+          return json({error:'资料已删除或选区保存冲突，请刷新。'},409);
+        }
         return json({id});
-      }catch(e){if(imageKey)await bucket.delete(imageKey);throw e;}
+      }catch(e){if(imageKey&&!await getThread(id))await bucket.delete(imageKey);throw e;}
       finally{if(creationKey&&creationClaim)await releaseCreditRequest(db,owner,creationKey,creationClaim.token);}
     }
     if(path[0]==='threads'&&path[1]) {
@@ -392,10 +501,11 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
         return new Response(object.body,{headers:{'Content-Type':imageMime(thread.image),'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
       }
       if(path.length===2&&request.method==='DELETE') {
-        if(thread.image)await bucket.delete(thread.image);
         await db.prepare('UPDATE threads SET refs=(SELECT json_group_array(value) FROM json_each(threads.refs) WHERE value<>?) WHERE owner=?').bind(thread.id,owner).run();
         await cleanupHighlights(db.prepare('UPDATE study_highlights SET thread_id=NULL, updated_at=? WHERE thread_id=? AND owner=?').bind(await getLogicalNow(db,owner),thread.id,owner));
-        await db.prepare('DELETE FROM threads WHERE id=? AND owner=?').bind(thread.id,owner).run();return json({ok:true});
+        await db.prepare('DELETE FROM threads WHERE id=? AND owner=?').bind(thread.id,owner).run();
+        if(thread.image)await bucket.delete(thread.image);
+        return json({ok:true});
       }
       if(path.length===3&&path[2]==='mastery'&&request.method==='POST'){
         const {question,mastered}=await request.json() as {question:string;mastered:boolean};
@@ -420,14 +530,11 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
         const {question,omitPrimaryText,context}=await request.json() as {question?:string;omitPrimaryText?:boolean;context?:string};
         if(typeof question!=='string'||question.length>4000)return json({error:'问题长度无效'},400);
         const doc=await getDoc(thread.doc_id);if(!doc)return json({error:'资料已删除。'},404);
-        const candidates=await projectCandidates(thread,doc.course);
-        const preferred=retrieveMemories({selection:omitPrimaryText?null:thread.selection_text,question},candidates);
-        const excerpt=[omitPrimaryText?null:thread.selection_text,typeof context==='string'?context.slice(0,3000):''].filter(Boolean).join('\n');
-        const catalog=await projectMemory.searchCatalog(doc.course,question+' '+excerpt,thread.id);
-        return json({learningContext:projectLearningContext(candidates,preferred),catalog});
+        const {learningContext,catalog,snippets}=await askMemory(thread,doc.course,question,omitPrimaryText?null:thread.selection_text,typeof context==='string'?context.slice(0,3000):'');
+        return json({learningContext,catalog,snippets});
       }
       if(path.length===3&&path[2]==='ask'&&request.method==='POST') {
-        const v=await request.json() as {requestId?:unknown;maxCredits?:unknown;sourcePage?:number;omitPrimaryImage?:boolean; omitPrimaryText?:boolean; context?:string; attachment?:string; source?:unknown; revision?:unknown; question?:unknown; model?:unknown; reasoningEffort?:unknown; speed?:unknown; sources?:unknown; replaceFromIndex?:unknown};const question=typeof v.question==='string'?v.question.trim():'';
+        const v=await request.json() as {operationId?:unknown;requestId?:unknown;maxCredits?:unknown;sourcePage?:number;omitPrimaryImage?:boolean; omitPrimaryText?:boolean; context?:string; attachment?:string; source?:unknown; revision?:unknown; question?:unknown; model?:unknown; reasoningEffort?:unknown; speed?:unknown; sources?:unknown; replaceFromIndex?:unknown};const question=typeof v.question==='string'?v.question.trim():'';
         if(!question||question.length>4000)return json({error:'问题不能为空，且不超过 4000 字。'},400);
         const hasReplace=v.replaceFromIndex!==undefined;
         if(hasReplace&&(typeof v.replaceFromIndex!=='number'||!Number.isSafeInteger(v.replaceFromIndex)||v.replaceFromIndex<0))return json({error:'重发位置无效。'},400);
@@ -444,58 +551,85 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
         }); }
         catch(error) { return json({error:(error as Error).message},400); }
         let operation:SiteOperation|undefined;
-        const requestId=typeof v.requestId==='string'?v.requestId:'';
+        const cancelled=()=>json({error:'生成已停止，本次未扣费。'},499);
+        if(request.signal.aborted)return cancelled();
+        if((v.operationId!==undefined&&!validRequestId(v.operationId))||(v.requestId!==undefined&&!validRequestId(v.requestId)))return json({error:'请求标识无效。'},400);
+        const requestId=v.operationId??v.requestId;
+        const rawHistory:Message[]=JSON.parse(thread.messages);
+        const from=hasReplace?v.replaceFromIndex as number:rawHistory.length;
+        const sameTurn=hasReplace&&rawHistory[from]?.requestId===requestId&&requestId!==undefined;
         if(!personal){
           // Append evidence only when present so pre-source request fingerprints still replay.
-          const parts=[thread.id,question,v.context??null,v.attachment??null,v.omitPrimaryImage??false,v.omitPrimaryText??false,v.sourcePage??null,settings,...(sources.length?[sources]:[]),...(hasReplace?[v.replaceFromIndex]:[])];
-          const opened=await openSiteOperation(db,owner,requestId,parts,v.maxCredits,'answer');
+          const parts=[thread.id,question,v.context??null,v.attachment??null,v.omitPrimaryImage??false,v.omitPrimaryText??false,v.sourcePage??null,settings,...(sources.length?[sources]:[])];
+          const opened=await openSiteOperation(db,owner,requestId,parts,v.maxCredits,'answer',
+            hasReplace?{index:from,retryOfAppend:sameTurn}:undefined);
           if(opened.reply)return opened.reply;
           operation=opened.operation;
         }
+        // Cancellation and settlement compete on the same live claim, fenced by token.
+        let release:Promise<void>|undefined;
+        const cancel=()=>{
+          if(!operation)return;
+          release=releaseCreditRequest(db,owner,operation.id,operation.token);
+          ctx.waitUntil?.(release);
+        };
+        request.signal.addEventListener('abort',cancel,{once:true});
         try {
+          if(request.signal.aborted)return cancelled();
           if(operation){
             if(ctx.siteModelPause)return pausedSiteModel(ctx.siteModelPause);
             const rejected=await holdForOperation(db,owner,operation,v.maxCredits,sitePricing.answerCap);
             if(rejected)return rejected;
           }
-          const rawHistory:Message[]=JSON.parse(thread.messages);
-          if(hasReplace&&(v.replaceFromIndex as number)>rawHistory.length)return json({error:'讨论记录已变更，请刷新后重试。'},409);
-          const history:Message[]=hasReplace?rawHistory.slice(0,v.replaceFromIndex as number):rawHistory;
-          if(!hasReplace&&!personal&&history.at(-1)?.role==='user'&&history.at(-1)?.requestId===requestId)history.pop();
-          const updated=[...history,{...questionMessage(await getLogicalNow(db,owner),question,v.sourcePage,v.context??(v.omitPrimaryText?'':thread.selection_text)),...(!personal?{requestId}:{})}];
-          const pending=JSON.stringify(updated);
+          if(from>rawHistory.length||from<rawHistory.length&&rawHistory[from].role!=='user')
+            return json({error:'讨论记录已变更，请刷新后重试。'},409);
+          const history=rawHistory.slice(0,from);
+          const retry=!hasReplace&&operation&&history.at(-1)?.role==='user'&&history.at(-1)?.requestId===operation.id
+            ?history.pop():undefined;
+          if(sameTurn&&from!==rawHistory.length-1)return json({error:'讨论记录已变更，请刷新后重试。'},409);
+          const turnId=(sameTurn?rawHistory[from]:retry)?.turnId??crypto.randomUUID();
+          const now=await getLogicalNow(db,owner);
+          const updated=[...history,{...questionMessage(now,question,v.sourcePage,v.context??(v.omitPrimaryText?'':thread.selection_text)),turnId,...(operation?{requestId:operation.id}:{})}];
           const syncThreadPage=history.length===0&&!thread.image&&(!thread.selection_text||thread.selection_text==='按页提问')&&typeof v.sourcePage==='number'&&Number.isSafeInteger(v.sourcePage)&&v.sourcePage>0?v.sourcePage:thread.page;
-          const saved=await db.prepare('UPDATE threads SET messages=?, page=? WHERE id=? AND owner=? AND messages=?').bind(pending,syncThreadPage,thread.id,owner,thread.messages).run();
-          if((saved.meta?.changes??(saved as unknown as {changes:number}).changes)===0)return json({error:'线程刚刚更新，请刷新后重新提问。'},409);
-          if(!personal&&!ctx.key)return json({error:'问题已保存。管理员尚未配置站点模型密钥，请稍后重试。'},503);
+          const pending=hasReplace?thread.messages:JSON.stringify(updated);
+          if(request.signal.aborted)return cancelled();
+          // Keep unanswered new questions recoverable. Edits stay entirely in memory.
+          if(!hasReplace){
+            const saved=await db.prepare(`UPDATE threads SET messages=?, page=? WHERE id=? AND owner=? AND messages=?${thread.version===undefined?'':' AND version=?'}`)
+              .bind(pending,syncThreadPage,thread.id,owner,thread.messages,...(thread.version===undefined?[]:[thread.version])).run();
+            if(!changed(saved))return json({error:'线程刚刚更新，请刷新后重新提问。'},409);
+          }
+          const savedHint=hasReplace?'原讨论已保留。':'问题已保存。';
+          if(!personal&&!ctx.key)return json({error:savedHint+'管理员尚未配置站点模型密钥，请稍后重试。'},503);
           const doc=await getDoc(thread.doc_id);if(!doc)return json({error:'资料已删除。'},404);
-          const candidates=await projectCandidates(thread,doc.course);
           const primaryText=v.omitPrimaryText===true?null:thread.selection_text;
-          const relevant=retrieveMemories({selection:primaryText,question},candidates);
-          const learningContext=projectLearningContext(candidates,relevant);
+          const {candidates,relevant,learningContext,catalog,snippets}=await askMemory(thread,doc.course,question,primaryText,v.context??'');
+          if(request.signal.aborted)return cancelled();
           const difficulty=candidates.find(t=>t.doc_id===doc.id&&!relevant.some(r=>r.id===t.id)&&difficultyQuestions(JSON.parse(t.messages)).some(q=>!JSON.parse(t.mastered??'[]').includes(q)));
           if(difficulty && relevant.length<3)relevant.push(difficulty);
           const text=[primaryText,v.context].filter(Boolean).join("\n")||undefined;
           let matching:ReturnType<typeof memoryMatches>|undefined;
           try{
-            const catalog=await projectMemory.searchCatalog(doc.course,question+' '+(text??''),thread.id);
             if(catalog.length){
               const task=makeSearchTask(question,text??'',history.findLast(message=>message.role==='user')?.content??'',catalog);
-              matching=memoryMatches(await runMemoryModel(task,personal,settings,'retrieval',operation),catalog);
+              const matches=memoryMatches(await runMemoryModel(task,personal,settings,'retrieval',operation),catalog);
+              if(matches.length)matching=matches;
             }
            }catch{
             // An unusable model search can fall back to the existing context free of charge.
             const search=operation?.calls.find(call=>call.purpose==='retrieval');
             if(search)search.chargeable=false;
           }
-          const refs=matching?[]:relevant.map(t=>t.id);
-          const memories=matching?[]:relevant.map(memoryContent);
+          const memories=[...new Set(snippets)].slice(0,3);
+          const local=matching?[]:relevant.slice(0,3-memories.length);
+          const refs=local.map(t=>t.id);
+          memories.push(...local.map(memoryContent));
           const memorySources=matching?.length?memorySourceRefs(matching):undefined;
           try {
             let image:string|undefined;
             if(primaryImage&&!v.attachment) {
               const object=await bucket.get(primaryImage);
-              if(!object)return json({error:'问题已保存，但图片选区不可用，请重新框选。'},404);
+              if(!object)return json({error:savedHint+'图片选区不可用，请重新框选。'},404);
               image=imageDataUri(primaryImage,await object.arrayBuffer());
             }
             const context = await buildDecoupledPromptContext(db,owner,doc.course).catch(error => {
@@ -503,17 +637,41 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
               return undefined;
             });
             const input={skillInstruction:context?.skillInstruction,learnerProfileInstruction:context?.learnerProfileInstruction,text,image:v.attachment??image,question,history:history.slice(-20),memories,learningContext:matching?undefined:learningContext,studyTopics:matching?memoryPromptData(matching):undefined};
+            if(request.signal.aborted)return cancelled();
             const result=personal?await askPersonal(personal,input,undefined,undefined,personalOptions):await runSiteCall(db,owner,operation!,'answer',{...input,key:ctx.key!,baseUrl:ctx.baseUrl,defaultModel:ctx.defaultModel,siteUsagePricing:ctx.siteUsagePricing,...settings},ctx.answer);
             const {answer,processing}=typeof result==='string'?{answer:result,processing:undefined}:result;
             if(typeof answer!=='string'||!answer.trim())throw new Error('Empty answer');
-            updated.push({role:'assistant',content:answer,...(processing?{processing}:{}),...(memorySources?{memorySources}:{}),...(sources.length?{sources}:{})});
+            updated.push({role:'assistant',turnId,content:answer,...(processing?{processing}:{}),...(memorySources?{memorySources}:{}),...(sources.length?{sources}:{})});
             const usage=operation?siteReceipt(operation):undefined;
-            const response={answer,refs,creditsCharged:usage?.creditsCharged??0,...(processing?{processing}:{}),...(memorySources?{memorySources}:{}),...(sources.length?{sources}:{})};
-            const finished=personal
-              ?await persistWithCredit(db,db.prepare('UPDATE threads SET messages=?,refs=? WHERE id=? AND owner=? AND messages=?').bind(JSON.stringify(updated),JSON.stringify(refs),thread.id,owner,pending),owner,'discussion_completed',thread.id,true,await getLogicalNow(db,owner))
-              :await settleSiteAnswer(db,{owner,requestId,token:operation!.token,charge:usage!.creditsCharged,threadId:thread.id,pending,messages:JSON.stringify(updated),refs:JSON.stringify(refs),response:JSON.stringify(response),detail:{course:doc.course,documentId:doc.id,documentName:doc.name,threadId:thread.id,question,page:typeof v.sourcePage==='number'&&Number.isSafeInteger(v.sourcePage)&&v.sourcePage>0?v.sourcePage:thread.page,model:usage!.calls.at(-1)?.model??settings.model,source:'site',operation:'answer',...usage}});
-            const committed=typeof finished==='boolean'?finished:(finished.meta?.changes??(finished as unknown as {changes:number}).changes)>0;
+            const response={answer,refs,turnId,creditsCharged:usage?.creditsCharged??0,...(usage?.pricingStatus?{pricingStatus:usage.pricingStatus}:{}),...(processing?{processing}:{}),...(memorySources?{memorySources}:{}),...(sources.length?{sources}:{})};
+            const following:D1PreparedStatement[]=[];
+            if(hasReplace&&from<rawHistory.length){
+              if(thread.version!==undefined){
+                following.push(buildInvalidateEvidenceStmt(db,owner,thread.id,from,now));
+                following.push(db.prepare(`UPDATE memory_signal_events SET invalidated_at=? WHERE owner=? AND thread_id=?
+                  AND invalidated_at IS NULL AND turn_id IN (SELECT value->>'$.turnId' FROM json_each(?) WHERE key>=?)`)
+                  .bind(now,owner,thread.id,thread.messages,from));
+              }
+              // The original indexer's primary key is (owner, thread_id, turn).
+              // Free replaced slots so INSERT OR IGNORE can index the new answers.
+              following.push(db.prepare(`DELETE FROM memory_evidence WHERE owner=? AND thread_id=? AND turn>=?
+                  ${thread.version===undefined?'':'AND invalidated_at IS NOT NULL'}`).bind(owner,thread.id,from),
+                buildCancelMemoryJobsStmt(db,owner,doc.course),
+                db.prepare(`DELETE FROM study_mastery WHERE owner=? AND thread_id=?
+                  AND NOT EXISTS(SELECT 1 FROM json_each(?) WHERE key<? AND value->>'$.role'='user' AND value->>'$.content'=study_mastery.question)`)
+                  .bind(owner,thread.id,thread.messages,from));
+            }
+            const write={owner,threadId:thread.id,pending,version:thread.version,course:doc.course,page:syncThreadPage,
+              messages:JSON.stringify(updated),refs:JSON.stringify(refs),following};
+            if(request.signal.aborted)return cancelled();
+            const committed=operation
+              ?await settleSiteAnswer(db,{...write,requestId:operation.id,token:operation.token,charge:usage!.creditsCharged,
+                response:JSON.stringify(response),detail:{course:doc.course,documentId:doc.id,documentName:doc.name,
+                  threadId:thread.id,question,page:updated.at(-2)!.page??thread.page,model:usage!.calls.at(-1)?.model??settings.model,
+                  source:'site',operation:'answer',...usage}})
+              :await commitAnswer(db,write,now);
             if(!committed){
+              if(request.signal.aborted)return cancelled();
               return json({error:'线程在回答期间发生变更，本次未扣费，请刷新后重试。'},409);
             }
             const signal = recordFollowUp({db,owner},doc.course,question).catch(error => {
@@ -522,13 +680,17 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
             ctx.waitUntil?.(signal);
             return json(response);
           }catch(error){
-            if(personal)return json({error:'问题已保存。'+(error instanceof PersonalError?error.message:'自带 API 连接失败，请检查地址、接口格式或稍后重试。')},502);
-            if(error instanceof UnpricedSiteUsage)return json({error:'问题已保存。站点模型本次无法核算用量，回答未保存，未扣积分。'},502);
+            if(request.signal.aborted)return cancelled();
+            if(personal)return json({error:savedHint+(error instanceof PersonalError?error.message:'自带 API 连接失败，请检查地址、接口格式或稍后重试。')},502);
+            if(error instanceof UnpricedSiteUsage)return json({error:savedHint+'站点模型本次无法核算用量，回答未保存，未扣积分。'},502);
             const status=error instanceof Error?error.message.match(/^OpenAI 未完成讲解（(\d{3})）/)?.[1]:undefined;
-            const message=status==='401'||status==='403'?'问题已保存。请管理员检查站点密钥及模型权限。':status==='429'?'问题已保存。API 配额或速率受限，请检查余额或稍后重试。':'问题已保存，但 AI 暂时无法回答。请稍后重试。';
-            return json({error:message},502);
+            const message=status==='401'||status==='403'?'请管理员检查站点密钥及模型权限。':status==='429'?'API 配额或速率受限，请检查余额或稍后重试。':'AI 暂时无法回答。请稍后重试。';
+            return json({error:savedHint+message},502);
           }
-        }finally{if(operation)await releaseCreditRequest(db,owner,requestId,operation.token);}
+        }finally{
+          request.signal.removeEventListener('abort',cancel);
+          if(operation)await (release??releaseCreditRequest(db,owner,operation.id,operation.token));
+        }
       }
     }
     return json({error:'找不到这个操作。'},404);
