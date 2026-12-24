@@ -87,14 +87,14 @@ export class CircuitBreaker {
 
 export type GatewayContext={db?:D1Database;owner?:string;timeoutMs?:number};
 const circuits=new Map<string,CircuitBreaker>();
-async function circuitFor(p:PersonalProfile,ctx:GatewayContext){
+async function circuitFor(p:PersonalProfile,ctx:GatewayContext,protocol:PersonalProtocol,model:string){
  const id=(p as StoredPersonalProfile).id;
- const key=JSON.stringify([ctx.owner,id,p.revision,p.protocol,!!ctx.db]);
+ const key=JSON.stringify([ctx.owner,id,p.revision,protocol,model,!!ctx.db]);
  if(!circuits.has(key)&&circuits.size>=1024)circuits.delete(circuits.keys().next().value!);
  if(!circuits.has(key)&&ctx.db&&ctx.owner&&id){
   const rows=await ctx.db.prepare(`SELECT ok,checked_at,circuit_state,status_code FROM gateway_health_logs
-   WHERE owner=? AND profile_id=? AND protocol=? AND (status_code IS NOT NULL OR ok=1) ORDER BY checked_at DESC,rowid DESC LIMIT 10`)
-   .bind(ctx.owner,id,p.protocol).all<{ok:number;status_code:number|null;checked_at:number;circuit_state:GatewayHealthResult['circuitState']}>();
+   WHERE owner=? AND profile_id=? AND protocol=? AND model=? AND (status_code IS NOT NULL OR ok=1) ORDER BY checked_at DESC,rowid DESC LIMIT 10`)
+   .bind(ctx.owner,id,protocol,model).all<{ok:number;status_code:number|null;checked_at:number;circuit_state:GatewayHealthResult['circuitState']}>();
   const restored=new CircuitBreaker();
   for(const r of rows.results.reverse()){
    if(!r.ok&&(r.status_code===null||(r.status_code>=400&&!isTransient(r.status_code))))restored.reset();
@@ -108,12 +108,22 @@ async function circuitFor(p:PersonalProfile,ctx:GatewayContext){
  return circuits.get(key)!;
 }
 
-async function logHealth(ctx:GatewayContext,r:GatewayHealthResult){
- if(!ctx.db||!ctx.owner)return;
- await ctx.db.prepare(`INSERT INTO gateway_health_logs
+async function logHealth(db:D1Database,owner:string,r:GatewayHealthResult){
+ await db.prepare(`INSERT INTO gateway_health_logs
   (id,owner,profile_id,protocol,model,ok,ttft_ms,total_ms,status_code,error_summary,circuit_state,checked_at)
-  VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`).bind(crypto.randomUUID(),ctx.owner,r.profileId,r.protocol,r.model,
+  VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`).bind(crypto.randomUUID(),owner,r.profileId,r.protocol,r.model,
    Number(r.ok),r.ttftMs,r.totalMs,r.statusCode??null,r.ok?null:r.message,r.circuitState,r.checkedAt).run();
+}
+
+function scheduleHealth(ctx:GatewayContext,health:GatewayHealthResult){
+ if(!ctx.db||!ctx.owner)return;
+ const task=logHealth(ctx.db,ctx.owner,health).catch(()=>{
+  console.warn('Gateway health log write failed',health.protocol,health.statusCode);
+ });
+ // Keep D1 alive after the response in Workers. Node tests use the same non-blocking insert.
+ if(globalThis.navigator?.userAgent==='Cloudflare-Workers'){
+  void import('cloudflare:workers').then(({waitUntil})=>waitUntil(task));
+ }
 }
 
 function endpoint(p:PersonalProfile,protocol:PersonalProtocol,model:string,stream:boolean){
@@ -128,6 +138,8 @@ async function correction(protocol:PersonalProtocol,body:Wire,response:Response)
  if(![400,422].includes(response.status))return;
  if(!response.body)return;
  const detail=await boundedText(response);
+ if(/(?:does not support|unsupported|不支持).{0,25}(?:image|vision|图片|图像)|(?:image input|vision|image_url).{0,25}not supported/i.test(detail))
+  throw new PersonalError('此模型不支持图片输入。',response.status);
  if(!/thinking|thought.?signature|invalid.signature|encrypted[_ ](?:content|reasoning)|budget_tokens|reasoning[_ .]effort|previous_response_id/i.test(detail))return;
  if(!body.thinking&&!body.reasoning&&!body.reasoning_effort&&!body.include&&!body.previous_response_id&&
   !/"(?:signature|thoughtSignature|encrypted_content|thinking|reasoning_content)"/.test(JSON.stringify(body)))return;
@@ -153,13 +165,13 @@ export async function runGateway(p:PersonalProfile,ir:GatewayRequest,send:typeof
   delete body.max_tokens;
  }
  const url=endpoint(p,protocol,model,stream);
- const breaker=await circuitFor(p,ctx);
+ const breaker=await circuitFor(p,ctx,protocol,model);
  const start=Date.now();
  const health:GatewayHealthResult={profileId,protocol,model,ok:false,ttftMs:null,totalMs:0,
   checkedAt:start,circuitState:breaker.state,message:'服务商暂时不可用。'};
  if(!breaker.allow(start)){
   health.message='熔断保护中，请稍后重试。';
-  if(probe)await logHealth(ctx,health);
+  if(probe)scheduleHealth(ctx,health);
   return {health,error:new PersonalError(health.message,503)};
  }
  const post=(wire:Wire)=>providerRequest(p,url,{method:'POST',body:JSON.stringify(wire)},send,verify,ctx.timeoutMs);
@@ -199,7 +211,7 @@ export async function runGateway(p:PersonalProfile,ir:GatewayRequest,send:typeof
  if(error&&!isTransient(error.status))breaker.reset();
  else breaker.record(health.ok);
  health.circuitState=breaker.state;
- await logHealth(ctx,health);
+ scheduleHealth(ctx,health);
  return {health,answer,error};
 }
 

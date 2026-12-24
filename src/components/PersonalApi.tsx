@@ -1,11 +1,14 @@
 'use client';
 
 import { useLocale } from './LocaleProvider';
+import StudyAccount from './StudyAccount';
+import { chargeLimit, creditNumber, useStudyCredits } from './useStudyCredits';
+import { ANSWER_BUDGETS, REASONING_EFFORTS, REASONING_LABELS } from '../lib/tutor-models';
 import ProviderOAuthPanel from './ProviderOAuthPanel';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { PersonalProfile } from '../server/personal-api';
 import './personal-api.css';
-import { encryptVaultPayload, decryptVaultPayload, VaultPassphraseError } from '../lib/e2ee-vault';
+import { encryptVaultPayload, decryptVaultPayload, passphraseFeedback, VaultPassphraseError } from '../lib/e2ee-vault';
 import type { E2EEVaultEnvelope, GatewayHealthResult } from '../lib/v3-contract';
 import {
   PROVIDER_PRESETS,
@@ -47,12 +50,13 @@ export type VaultResponse = {
   profiles: PublicStoredProfile[];
   activeProfileId: string | null;
   importedCount?: number;
+  visionProbe?: 'unknown';
 };
 
 type ProbeResult = { protocol: Protocol; ok: boolean; message: string };
 type TestResult = ProbeResult & { label: string };
 type DialogTab = 'default' | 'personal' | 'vault';
-type PanelView = 'list' | 'create' | 'edit';
+type PanelView = 'list' | 'create' | 'edit' | 'routing';
 type AuthMode = 'oauth' | 'apikey';
 export type SiteModelStatus = 'loading' | 'ready' | 'empty' | 'unavailable';
 export type PersonalCredentialValidation = {
@@ -95,14 +99,17 @@ export function SiteDefaultPanel({
   hasActivePersonal,
   onUseSiteDefault,
   onGoPersonal,
+  onOpenCredits,
 }: {
   siteModelStatus: SiteModelStatus;
   hasActivePersonal: boolean;
   onUseSiteDefault: () => void;
   onGoPersonal: () => void;
+  onOpenCredits: () => void;
 }) {
   const { t } = useLocale();
   const empty = siteModelStatus === 'empty';
+  const { account, loading, error, refresh } = useStudyCredits();
   return (
     <section
       id="personal-panel-default"
@@ -111,6 +118,17 @@ export function SiteDefaultPanel({
       className="personal-site-default"
     >
       <h3>{t('站点提供的模型与额度')}</h3>
+      <div className="personal-quote">
+        <div role="status">
+          {loading ? t('正在读取积分报价…') : account ? <>
+            <strong>{t('可用 {n} 积分', { n: creditNumber.format(account.availableBalance) })}</strong>
+            {!empty && <span>{t('每次提问最多 {n} 分', { n: creditNumber.format(chargeLimit(account, 'answerCap')) })}</span>}
+          </> : <>{t(error)} <button type="button" className="personal-link" onClick={() => void refresh()}>{t('重新读取')}</button></>}
+        </div>
+        <button type="button" className="personal-link" aria-haspopup="dialog" onClick={onOpenCredits}>
+          {t('学习积分')} <ChevronRight size={14} aria-hidden="true" />
+        </button>
+      </div>
       {empty ? (
         <>
           <p className="personal-site-empty-note" role="status">
@@ -130,6 +148,16 @@ export function SiteDefaultPanel({
       ) : (
         <>
           <p>{t('无需填写密钥。在提问区选择模型、思考强度与速度。')}</p>
+          <strong>{t('思考强度与输出预算')}</strong>
+          <dl className="personal-efforts">
+            {REASONING_EFFORTS.map(effort => (
+              <div key={effort}>
+                <dt>{t(REASONING_LABELS[effort])}</dt>
+                <dd>{Number((ANSWER_BUDGETS[effort].tokens / ANSWER_BUDGETS.low.tokens).toFixed(2))}×</dd>
+              </div>
+            ))}
+          </dl>
+          <p>{t('倍率按低档的 {n} token 输出上限计算，含思考与正文。可选档位因模型而异。积分按实际用量和费率结算，没有固定扣分倍率。', {n: creditNumber.format(ANSWER_BUDGETS.low.tokens)})}</p>
           <div className="personal-site-actions">
             <button type="button" className="personal-primary" onClick={onUseSiteDefault}>
               {t('使用站点默认')}
@@ -290,6 +318,7 @@ export function PersonalApiEditor({
   profile,
   profileId,
   createNew = false,
+  openRouting = false,
   activeRevision,
   onSave,
   onProfileChange,
@@ -300,6 +329,7 @@ export function PersonalApiEditor({
   profile: PublicProfile | null;
   profileId?: string;
   createNew?: boolean;
+  openRouting?: boolean;
   activeRevision?: string;
   onSave: (profile: PublicProfile, vault?: VaultResponse) => void;
   onProfileChange: (profile: PublicProfile, vault?: VaultResponse) => void;
@@ -308,6 +338,15 @@ export function PersonalApiEditor({
   onBusyChange?: (busy: boolean) => void;
 }) {
   const { t, locale } = useLocale();
+  const routing = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (openRouting && routing.current) {
+      routing.current.open = true;
+      routing.current.querySelector('input')?.focus({preventScroll:true});
+      routing.current.scrollIntoView({block:'start'});
+    }
+  }, [openRouting]);
+  const [visionNotice, setVisionNotice] = useState('');
   const [routingSaved, setRoutingSaved] = useState(false);
   const [saved, setSaved] = useState(profile);
   const detectedPreset = useMemo(() => {
@@ -642,6 +681,7 @@ export function PersonalApiEditor({
 
   async function vision(id: string) {
     if (!saved) return;
+    setVisionNotice('');
     await run('正在验证图片输入…', async (signal) => {
       const data = await request<VaultResponse>(
         '/vision',
@@ -649,6 +689,10 @@ export function PersonalApiEditor({
         { revision: saved.revision, model: id, ...(profileId ? { profileId } : {}) },
         signal,
       );
+      if (data.visionProbe === 'unknown') {
+        setVisionNotice(id);
+        return;
+      }
       const updated =
         (profileId ? data.profiles?.find((item) => item.id === profileId) : data.profile) ?? data.profile;
       if (updated) {
@@ -733,7 +777,7 @@ export function PersonalApiEditor({
             </div>
           )}
           <p className="preset-onboarding-tip">
-            {t('选择常用的模型厂商或订阅账号，按提示授权或粘贴 API Key 即可使用。')}
+            {t('保存线路后可一键测速、按延迟排序。添加第二条线路后，可设置自动故障转移。')}
           </p>
           <div className="preset-search-wrap">
             <Search size={14} className="preset-search-icon" aria-hidden="true" />
@@ -746,7 +790,7 @@ export function PersonalApiEditor({
               className="preset-search-input"
               value={presetQuery}
               disabled={editorBusy}
-              placeholder={t('搜索名称或网址，例如 kimi、智谱、openrouter')}
+              placeholder={t('搜索供应商、网址或模型 ID')}
               onChange={(event) => setPresetQuery(event.target.value)}
             />
             {presetQuery && (
@@ -781,6 +825,7 @@ export function PersonalApiEditor({
                 >
                   {t(item.label)}
                   <small className="preset-filter-count">{item.count}</small>
+                  <small>{t('家')}</small>
                 </button>
               ))}
             </div>
@@ -788,7 +833,7 @@ export function PersonalApiEditor({
               {shownPresets.length > 0 ? (
                 <div className="preset-grid">
                   {shownPresets.map((preset) => {
-                    const variantCount = distinctVariants(preset).length;
+                    const variantCount = preset.variants?.length || 1;
                     return (
                       <button
                         key={preset.id}
@@ -802,15 +847,15 @@ export function PersonalApiEditor({
                         <span className="preset-tile-body">
                           <span className="preset-tile-head">
                             <span className="preset-tile-name">{t(preset.name)}</span>
-                            {Boolean(preset.oauthSupport) ? (
-                              <small className="preset-tile-badge is-oauth">OAuth</small>
-                            ) : variantCount > 1 ? (
-                              <small className="preset-tile-badge">{variantCount}</small>
-                            ) : null}
+                            {preset.oauthSupport && <small className="preset-tile-badge is-oauth">OAuth</small>}
                           </span>
                           <span className="preset-tile-domain">
                             {preset.id === 'custom' ? t('手动填写任意 HTTPS 地址') : hostOf(preset.base)}
                           </span>
+                          {preset.id !== 'custom' && <small className="preset-counts">
+                            <span>{t('{n} 个推荐模型', {n:preset.suggestedModels.length})}</span>
+                            <span>{t('{n} 条线路', {n:variantCount})}</span>
+                          </small>}
                         </span>
                       </button>
                     );
@@ -1275,7 +1320,7 @@ export function PersonalApiEditor({
                 </div>
               )}
 
-              <details className="personal-advanced">
+              <details className="personal-advanced" ref={routing}>
                 <summary>
                   <ChevronRight size={14} className="personal-advanced-chevron" aria-hidden="true" />
                   <span>{t('连接测试与高级选项')}</span>
@@ -1290,8 +1335,9 @@ export function PersonalApiEditor({
                       </label>
                       <small>{t('示例 {"gpt-*":"relay-*","*":"fallback"}。修改映射后需重新验证图片能力。')}</small>
                       <label className="pw-backup"><input type="checkbox" checked={backup} onChange={e => setBackup(e.target.checked)} />
-                        {t('允许主服务不可用时，将问题、历史与选区发送至此配置')}
+                        {t('允许主线路暂时不可用时自动切换到此配置')}
                       </label>
+                      <small>{t('备用服务商可能收到问题、历史、选区、图片、课程记忆、学习偏好和工具上传内容，并按其规则计费。')}</small>
                       <label>{t('备用线路优先级')}
                         <input type="number" min={0} max={999} value={priority} onChange={e => setPriority(e.target.value)} />
                       </label>
@@ -1404,7 +1450,8 @@ export function PersonalApiEditor({
                             <small>
                               {saved.visionModels?.includes(id) || (id === saved.model && saved.vision)
                                 ? t('已通过图片实测')
-                                : t('未通过或尚未实测')}
+                                : saved.unsupportedVisionModels?.includes(id) ? t('不支持图片输入') : t('图片能力未确认')}
+                              {visionNotice === id && t(' · 本次未确认，保留上次结果')}
                             </small>
                           </span>
                           <button type="button" disabled={editorBusy} onClick={() => void vision(id)}>
@@ -1504,6 +1551,10 @@ export default function PersonalApi({
   const [activeProfileId, setActiveProfileId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [panelView, setPanelView] = useState<PanelView>('create');
+  const [sortLatency, setSortLatency] = useState(false);
+  const [samples, setSamples] = useState<Record<string, GatewayHealthResult | string>>({});
+  const [testing, setTesting] = useState(false);
+  const speedRequest = useRef<AbortController | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [tab, setTab] = useState<DialogTab>(initialTab ?? (active ? 'personal' : 'default'));
   const [siteModelStatus, setSiteModelStatus] = useState<SiteModelStatus>(initialSiteModelStatus ?? 'loading');
@@ -1511,12 +1562,14 @@ export default function PersonalApi({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [opened, setOpened] = useState(false);
+  const [showCredits, setShowCredits] = useState(false);
   const loadingRequest = useRef<AbortController | null>(null);
   const openHandlerRef = useRef<(requestedTab?: DialogTab) => Promise<void>>(async () => {});
 
   const autoOpenedRef = useRef(false);
   useEffect(() => () => {
     loadingRequest.current?.abort();
+    speedRequest.current?.abort();
     autoOpenedRef.current = false;
   }, []);
   useEffect(() => {
@@ -1556,6 +1609,9 @@ export default function PersonalApi({
   }
 
   async function open(requestedTab?: DialogTab) {
+    setSamples({});
+    setSortLatency(false);
+    setProfiles([]);
     setSaved(null);
     setError('');
     setConfirmDeleteId(null);
@@ -1665,8 +1721,51 @@ export default function PersonalApi({
     }
   }
 
+  const primary = profiles.find(p => p.id === activeProfileId && p.revision === active?.revision);
+  const backups = profiles.filter(p => p !== primary && p.backupEnabled)
+    .sort((a,b) => (a.failoverPriority ?? 999) - (b.failoverPriority ?? 999));
+  const routeModel = (p: PublicStoredProfile) => p === primary ? active!.model : p.model;
+  const sampleKey = (p: PublicStoredProfile) => JSON.stringify([p.id, p.revision, routeModel(p)]);
+  function latency(p: PublicStoredProfile) {
+    const result = samples[sampleKey(p)];
+    return typeof result === 'object' && result.ok ? result.ttftMs ?? Infinity : Infinity;
+  }
+  const listed = sortLatency ? [...profiles].sort((a,b) => latency(a) - latency(b)) : profiles;
+
+  async function measureRoutes() {
+    const controller = new AbortController();
+    speedRequest.current = controller;
+    setTesting(true);
+    setBusy(true);
+    setSamples({});
+    // Only test the model each route would use, with at most three requests in flight.
+    const queue = profiles.values();
+    async function worker() {
+      for (const item of queue) {
+        if (controller.signal.aborted) break;
+        let result: GatewayHealthResult | string;
+        try {
+          result = await request<GatewayHealthResult>('/stream-check', 'POST', {
+            profileId: item.id, revision: item.revision, model: routeModel(item),
+          }, AbortSignal.any([controller.signal, AbortSignal.timeout(60_000)]));
+        } catch (reason) {
+          if (controller.signal.aborted) break;
+          result = reason instanceof Error && reason.name === 'TimeoutError' ? '测速超时，请重试。'
+            : reason instanceof Error ? reason.message : '测试失败。';
+        }
+        setSamples(prev => ({...prev, [sampleKey(item)]:result}));
+      }
+    }
+    try {
+      await Promise.all([worker(), worker(), worker()]);
+    } finally {
+      setTesting(false);
+      setBusy(false);
+    }
+  }
+
   const editingProfile: PublicProfile | null =
-    panelView === 'edit' ? profiles.find((item) => item.id === editingId) ?? saved : null;
+    panelView === 'edit' || panelView === 'routing' ? profiles.find((item) => item.id === editingId) ?? saved : null;
 
   const activeSourceLabel = active ? active.name || hostOf(active.base) : '';
 
@@ -1781,6 +1880,7 @@ export default function PersonalApi({
                 siteModelStatus={siteModelStatus}
                 hasActivePersonal={Boolean(active)}
                 onGoPersonal={() => setTab('personal')}
+                onOpenCredits={() => setShowCredits(true)}
                 onUseSiteDefault={() => {
                   chooseProfile(null);
                   close();
@@ -1817,9 +1917,28 @@ export default function PersonalApi({
                         <span>{t('添加供应商')}</span>
                       </button>
                     </div>
+                    <div className="personal-routes">
+                      <div className="pw-vault-actions">
+                        <button type="button" className="vault-activate-btn" disabled={busy && !testing}
+                          onClick={() => testing ? speedRequest.current?.abort() : void measureRoutes()}>
+                          {testing ? t('停止测速') : t('一键测速')}
+                        </button>
+                        <button type="button" className="vault-activate-btn" aria-pressed={sortLatency}
+                          disabled={testing || !Object.keys(samples).length} onClick={() => setSortLatency(!sortLatency)}>
+                          {sortLatency ? t('恢复原顺序') : t('按首字延迟排序')}
+                        </button>
+                        <small>{t('每条线路发送一次短请求，可能计费。排序不会更改备用顺序。')}</small>
+                      </div>
+                      <div className="personal-route-order">
+                        <strong>{t('自动故障转移')}</strong>
+                        {primary ? [primary, ...backups].map(p => (p.name || hostOf(p.base)) + ' / ' + routeModel(p)).join(' → ') : t('启用个人模型后生效')}
+                        {!backups.length && <span>{t('尚未设置备用线路')}</span>}
+                      </div>
+                    </div>
                     <div className="vault-list-cards">
-                      {profiles.map((item) => {
-                        const isActive = Boolean(active && item.id === activeProfileId);
+                      {listed.map((item) => {
+                        const isActive = item === primary;
+                        const sample = samples[sampleKey(item)];
                         const confirmingDelete = confirmDeleteId === item.id;
                         return (
                           <div
@@ -1836,10 +1955,15 @@ export default function PersonalApi({
                                   <span className="cc-tag is-muted">{item.protocol}</span>
                                 </div>
                                 <div className="vault-card-meta">
-                                  <span>{item.model}</span>
+                                  <span>{routeModel(item)}</span>
                                   <span>·</span>
                                   <span>{item.accountLabel || hostOf(item.base)}</span>
                                 </div>
+                                <output className="personal-sample">
+                                  {!sample ? t(testing ? '正在测速…' : '未测速') : typeof sample === 'string' ? t(sample)
+                                    : sample.ok ? t('在线 · 首字 TTFT {first} ms · 总耗时 {total} ms', {first:sample.ttftMs, total:sample.totalMs})
+                                    : t(sample.message)}
+                                </output>
                               </div>
                             </div>
                             <div className="vault-card-actions">
@@ -1873,11 +1997,20 @@ export default function PersonalApi({
                                       type="button"
                                       className="vault-activate-btn"
                                       disabled={busy}
-                                      onClick={() => void activateProfile(item.id)}
+                                      onClick={() => void activateProfile(item.id, item.revision)}
                                     >
                                       {t('启用')}
                                     </button>
                                   )}
+                                  <button type="button" className="vault-edit-btn" disabled={busy}
+                                    aria-label={t('设置 {name} 的自动故障转移', {name:item.name || item.model})}
+                                    onClick={() => {
+                                      setConfirmDeleteId(null);
+                                      setEditingId(item.id);
+                                      setPanelView('routing');
+                                    }}>
+                                    {isActive ? t('主线路') : item.backupEnabled ? t('备用 · {n}', {n:item.failoverPriority ?? 999}) : t('设置备用')}
+                                  </button>
                                   <button
                                     type="button"
                                     className="vault-edit-btn"
@@ -1918,8 +2051,9 @@ export default function PersonalApi({
                           : 'new'
                     }
                     profile={editingProfile}
-                    profileId={panelView === 'edit' ? editingId ?? undefined : undefined}
+                    profileId={editingProfile ? editingId ?? undefined : undefined}
                     createNew={panelView === 'create' && profiles.length > 0}
+                    openRouting={panelView === 'routing'}
                     activeRevision={saved?.revision}
                     onCancel={
                       profiles.length > 0
@@ -1975,6 +2109,10 @@ export default function PersonalApi({
             ))}
         </div>
       </dialog>
+      {showCredits && <StudyAccount onClose={() => {
+        setShowCredits(false);
+        window.dispatchEvent(new Event('pagewise:credits-changed'));
+      }} />}
     </>
   );
 }
@@ -1987,13 +2125,31 @@ export function VaultSync({ profiles, disabled, onBusyChange, onActivate }: {
   disabled: boolean;
   onBusyChange: (busy: boolean) => void;
 }) {
-  const { t, locale } = useLocale();
+  const { t } = useLocale();
+  const [showPhrase, setShowPhrase] = useState(false);
+  const [cloud, setCloud] = useState<'checking' | 'present' | 'absent' | 'unknown'>('checking');
   const [phrase, setPhrase] = useState('');
   const [status, setStatus] = useState('');
   const [revision, setRevision] = useState('');
   const [unlocked, setUnlocked] = useState<BackupProfile[]>([]);
   const [visible, setVisible] = useState<number>();
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const feedback = passphraseFeedback(phrase);
+  const url = '/api/study/vault-e2ee';
+  useEffect(() => {
+    const abort = new AbortController();
+    async function check() {
+      const response = await fetch(url + '?view=status', {
+        cache: 'no-store', redirect: 'error', signal: AbortSignal.any([abort.signal, AbortSignal.timeout(15_000)]),
+      });
+      if (!response.ok) throw Error();
+      const { exists } = await response.json() as { exists?: unknown };
+      if (typeof exists !== 'boolean') throw Error();
+      if (!abort.signal.aborted) setCloud(exists ? 'present' : 'absent');
+    }
+    check().catch(() => { if (!abort.signal.aborted) setCloud('unknown'); });
+    return () => abort.abort();
+  }, []);
   const eligible = profiles.filter(item => item.authType !== 'oauth');
 
   function lock() {
@@ -2027,12 +2183,17 @@ export function VaultSync({ profiles, disabled, onBusyChange, onActivate }: {
     setConfirmDelete(false);
     if (action === 'pull') lock();
     setStatus('正在同步…');
-    const url = '/api/study/vault-e2ee';
+    setShowPhrase(false);
+    const signal = AbortSignal.timeout(60_000);
     try {
       if (action === 'pull') {
-        const response = await fetch(url, { cache: 'no-store', redirect: 'error' });
-        if (response.status === 404) return setStatus('还没有备份。输入新口令后可首次上传。');
+        const response = await fetch(url, { cache: 'no-store', redirect: 'error', signal });
+        if (response.status === 404) {
+          setCloud('absent');
+          return setStatus('还没有备份。输入新口令后可首次上传。');
+        }
         if (!response.ok) throw Error();
+        setCloud('present');
         const envelope: E2EEVaultEnvelope = await response.json();
         const snapshot = await decryptVaultPayload<{ profiles: BackupProfile[] }>(envelope, phrase);
         if (!Array.isArray(snapshot.profiles) || !snapshot.profiles.every(p =>
@@ -2046,11 +2207,16 @@ export function VaultSync({ profiles, disabled, onBusyChange, onActivate }: {
       const headers = new Headers();
       if (revision) headers.set('If-Match', JSON.stringify(revision));
       if (action === 'delete') {
-        const response = await fetch(url, { method: 'DELETE', headers, redirect: 'error' });
-        if (response.status === 409) return setStatus('版本已变化，请重新拉取。');
+        const response = await fetch(url, { method: 'DELETE', headers, redirect: 'error', signal });
+        if (response.status === 409) {
+          lock();
+          setCloud('unknown');
+          return setStatus('版本已变化，请重新拉取。');
+        }
         if (!response.ok) throw Error();
         lock();
         setPhrase('');
+        setCloud('absent');
         setStatus('已删除云端备份。');
         return;
       }
@@ -2058,16 +2224,21 @@ export function VaultSync({ profiles, disabled, onBusyChange, onActivate }: {
       for (const profile of eligible) {
         const { key } = await request<{ key: string }>('/reveal', 'POST', {
           profileId: profile.id, revision: profile.revision,
-        });
+        }, signal);
         snapshot.push({ ...profile, key });
       }
       const envelope = await encryptVaultPayload({ profiles: snapshot }, phrase);
       headers.set('Content-Type', 'application/json');
-      const response = await fetch(url, { method: 'PUT', headers, body: JSON.stringify(envelope), redirect: 'error' });
-      if (response.status === 409) return setStatus('已有其他版本，请先拉取并解锁。');
+      const response = await fetch(url, { method: 'PUT', headers, body: JSON.stringify(envelope), redirect: 'error', signal });
+      if (response.status === 409) {
+        lock();
+        setCloud('unknown');
+        return setStatus('已有其他版本，请先拉取并解锁。');
+      }
       if (!response.ok) throw Error();
       lock();
       setPhrase('');
+      setCloud('present');
       setStatus('已加密并上传备份，可在其他设备用口令恢复。');
     } catch (reason) {
       setStatus(reason instanceof VaultPassphraseError ? reason.message : '同步失败，请检查网络或配置版本。');
@@ -2078,23 +2249,41 @@ export function VaultSync({ profiles, disabled, onBusyChange, onActivate }: {
 
   return (
     <div className="pw-vault">
-      <h3>{t('加密同步备份')}</h3>
-      <p className="pw-vault-cipher">{t('本地加密后同步，服务器无法查看明文 (AES-256-GCM)')}</p>
-      <p>{t('在浏览器加密已保存的 API Key 配置。口令不会上传，遗失后无法找回。日常调用仍使用服务端配置，OAuth 凭据不参与备份。')}</p>
-      <label>{t('同步口令')}
-        <input type="password" autoComplete="current-password" disabled={disabled} value={phrase}
+      <div className="personal-cloud-head">
+        <h3>{t('加密同步备份')}</h3>
+        <span role="status">{t({
+          checking:'正在检查云端备份…', present:'已有云端备份', absent:'暂无云端备份', unknown:'云端状态未确认',
+        }[cloud])}</span>
+      </div>
+      <div className="personal-data-flow">
+        <strong>{t('浏览器端备份')}</strong>
+        <p>{t('浏览器从服务端取回已保存的 API Key，用口令在本机进行 AES-256-GCM 加密，只上传备份密文。口令不会上传，遗失后无法找回。')}</p>
+        <strong>{t('服务端代理调用')}</strong>
+        <p>{t('日常调用时，服务端解密另存的凭据并代你请求模型。锁定或删除备份不会停用线路。OAuth 凭据不参与备份。')}</p>
+      </div>
+      <label htmlFor="personal-phrase">{t('同步口令')}</label>
+      <div className="personal-phrase">
+        <input id="personal-phrase" type={showPhrase ? 'text' : 'password'} autoComplete={cloud === 'absent' ? 'new-password' : 'current-password'}
+          spellCheck={false} autoCapitalize="none" disabled={disabled} value={phrase} aria-describedby="personal-strength"
           placeholder={t('设置或输入至少 12 个字符的口令')}
           onChange={e => { lock(); setPhrase(e.target.value); }} />
-      </label>
-      {phrase.length < 12 && <small role="status">
-        {locale === 'en' ? 'Enter at least 12 characters to upload an encrypted backup.' : '同步口令至少需要 12 个字符，达到长度后才能加密上传。'}
-      </small>}
+        <button type="button" disabled={disabled} aria-label={t(showPhrase ? '隐藏口令' : '显示口令')}
+          onClick={() => setShowPhrase(!showPhrase)}><Eye visible={showPhrase} /></button>
+      </div>
+      <small id="personal-strength" role="status">
+        {t('{n} 个字符', {n:feedback.length})}
+        {phrase && t(' · 强度参考 {level}', {level:t(feedback.strength)})}
+        {!feedback.canUpload && t(' · 上传至少需要 12 个字符，不能全为空格')}
+      </small>
+      {cloud === 'present' && !revision && <small>{t('先下载并解锁，核对内容后再覆盖备份。')}</small>}
       <div className="pw-vault-actions">
-        <button type="button" className="personal-primary" disabled={disabled || !phrase}
+        <button type="button" className={cloud === 'absent' ? undefined : 'personal-primary'}
+          disabled={disabled || !phrase || cloud === 'checking'}
           onClick={() => void sync('pull')}>{t('下载并解锁')}</button>
-        <button type="button" disabled={disabled || !eligible.length || phrase.length < 12}
+        <button type="button" className={cloud === 'absent' ? 'personal-primary' : undefined}
+          disabled={disabled || !eligible.length || !feedback.canUpload || cloud === 'checking' || (cloud === 'present' && !revision)}
           onClick={() => void sync('push')}>{t(revision ? '用当前配置覆盖备份' : '加密并上传')} ({eligible.length})</button>
-        {phrase && <button type="button" disabled={disabled} onClick={() => { lock(); setPhrase(''); }}>{t('锁定')}</button>}
+        {phrase && <button type="button" disabled={disabled} onClick={() => { lock(); setShowPhrase(false); setPhrase(''); }}>{t('锁定')}</button>}
       </div>
       <p role="status">{t(status)}</p>
       {unlocked.map((p, i) => (
@@ -2109,7 +2298,7 @@ export function VaultSync({ profiles, disabled, onBusyChange, onActivate }: {
             <button type="button" disabled={disabled} onClick={() => void activate(p)}>
               {t('启用已验证的配置')}
             </button>
-          ) : <small>{t('该配置已变更或不在当前账号中。可在本机查看备份。')}</small>}
+          ) : <small>{t('配置已删除或变更。请在本机查看密钥，到「我的模型」按备份地址、协议和模型重新添加并验证。覆盖备份会移除旧配置。')}</small>}
         </div>
       ))}
       {revision && <button type="button" disabled={disabled}

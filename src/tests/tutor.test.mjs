@@ -133,3 +133,17 @@ test('answer TPS deducts reasoning tokens and requires usable metering',async()=
  assert.equal((await measure(100)).tps,undefined);
  assert.equal((await measure(101)).tps,undefined);
 });
+
+test('compatible site models cannot deliver or charge for a partial answer', async()=>{
+ const calls=[];
+ const db={prepare:()=>({bind:(...args)=>({run:()=>calls.push(args)})})};
+ const op={id:'truncated',calls:[],cap:4};
+ await assert.rejects(runSiteCall(db,'owner',op,'answer',{...base,baseUrl:'https://example.org/v1'},input=>
+   answerSelectionWithMetadata(input,async()=>Response.json({
+    choices:[{message:{content:'partial'},finish_reason:'length'}],
+    usage:{completion_tokens:1800,cost_usd:0.1},
+   }))), /长度上限/);
+ assert.equal(op.calls[0].chargeable,false);
+ assert.equal(op.calls[0].outputTokens,1800);
+ assert.equal(calls[0][4],'failed');
+});

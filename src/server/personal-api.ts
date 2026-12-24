@@ -74,6 +74,7 @@ export type PersonalProfile=GatewaySettings&{
  protocol:PersonalProtocol;
  vision:boolean;
  visionModels?:string[];
+ unsupportedVisionModels?:string[];
  endpointVersion?:2;
  revision:string;
  key:string;
@@ -161,6 +162,7 @@ export function publicProfile(p:PersonalProfile){
   models:[...new Set([p.model,...(p.models??[]).filter(validModel)])],
   protocol:p.protocol,
   vision:p.vision,
+  ...(p.unsupportedVisionModels?.length?{unsupportedVisionModels:p.unsupportedVisionModels}:{}),
   visionModels:p.visionModels??(p.vision?[p.model]:[]),
   endpointVersion:p.endpointVersion,
   revision:p.revision,
@@ -201,6 +203,7 @@ function profileFieldsOnly(p:PersonalProfile):PersonalProfile {
   ...(p.models?{models:p.models}:{}),
   protocol:p.protocol,
   vision:p.vision,
+  ...(p.unsupportedVisionModels?.length?{unsupportedVisionModels:p.unsupportedVisionModels}:{}),
   ...(p.visionModels?{visionModels:p.visionModels}:{}),
   ...(p.endpointVersion!==undefined?{endpointVersion:p.endpointVersion}:{}),
   revision:p.revision,
@@ -390,8 +393,14 @@ export async function askPersonal(p:PersonalProfile,q:Question,send:typeof fetch
   let backup:PersonalProfile=saved;
   if(saved.authType==='oauth'){
    if(!bucket||!owner)continue;
-   const {ensureFreshOAuthProfile}=await import('./oauth-refresh.ts');
-   backup=await ensureFreshOAuthProfile({profile:saved,profileId:saved.id,bucket,owner,vaultSecrets,fetchImpl:send});
+   const {ensureFreshOAuthProfile,OAuthRefreshError}=await import('./oauth-refresh.ts');
+   try{
+    backup=await ensureFreshOAuthProfile({profile:saved,profileId:saved.id,bucket,owner,vaultSecrets,fetchImpl:send});
+   }catch(reason){
+    if(!(reason instanceof OAuthRefreshError))throw reason;
+    error=reason;
+    continue;
+   }
   }
   checkRuntimeEndpoint(backup,options.requestUrl??'https://pagewise.invalid');
   const result=await runGateway(backup,ir,send,verify,ctx);

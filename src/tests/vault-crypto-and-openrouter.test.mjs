@@ -151,7 +151,7 @@ test('AES-256-GCM vault crypto encrypts payloads, rotates secrets, reads legacy 
   );
 
   // 4. Legacy plaintext JSON remains transparently readable even when secrets are enabled
-  const legacyPlain = await encodeVaultBytes(sampleVault, []);
+  const legacyPlain = new TextEncoder().encode(JSON.stringify(sampleVault));
   assert.ok(new TextDecoder().decode(legacyPlain).includes('sk-top-secret-key-9999'));
   const decodedLegacy = await decodeVaultBytes(legacyPlain, ['vault-secret-v2']);
   assert.equal(decodedLegacy.wasEncrypted, false);
@@ -420,4 +420,18 @@ test('full cc-switch aligned provider catalog covers login, vendor, thirdparty, 
   assert.ok(search('dmxapi').includes('dmxapi'));
   assert.ok(search('cloudflare').includes('cloudflare-ai-gateway'));
   assert.ok(search('newapi').includes('custom'));
+});
+
+test('credential writes fail closed without a usable server secret', async () => {
+  for (const secrets of [undefined, [], [' ', '\t']]) {
+    await assert.rejects(encodeVaultBytes({key:'sk-never-persist'}, secrets), /加密密钥/);
+  }
+  const res = await handleProviderSettings(new Request('https://example.org/api/study/personal-api', {
+    method:'POST', body:JSON.stringify({base:'https://api.openai.com', model:'a', protocol:'chat', key:'sk-never-persist'}),
+  }), ['personal-api'], {
+    owner:'alice', vaultSecrets:[], probe:async()=>false,
+    bucket:{get:async()=>null, put:async()=>assert.fail('must not write')},
+  });
+  assert.equal(res.status,503);
+  assert.doesNotMatch(await res.text(), /sk-never-persist/);
 });

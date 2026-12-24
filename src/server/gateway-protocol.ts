@@ -219,7 +219,7 @@ export function parseReply(protocol:Protocol, data:Wire) {
  const choice=list(data.choices)[0], candidate=list(data.candidates)[0];
  const source=protocol==='chat'?{messages:[choice?.message]}:protocol==='responses'?{input:data.output}:
   protocol==='anthropic'?{messages:[{role:'assistant',content:data.content}]}:{contents:[candidate?.content]};
- const complete=protocol==='chat'?!!choice&&(!choice.finish_reason||choice.finish_reason==='stop'||choice.finish_reason==='tool_calls'):
+ const complete=protocol==='chat'?!!choice&&(choice.finish_reason===undefined||choice.finish_reason==='stop'||choice.finish_reason==='tool_calls'):
   protocol==='responses'?data.status==='completed':protocol==='anthropic'?['end_turn','stop_sequence','tool_use'].includes(str(data.stop_reason)):
   candidate?.finishReason==='STOP';
  const blocks=decodeRequest(protocol,source).messages.flatMap(m=>m.blocks);
@@ -277,7 +277,7 @@ export async function readStream(protocol:Protocol,response:Response,onToken?:(b
  for await(const event of frames(response)){
   const type=str(event.type);
   if(event.error||['error','response.failed','response.incomplete'].includes(type)){failed=true;break;}
-  if(type==='[DONE]'){complete=protocol==='chat'||protocol==='responses'||complete;break;}
+  if(type==='[DONE]'){complete=protocol==='chat'||complete;break;}
   if(protocol==='chat'){
    const choice=list(event.choices)[0];
    if(!choice)continue;
@@ -288,7 +288,7 @@ export async function readStream(protocol:Protocol,response:Response,onToken?:(b
     const fn=object(part.function);
     tool(part.index,part.id,fn.name,fn.arguments);
    }
-   if(choice.finish_reason){complete=['stop','tool_calls'].includes(str(choice.finish_reason));failed=!complete;}
+   if(choice.finish_reason){complete=['stop','tool_calls'].includes(str(choice.finish_reason));failed ||= !complete;}
   }else if(protocol==='responses'){
    if(type==='response.output_text.delta')append({type:'text',text:str(event.delta)});
    if(type==='response.reasoning_summary_text.delta'||type==='response.reasoning_text.delta')append({type:'thinking',text:str(event.delta)});
@@ -320,12 +320,12 @@ export async function readStream(protocol:Protocol,response:Response,onToken?:(b
     const last=blocks.at(-1);
     if(last?.type==='thinking')last.signature=str(delta.signature);
    }
-   if(delta.stop_reason)failed=!['end_turn','stop_sequence','tool_use'].includes(str(delta.stop_reason));
+   if(delta.stop_reason)failed ||= !['end_turn','stop_sequence','tool_use'].includes(str(delta.stop_reason));
    if(type==='message_stop'){complete=true;break;}
   }else{
    const candidate=list(event.candidates)[0];
    for(const b of list(object(candidate?.content).parts))append(decodeBlock(b));
-   if(candidate?.finishReason){complete=candidate.finishReason==='STOP';failed=!complete;}
+   if(candidate?.finishReason){complete=candidate.finishReason==='STOP';failed ||= !complete;}
   }
  }
  for(const {call,raw} of calls.values())call.args=parseArgs(raw);

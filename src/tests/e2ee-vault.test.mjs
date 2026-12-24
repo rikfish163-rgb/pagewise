@@ -68,3 +68,34 @@ test('malformed or oversized uploads are rejected without D1 access or reflectin
  }
  assert.equal((await call('{}','')).status,401);
 });
+
+test('backup presence is private, owner-scoped and carries no unlock or overwrite token',async()=>{
+ const sql=new DatabaseSync(':memory:');
+ sql.exec(migration('0014_pagewise_v3'));
+ const db={prepare(stmt){
+  const s=sql.prepare(stmt);
+  return {bind:(...args)=>({first:()=>s.get(...args),run:()=>({meta:s.run(...args)})})};
+ }};
+ const call=(owner,envelope)=>handleE2EEVault(new Request('https://example.org/api/study/vault-e2ee?view=status',{
+  method:envelope?'PUT':'GET',body:JSON.stringify(envelope),
+ }),['vault-e2ee'],{db,owner});
+ assert.equal((await call('')).status,401);
+ assert.deepEqual(await (await call('a')).json(),{exists:false});
+ assert.equal((await call('a',await encryptVaultPayload(payload,phrase))).status,200);
+ const present=await call('a');
+ assert.equal(present.headers.get('etag'),null);
+ assert.match(present.headers.get('cache-control'),/no-store/);
+ assert.deepEqual(await present.json(),{exists:true});
+ assert.deepEqual(await (await call('b')).json(),{exists:false});
+ sql.close();
+});
+
+test('passphrase feedback counts Unicode characters and does not lock out old backups',async()=>{
+ const {passphraseFeedback}=await import('../lib/e2ee-vault.ts');
+ assert.deepEqual(passphraseFeedback('🔒'.repeat(6)),{length:6,canUpload:false,strength:'弱'});
+ assert.equal(passphraseFeedback(' '.repeat(12)).canUpload,false);
+ assert.equal(passphraseFeedback('a'.repeat(18)).strength,'弱');
+ assert.equal(passphraseFeedback(phrase).strength,'强');
+ const old=await encryptVaultPayload(payload,'short');
+ assert.deepEqual(await decryptVaultPayload(old,'short'),payload);
+});

@@ -107,15 +107,19 @@ function isEncryptedEnvelope(value: unknown): value is EncryptedVaultEnvelope {
   );
 }
 
+export const missingVaultKey = '服务端尚未配置凭据加密密钥，无法保存凭据。';
+
+export function primaryVaultSecret(secrets?: readonly string[]) {
+  return secrets?.find(item => typeof item === 'string' && item.trim())?.trim();
+}
+
 export async function encodeVaultBytes(
   payload: unknown,
   secrets?: readonly string[],
 ): Promise<Uint8Array> {
+  const primary = primaryVaultSecret(secrets);
+  if (!primary) throw new Error(missingVaultKey);
   const jsonText = JSON.stringify(payload);
-  const primary = secrets?.find((item) => typeof item === 'string' && item.trim().length > 0)?.trim();
-  if (!primary) {
-    return new TextEncoder().encode(jsonText);
-  }
   const key = await deriveAesKey(primary);
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const encrypted = await crypto.subtle.encrypt(

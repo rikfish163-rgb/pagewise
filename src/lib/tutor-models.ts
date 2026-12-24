@@ -5,6 +5,18 @@
 export const REASONING_EFFORTS = ['none', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
 export type ReasoningEffort = typeof REASONING_EFFORTS[number];
 export const REASONING_LABELS:Record<ReasoningEffort,string>={none:'无',low:'低',medium:'中',high:'高',xhigh:'极高',max:'最高'};
+// max_output_tokens includes hidden reasoning and the visible answer. Keep the legacy
+// low budget, but reserve meaningful reasoning space at higher effort levels.
+// https://developers.openai.com/api/docs/guides/reasoning#controlling-costs
+export const ANSWER_BUDGETS = {
+  none: { tokens: 1800, timeout: 60000 },
+  low: { tokens: 1800, timeout: 60000 },
+  medium: { tokens: 8192, timeout: 120000 },
+  high: { tokens: 25000, timeout: 180000 },
+  xhigh: { tokens: 32768, timeout: 240000 },
+  max: { tokens: 32768, timeout: 240000 },
+} as const;
+
 const fifthGeneration = ['none', 'low', 'medium', 'high', 'xhigh'] as const;
 const reasoningOnly = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 export const TUTOR_SPEEDS = ['auto','standard','fast','ultrafast'] as const;

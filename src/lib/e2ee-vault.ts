@@ -31,6 +31,15 @@ export function isVaultEnvelope(value: unknown): value is E2EEVaultEnvelope {
   } catch { return false; }
 }
 
+export function passphraseFeedback(phrase: string) {
+  const characters = Array.from(phrase);
+  const length = characters.length;
+  const canUpload = length >= 12 && !!phrase.trim();
+  const distinct = new Set(characters).size;
+  const strength = !canUpload || distinct < 6 ? '弱' : length >= 18 && distinct >= 10 ? '强' : '中等';
+  return { length, strength, canUpload };
+}
+
 export class VaultPassphraseError extends Error {
   constructor() {
     super('同步口令不正确或密文已损坏。');

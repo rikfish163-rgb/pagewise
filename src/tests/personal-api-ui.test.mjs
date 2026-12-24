@@ -255,3 +255,17 @@ test('SiteDefaultPanel shows honest empty guidance, credentials validate HTTPS i
   assert.match(emptyHomeHtml, /最多 50 MB/);
   assert.doesNotMatch(emptyHomeHtml, /MiB/);
 });
+
+test('model source shows budget ratios, route units, and explicit browser and proxy boundaries', async()=>{
+ const {SiteDefaultPanel,VaultSync}=await import('../components/PersonalApi.tsx');
+ const panel=renderToStaticMarkup(React.createElement(SiteDefaultPanel,{siteModelStatus:'ready'}));
+ for(const label of ['学习积分','思考强度与输出预算','4.55×','13.89×','没有固定扣分倍率'])assert.ok(panel.includes(label));
+ const sync=renderToStaticMarkup(React.createElement(VaultSync,{profiles:[],disabled:false}));
+ for(const label of ['浏览器端备份','服务端代理调用','显示口令','0 个字符','正在检查云端备份','OAuth 凭据不参与备份'])assert.ok(sync.includes(label));
+ const gallery=render(null);
+ assert.match(gallery,/OAuth<\/small>.*?个推荐模型.*?条线路/s);
+ assert.match(gallery,/自动故障转移/);
+ const editor=render({...saved,unsupportedVisionModels:['model-b']});
+ assert.match(editor,/不支持图片输入/);
+ assert.match(editor,/课程记忆、学习偏好和工具上传内容/);
+});

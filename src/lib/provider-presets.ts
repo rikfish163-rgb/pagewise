@@ -4987,6 +4987,7 @@ export function matchesProviderQuery(preset: ProviderPreset, rawQuery: string): 
     preset.note ?? '',
     preset.base,
     preset.websiteUrl ?? '',
+    ...preset.suggestedModels,
     ...(preset.aliases ?? []),
     ...(preset.variants ?? []).flatMap((variant) => [variant.label, variant.base, variant.note ?? '']),
   ]

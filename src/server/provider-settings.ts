@@ -17,12 +17,23 @@ import {
 } from './personal-api.ts';
 import {ensureFreshOAuthProfile} from './oauth-refresh.ts';
 import {probeVision} from './vision-probe.ts';
-import {decodeVaultBytes,encodeVaultBytes,VaultDecryptionError} from './vault-crypto.ts';
+import {decodeVaultBytes,encodeVaultBytes,VaultDecryptionError,primaryVaultSecret,missingVaultKey} from './vault-crypto.ts';
 
 type Dependencies={db?:D1Database;send?:typeof fetch;verify?:Parameters<typeof streamHealthCheck>[2];bucket:R2Bucket;owner:string;probe?:typeof probeVision;diagnose?:typeof probePersonal;vaultSecrets?:readonly string[]};
 const reply=(value:unknown,status=200)=>Response.json(value,{status,headers:{'Cache-Control':'private, no-store'}});
 const conflict=()=>reply({error:'配置已更新，请重新打开模型来源。'},409);
 const verified=(p:PersonalProfile)=>p.visionModels??(p.vision?[p.model]:[]);
+
+function visionResult(profile:PersonalProfile,previous:PersonalProfile|null,model:string,result:boolean|null){
+ const selected=new Set(profile.models??[profile.model]);
+ const supported=new Set(previous?verified(previous).filter(id=>selected.has(id)):[]);
+ const unsupported=new Set(previous?.unsupportedVisionModels?.filter(id=>selected.has(id)));
+ if(result!==null){
+  (result?supported:unsupported).add(model);
+  (result?unsupported:supported).delete(model);
+ }
+ return {vision:supported.has(profile.model),visionModels:[...supported],unsupportedVisionModels:[...unsupported]};
+}
 
 export function selectedPersonalModel(p:PersonalProfile,id:unknown):PersonalProfile{
  const model=id===undefined?p.model:id;
@@ -37,10 +48,8 @@ function activeOf(vault:PersonalProfileVault|null):StoredPersonalProfile|null {
 
 export async function handleProviderSettings(request:Request,path:string[],ctx:Dependencies){
  const action=path.slice(1).join('/'),key=profilePath(ctx.owner);
- if(!action&&request.method==='DELETE'){
-  await ctx.bucket.delete(key);
-  return reply({profile:null,profiles:[],activeProfileId:null});
- }
+ const saving=request.method==='POST'&&['','activate','vision','failover','import'].includes(action);
+ if((saving||request.method==='DELETE')&&!primaryVaultSecret(ctx.vaultSecrets))return reply({error:missingVaultKey},503);
 
  const readVault=async ()=>{
   const object=await ctx.bucket.get(key);
@@ -59,7 +68,7 @@ export async function handleProviderSettings(request:Request,path:string[],ctx:D
 
  if(!action&&request.method==='GET')return reply(publicVault(vault));
 
- const writeVault=async(nextVault:PersonalProfileVault,extra?:Record<string,unknown>)=>{
+ const writeVault=async(nextVault:PersonalProfileVault|null,extra?:Record<string,unknown>)=>{
   const encoded=await encodeVaultBytes(nextVault,ctx.vaultSecrets);
   const updated=await ctx.bucket.put(
    key,
@@ -81,16 +90,16 @@ export async function handleProviderSettings(request:Request,path:string[],ctx:D
   return stored;
  };
 
+ // Keep an encrypted empty snapshot so deletion participates in the same R2 CAS.
+ if(request.method==='DELETE'&&!action)return object?writeVault(null):reply(publicVault(null));
+
  // DELETE /api/study/personal-api/profiles/:id
  if(request.method==='DELETE'&&path.length===3&&path[1]==='profiles') {
   if(!vault)return reply({error:'尚未配置自带 API。'},404);
   const targetId=decodeURIComponent(path[2]);
   if(!vault.profiles.some(p=>p.id===targetId))return reply({error:'找不到要移除的配置。'},404);
   const remaining=vault.profiles.filter(p=>p.id!==targetId);
-  if(!remaining.length) {
-   await ctx.bucket.delete(key);
-   return reply({profile:null,profiles:[],activeProfileId:null});
-  }
+  if(!remaining.length)return writeVault(null);
   const nextActiveId=vault.activeProfileId===targetId?remaining[0].id:vault.activeProfileId;
   return writeVault(buildVault(remaining,nextActiveId));
  }
@@ -128,7 +137,7 @@ export async function handleProviderSettings(request:Request,path:string[],ctx:D
   const settings=gatewaySettings(v);
   if(!Object.keys(settings).length)throw new PersonalError('请设置模型映射或故障转移顺序。');
   const changed=settings.modelMap&&JSON.stringify(settings.modelMap)!==JSON.stringify(targetProfile.modelMap??{});
-  const updated={...targetProfile,...settings,revision:crypto.randomUUID(),...(changed?{vision:false,visionModels:[]}:{})};
+  const updated={...targetProfile,...settings,revision:crypto.randomUUID(),...(changed?{vision:false,visionModels:[],unsupportedVisionModels:[]}:{})};
   return writeVault(buildVault(vault.profiles.map(p=>p.id===updated.id?updated:p),vault.activeProfileId));
  }
 
@@ -151,9 +160,8 @@ export async function handleProviderSettings(request:Request,path:string[],ctx:D
   const target=selectedPersonalModel(stored,model);
   checkRuntimeEndpoint(target,request.url);
   const ok=await (ctx.probe??probeVision)(target);
-  const set=new Set(verified(stored));
-  if(ok)set.add(target.model);else set.delete(target.model);
-  const updatedProfile:StoredPersonalProfile={...stored,vision:set.has(stored.model),visionModels:[...set]};
+  if(ok===null)return reply({...publicVault(vault),visionProbe:'unknown'});
+  const updatedProfile={...stored,...visionResult(stored,stored,model,ok)};
   const currentVault=vault!;
   const nextProfiles=currentVault.profiles.map(item=>item.id===stored.id?updatedProfile:item);
   return writeVault(buildVault(nextProfiles,currentVault.activeProfileId));
@@ -179,13 +187,13 @@ export async function handleProviderSettings(request:Request,path:string[],ctx:D
   return reply(await (ctx.diagnose??probePersonal)(p,v.kind));
  }
 
- const set=new Set(editing&&editing.base===p.base&&editing.key===p.key&&editing.protocol===p.protocol&&JSON.stringify(editing.modelMap)===JSON.stringify(p.modelMap)?verified(editing).filter(m=>(p.models??[p.model]).includes(m)):[]);
- p.vision=await (ctx.probe??probeVision)(p);
- if(p.vision)set.add(p.model);else set.delete(p.model);
+ const previous=editing&&editing.base===p.base&&editing.key===p.key&&editing.protocol===p.protocol&&
+  JSON.stringify(editing.modelMap)===JSON.stringify(p.modelMap)?editing:null;
+ const probe=await (ctx.probe??probeVision)(p);
 
  const existingProfiles=[...(vault?.profiles??[])];
  const id=editing?editing.id:existingProfiles.length?crypto.randomUUID().slice(0,12):'default';
- const stored:StoredPersonalProfile={...p,visionModels:[...set],id};
+ const stored:StoredPersonalProfile={...p,...visionResult(p,previous,p.model,probe),id};
  if(p.endpointVersion===undefined)delete stored.endpointVersion;
 
  let nextProfiles:StoredPersonalProfile[];

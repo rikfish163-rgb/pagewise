@@ -5,7 +5,7 @@ import {
   profilePath,
   type StoredPersonalProfile,
 } from './personal-api.ts';
-import { decodeVaultBytes, encodeVaultBytes } from './vault-crypto.ts';
+import { decodeVaultBytes, encodeVaultBytes, primaryVaultSecret } from './vault-crypto.ts';
 
 const OPENROUTER_AUTHORIZE_URL = 'https://openrouter.ai/auth';
 const OPENROUTER_EXCHANGE_URL = 'https://openrouter.ai/api/v1/auth/keys';
@@ -258,6 +258,7 @@ export async function completeOpenRouterOAuth(params: {
     return redirectResult(origin, 'error', 'unauthenticated');
   }
 
+  if (!primaryVaultSecret(vaultSecrets)) return redirectResult(origin, 'error', 'server_error');
   const url = new URL(request.url);
   const state = url.searchParams.get('state') ?? '';
   const code = url.searchParams.get('code') ?? '';
