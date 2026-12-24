@@ -749,24 +749,28 @@
 
 .workspace .thread-strip {
   display: grid;
-  grid-template-columns: 32px minmax(0, 1fr) 32px;
+  grid-template-columns: auto minmax(0, 1fr) 32px;
   align-items: center;
   gap: 8px;
-  height: 38px;
-  padding-inline: 16px;
-  border-bottom-color: var(--line);
+  height: 40px;
+  padding-inline: 14px;
+  border-bottom: 1px solid var(--line);
   background: var(--paper);
 }
 
 .thread-add {
-  display: grid;
-  width: 30px;
-  height: 30px;
-  border: 1px solid var(--line);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--line-strong);
   border-radius: var(--radius-control);
   background: var(--elevated);
   color: var(--ink-secondary);
-  place-items: center;
+  font: 500 12px/1 var(--font-sans);
+  white-space: nowrap;
   transition:
     background-color var(--dur-hover) var(--ease-state),
     border-color var(--dur-hover) var(--ease-state),
@@ -1215,11 +1219,66 @@
   font: 11px/1.4 var(--font-sans);
   font-variant-numeric: tabular-nums;
 }
-.workspace .composer > .question-price:has(.composer-auto-price, strong, a, button:not(.composer-source-pill)) {
+.workspace .composer > .question-price:has(.composer-auto-price, .composer-credit-summary, strong, a, button:not(.composer-source-pill)) {
   grid-area: 5 / 1 / auto / -1;
   justify-content: flex-start;
   max-width: none;
-  padding: 3px 6px 0;
+  padding: 3px 6px 2px;
+  gap: 4px 8px;
+}
+.workspace .composer .question-price .composer-credit-summary {
+  flex: 0 1 auto;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.workspace .composer-quick-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0 16px 6px;
+  flex-shrink: 0;
+}
+.workspace .composer-quick-chips button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 3px 10px;
+  border: 1px solid var(--pw-hairline, var(--control-line));
+  border-radius: 999px;
+  background: var(--pw-control-rest, var(--elevated));
+  color: var(--ink-secondary);
+  font: 500 12px/1.2 var(--font-sans);
+  transition: background-color 140ms var(--ease-state), border-color 140ms var(--ease-state), color 140ms var(--ease-state);
+}
+.workspace .composer-quick-chips button:hover:not(:disabled) {
+  border-color: var(--line-strong);
+  background: var(--wash);
+  color: var(--ink);
+}
+.workspace .composer-quick-chips button > svg { color: var(--muted); }
+.workspace .material-page-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 22px;
+  padding: 1px 7px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--elevated);
+  color: var(--accent-ink);
+  font: 500 11px/1.2 var(--font-sans);
+  white-space: nowrap;
+}
+.workspace .material-page-toggle:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent);
 }
 .workspace .composer .question-price .composer-price-cap { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .workspace .composer .question-price .composer-auto-price { flex-basis: 100%; }
@@ -1300,9 +1359,10 @@
   letter-spacing: -.02em;
 }
 .workspace .discussion-empty p {
-  max-width: 30ch;
+  max-width: 34ch;
   color: var(--muted);
   font: 13px/1.6 var(--font-sans);
+  text-wrap: pretty;
 }
 .workspace .discussion-empty .page-prompts {
   display: flex;
@@ -1563,7 +1623,7 @@
 }
 
 @media (pointer: coarse) {
-  .workspace .thread-strip { height: auto; min-height: 48px; grid-template-columns: 44px minmax(0, 1fr) 44px; }
+  .workspace .thread-strip { height: auto; min-height: 48px; grid-template-columns: auto minmax(0, 1fr) 44px; }
   .thread-add, .thread-picker summary, .thread-strip > .icon-button,
   .thread-options button, .citation-tools button, .citation-tools label:not(.attach-file),
   .citation-tools .citation-locate, .citation-tools .citation-remove,
@@ -1672,12 +1732,12 @@
 .workspace .composer > .question-price:not(:has(.composer-auto-price, .composer-price-cap, strong, a, button:not(.composer-source-pill))) .composer-source-pill[data-source="site"] {
   display: none;
 }
-.workspace .composer > .question-price:not(:has(.composer-auto-price, strong, a, button:not(.composer-source-pill))) .composer-source-pill {
+.workspace .composer > .question-price:not(:has(.composer-auto-price, .composer-credit-summary, strong, a, button:not(.composer-source-pill))) .composer-source-pill {
   position: relative;
   justify-content: center;
   width: 18px;
 }
-.workspace .composer > .question-price:not(:has(.composer-auto-price, strong, a, button:not(.composer-source-pill))) .composer-source-pill > span {
+.workspace .composer > .question-price:not(:has(.composer-auto-price, .composer-credit-summary, strong, a, button:not(.composer-source-pill))) .composer-source-pill > span {
   position: absolute;
   width: 1px;
   height: 1px;

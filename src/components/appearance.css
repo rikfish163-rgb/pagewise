@@ -3,7 +3,7 @@
 .appearance-sheet {
   position: fixed;
   inset: 0;
-  width: min(468px, calc(100vw - 24px));
+  width: min(520px, calc(100vw - 24px));
   max-height: min(86dvh, 680px);
   margin: auto;
   padding: 0;
@@ -71,7 +71,7 @@
   display: flex;
   flex-direction: column;
   gap: 13px;
-  padding: 14px 18px 16px;
+  padding: 14px 18px 28px;
   background:
     linear-gradient(var(--paper) 30%, transparent),
     linear-gradient(transparent, var(--paper) 70%) 0 100%,
@@ -409,13 +409,42 @@
   outline-offset: 2px;
 }
 
+.appearance-content > * {
+  flex-shrink: 0;
+}
+
+.appearance-sync-row .appearance-toggle-copy.is-static {
+  cursor: default;
+}
+
+.appearance-sync-btn {
+  flex: none;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--control-line);
+  border-radius: var(--radius-control, 8px);
+  background: var(--elevated);
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 550;
+  white-space: nowrap;
+  transition: background-color 150ms var(--ease-state), border-color 150ms var(--ease-state);
+}
+
+.appearance-sync-btn:hover {
+  background: var(--wash);
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
 .appearance-language {
   flex-shrink: 0;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 0 2px;
+  padding: 12px 0 6px;
   border-top: 1px solid var(--line);
   font-size: 13.5px;
   font-weight: 500;

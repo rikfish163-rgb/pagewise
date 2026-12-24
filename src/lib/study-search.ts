@@ -77,7 +77,7 @@ export function searchStudy({docs, threads, notes, query, project = '', locale =
   }
 
   for (const doc of docs) {
-    if (!inScope(doc) || !matches(doc.name, term)) continue;
+    if (!inScope(doc) || (!matches(doc.name, term) && !matches(doc.course, term))) continue;
     groups.doc.push({
       key: `doc:${doc.id}`, kind: 'doc', title: docTitle(doc), snippet: '',
       meta: `${doc.course} · ${doc.kind.toUpperCase()}`, docId: doc.id,

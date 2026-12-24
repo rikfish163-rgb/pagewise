@@ -97,3 +97,16 @@ test('per-round lecture excerpts are searchable even when the thread text is a p
   // The placeholder is not lecture text and must not be searchable as one.
   assert.deepEqual(searchStudy({docs: pageDocs, threads: pageThreads, notes: [], query: '按页提问'}), []);
 });
+
+test('built-in sample lecture is searchable by both title and course name', () => {
+  const sampleDoc = {id: 'sample', name: '采样与混叠.pdf', kind: 'pdf', course: '信号与系统'};
+  const byTitle = searchStudy({docs: [sampleDoc], threads: [], notes: [], query: '采样'});
+  const hitDoc = byTitle.flatMap(group => group.results).find(item => item.kind === 'doc');
+  assert.ok(hitDoc, 'sample doc matches by lecture title');
+  assert.equal(hitDoc.docId, 'sample');
+
+  const byCourse = searchStudy({docs: [sampleDoc], threads: [], notes: [], query: '信号与系统'});
+  const hitCourseDoc = byCourse.flatMap(group => group.results).find(item => item.kind === 'doc');
+  assert.ok(hitCourseDoc, 'sample doc also matches by course name');
+  assert.equal(hitCourseDoc.docId, 'sample');
+});

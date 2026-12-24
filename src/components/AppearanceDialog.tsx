@@ -1,12 +1,17 @@
 'use client';
 
-import { useEffect, useId, useRef } from 'react';
-import { Check, Leaf, Monitor, Moon, Sparkles, Sun, X } from 'lucide-react';
+import { useEffect, useId, useRef, useSyncExternalStore } from 'react';
+import { Check, Keyboard, Leaf, Link2, Monitor, Moon, Sparkles, Sun, X } from 'lucide-react';
 import { backgroundLabels, type BackgroundPreset } from '../lib/appearance';
 import {
   useNoteAiSettings,
   type NoteAiModelOption,
 } from '../lib/note-ai-settings';
+import {
+  isSingleKeyShortcutsDisabled,
+  setSingleKeyShortcutsDisabled,
+  subscribeSingleKeyShortcuts,
+} from '../lib/shortcuts-model';
 import { useLocale } from './LocaleProvider';
 import { useTheme } from './ThemeProvider';
 import LanguageSwitcher from './LanguageSwitcher';
@@ -30,6 +35,7 @@ export type AppearanceDialogProps = {
   noteAiSourceLabel?: string;
   noteAiFallbackModel?: string;
   restoreFocusOnClose?: boolean;
+  onOpenSync?: () => void;
 };
 
 export default function AppearanceDialog({
@@ -38,14 +44,21 @@ export default function AppearanceDialog({
   noteAiSourceLabel,
   noteAiFallbackModel,
   restoreFocusOnClose = true,
+  onOpenSync,
 }: AppearanceDialogProps) {
   const { t } = useLocale();
   const { resolved, setAppearance, resetAppearance, theme, setTheme } = useTheme();
   const [noteAi, setNoteAi] = useNoteAiSettings();
+  const singleKeyDisabled = useSyncExternalStore(
+    subscribeSingleKeyShortcuts,
+    isSingleKeyShortcutsDisabled,
+    () => false,
+  );
   const dialog = useRef<HTMLDialogElement>(null);
   const modelSelectId = useId();
   const noteAiToggleId = useId();
   const leavesToggleId = useId();
+  const shortcutToggleId = useId();
 
   useEffect(() => {
     const element = dialog.current;
@@ -64,6 +77,8 @@ export default function AppearanceDialog({
   return (
     <dialog
       ref={dialog}
+      role="dialog"
+      aria-modal="true"
       className="appearance-sheet"
       aria-labelledby="appearance-title"
       onCancel={event => {
@@ -127,6 +142,7 @@ export default function AppearanceDialog({
                     type="radio"
                     name="note-ai-model-mode"
                     value="auto"
+                    aria-label={t('智能路由')}
                     checked={noteAi.modelMode === 'auto'}
                     onChange={() => setNoteAi({ modelMode: 'auto' })}
                   />
@@ -137,6 +153,7 @@ export default function AppearanceDialog({
                     type="radio"
                     name="note-ai-model-mode"
                     value="manual"
+                    aria-label={t('手动指定模型')}
                     checked={noteAi.modelMode === 'manual'}
                     disabled={noteAiModels.length === 0 && !selectedManualModel}
                     onChange={() => {
@@ -191,6 +208,7 @@ export default function AppearanceDialog({
                   type="radio"
                   name="color-mode"
                   value={value}
+                  aria-label={t(label)}
                   checked={theme === value}
                   onChange={() => setTheme(value)}
                 />
@@ -210,6 +228,7 @@ export default function AppearanceDialog({
                   type="radio"
                   name="background-preset"
                   value={value}
+                  aria-label={t(backgroundLabels[value])}
                   checked={resolved.background === value}
                   onChange={() => setAppearance({ background: value })}
                 />
@@ -243,6 +262,49 @@ export default function AppearanceDialog({
             />
             <span className="appearance-switch__track" aria-hidden="true" />
           </label>
+        </div>
+
+        <div className="appearance-toggle-row">
+          <label className="appearance-toggle-copy is-shortcut-toggle" htmlFor={shortcutToggleId}>
+            <span className="appearance-toggle-title">
+              <Keyboard size={14} aria-hidden="true" />
+              <strong>{t('禁用单键快捷键')}</strong>
+            </span>
+            <span className="appearance-toggle-desc">{t('关闭 ?、/、C、O、+、-、0、1-4 等单键快捷键，避免与输入法或读屏导航冲突（保留 ⌘K 与 Esc）。')}</span>
+          </label>
+          <label className="appearance-switch" htmlFor={shortcutToggleId}>
+            <input
+              id={shortcutToggleId}
+              type="checkbox"
+              checked={singleKeyDisabled}
+              aria-label={t('禁用单键快捷键')}
+              onChange={event => setSingleKeyShortcutsDisabled(event.currentTarget.checked)}
+            />
+            <span className="appearance-switch__track" aria-hidden="true" />
+          </label>
+        </div>
+
+        <div className="appearance-toggle-row appearance-sync-row">
+          <div className="appearance-toggle-copy is-static">
+            <span className="appearance-toggle-title">
+              <Link2 size={14} aria-hidden="true" />
+              <strong>{t('同步与集成')}</strong>
+            </span>
+            <span className="appearance-toggle-desc">{t('连接 Obsidian 本地笔记库或 Notion 工作区，双向同步学习笔记。')}</span>
+          </div>
+          <button
+            type="button"
+            className="appearance-sync-btn"
+            onClick={() => {
+              onClose();
+              if (onOpenSync) onOpenSync();
+              else if (typeof window !== 'undefined') {
+                window.dispatchEvent(new CustomEvent('pagewise:open-sync-toolbox'));
+              }
+            }}
+          >
+            {t('配置同步')}
+          </button>
         </div>
 
         <div className="appearance-language">

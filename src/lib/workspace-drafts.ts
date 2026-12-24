@@ -179,3 +179,19 @@ export function draftsForDoc(book: DraftBook, docId: string): WorkspaceDraft[] {
     .filter(draft => draft.docId === docId)
     .sort((a, b) => b.updatedAt - a.updatedAt);
 }
+
+/** Re-anchor all unsent drafts from a temporary upload document ID to its cloud ID. */
+export function migrateDraftsDocId(book: DraftBook, fromDocId: string, toDocId: string): DraftBook {
+  if (!fromDocId || !toDocId || fromDocId === toDocId) return book;
+  let changed = false;
+  const drafts: Record<string, WorkspaceDraft> = {};
+  for (const [threadId, draft] of Object.entries(book.drafts)) {
+    if (draft.docId === fromDocId) {
+      changed = true;
+      drafts[threadId] = { ...draft, docId: toDocId };
+    } else {
+      drafts[threadId] = draft;
+    }
+  }
+  return changed ? { version: 1, drafts } : book;
+}
