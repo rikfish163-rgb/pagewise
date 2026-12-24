@@ -377,6 +377,49 @@ export type StoredExamPaper = StoredExamPaperSummary & {
   sourceDocIds: string[];
 };
 
+export type ExamSourcePage = {
+  docName?: string;
+  page: number;
+  text: string;
+  imageDataUrl?: string;
+  truncated?: boolean;
+};
+
+// Share the actual model input budget with the client preview. Keep space for later documents.
+export function examCoverage(pages: ExamSourcePage[]) {
+  const usable = pages.filter(p => p.text.trim() || p.imageDataUrl);
+  const headers = usable.map(p => '=== ' + (p.docName || '课程讲义') + ' · P.' + p.page + ' ===\n');
+  let remaining = 18000 - headers.join('\n\n').length;
+  let imageSlots = 6;
+  const included = usable.map((p, index) => {
+    const text = p.text.trim().slice(0, Math.floor(remaining / (usable.length - index)));
+    remaining -= text.length;
+    const imageDataUrl = p.imageDataUrl && imageSlots-- > 0 ? p.imageDataUrl : undefined;
+    return { ...p, text, imageDataUrl, truncated: !!p.truncated || text.length < p.text.trim().length,
+      header: headers[index] };
+  }).filter(p => p.text || p.imageDataUrl);
+  return {
+    included,
+    omitted: pages.length - included.length,
+    text: included.map(p => p.header + p.text).join('\n\n'),
+    images: included.flatMap(p => p.imageDataUrl ? [p.imageDataUrl] : []),
+  };
+}
+
+function allocatePoints(items: {points:number}[], total: number, minimum: number) {
+  const sum = items.reduce((n, item) => n + item.points, 0);
+  if (sum === total) return;
+  if (!sum || total < items.length * minimum) throw new Error('分值不足或评分细则无有效分值。');
+  let assigned = 0, weight = 0;
+  items.forEach((item, i) => {
+    weight += item.points;
+    const end = Math.min(total - (items.length - i - 1) * minimum,
+      Math.max(assigned + minimum, Math.round(total * weight / sum)));
+    item.points = end - assigned;
+    assigned = end;
+  });
+}
+
 /**
  * Reconciles question points so the sum across all sections strictly equals totalPoints,
  * guarantees unique sequential IDs, and sanitizes dangerous TeX primitives.
@@ -410,30 +453,11 @@ export function normalizeExamPaper(raw: ExamPaper, targetTotalPoints?: number): 
   }));
 
   const allQuestions = sections.flatMap((s) => s.questions);
-  const currentSum = allQuestions.reduce((acc, q) => acc + q.points, 0);
-  let totalPoints = currentSum;
-
-  if (desiredTotal > 0 && currentSum > 0 && currentSum !== desiredTotal && allQuestions.length > 0) {
-    // Scale proportionally while keeping positive integers and applying remainder to the last heavy question.
-    const scaled = allQuestions.map((q) => Math.max(1, Math.round((q.points / currentSum) * desiredTotal)));
-    const scaledSum = scaled.reduce((a, b) => a + b, 0);
-    const diff = desiredTotal - scaledSum;
-    let adjustIdx = allQuestions.length - 1;
-    for (let i = allQuestions.length - 1; i >= 0; i--) {
-      if (scaled[i] + diff >= 1) {
-        adjustIdx = i;
-        break;
-      }
-    }
-    if (scaled[adjustIdx] + diff >= 1) {
-      scaled[adjustIdx] += diff;
-      allQuestions.forEach((q, idx) => {
-        q.points = scaled[idx];
-      });
-      totalPoints = desiredTotal;
-    } else {
-      totalPoints = currentSum;
-    }
+  const totalPoints = desiredTotal;
+  allocatePoints(allQuestions, totalPoints, 1);
+  for (const question of allQuestions) {
+    if (question.rubric.length) allocatePoints(question.rubric, question.points, 0);
+    else question.rubric = [{step: raw.preset === 'en_university' ? 'Correct answer' : '答案正确', points: question.points}];
   }
 
   return {

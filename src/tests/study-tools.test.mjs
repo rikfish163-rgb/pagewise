@@ -679,3 +679,85 @@ test('cloud latex-compile compiles trusted templates via VPS HTTP endpoint with 
   assert.equal(unavailRes.status, 503);
   assert.equal((await unavailRes.json()).code, 'latex_cloud_unavailable');
 });
+
+function examFixture() {
+  const {db,bucket,sql}=setupEnv();
+  const question={type:'short',stem:'Define rank',answer:'Dimension',explanation:'Dimension of image',points:40,
+    sourceDocName:'A.pdf',sourcePages:[1],rubric:[{step:'Definition',points:10},{step:'Image',points:30}]};
+  const paper={title:'Exam',sections:[{title:'Definitions',type:'short',questions:[question]}]};
+  let calls=0;
+  const ctx={owner:'alice',db,bucket,key:'key',baseUrl:'https://api.ppio.com/openai/v1',defaultModel:'qwen/qwen3-vl-plus',
+    answer:async()=>{calls++;return {model:'qwen/qwen3-vl-plus',usage:{inputTokens:5000,outputTokens:2500,totalTokens:7500},answer:JSON.stringify(paper)}}};
+  const body={requestId:crypto.randomUUID(),title:'Exam',course:'Algebra',totalPoints:80,maxCredits:4,
+    counts:{single:0,short:1,calculation:0,blank:0,proof:0},pages:[{docName:'A.pdf',page:1,text:'Rank'}]};
+  const post=(input=body,tool='exam-generate')=>handleStudy(new Request('https://pw.test/api/study/tools/'+tool,
+    {method:'POST',body:JSON.stringify(input)}),['tools',tool],ctx);
+  return {post,sql,question,paper,body,calls:()=>calls};
+}
+
+test('exam response replay includes the same exam and receipt, changed paper conflicts',async()=>{
+  const {post,body,calls,sql}=examFixture();
+  const first=await (await post()).json();
+  assert.ok(first.exam && first.receipt.creditsCharged>0);
+  assert.deepEqual(await (await post()).json(),first);
+  assert.equal((await post({...body,paperCode:'B'})).status,409);
+  assert.equal(calls(),1);
+  assert.equal(sql.prepare('SELECT count(*) n FROM model_credit_expenses').get().n,1);
+});
+
+test('question points and rubric points stay aligned under rescaling',()=>{
+  const {paper,question}=examFixture();
+  paper.sections[0].questions.push({...question,points:60});
+  const questions=normalizeExamPaper(examPaperSchema.parse(paper),80).sections[0].questions;
+  assert.deepEqual(questions.map(q=>q.points),[32,48]);
+  assert.deepEqual(questions.map(q=>q.rubric.reduce((n,r)=>n+r.points,0)),[32,48]);
+});
+
+test('fabricated doc/page pairs or mismatched question types never settle',async()=>{
+  for (const patch of [{sourcePages:[2]},{sourceDocName:'B.pdf'},{sourcePages:[]},{type:'proof'}]){
+    const {post,sql,question}=examFixture();
+    Object.assign(question,patch);
+    assert.equal((await post()).status,502);
+    assert.equal(sql.prepare('SELECT count(*) n FROM study_exam_papers').get().n,0);
+    assert.equal(sql.prepare('SELECT count(*) n FROM model_credit_expenses').get().n,0);
+    assert.equal(sql.prepare('SELECT reserved_milli FROM credit_requests').get().reserved_milli,0);
+  }
+});
+
+test('invalid OCR model cannot leave a 0.5 credit hold',async()=>{
+  const {post,sql,calls}=examFixture();
+  const res=await post({requestId:crypto.randomUUID(),image:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',model:'bad model!',maxCredits:0.5},'formula-ocr');
+  assert.ok(res.status>=400);
+  assert.equal(calls(),0);
+  assert.equal(sql.prepare('SELECT coalesce(sum(reserved_milli),0) held FROM credit_requests').get().held,0);
+});
+
+test('coverage includes only usable pages and explicitly flags truncated text', async()=>{
+  const {examCoverage}=await import('../lib/study-tools-contract.ts');
+  const pages=Array.from({length:20},(_,i)=>({docName:'DSP',page:i+1,text:'text '.repeat(350)}));
+  const result=examCoverage([...pages,{page:21,text:' '},{page:22,text:'',imageDataUrl:'image'}]);
+  assert.ok(result.text.length<=18000);
+  assert.equal(result.omitted,1);
+  assert.ok(result.included[0].truncated);
+  assert.ok(result.text.includes('P.20'));
+  assert.equal(result.included.at(-1).page,22);
+  assert.deepEqual(result.images,['image']);
+});
+
+test('a second question outside the supplied pages rejects the entire paper before billing',async()=>{
+  const {post,sql,paper,question,body}=examFixture();
+  body.counts.short=2;
+  paper.sections[0].questions.push({...question,stem:'Compute rank',sourceDocName:undefined,sourcePages:[2]});
+  const res=await post();
+  assert.equal(res.status,502);
+  assert.match((await res.json()).error,/页码/);
+  assert.equal(sql.prepare('SELECT count(*) n FROM study_exam_papers').get().n,0);
+  assert.equal(sql.prepare('SELECT count(*) n FROM model_credit_expenses').get().n,0);
+  assert.equal(sql.prepare('SELECT reserved_milli FROM credit_requests').get().reserved_milli,0);
+  body.requestId=crypto.randomUUID();
+  body.pages.push({docName:'A.pdf',page:2,text:'Compute rank by reduction'});
+  const valid=await post();
+  assert.equal(valid.status,200);
+  assert.equal((await valid.json()).exam.questionCount,2);
+  assert.equal(sql.prepare('SELECT count(*) n FROM model_credit_expenses').get().n,1);
+});

@@ -18,7 +18,7 @@ export function exportObsidianMarkdown(note: SyncNote, links: string[], weakness
     'pagewise_deep_link: ' + JSON.stringify(note.deepLink),
     '---',
     '# ' + note.title.replace(/[\r\n]+/g, ' '),
-    '> [!cite] [回跳原页 P' + note.page + '](' + note.deepLink + ')',
+    ...(note.page ? ['> [!cite] [回跳原页 P' + note.page + '](' + note.deepLink + ')'] : []),
     ...links.map((link) => '- [[' + link + ']]'),
     ...weaknesses.map((item) => '> [!warning] ' + item.replace(/\s+/g, ' ')),
     '<!-- pagewise:body -->',
@@ -48,7 +48,6 @@ export function parseObsidianMarkdownUpdate(markdown: string) {
     typeof noteId !== 'string' ||
     !noteId ||
     typeof course !== 'string' ||
-    !course ||
     !Number.isSafeInteger(revision) ||
     revision < 1 ||
     boundary < 0
@@ -96,7 +95,7 @@ export function noteToNotionBlocks(note: Pick<SyncNote, 'body' | 'page' | 'deepL
     {
       object: 'block',
       type: 'callout',
-      callout: { rich_text: richText('回跳原页 P' + note.page, note.deepLink) },
+      callout: { rich_text: richText(note.page ? '回跳原页 P' + note.page : '打开笔记本', note.deepLink) },
     },
   ];
   const lines = note.body.replace(/\r\n/g, '\n').split('\n');
@@ -148,7 +147,7 @@ export function notionBlocksToMarkdown(blocks: NotionBlock[]) {
       const value = (content.rich_text ?? []).map(renderText).join('');
       switch (block.type) {
         case 'callout':
-          return !i && /^\[?回跳原页 P\d+/.test(value) ? null : '> [!note] ' + value;
+          return !i && /^\[?(?:回跳原页 P\d+|打开笔记本)/.test(value) ? null : '> [!note] ' + value;
         case 'equation':
           return '$$' + content.expression + '$$';
         case 'bulleted_list_item':

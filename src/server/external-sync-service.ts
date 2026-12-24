@@ -26,7 +26,7 @@ export type SyncContext = {
   vaultSecrets?: readonly string[];
   fetchImpl?: Send;
 };
-type Cursor = { pageId?: string; revision: number; hash: string; title: string };
+type Cursor = { pending?: boolean; pageId?: string; revision: number; hash: string; title: string };
 type Stored = { target_ref: string; note_mappings_json: string; last_synced_at: number };
 class SyncError extends Error {
   status: number;
@@ -40,13 +40,13 @@ const json = (value: unknown, status = 200) =>
 const id = z.string().trim().min(1).max(250);
 const markdown = z.string().min(1).max(300000);
 export const obsidianSchema = z.strictObject({
-  course: id,
+  course: z.string().trim().max(250),
   markdown: markdown.optional(),
   files: z.array(z.object({ markdown })).min(1).max(500).optional(),
   action: z.enum(['import', 'export']).optional(),
 });
 export const notionSchema = z.strictObject({
-  course: id,
+  course: z.string().trim().max(250),
   token: z.string().trim().min(1).max(4096).optional(),
   action: z.enum(['push', 'pull', 'sync']),
   targetRef: z.string().regex(/^[\w-]{1,128}$/),
@@ -69,27 +69,28 @@ async function courseNotes({ db, owner, origin }: SyncContext, course: string) {
     .prepare(
       `SELECT n.id,n.number,n.title,n.body,n.revision,d.id docId,
     COALESCE(s.page,t.page) page,t.id threadId FROM study_notes n
-    JOIN study_note_sources s ON s.note_id=n.id AND s.owner=n.owner
-    JOIN documents d ON d.id=s.doc_id AND d.owner=n.owner
+    LEFT JOIN study_note_sources s ON s.note_id=n.id AND s.owner=n.owner
+    LEFT JOIN documents d ON d.id=s.doc_id AND d.owner=n.owner
     LEFT JOIN threads t ON t.id=s.thread_id AND t.doc_id=d.id AND t.owner=n.owner
-    WHERE n.owner=? AND d.course=? AND COALESCE(s.page,t.page)>0
-    ORDER BY n.number,d.id,page,s.source_key`,
+    WHERE n.owner=? AND COALESCE(d.course,s.project,'')=?
+    ORDER BY n.number, (d.id IS NULL OR COALESCE(s.page,t.page,0)<1),d.id,page,s.source_key`,
     )
     .bind(owner, course)
     .all<SyncNote & { number: number; docId: string; threadId?: string }>();
-  const notes = new Map<string, SyncNote>();
+  const notes = new Map<string, SyncNote & {number:number}>();
   for (const row of rows.results) {
     if (!notes.has(row.id))
       notes.set(row.id, {
         ...row,
         course,
         filename: obsidianFilename(row.number, row.title),
-        deepLink: buildStudyDeepLink(row, origin),
+        page: row.docId && row.page > 0 ? row.page : 0,
+        deepLink: row.docId && row.page > 0 ? buildStudyDeepLink(row, origin) : origin + '/#notebook',
       });
   }
   return notes;
 }
-async function exportFiles(ctx: SyncContext, course: string, notes: Map<string, SyncNote>) {
+async function exportFiles(ctx: SyncContext, course: string, notes: Map<string, SyncNote & {number:number}>) {
   const { db, owner } = ctx;
   const [edges, weak] = await Promise.all([
     db
@@ -104,9 +105,14 @@ async function exportFiles(ctx: SyncContext, course: string, notes: Map<string, 
       .bind(owner, course)
       .all<{ summary: string }>(),
   ]);
+  const byNumber = new Map([...notes.values()].map(note => [note.number, note]));
   const files = await Promise.all(
     [...notes.values()].map(async (note) => {
       const links = new Set<string>();
+      for (const match of note.body.matchAll(/\[\[#(\d+)\]\]/g)) {
+        const target = byNumber.get(Number(match[1]));
+        if (target) links.add(target.filename.slice(0, -3) + '|#' + match[1]);
+      }
       for (const { a, b } of edges.results) {
         const target = notes.get(a === note.id ? b : b === note.id ? a : '');
         if (target) links.add(target.filename.slice(0, -3) + '|' + target.title.replace(/[\[\]|\r\n]/g, ' '));
@@ -129,7 +135,6 @@ async function exportFiles(ctx: SyncContext, course: string, notes: Map<string, 
 }
 
 async function edit(ctx: SyncContext, note: SyncNote, body: string, title: string, now: number) {
-  if (body.length > 250000 || title.length > 120) throw new SyncError('Note too long');
   const legacy = note.id === legacyNoteId(ctx.owner);
   const token = crypto.randomUUID();
   const action = ctx.db
@@ -172,6 +177,7 @@ export async function notionRequest(token: string, path: string, init: RequestIn
     method: 'GET',
     ...init,
     redirect: 'error',
+    signal: AbortSignal.timeout(30000),
     headers: {
       Authorization: 'Bearer ' + token,
       'Notion-Version': '2022-06-28',
@@ -197,6 +203,7 @@ async function syncPage(
   note: SyncNote,
   cursor: Cursor | undefined,
   now: number,
+  checkpoint: (cursor: Cursor) => Promise<void>,
 ) {
   const call = (path: string, method = 'GET', data?: unknown) =>
     notionRequest(input.token, path, { method, body: JSON.stringify(data) }, ctx.fetchImpl);
@@ -217,6 +224,9 @@ async function syncPage(
       children: initial,
     });
     if (!page.id) throw new SyncError('Missing Notion page ID', 502);
+    if (blocks.length > initial.length) {
+      await checkpoint({ ...await snapshot(page.id, notionBlocksToMarkdown(initial)), pending: true });
+    }
     for (let i = 100; i < blocks.length; i += 100) {
       await call('/blocks/' + page.id + '/children', 'PATCH', { children: blocks.slice(i, i + 100) });
     }
@@ -224,7 +234,7 @@ async function syncPage(
   }
   const pageId = cursor.pageId;
   const localChanged = note.revision !== cursor.revision;
-  if (input.action === 'push' && !localChanged) return;
+  if (input.action === 'push' && !localChanged && !cursor.pending) return;
   const metadata = await call('/pages/' + pageId);
   const remoteTitle = metadata.properties?.title?.title.map((part) => part.plain_text).join('');
   if (remoteTitle === undefined) throw new SyncError('Missing Notion title', 502);
@@ -255,10 +265,21 @@ async function syncPage(
   } catch {
     throw new SyncError('Unsupported nested or rich Notion blocks. Original preserved.', 409);
   }
+  // A lost PATCH response can leave more blocks on Notion than we acknowledged.
+  // Resume only from an exact prefix of the original upload, never pull a partial page.
+  if (cursor.pending) {
+    if (input.action === 'pull' || localChanged || remoteTitle !== cursor.title ||
+        remote.length > blocks.length || body !== notionBlocksToMarkdown(blocks.slice(0, remote.length)))
+      throw new SyncError('Incomplete Notion upload. Reconcile edits before retrying.', 409);
+    for (let i = remote.length; i < blocks.length; i += 100)
+      await call('/blocks/' + pageId + '/children', 'PATCH', { children: blocks.slice(i, i + 100) });
+    return { direction: 'push', cursor: await snapshot(pageId, notionBlocksToMarkdown(blocks)) };
+  }
   const bodyChanged = (await digest(body)) !== cursor.hash;
   if (bodyChanged || remoteTitle !== cursor.title) {
     if (localChanged || input.action === 'push')
       throw new SyncError('Remote edits detected. Reconcile before pushing.', 409);
+    if (body.length > 250000 || remoteTitle.length > 120) throw new SyncError('Note too long');
     await edit(ctx, note, bodyChanged ? body : note.body, remoteTitle, now);
     return { direction: 'pull', cursor: await snapshot(pageId, body) };
   }
@@ -355,19 +376,22 @@ async function executeSync(request: Request, provider: string, ctx: SyncContext)
       const cursors = new Map<string, Cursor>(Object.entries(JSON.parse(locked.note_mappings_json)));
       let pushed = 0,
         pulled = 0;
-      for (const note of notes.values()) {
-        if (input.noteId && input.noteId !== note.id) continue;
-        const result = await syncPage(ctx, input, note, cursors.get(note.id), now);
-        if (!result) continue;
-        cursors.set(note.id, result.cursor);
+      const save = async (noteId: string, cursor: Cursor) => {
+        cursors.set(noteId, cursor);
         const saved = await db
           .prepare(
-            `UPDATE external_sync_links SET note_mappings_json=?,last_synced_at=?,updated_at=?,
+            `UPDATE external_sync_links SET note_mappings_json=?,last_synced_at=CASE WHEN ? THEN last_synced_at ELSE ? END,updated_at=?,
           config_json=json_set(config_json,'$.expires',?) WHERE owner=? AND course=? AND provider=? AND json_extract(config_json,'$.lease')=?`,
           )
-          .bind(JSON.stringify(Object.fromEntries(cursors)), now, now, deadline(), owner, course, provider, lease)
+          .bind(JSON.stringify(Object.fromEntries(cursors)), cursor.pending ? 1 : 0, now, now, deadline(), owner, course, provider, lease)
           .run();
         if (!changed(saved)) throw new SyncError('Sync lease expired', 409);
+      };
+      for (const note of notes.values()) {
+        if (input.noteId && input.noteId !== note.id) continue;
+        const result = await syncPage(ctx, input, note, cursors.get(note.id), now, cursor => save(note.id, cursor));
+        if (!result) continue;
+        await save(note.id, result.cursor);
         if (result.direction === 'push') pushed++;
         else pulled++;
       }
@@ -394,6 +418,7 @@ async function executeSync(request: Request, provider: string, ctx: SyncContext)
   const inputs = files ?? (markdown ? [{ markdown }] : []);
   if (!inputs.length) throw new SyncError('Missing Markdown');
   const changes = new Map<SyncNote, ReturnType<typeof parseObsidianMarkdownUpdate>>();
+  const seen = new Set<string>();
   for (const file of inputs) {
     let update;
     try {
@@ -403,9 +428,11 @@ async function executeSync(request: Request, provider: string, ctx: SyncContext)
     }
     const note = notes.get(update.noteId);
     if (!note || update.course !== course) throw new SyncError('Unknown note', 404);
+    if (update.body.length > 250000) throw new SyncError('Note too long');
+    if (seen.has(note.id)) throw new SyncError('Duplicate note ' + note.filename, 409);
+    seen.add(note.id);
     if ((await contentHash(note.title, note.body)) === (await contentHash(update.title, update.body))) continue;
     if (update.revision !== note.revision) throw new SyncError('Conflicting note ' + note.filename, 409);
-    if (changes.has(note)) throw new SyncError('Duplicate note ' + note.filename, 409);
     changes.set(note, update);
   }
   for (const [note, update] of changes) {
@@ -480,18 +507,18 @@ async function saveSyncConnection(
 }
 
 async function loadSyncConnection(ctx: SyncContext, provider: 'notion'): Promise<NotionConnection | null> {
+  const row = await ctx.db
+    .prepare('SELECT * FROM external_sync_connections WHERE owner=? AND provider=?')
+    .bind(ctx.owner, provider)
+    .first<ConnectionRow>();
+  if (!row) return null;
   try {
-    const row = await ctx.db
-      .prepare('SELECT * FROM external_sync_connections WHERE owner=? AND provider=?')
-      .bind(ctx.owner, provider)
-      .first<ConnectionRow>();
-    if (!row) return null;
     const { raw } = await decodeVaultBytes(new TextEncoder().encode(row.token_enc), ctx.vaultSecrets);
     const token =
       raw && typeof raw === 'object' && typeof (raw as { token?: unknown }).token === 'string'
         ? (raw as { token: string }).token
         : '';
-    if (!token) return null;
+    if (!token) throw new Error('Invalid stored credential');
     return {
       workspaceName: row.workspace_name || 'Notion',
       ...(row.workspace_icon ? { workspaceIcon: row.workspace_icon } : {}),
@@ -499,9 +526,8 @@ async function loadSyncConnection(ctx: SyncContext, provider: 'notion'): Promise
       ...(row.default_target_id ? { defaultTargetId: row.default_target_id } : {}),
       ...(row.default_target_title ? { defaultTargetTitle: row.default_target_title } : {}),
     };
-  } catch (err) {
-    if (err instanceof Error && /no such table/i.test(err.message)) return null;
-    return null;
+  } catch {
+    throw new SyncError('Notion 凭据解密失败，请重新授权。', 500);
   }
 }
 
@@ -570,7 +596,7 @@ async function handleNotionSubroute(request: Request, sub: string[], ctx: SyncCo
     const token = typeof body?.token === 'string' ? body.token.trim() : '';
     if (!token) throw new SyncError('请输入有效的 Notion 授权密钥。', 400);
     const me = await notionRequest(token, '/users/me', {}, ctx.fetchImpl);
-    const pages = await listNotionPages(token, ctx.fetchImpl).catch(() => []);
+    const pages = await listNotionPages(token, ctx.fetchImpl);
     const workspaceName = me.bot?.workspace_name || me.name || 'Notion Workspace';
     await saveSyncConnection(ctx, 'notion', {
       workspaceName,
@@ -585,8 +611,7 @@ async function handleNotionSubroute(request: Request, sub: string[], ctx: SyncCo
     await ctx.db
       .prepare('DELETE FROM external_sync_connections WHERE owner=? AND provider=?')
       .bind(ctx.owner, 'notion')
-      .run()
-      .catch(() => {});
+      .run();
     return json({ disconnected: true });
   }
 
@@ -661,9 +686,8 @@ async function handleNotionSubroute(request: Request, sub: string[], ctx: SyncCo
       token: tokenData.access_token,
       defaultTargetId: tokenData.duplicated_template_id,
     });
-    const dest = stored.return_to.includes('?')
-      ? `${ctx.origin}${stored.return_to}&sync=notion_connected`
-      : `${ctx.origin}${stored.return_to.replace(/(#|$)/, '?sync=notion_connected$1')}`;
+    const dest = new URL(ctx.origin + stored.return_to);
+    dest.searchParams.set('sync', 'notion_connected');
     return Response.redirect(dest, 302);
   }
 

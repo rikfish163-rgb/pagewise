@@ -310,3 +310,79 @@ test('FormulaCard renders matrix non-commutativity warning, scalar scope note, a
   assert.match(polyHtml, /<table class="formula-samples">/);
   assert.match(polyHtml, /<details><summary>查看详细验算记录<\/summary><pre>/);
 });
+
+test('limits need shrinking residuals, singularities and static hints are not proofs', () => {
+  for (const expression of ['n/1000000000000=0', '1e-8+0*n=0', 'n=n'])
+    assert.equal(verifyFormula({ mode: 'convergence', expression }).verdict, 'inconclusive');
+  const cusp = verifyFormula({ mode: 'derivative', expression: 'abs(x)=x/abs(x)' });
+  assert.equal(cusp.verified, false);
+  assert.ok(cusp.issues.some(issue => issue.includes('x=0')));
+  assert.equal(verifyFormula({ mode: 'pseudocode', expression: 'return n' }).verdict, 'inconclusive');
+  assert.equal(verifyFormula({ mode: 'pseudocode', expression: 'return n*n' }).verdict, 'inconclusive');
+  assert.equal(verifyFormula({ mode: 'pseudocode', expression: 'return n', invariant: 'n>0' }).verdict, 'counterexample');
+  assert.equal(verifyFormula({ expression: 'x(x+1)=x²+x' }).verdict, 'passed');
+  assert.equal(verifyFormula({ expression: '2πx=2*pi*x' }).verdict, 'passed');
+});
+
+test('frozen diagnostic rubric survives edits and scores derivations by result', async () => {
+  const ctx = seed();
+  const { data } = await invoke(ctx, 'exam_diagnostic_generate', { locale: 'zh-CN' });
+  const q = data.questions[0];
+  assert.doesNotMatch(JSON.stringify(q.rubric), /answer|diagnosis/);
+  const stored = ctx.sql.prepare('SELECT * FROM study_diagnostic_sessions WHERE owner=?').get(ctx.owner);
+  assert.equal(JSON.parse(stored.items_json)[0].rubric[1].answer, '200');
+  ctx.sql.exec("UPDATE study_notes SET title='changed',body='' WHERE id='n2'");
+  const grade = (answer, context=ctx) => invoke(context, 'exam_diagnostic_grade', { questionId: q.id, answer });
+  for (const answer of ['频谱重叠，因为输入 100 Hz，奈奎斯特采样率为 200 Hz，折叠频率为 50 Hz',
+    '混叠，2 × 100 = 200 Hz，150 − 100 = 50 Hz', '混叠，折叠频率 50 Hz，奈奎斯特采样率 200 Hz'])
+    assert.equal((await grade(answer)).data.score, 100);
+  assert.equal((await grade('混叠，奈奎斯特采样率 50 Hz，折叠频率 200 Hz')).data.score, 30);
+  assert.equal((await grade('unrelated')).data.score, 0);
+  const signals = ctx.sql.prepare('SELECT * FROM memory_signal_events WHERE owner=?').all(ctx.owner);
+  assert.deepEqual(new Set(signals.map(s=>s.outcome)), new Set(['partial','positive','negative']));
+  assert.ok(signals.every(s=>s.topic_key==='Aliasing' && s.doc_id==='d2' && s.page===7));
+  assert.equal((await grade('guess',{...ctx,owner:'bob'})).status,404);
+  ctx.sql.exec('UPDATE study_diagnostic_sessions SET expires_at=0');
+  assert.equal((await grade('guess')).status,404);
+});
+
+test('toolbox renders five tabs, KaTeX, quiz and preconfiguration without a course', async () => {
+  const React = (await import('react')).default;
+  const {renderToStaticMarkup} = await import('react-dom/server');
+  const {AcademicMcpPanel} = await import('../components/AcademicMcpPanel.tsx');
+  const panel = initialTab => renderToStaticMarkup(React.createElement(AcademicMcpPanel, {course:'',initialTab}));
+  const sync = panel('sync');
+  assert.equal(sync.match(/aria-pressed=/g).length,5);
+  assert.match(sync,/预览导出模板/);
+  assert.match(sync,/使用密钥连接/);
+  assert.match(sync,/导出 Obsidian/);
+  assert.match(sync,/pagewise_note_id/);
+  assert.match(panel('verify'),/class="katex"/);
+  assert.match(panel('smart_exam'),/薄弱点 3 题自测/);
+});
+
+test('vault refresh resolves a renamed file by note ID and keeps numbered backlinks on its path',async()=>{
+  const {syncVault} = await import('../components/AcademicMcpPanel.tsx');
+  const {handleExternalSync} = await import('../server/external-sync-service.ts');
+  const ctx=seed();
+  ctx.sql.exec("UPDATE study_notes SET body='See [[#002]]' WHERE id='n1'");
+  const load=async()=> (await (await handleExternalSync(request('sync/obsidian?course=DSP'),['sync','obsidian'],ctx)).json()).files;
+  const originals=await load();
+  const vault=new Map(originals.map(file=>[file.filename,file.markdown]));
+  const dir={
+    async *values(){for(const name of vault.keys()) yield {name,kind:'file'};},
+    async getFileHandle(name,{create}={}){
+      if(!vault.has(name)&&!create) throw new DOMException(name,'NotFoundError');
+      return {
+        getFile:async()=>({text:async()=>vault.get(name)}),
+        createWritable:async()=>({write:async text=>vault.set(name,text),close:async()=>{}}),
+      };
+    },
+  };
+  ctx.sql.exec("UPDATE study_notes SET title='Renamed',revision=revision+1 WHERE id='n2'");
+  const result=await syncVault(dir,'DSP',load);
+  assert.equal(vault.size,2);
+  assert.equal(result[1].filename,originals[1].filename);
+  assert.match(vault.get(originals[1].filename),/# Renamed/);
+  assert.match(vault.get(originals[0].filename),/\[\[Pagewise-002-Aliasing\|#002\]\]/);
+});

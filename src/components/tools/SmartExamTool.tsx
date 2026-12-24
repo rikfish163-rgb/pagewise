@@ -1,12 +1,14 @@
 'use client';
 
+import { useToolRequest } from './useToolRequest';
+
 import { useCallback, useEffect, useState } from 'react';
 import { Check, Cloud, Copy, Download, FileCode2, FileText, History, Sparkles, Trash2, Upload } from 'lucide-react';
 import MarkdownAnswer from '../MarkdownAnswer';
 import { buildExamPdf, triggerBlobDownload } from '../../lib/academic-pdf-builder';
 import { downloadCloudXelatexPdf } from '../../lib/cloud-latex-client';
 import { extractPdfPagesForAi, parsePageRange } from '../../lib/pdf-purify';
-import type { ExamPreset, StoredExamPaper, StoredExamPaperSummary } from '../../lib/study-tools-contract';
+import { examCoverage, type ExamSourcePage, type ExamPreset, type StoredExamPaper, type StoredExamPaperSummary } from '../../lib/study-tools-contract';
 import type { ToolAiParams } from './FormulaOcrTool';
 import { fetchPdfBytes, type ToolboxDocSummary } from './HandoutPurifierTool';
 
@@ -35,7 +37,7 @@ export function SmartExamTool({
   const [localPdf, setLocalPdf] = useState<{ name: string; bytes: Uint8Array } | null>(null);
   const [pageRange, setPageRange] = useState('1-10');
 
-  const [title, setTitle] = useState(course ? `${course} 期末模拟试卷` : '课程综合模拟试卷');
+  const [title, setTitle] = useState(en ? (course + ' Practice Exam').trim() : course ? `${course} 期末模拟试卷` : '课程综合模拟试卷');
   const [term, setTerm] = useState(en ? 'Fall 2026' : '2026—2027 学年第一学期');
   const [paperCode, setPaperCode] = useState<'A' | 'B' | 'C'>('A');
   const [preset, setPreset] = useState<ExamPreset>(en ? 'en_university' : 'cn_university');
@@ -44,7 +46,8 @@ export function SmartExamTool({
   const [closedBook, setClosedBook] = useState(true);
   const [showSealLine, setShowSealLine] = useState(true);
   const [difficulty, setDifficulty] = useState<'basic' | 'balanced' | 'challenge'>('balanced');
-  const [includeCourseMemory, setIncludeCourseMemory] = useState(true);
+  const [includeCourseMemory, setIncludeCourseMemory] = useState(Boolean(course));
+  const [coverageText, setCoverageText] = useState('');
 
   const [counts, setCounts] = useState({
     single: 4,
@@ -57,6 +60,7 @@ export function SmartExamTool({
   const [history, setHistory] = useState<StoredExamPaperSummary[]>([]);
   const [activeExam, setActiveExam] = useState<StoredExamPaper | null>(null);
   const [viewMode, setViewMode] = useState<'blank' | 'solution' | 'tex'>('blank');
+  const postTool = useToolRequest();
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
   const [copiedTex, setCopiedTex] = useState(false);
@@ -117,22 +121,26 @@ export function SmartExamTool({
     setBusy(true);
     setStatus(en ? 'Extracting course materials and drafting exam paper…' : '正在解析所选上传资料并智能命制标准模拟试卷…');
     try {
-      const aggregatedPages: Array<{ docName: string; page: number; text: string; imageDataUrl?: string }> = [];
+      const aggregatedPages: ExamSourcePage[] = [];
+      const requested = parsePageRange(pageRange, 2000);
+      if (!requested.length) throw new Error(en ? 'Invalid page range.' : '请输入有效页码。');
       let remainingImageBudget = 2;
 
       const sources: Array<{ id?: string; name: string; bytes: Uint8Array }> = [];
-      for (const id of selectedDocIds.slice(0, 4)) {
+      for (const id of selectedDocIds) {
         const meta = pdfDocs.find((d) => d.id === id);
-        if (!meta) continue;
+        if (!meta) throw new Error(en ? 'Document no longer available.' : '所选文档已不可用。');
         sources.push({ id, name: meta.name, bytes: await fetchPdfBytes(id) });
       }
       if (localPdf) {
         sources.push({ name: localPdf.name, bytes: localPdf.bytes });
       }
 
+      if (new Set(sources.map(s => s.name)).size !== sources.length)
+        throw new Error(en ? 'Select PDFs with distinct names.' : '存在同名讲义，无法区分来源，请分别组卷。');
       const perDocMaxPages = Math.max(4, Math.floor(20 / Math.max(1, sources.length)));
       for (const src of sources) {
-        const wanted = parsePageRange(pageRange, 2000).slice(0, perDocMaxPages);
+        const wanted = requested.slice(0, perDocMaxPages);
         const extracted = await extractPdfPagesForAi(src.bytes, wanted, {
           includeImages: remainingImageBudget > 0,
           maxImages: Math.min(2, remainingImageBudget),
@@ -146,34 +154,37 @@ export function SmartExamTool({
         }
       }
 
-      if (aggregatedPages.length === 0) {
+      const coverage = examCoverage(aggregatedPages);
+      if (!coverage.included.length) {
         throw new Error(en ? 'Could not extract pages from selected documents.' : '所选页码范围超出讲义总页数，请调整页码范围。');
       }
 
+      const summary = sources.map(src => {
+        const pages = coverage.included.filter(p => p.docName === src.name);
+        const omitted = requested.length - pages.length;
+        const pageList = pages.map(p => 'P' + p.page + (p.truncated ? '*' : '') + (p.imageDataUrl ? '+' : '')).join(', ');
+        return src.name + ' · ' + (pageList || '—') + (omitted ? (en ? ' · omitted ' : ' · 未纳入 ') + omitted : '');
+      }).join('\n');
+      setCoverageText(summary);
       const aiParams = await getAiParams(4);
-      const res = await fetch('/api/study/tools/exam-generate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          requestId: crypto.randomUUID(),
-          course,
-          title: title.trim() || `${course || '课程'}模拟试卷`,
-          term: term.trim() || undefined,
-          paperCode,
-          preset,
-          closedBook,
-          showSealLine,
-          durationMinutes,
-          totalPoints,
-          difficulty,
-          includeCourseMemory,
-          counts,
-          sourceDocIds: selectedDocIds,
-          pages: aggregatedPages.slice(0, 24),
-          ...aiParams,
-        }),
+      const { res, payload: data } = await postTool('exam-generate', {
+        course,
+        title: title.trim() || (en ? 'Practice Exam' : `${course || '课程'}模拟试卷`),
+        term: term.trim() || undefined,
+        paperCode,
+        preset,
+        closedBook,
+        showSealLine,
+        durationMinutes,
+        totalPoints,
+        difficulty,
+        includeCourseMemory,
+        counts,
+        sourceDocIds: sources.flatMap(s => s.id && coverage.included.some(p => p.docName === s.name) ? [s.id] : []),
+        pages: aggregatedPages,
+        ...aiParams,
       });
-      const payload = (await res.json()) as {
+      const payload = data as {
         ok?: boolean;
         error?: string;
         exam?: StoredExamPaper;
@@ -233,7 +244,7 @@ export function SmartExamTool({
     );
     try {
       const bytes = await buildExamPdf(activeExam.paper, mode);
-      const suffix = mode === 'blank' ? `模拟试卷_${activeExam.paper.paperCode}卷` : `参考答案与解析_${activeExam.paper.paperCode}卷`;
+      const suffix = en ? mode + '_' + activeExam.paper.paperCode : mode === 'blank' ? `模拟试卷_${activeExam.paper.paperCode}卷` : `参考答案与解析_${activeExam.paper.paperCode}卷`;
       triggerBlobDownload(bytes, `${activeExam.title}_${suffix}.pdf`, 'application/pdf');
       setStatus(
         mode === 'blank'
@@ -260,7 +271,7 @@ export function SmartExamTool({
           : '正在调用云端 XeLaTeX 服务精编答案解析矢量 PDF（支持文字复制选中，命中 R2 缓存秒下）…',
     );
     try {
-      const suffix = mode === 'blank' ? `XeLaTeX模拟试卷_${activeExam.paper.paperCode}卷` : `XeLaTeX答案解析_${activeExam.paper.paperCode}卷`;
+      const suffix = en ? mode + '_' + activeExam.paper.paperCode : mode === 'blank' ? `XeLaTeX模拟试卷_${activeExam.paper.paperCode}卷` : `XeLaTeX答案解析_${activeExam.paper.paperCode}卷`;
       const res = await downloadCloudXelatexPdf(
         activeExam.id
           ? { kind: 'exam', examId: activeExam.id, mode }
@@ -292,7 +303,7 @@ export function SmartExamTool({
   const downloadTex = (mode: 'blank' | 'solution') => {
     if (!activeExam) return;
     const src = mode === 'blank' ? activeExam.texBlank : activeExam.texSolution;
-    const suffix = mode === 'blank' ? '空白卷' : '答案解析卷';
+    const suffix = en ? mode + '_' + activeExam.paper.paperCode : mode === 'blank' ? '空白卷' : '答案解析卷';
     triggerBlobDownload(
       new Blob([src], { type: 'application/x-tex;charset=utf-8' }),
       `${activeExam.title}_${suffix}.tex`,
@@ -308,12 +319,16 @@ export function SmartExamTool({
 
       <div className="pw-exam-source-box">
         <span className="pw-col-label">{en ? '1. Source PDFs' : '① 命题资料'}</span>
+        <small>{en
+          ? 'Up to 4 library PDFs + 1 local file. 20 pages total, 1,800 characters per page, 18,000 overall and 2 images. * truncated text, + image.'
+          : '最多 4 份资料库 PDF 和 1 份本地文件。共 20 页，每页最多 1800 字，合计 18000 字、2 张图。* 表示正文截断，+ 表示附图。'}</small>
+        {coverageText && <pre className="pw-code-preview">{en ? 'Last extraction' : '上次提取范围'}{'\n'}{coverageText}</pre>}
         <div className="pw-doc-chips">
           {pdfDocs.map((d) => {
             const checked = selectedDocIds.includes(d.id);
             return (
               <label key={d.id} className={`pw-doc-chip ${checked ? 'is-selected' : ''}`}>
-                <input type="checkbox" checked={checked} onChange={() => toggleDoc(d.id)} />
+                <input type="checkbox" disabled={!checked && selectedDocIds.length >= 4} checked={checked} onChange={() => toggleDoc(d.id)} />
                 <span>{d.name}</span>
               </label>
             );
@@ -342,6 +357,7 @@ export function SmartExamTool({
           <label className="pw-check-item">
             <input
               type="checkbox"
+              disabled={!course}
               checked={includeCourseMemory}
               onChange={(e) => setIncludeCourseMemory(e.target.checked)}
             />
@@ -362,7 +378,7 @@ export function SmartExamTool({
         <label>
           <span>{en ? 'Template style' : '试卷版式'}</span>
           <select value={preset} onChange={(e) => setPreset(e.target.value as ExamPreset)}>
-            <option value="cn_university">中国高校标准期末卷（得分表 / 密封线）</option>
+            <option value="cn_university">{en ? 'Chinese university exam' : '中国高校标准期末卷（得分表 / 密封线）'}</option>
             <option value="en_university">English University Exam (Rubric)</option>
           </select>
         </label>
@@ -385,9 +401,9 @@ export function SmartExamTool({
         <label>
           <span>{en ? 'Paper Code' : '卷别'}</span>
           <select value={paperCode} onChange={(e) => setPaperCode(e.target.value as 'A' | 'B' | 'C')}>
-            <option value="A">A 卷</option>
-            <option value="B">B 卷</option>
-            <option value="C">C 卷</option>
+            <option value="A">{en ? 'Paper A' : 'A 卷'}</option>
+            <option value="B">{en ? 'Paper B' : 'B 卷'}</option>
+            <option value="C">{en ? 'Paper C' : 'C 卷'}</option>
           </select>
         </label>
         <div className="pw-inline-checks">
@@ -449,7 +465,7 @@ export function SmartExamTool({
               <div key={item.id} className={`pw-history-chip ${activeExam?.id === item.id ? 'is-active' : ''}`}>
                 <button type="button" onClick={() => void loadSavedExam(item.id)}>
                   <strong>{item.title}</strong>
-                  <small>{item.questionCount} 题 · {item.totalPoints} 分</small>
+                  <small>{item.questionCount} {en ? 'questions' : '题'} · {item.totalPoints} {en ? 'pts' : '分'}</small>
                 </button>
                 <button
                   type="button"
@@ -468,9 +484,9 @@ export function SmartExamTool({
         <div className="pw-result-card">
           <div className="pw-result-head">
             <div>
-              <strong>{activeExam.paper.title}（{activeExam.paper.paperCode} 卷）</strong>
+              <strong>{activeExam.paper.title} {en ? '(Paper ' + activeExam.paper.paperCode + ')' : '（' + activeExam.paper.paperCode + ' 卷）'}</strong>
               <small>
-                {activeExam.questionCount} 题 · 满分 {activeExam.paper.totalPoints} 分 · {activeExam.paper.durationMinutes} 分钟
+                {activeExam.questionCount} {en ? 'questions' : '题'} · {activeExam.paper.totalPoints} {en ? 'pts' : '分'} · {activeExam.paper.durationMinutes} {en ? 'min' : '分钟'}
               </small>
             </div>
             <div className="pw-export-group">
@@ -535,13 +551,13 @@ export function SmartExamTool({
               {activeExam.paper.sections.map((sec, sIdx) => (
                 <div key={sIdx} className="pw-exam-sec">
                   <h4>
-                    {sIdx + 1}. {sec.title}（{sec.questions.reduce((s, q) => s + q.points, 0)} 分）
+                    {sIdx + 1}. {sec.title}（{sec.questions.reduce((s, q) => s + q.points, 0)} {en ? 'pts' : '分'}）
                   </h4>
                   {sec.questions.map((q, qIdx) => (
                     <div key={q.id} className="pw-exam-q">
                       <div className="pw-exam-q-head">
                         <strong>
-                          ({qIdx + 1}) [{q.points} 分]
+                          ({qIdx + 1}) [{q.points} {en ? 'pts' : '分'}]
                         </strong>
                         {q.sourcePages.length > 0 && (
                           <small>
@@ -568,7 +584,7 @@ export function SmartExamTool({
                           {q.rubric.length > 0 && (
                             <small>
                               {en ? 'Rubric: ' : '评分细则：'}
-                              {q.rubric.map((r) => `${r.step}（${r.points}分）`).join(' / ')}
+                              {q.rubric.map((r) => en ? `${r.step} (${r.points} pts)` : `${r.step}（${r.points}分）`).join(' / ')}
                             </small>
                           )}
                         </div>

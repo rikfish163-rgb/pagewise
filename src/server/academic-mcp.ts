@@ -1,5 +1,6 @@
 import { stripSourceLinks } from '../lib/daily-digest.ts';
 import { extractCleanTopic, isQuickAskTemplate, truncateMarkdownSafe } from '../lib/workspace-model.ts';
+import { recordMemorySignal } from './memory-signals.ts';
 import { recordLearnerSignal } from './learner-profile-service.ts';
 import { z } from 'zod';
 import { NOTE_EDGE_RELATIONS, NOTE_GRAPH_RELATION_LABELS } from '../lib/note-graph.ts';
@@ -72,6 +73,8 @@ function normalizeMathUnicode(source: string): string {
     .replace(/[−–—]/g, '-')
     .replace(/≤/g, '<=')
     .replace(/≥/g, '>=')
+    .replace(/([A-Za-z])π/g, '$1*π')
+    .replace(/π(?=[A-Za-z_(])/g, 'pi*')
     .replace(/π/g, 'pi');
 }
 
@@ -105,7 +108,7 @@ function expandImplicitTokens(rawTokens: RawToken[], knownSingles: ReadonlySet<s
       // Insert implicit multiplication for adjacent forms like 2x, 2(x+1), (x-1)(x+1), sin(x)cos(x),
       // while never joining space-separated invalid words like "1+2 garbage".
       if (
-        (prevIsClose && curIsOpen)
+        (curIsOpen && (prevIsClose || /^[A-Za-z]$/.test(prev.value) || prev.value === 'pi'))
         || (adjacentToPrev && prevIsNum && (curIsIdent || curIsOpen))
         || (adjacentToPrev && prevIsClose && (curIsIdent || curIsNum))
       ) {
@@ -372,6 +375,7 @@ function checkPseudocode(code: string, invariant?: string) {
   const names = new Set<string>();
   const check = invariant ? comparison(invariant, names) : undefined;
   const issues = new Set<string>();
+  let violation = false;
   const cases = [
     { n: 0, x: 0 },
     { n: 1, x: -1 },
@@ -385,16 +389,20 @@ function checkPseudocode(code: string, invariant?: string) {
     if (check) {
       const left = check.left(point),
         right = check.right(point);
-      if (!Number.isFinite(left) || !Number.isFinite(right) || !holds(left, check.op, right))
+      if (!Number.isFinite(left) || !Number.isFinite(right)) {
+        issues.add('Invariant undefined at n=' + n + ', x=' + x);
+      } else if (!holds(left, check.op, right)) {
+        violation = true;
         issues.add('Invariant fails at n=' + n + ', x=' + x);
+      }
     }
     if (!n && /\[\s*(?:0|n\s*-\s*1)\s*\]|\/\s*n\b/.test(code))
       issues.add('Empty input may cause invalid access or division by zero');
-    if (x < 0 && /sqrt|\[\s*x\s*\]|\bn\b/.test(code)) issues.add('Check negative input x=' + x + ', n=' + n);
+    if (x < 0 && /sqrt|\[\s*[xn]\s*\]/.test(code)) issues.add('Check negative input x=' + x + ', n=' + n);
     if (n > 1 && /\b[nx]\s*(?:\*|\+|\+\+)/.test(code)) issues.add('Possible signed 32-bit overflow at ' + n);
   }
   return {
-    verdict: issues.size ? 'counterexample' : 'inconclusive',
+    verdict: violation ? 'counterexample' : 'inconclusive',
     variables: ['n', 'x'].filter(name => names.has(name) || new RegExp('\\b' + name + '\\b').test(code)),
     issues: [...issues],
     cases,
@@ -448,6 +456,8 @@ export function verifyFormula(raw: z.infer<typeof formulaSchema>) {
     const ns = [100000, 100001, 100003, 1000000, 1000001, 1000003, 10000000, 10000001, 10000003];
     points.splice(0, points.length, ...ns.map((n) => ({ ...values, [key]: n })));
   }
+  const issues: string[] = [];
+  const residuals: number[] = [];
   const evaluatedSamples: Array<{ point: Point; left: number; right: number; diff: number; passed: boolean }> = [];
   for (const point of points) {
     let a = left(point);
@@ -468,14 +478,17 @@ export function verifyFormula(raw: z.infer<typeof formulaSchema>) {
         break;
       }
       if (!stable) {
+        if (issues.length < 3) issues.push(key + '=' + x + ' 处可能不可导或差分不稳定');
         skipped++;
         continue;
       }
     }
     if (!Number.isFinite(a) || !Number.isFinite(b)) {
+      if (issues.length < 3) issues.push(JSON.stringify(point) + ' 超出定义域或数值溢出');
       skipped++;
       continue;
     }
+    if (mode === 'convergence') residuals.push(Math.abs(a - b));
     tested++;
     const ok = holds(a, op, b, mode === 'derivative' ? 1e-5 : mode === 'convergence' ? 1e-4 : 1e-9);
     if (evaluatedSamples.length < 5 || !ok) {
@@ -513,9 +526,17 @@ export function verifyFormula(raw: z.infer<typeof formulaSchema>) {
       };
     }
   }
-  const verdict = tested >= 3 ? 'passed' : 'inconclusive';
+  if (mode === 'convergence' && !skipped) {
+    // Compare the worst residual in each adjacent even/odd group, not just the endpoint.
+    const [early, middle, late] = [0, 3, 6].map(i => Math.max(...residuals.slice(i, i + 3)));
+    const constantLimit = !scanTokens(rhs).some(t => t.value === key);
+    if (!constantLimit || !['=', '=='].includes(op) || (late !== 0 && !(late < middle && middle < early)))
+      issues.push('需要固定的极限值和跨数量级持续缩小的误差。');
+  }
+  const verdict = tested >= 3 && !issues.length ? 'passed' : 'inconclusive';
   return {
     verdict,
+    issues,
     verified: verdict === 'passed',
     scope: 'real_scalar' as const,
     domainNote: SCALAR_DOMAIN_NOTE,
@@ -843,6 +864,8 @@ async function questions(ctx: SyncContext, course: string, language?: z.infer<ty
       || (card?.front && !isQuickAskTemplate(card.front) ? card.front : '')
       || truncateMarkdownSafe(cleanedText, 60);
     return {
+      docId: s.docId,
+      topicKey: topic?.topic_key ?? s.topicKey,
       page: s.page,
       deepLink: s.deepLink,
       topic: rawTopic,
@@ -853,6 +876,8 @@ async function questions(ctx: SyncContext, course: string, language?: z.infer<ty
   for (const c of cards.results) {
     if (isQuickAskTemplate(c.front)) continue;
     candidates.push({
+      docId: c.doc_id,
+      topicKey: undefined,
       page: c.page,
       topic: c.front,
       detail: c.front,
@@ -874,27 +899,60 @@ async function questions(ctx: SyncContext, course: string, language?: z.infer<ty
     const task = variant(topic, detail, c.page, zh);
     if (!task) continue;
     seen.add(c.deepLink);
-    const hash = await crypto.subtle.digest(
-      'SHA-256',
-      new TextEncoder().encode(JSON.stringify([course, c.deepLink, topic, detail, task.rubric.map(r => r.answer)])),
-    );
-    result.push({ id: Array.from(new Uint8Array(hash)).join('-'), page: c.page, deepLink: c.deepLink, ...task });
+    result.push({ docId: c.docId, topicKey: c.topicKey || topic, page: c.page, deepLink: c.deepLink, ...task });
     if (result.length === 10) break;
   }
   return result;
 }
+async function generateDiagnostic(ctx: SyncContext, {course, locale, limit = 3}: z.infer<typeof examInput>) {
+  const sessionId = crypto.randomUUID();
+  const items = (await questions(ctx, course, locale)).slice(0, limit)
+    .map((item, index) => ({ ...item, id: sessionId + ':' + index }));
+  const now = await getLogicalNow(ctx.db, ctx.owner);
+  if (items.length) {
+    await ctx.db.prepare('DELETE FROM study_diagnostic_sessions WHERE owner=? AND expires_at<=?')
+      .bind(ctx.owner, now).run();
+    await ctx.db.prepare('INSERT INTO study_diagnostic_sessions(id,owner,course,items_json,created_at,expires_at) VALUES(?,?,?,?,?,?)')
+      .bind(sessionId, ctx.owner, course, JSON.stringify(items), now, now + 86400000).run();
+  }
+  return {
+    questions: items.map(({ id, page, deepLink, prompt, rubric }) => ({
+      id, page, deepLink, prompt, rubric: rubric.map(({ step, points }) => ({ step, points })),
+    })),
+  };
+}
+
+// Prefer labelled conclusions, otherwise use the ordered results of equations or bare quantities.
+function samplingResults(text: string) {
+  const labels: (number | undefined)[] = [];
+  const values: number[] = [];
+  for (const clause of text.split(/[,，。;；\n]|\band\b|(?=nyquist|奈奎斯特|折叠|observed|folded)/)) {
+    const part = clause.split('=').at(-1)!;
+    const numbers = part.match(/[-−]?\d+(?:\.\d+)?/g);
+    if (!numbers) continue;
+    const value = Number(numbers.at(-1)!.replace('−', '-'));
+    if (/nyquist|奈奎斯特/.test(clause)) labels[0] = value;
+    else if (/folded|observed|baseband|折叠|基带/.test(clause)) labels[1] = value;
+    else if (clause.includes('=')) values.push(value);
+    else if (!/sampled at|sampling rate|采样率|采样频率|输入|input/.test(clause))
+      values.push(...numbers.map(n => Number(n.replace('−', '-'))));
+  }
+  return [labels[0] ?? values.shift(), labels[1] ?? values.shift()];
+}
+
 async function grade(ctx: SyncContext, { course, questionId, answer, locale: language }: z.infer<typeof gradeInput>) {
-  const q = (await questions(ctx, course, language)).find((q) => q.id === questionId);
+  const now = await getLogicalNow(ctx.db, ctx.owner);
+  const row = await ctx.db.prepare('SELECT items_json FROM study_diagnostic_sessions WHERE id=? AND owner=? AND course=? AND expires_at>?')
+    .bind(questionId.split(':')[0], ctx.owner, course, now).first<{items_json: string}>();
+  type Item = Awaited<ReturnType<typeof questions>>[number] & {id: string};
+  const q = row && (JSON.parse(row.items_json) as Item[]).find(item => item.id === questionId);
   if (!q) throw new InputError(language === 'en' ? 'Question changed or expired. Regenerate the exam.' : '题目已变化或过期，请重新出题。', 404);
   const parrotingTemplate = isQuickAskTemplate(answer);
-  const normalized = stripMarkdownLinksAndUrls(answer.replace(/(?:^|\n)\s*\d+[.)、]\s+/g, ' ')).toLowerCase();
+  const normalized = stripMarkdownLinksAndUrls(answer.replace(/(^|\n)\s*\d+[.)、]\s+/g, '$1').replace(/\r?\n/g, '，')).toLowerCase();
   const compact = (value: string) => value.replace(/[\s*·×]+/g, '');
   const compactNormalized = compact(normalized);
-  const numbers =
-    normalized
-      .replace(/(?<!nyquist\s|奈奎斯特)(?:sampling rate|sampled at|采样率|采样频率)\s*(?:of|is|=|为)?\s*\d+(?:\.\d+)?\s*(?:hz)?/gi, '')
-      .match(/-?\d+(?:\.\d+)?/g) ?? [];
-  const sampling = 'sampling' in q && q.sampling;
+  const sampling = q.sampling;
+  const numbers = sampling ? samplingResults(normalized) : [];
   const steps = q.rubric.map(({ step, answer: expected, points, diagnosis }: Rubric, position) => {
     let correct = false;
     if (!parrotingTemplate) {
@@ -914,12 +972,11 @@ async function grade(ctx: SyncContext, { course, questionId, answer, locale: lan
         if (position === 0) {
           correct =
             expected.split('|').some((term) => normalized.includes(term)) &&
-            !/(?:aliasing|overlap)\s+(?:does not|doesn't|is not|cannot|won't)|(?:no|not|without)\s+(?:spectral overlap|aliasing)|(?:无|不|没有|不会发生)(?:频谱重叠|混叠)/i.test(
+            !/(?:aliasing|overlap)\s+(?:does not|doesn't|is not|cannot|won't)|(?:no|not|without)\s+(?:spectral overlap|aliasing)|(?:无|不|没有|不会)(?:发生|产生|出现)?(?:频谱重叠|混叠)/i.test(
               answer,
             );
         } else {
-          const index = position - 1;
-          correct = Number(numbers[index]) === Number(expected);
+          correct = numbers[position - 1] === Number(expected);
         }
       }
     }
@@ -928,21 +985,28 @@ async function grade(ctx: SyncContext, { course, questionId, answer, locale: lan
   });
   const score = steps.reduce((sum, s) => sum + s.earned, 0);
   const rating = score === 100 ? 'easy' : score >= 70 ? 'good' : score >= 30 ? 'hard' : 'again';
+  const reviewId = crypto.randomUUID();
   await ctx.db
     .prepare(
       `INSERT INTO study_review_logs(id,owner,card_id,course,kind,rating,forgetting_risk,reviewed_at)
     VALUES(?,?,?,?,'exam_diagnostic',?,?,?)`,
     )
     .bind(
-      crypto.randomUUID(),
+      reviewId,
       ctx.owner,
       q.id,
       course,
       rating,
       1 - score / 100,
-      await getLogicalNow(ctx.db, ctx.owner),
+      now,
     )
     .run();
+  await recordMemorySignal(ctx.db, ctx.owner, {
+    course, topicKey: q.topicKey, docId: q.docId, page: q.page, sourceKind: 'exam',
+    outcome: score === 100 ? 'positive' : score === 0 ? 'negative' : 'partial',
+    dedupeKey: 'exam_diagnostic:' + reviewId,
+    payload: { questionId, score, rating, missed: steps.filter(s => !s.earned).map(s => s.step) },
+  }, now);
   return {
     score,
     steps,
@@ -1004,11 +1068,7 @@ const tools = {
     'exam-diagnostic-mcp',
     'Generate variants from weak pages',
     examInput,
-    async (ctx, input) => ({
-      questions: (await questions(ctx, input.course, input.locale))
-        .slice(0, input.limit ?? 3)
-        .map(({id, page, deepLink, prompt, rubric}) => ({ id, page, deepLink, prompt, rubric: rubric.map(({ step, points }) => ({ step, points })) })),
-    }),
+    generateDiagnostic,
   ),
   exam_diagnostic_grade: tool(
     'exam-diagnostic-mcp',
