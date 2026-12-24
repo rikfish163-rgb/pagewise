@@ -1,23 +1,52 @@
 import { getClientLogicalNow } from './dev-clock.ts';
-import { atReviewTime, bandBoost as BAND_BOOST, duePriority, milestoneBadge, reviewCard, EBBINGHAUS_MILESTONE_DAYS } from './fsrs-ebbinghaus.ts';
+import {
+  atReviewTime,
+  bandBoost as BAND_BOOST,
+  duePriority,
+  EBBINGHAUS_MILESTONE_DAYS,
+  FSRS_V5_ALGORITHM_VERSION,
+  milestoneBadge,
+  reviewCard,
+  type FsrsCardSchedule,
+} from './fsrs-ebbinghaus.ts';
 import type { HybridCardSchedule, HybridFlashcardRating } from './v3-contract.ts';
 import { translate, type Locale } from './i18n.ts';
 import type { MasteryBand, TopicCard } from './learning-memory.ts';
 import { computeTopicDiagnostics } from './learning-memory.ts';
 import { noteExcerpt, noteNumber, type StudyNote } from './notebook-model.ts';
-import type { ReviewDocument } from './review-model.ts';
+import { resolveNoteSourceForProject, type ReviewDocument } from './review-model.ts';
 import { docTitle } from './study-search.ts';
 import { extractCleanTopic, isQuickAskTemplate, lowInformationQuestion, truncateMarkdownSafe } from './workspace-model.ts';
 
 export type FlashcardSourceKind = 'qa' | 'note' | 'weakness';
 export type FlashcardRating = HybridFlashcardRating;
 export type FlashcardFilter = 'all' | 'due' | 'weak' | 'qa' | 'note';
+export type FlashcardRatingMode = '4-tier' | '2-tier';
 
-export type FlashcardSchedule = HybridCardSchedule & {
+export type FlashcardSchedule = FsrsCardSchedule & {
   /** v1 serialized interval for older clients. Use scheduledDays for scheduling and previews. */
   intervalDays: number;
   goodStreak: number;
   milestoneBadge: string;
+};
+
+export type PendingReviewEvent = {
+  eventId: string;
+  cardId: string;
+  course: string;
+  topicKey?: string;
+  topic?: string;
+  docId?: string;
+  threadId?: string;
+  turnId?: string;
+  noteId?: string;
+  page?: number;
+  front?: string;
+  rating: FlashcardRating;
+  scheduledDays: number;
+  forgettingRisk: number;
+  algorithmVersion?: string;
+  reviewedAt: number;
 };
 
 export type StudyFlashcard = {
@@ -32,6 +61,8 @@ export type StudyFlashcard = {
   docId?: string;
   docTitle?: string;
   threadId?: string;
+  turn?: number;
+  turnId?: string;
   noteId?: string;
   page?: number;
   image?: string;
@@ -40,6 +71,12 @@ export type StudyFlashcard = {
   topic?: string;
   topicKey?: string;
   topicCard?: TopicCard;
+  /** True only when this card's topic attribution is unambiguous (prevents cross-turn false mastery). */
+  topicBindingUnique?: boolean;
+  /** Historical lapse evidence separated from current weak/solid classification. */
+  hasLapseHistory?: boolean;
+  misconception?: string;
+  diagnosticSummary?: string;
   priority: number;
   schedule: FlashcardSchedule;
   due: boolean;
@@ -62,6 +99,7 @@ export type DailyReviewRecord = {
 export type FlashcardStoreState = {
   schedules: Record<string, FlashcardSchedule>;
   daily: DailyReviewRecord;
+  pendingEvents?: PendingReviewEvent[];
 };
 
 export type DailyReviewStats = {
@@ -79,6 +117,33 @@ export type DailyReviewStats = {
 };
 
 const DEFAULT_DAILY_GOAL = 12;
+
+function normalizeFingerprintText(text: string): string {
+  return text
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[*_`~#>\[\]()（）【】「」『』《》""''.,，。:：;；!?！？\-—–\s]+/g, '')
+    .trim();
+}
+
+function fnv1aFingerprint(input: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x811c9dc5 ^ 0x9e3779b9;
+  for (let i = 0; i < input.length; i += 1) {
+    const ch = input.charCodeAt(i);
+    h1 ^= ch;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= ch + (i & 0xff);
+    h2 = Math.imul(h2, 0x01000193);
+  }
+  return (h1 >>> 0).toString(36).padStart(7, '0') + (h2 >>> 0).toString(36).padStart(7, '0');
+}
+
+export function computeNoteCardFingerprint(front: string, back?: string): string {
+  const normFront = normalizeFingerprintText(front);
+  const basis = normFront.length >= 2 ? normFront : normalizeFingerprintText(`${front}::${back ?? ''}`);
+  return fnv1aFingerprint(basis || front.trim());
+}
 
 function todayDateKey(now: number = getClientLogicalNow()): string {
   const date = new Date(now);
@@ -107,6 +172,41 @@ export function flashcardStorageKey(accountKey = ''): string {
   return `pagewise:flashcards:v1:${accountKey || 'local'}`;
 }
 
+function parsePendingEvents(raw: unknown): PendingReviewEvent[] {
+  if (!Array.isArray(raw)) return [];
+  const out: PendingReviewEvent[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const ev = item as Partial<PendingReviewEvent>;
+    if (typeof ev.eventId !== 'string' || !ev.eventId.trim() || seen.has(ev.eventId)) continue;
+    if (typeof ev.cardId !== 'string' || !ev.cardId.trim()) continue;
+    if (ev.rating !== 'again' && ev.rating !== 'hard' && ev.rating !== 'good' && ev.rating !== 'easy') continue;
+    if (typeof ev.reviewedAt !== 'number' || !Number.isFinite(ev.reviewedAt)) continue;
+    seen.add(ev.eventId);
+    out.push({
+      eventId: ev.eventId,
+      cardId: ev.cardId,
+      course: typeof ev.course === 'string' ? ev.course : '',
+      ...(typeof ev.topicKey === 'string' && ev.topicKey ? { topicKey: ev.topicKey } : {}),
+      ...(typeof ev.topic === 'string' && ev.topic ? { topic: ev.topic } : {}),
+      ...(typeof ev.docId === 'string' && ev.docId ? { docId: ev.docId } : {}),
+      ...(typeof ev.threadId === 'string' && ev.threadId ? { threadId: ev.threadId } : {}),
+      ...(typeof ev.turnId === 'string' && ev.turnId ? { turnId: ev.turnId } : {}),
+      ...(typeof ev.noteId === 'string' && ev.noteId ? { noteId: ev.noteId } : {}),
+      ...(typeof ev.page === 'number' && Number.isInteger(ev.page) && ev.page > 0 ? { page: ev.page } : {}),
+      ...(typeof ev.front === 'string' && ev.front ? { front: ev.front.slice(0, 8192) } : {}),
+      rating: ev.rating,
+      scheduledDays: typeof ev.scheduledDays === 'number' && Number.isFinite(ev.scheduledDays) ? Math.max(0, ev.scheduledDays) : 0,
+      forgettingRisk: typeof ev.forgettingRisk === 'number' && Number.isFinite(ev.forgettingRisk) ? Math.max(0, Math.min(1, ev.forgettingRisk)) : 0,
+      ...(typeof ev.algorithmVersion === 'string' && ev.algorithmVersion ? { algorithmVersion: ev.algorithmVersion } : {}),
+      reviewedAt: Math.floor(ev.reviewedAt),
+    });
+    if (out.length >= 200) break;
+  }
+  return out;
+}
+
 export function parseFlashcardStore(raw: string | null | undefined, now: number = getClientLogicalNow()): FlashcardStoreState {
   const fallback = emptyFlashcardStore(now);
   if (!raw) return fallback;
@@ -122,11 +222,19 @@ export function parseFlashcardStore(raw: string | null | undefined, now: number 
           ? Math.max(0, Math.min(6, entry.ebbinghausStep))
           : EBBINGHAUS_MILESTONE_DAYS.filter(day => day <= interval).length;
         schedules[id] = {
-          ...(typeof entry.docId === 'string' ? { docId:entry.docId } : {}),
-          ...(typeof entry.noteId === 'string' ? { noteId:entry.noteId } : {}),
-          ...(typeof entry.threadId === 'string' ? { threadId:entry.threadId } : {}),
-          ...(typeof entry.front === 'string' ? { front:entry.front } : {}),
-          ...(entry.page && entry.page > 0 ? { page:entry.page } : {}),
+          ...(typeof entry.docId === 'string' ? { docId: entry.docId } : {}),
+          ...(typeof entry.noteId === 'string' ? { noteId: entry.noteId } : {}),
+          ...(typeof entry.threadId === 'string' ? { threadId: entry.threadId } : {}),
+          ...(typeof entry.front === 'string' ? { front: entry.front } : {}),
+          ...(typeof entry.topicKey === 'string' && entry.topicKey ? { topicKey: entry.topicKey } : {}),
+          ...(entry.algorithmVersion === 'hybrid-v3' || entry.algorithmVersion === FSRS_V5_ALGORITHM_VERSION
+            ? { algorithmVersion: entry.algorithmVersion }
+            : {}),
+          ...(typeof entry.fsrsStateJson === 'string' && entry.fsrsStateJson ? { fsrsStateJson: entry.fsrsStateJson } : {}),
+          ...(typeof entry.revision === 'number' && Number.isInteger(entry.revision) && entry.revision >= 0
+            ? { revision: entry.revision }
+            : {}),
+          ...(entry.page && entry.page > 0 ? { page: entry.page } : {}),
           course: typeof entry.course === 'string' ? entry.course : '',
           stability: Number.isFinite(entry.stability) && entry.stability > 0 ? entry.stability : Math.max(1, interval),
           difficulty: Number.isFinite(entry.difficulty) ? Math.max(1, Math.min(10, entry.difficulty)) : 5,
@@ -170,7 +278,8 @@ export function parseFlashcardStore(raw: string | null | undefined, now: number 
             : DEFAULT_DAILY_GOAL,
         }
       : fallback.daily;
-    return { schedules, daily };
+    const pendingEvents = parsePendingEvents(parsed.pendingEvents);
+    return pendingEvents.length ? { schedules, daily, pendingEvents } : { schedules, daily };
   } catch {
     return fallback;
   }
@@ -187,7 +296,43 @@ export function loadFlashcardStore(accountKey = '', now: number = getClientLogic
   return emptyFlashcardStore(now);
 }
 
-export function mergeRemoteSchedules(store: FlashcardStoreState, remote: HybridCardSchedule[]) {
+export function enqueuePendingReviewEvent(
+  store: FlashcardStoreState,
+  event: PendingReviewEvent,
+): FlashcardStoreState {
+  const existing = store.pendingEvents ?? [];
+  if (existing.some(item => item.eventId === event.eventId)) return store;
+  return { ...store, pendingEvents: [...existing, event].slice(-200) };
+}
+
+export function dequeuePendingReviewEvents(
+  store: FlashcardStoreState,
+  syncedEventIds: ReadonlySet<string> | readonly string[],
+): FlashcardStoreState {
+  const existing = store.pendingEvents ?? [];
+  if (!existing.length) return store;
+  const set = syncedEventIds instanceof Set ? syncedEventIds : new Set(syncedEventIds);
+  const remaining = existing.filter(item => !set.has(item.eventId));
+  if (remaining.length === existing.length) return store;
+  if (!remaining.length) {
+    const next = { ...store };
+    delete next.pendingEvents;
+    return next;
+  }
+  return { ...store, pendingEvents: remaining };
+}
+
+export function saveFlashcardStore(accountKey: string, store: FlashcardStoreState): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(flashcardStorageKey(accountKey), JSON.stringify(store));
+    }
+  } catch {
+    // Keep session usable if storage is unavailable or full.
+  }
+}
+
+export function mergeRemoteSchedules(store: FlashcardStoreState, remote: Array<HybridCardSchedule | FsrsCardSchedule>) {
   const schedules = { ...store.schedules };
   for (const card of remote) {
     const previous = schedules[card.cardId];
@@ -204,14 +349,30 @@ export async function persistFlashcardRating(
   rating: FlashcardRating,
   now: number,
   legacyIds: ReadonlyMap<string, string>,
-  source?: Pick<StudyFlashcard, 'project'|'front'|'docId'|'threadId'|'noteId'|'page'>,
+  source?: Pick<StudyFlashcard, 'project' | 'front' | 'docId' | 'threadId' | 'noteId' | 'page' | 'topicKey'>,
+  pendingEvent?: PendingReviewEvent,
 ): Promise<FlashcardStoreState> {
   const key = flashcardStorageKey(accountKey);
   const apply = (state: FlashcardStoreState) => {
-    const next = applyFlashcardRating(migrateLegacyFlashcardSchedules(state, legacyIds), cardId, rating, now);
+    let next = applyFlashcardRating(migrateLegacyFlashcardSchedules(state, legacyIds), cardId, rating, now);
     if (source) {
-      const { project, front, docId, threadId, noteId, page } = source;
-      Object.assign(next.schedules[cardId], { course:project, front:front.slice(0,8192), docId, threadId, noteId, page });
+      const { project, front, docId, threadId, noteId, page, topicKey } = source;
+      Object.assign(next.schedules[cardId], {
+        course: project,
+        front: front.slice(0, 8192),
+        docId,
+        threadId,
+        noteId,
+        page,
+        ...(topicKey ? { topicKey } : {}),
+      });
+    }
+    if (pendingEvent) {
+      next = enqueuePendingReviewEvent(next, {
+        ...pendingEvent,
+        scheduledDays: next.schedules[cardId].scheduledDays,
+        forgettingRisk: state.schedules[cardId]?.forgettingRisk ?? pendingEvent.forgettingRisk,
+      });
     }
     return next;
   };
@@ -219,7 +380,11 @@ export async function persistFlashcardRating(
     try {
       if (typeof localStorage !== 'undefined') {
         const raw = localStorage.getItem(key);
-        const next = apply(raw === null ? fallback : mergeRemoteSchedules(parseFlashcardStore(raw, now), Object.values(fallback.schedules)));
+        let base = raw === null ? fallback : mergeRemoteSchedules(parseFlashcardStore(raw, now), Object.values(fallback.schedules));
+        if (raw !== null && fallback.pendingEvents?.length) {
+          for (const ev of fallback.pendingEvents) base = enqueuePendingReviewEvent(base, ev);
+        }
+        const next = apply(base);
         localStorage.setItem(key, JSON.stringify(next));
         return next;
       }
@@ -239,7 +404,7 @@ export async function persistFlashcardRating(
   return commit();
 }
 
-export function fromHybridSchedule(card: HybridCardSchedule, previous?: FlashcardSchedule): FlashcardSchedule {
+export function fromHybridSchedule(card: HybridCardSchedule | FsrsCardSchedule, previous?: FlashcardSchedule): FlashcardSchedule {
   const same = previous?.reps === card.reps && previous.lastRating === card.lastRating;
   return {
     ...card, milestoneBadge: milestoneBadge(card.ebbinghausStep),
@@ -248,9 +413,9 @@ export function fromHybridSchedule(card: HybridCardSchedule, previous?: Flashcar
   };
 }
 
-function scheduleAt(store: FlashcardStoreState, cardId: string, now: number) {
-  const current = store.schedules[cardId];
-  return fromHybridSchedule(atReviewTime(current ?? { cardId }, now), current);
+function scheduleAt(store: FlashcardStoreState, cardId: string, now: number, legacyId?: string) {
+  const current = store.schedules[cardId] ?? (legacyId ? store.schedules[legacyId] : undefined);
+  return fromHybridSchedule(atReviewTime(current ? { ...current, cardId } : { cardId }, now), current);
 }
 
 export function scheduleFlashcardReview(
@@ -279,6 +444,8 @@ export function flashcardMasteryTarget(
   if (
     schedule?.lastRating !== 'good' || schedule.goodStreak < 2
     || !card.project || !card.topicKey || !card.topicCard || card.topicCard.stage === 'mastered'
+    || card.topicBindingUnique === false
+    || (card.source === 'qa' && !card.topicBindingUnique)
   ) return null;
   return { course: card.project, topicKey: card.topicKey };
 }
@@ -314,6 +481,7 @@ export function applyFlashcardRating(
       ? daily.reviewedIds
       : [...daily.reviewedIds, cardId];
   return {
+    ...(state.pendingEvents?.length ? { pendingEvents: state.pendingEvents } : {}),
     schedules: { ...state.schedules, [cardId]: nextSchedule },
     daily: {
       ...daily,
@@ -326,103 +494,265 @@ export function applyFlashcardRating(
   };
 }
 
+export type ExtractedNoteFlashcardPair = {
+  front: string;
+  back: string;
+  suffix: string;
+  legacySuffix?: string;
+};
+
+function assignUniqueFingerprints(
+  rows: Array<{ front: string; back: string; prefix: 'inline-fp' | 'card-fp' | 'qa-fp'; legacySuffix?: string }>,
+): ExtractedNoteFlashcardPair[] {
+  const frontNormCount = new Map<string, number>();
+  for (const row of rows) {
+    const key = normalizeFingerprintText(row.front);
+    frontNormCount.set(key, (frontNormCount.get(key) ?? 0) + 1);
+  }
+  const seenSuffix = new Map<string, number>();
+  return rows.map((row) => {
+    const normFront = normalizeFingerprintText(row.front);
+    const duplicateFront = (frontNormCount.get(normFront) ?? 0) > 1;
+    const fp = duplicateFront
+      ? computeNoteCardFingerprint(`${row.front}::${row.back}`, row.back)
+      : computeNoteCardFingerprint(row.front, row.back);
+    const baseSuffix = `${row.prefix}-${fp}`;
+    const occ = seenSuffix.get(baseSuffix) ?? 0;
+    seenSuffix.set(baseSuffix, occ + 1);
+    const suffix = occ === 0 ? baseSuffix : `${baseSuffix}-${occ + 1}`;
+    return {
+      front: row.front,
+      back: row.back,
+      suffix,
+      ...(row.legacySuffix ? { legacySuffix: row.legacySuffix } : {}),
+    };
+  });
+}
+
 /**
- * Extracts explicit Q&A pairs from a StudyNote (supports `### Q1: ...` / `## 速记问答卡`
- * and RemNote-style `Front :: Back` inline lines), or falls back to a concept recall card.
+ * Extracts explicit Q&A pairs from a StudyNote:
+ * 1) `note-synthesis.ts` structured `### 卡片 N` / `### Card N` blocks (正面/背面 or Front/Back)
+ * 2) Explicit `### Q1: ...` / `### 问题` headings
+ * 3) Explicit `Q: ...` / `A: ...` paired lines
+ * 4) RemNote-style `Term :: Definition` inline lines (using stable normalized content fingerprints)
+ * 5) Concept recall fallback
  */
-export function extractNoteFlashcardPairs(note: StudyNote): Array<{ front: string; back: string; suffix: string }> {
+export function extractNoteFlashcardPairs(note: StudyNote): ExtractedNoteFlashcardPair[] {
   const body = note.body.trim();
   if (!body) return [];
 
-  const pairs: Array<{ front: string; back: string; suffix: string }> = [];
-
-  // Pattern 1: Explicit Q&A headings (e.g. "### Q1: ..." or "### 问题")
-  const qaMatches = [...body.matchAll(/^###\s*(?:Q\d+[\s:：.-]*|问题[\s:：.-]*)(.+)$/gm)];
-  for (let i = 0; i < qaMatches.length; i += 1) {
-    const match = qaMatches[i];
-    const start = (match.index ?? 0) + match[0].length;
-    const end = i + 1 < qaMatches.length ? (qaMatches[i + 1].index ?? body.length) : body.length;
-    const section = body.slice(start, end).split(/\n##\s+/)[0].trim();
-    const cleanedAnswer = section.replace(/^###\s*回答[\s:：]*\n?/m, '').trim();
-    const question = match[1].trim();
-    if (question.length >= 4 && cleanedAnswer.length >= 4) {
-      pairs.push({ front: question, back: cleanedAnswer.slice(0, 1400), suffix: `qa-${i}` });
+  // Pattern 1A: Structured synthesized flashcard blocks ("### 卡片 1" / "### Card 1" + 正面/背面)
+  const cardHeadingMatches = [...body.matchAll(/^###\s*(?:卡片|Card)\s*\d+[^\n]*$/gim)];
+  if (cardHeadingMatches.length) {
+    const structuredRows: Array<{ front: string; back: string; prefix: 'card-fp' }> = [];
+    for (let i = 0; i < cardHeadingMatches.length; i += 1) {
+      const match = cardHeadingMatches[i];
+      const start = (match.index ?? 0) + match[0].length;
+      const end = i + 1 < cardHeadingMatches.length ? (cardHeadingMatches[i + 1].index ?? body.length) : body.length;
+      const section = body.slice(start, end).split(/\n##\s+/)[0].trim();
+      const frontMatch = section.match(/^\s*[-*+]?\s*(?:\*\*)?(?:正面(?:[（(][^）)]*[）)])?|Front(?:\s*\([^)]*\))?|问题|Q\d*)(?:\*\*)?\s*[:：]\s*(.+)$/im);
+      const backMatch = section.match(/^\s*[-*+]?\s*(?:\*\*)?(?:背面(?:[（(][^）)]*[）)])?|Back(?:\s*\([^)]*\))?|答案|要点|A\d*)(?:\*\*)?\s*[:：]\s*([\s\S]+)$/im);
+      if (frontMatch && backMatch) {
+        const front = frontMatch[1].trim();
+        const back = backMatch[1]
+          .split(/\n###\s+/)[0]
+          .trim()
+          .slice(0, 1400);
+        if (front.length >= 2 && back.length >= 2) {
+          structuredRows.push({ front, back, prefix: 'card-fp' });
+        }
+      }
+      if (structuredRows.length >= 8) break;
     }
-    if (pairs.length >= 3) break;
+    if (structuredRows.length) return assignUniqueFingerprints(structuredRows);
   }
 
-  // Pattern 2: Inline RemNote-style "Term :: Definition" lines
-  if (!pairs.length) {
-    const lines = body.split(/\r?\n/);
-    const inlineRows: Array<{ front: string; back: string; suffix: string; lineIndex: number }> = [];
-    const supportingLines: string[] = [];
-    let inAnchorSection = false;
-    let inlineIdx = 0;
-    for (let idx = 0; idx < lines.length; idx += 1) {
-      const rawLine = lines[idx];
-      const trimmed = rawLine.trim();
-      if (/^#{1,6}\s*(?:来源锚点|参考来源|本轮引用)/i.test(trimmed)) {
-        inAnchorSection = true;
-        continue;
+  // Pattern 1B: Explicit Q&A headings (e.g. "### Q1: ..." or "### Q1（第 3 页）：..." or "### 问题")
+  const qaMatches = [...body.matchAll(/^###\s*(?:Q\d+(?:\s*[（(][^）)]*[）)])?[\s:：.-]*|问题[\s:：.-]*)(.+)$/gm)];
+  if (qaMatches.length) {
+    const qaRows: Array<{ front: string; back: string; prefix: 'qa-fp'; legacySuffix: string }> = [];
+    for (let i = 0; i < qaMatches.length; i += 1) {
+      const match = qaMatches[i];
+      const start = (match.index ?? 0) + match[0].length;
+      const end = i + 1 < qaMatches.length ? (qaMatches[i + 1].index ?? body.length) : body.length;
+      const section = body.slice(start, end).split(/\n##\s+/)[0].trim();
+      const cleanedAnswer = section.replace(/^###\s*回答[\s:：]*\n?/m, '').trim();
+      const question = match[1].trim();
+      if (question.length >= 4 && cleanedAnswer.length >= 4) {
+        qaRows.push({ front: question, back: cleanedAnswer.slice(0, 1400), prefix: 'qa-fp', legacySuffix: `qa-${i}` });
       }
-      if (/^#{1,6}\s+/.test(trimmed)) {
-        inAnchorSection = false;
-        continue;
-      }
-      if (inAnchorSection || !trimmed) continue;
-      if (/^[-*+]?\s*\[[^\]]*\]\(\/\?document=[^)]+\)$/.test(trimmed)) continue;
+      if (qaRows.length >= 8) break;
+    }
+    if (qaRows.length) return assignUniqueFingerprints(qaRows);
+  }
 
-      const line = rawLine.replace(/^\s*[-*+]\s+/, '').trim();
-      const sep = line.indexOf('::');
-      if (sep > 2 && sep < line.length - 3 && !line.startsWith('http') && !line.includes('://')) {
-        const front = line.slice(0, sep).trim();
-        const back = line.slice(sep + 2).trim();
-        if (front.length >= 2 && back.length >= 4 && inlineRows.length < 4) {
-          inlineRows.push({ front, back, suffix: `inline-${inlineIdx++}`, lineIndex: idx });
-        }
-      } else if (trimmed.length >= 3) {
-        supportingLines.push(trimmed);
+  // Pattern 1C: Standalone "Q: ... / A: ..." or "正面：... / 背面：..." paired blocks
+  const qaPairRegex = /^\s*[-*+]?\s*(?:\*\*)?(?:Q\d*|问|正面(?:[（(][^）)]*[）)])?|Front)(?:\*\*)?\s*[:：]\s*(.+)\r?\n\s*[-*+]?\s*(?:\*\*)?(?:A\d*|答|背面(?:[（(][^）)]*[）)])?|Back)(?:\*\*)?\s*[:：]\s*(.+)$/gim;
+  const directQaMatches = [...body.matchAll(qaPairRegex)];
+  if (directQaMatches.length) {
+    const directRows: Array<{ front: string; back: string; prefix: 'card-fp' }> = [];
+    for (const match of directQaMatches) {
+      const front = match[1].trim();
+      const back = match[2].trim().slice(0, 1400);
+      if (front.length >= 2 && back.length >= 2) {
+        directRows.push({ front, back, prefix: 'card-fp' });
       }
+      if (directRows.length >= 8) break;
     }
-    if (inlineRows.length) {
-      const contextBlock = supportingLines.length
-        ? truncateMarkdownSafe(supportingLines.join('\n'), 420)
-        : '';
-      for (const row of inlineRows) {
-        const back = contextBlock && !row.back.includes(contextBlock)
-          ? `${row.back}\n\n${contextBlock}`.slice(0, 1400)
-          : row.back;
-        pairs.push({ front: row.front, back, suffix: row.suffix });
+    if (directRows.length) return assignUniqueFingerprints(directRows);
+  }
+
+  // Pattern 2: Inline RemNote-style "Term :: Definition" lines with stable normalized fingerprints
+  const lines = body.split(/\r?\n/);
+  const inlineRows: Array<{ front: string; back: string; legacySuffix: string }> = [];
+  const supportingLines: string[] = [];
+  let inAnchorSection = false;
+  let inlineIdx = 0;
+  for (let idx = 0; idx < lines.length; idx += 1) {
+    const rawLine = lines[idx];
+    const trimmed = rawLine.trim();
+    if (/^#{1,6}\s*(?:来源锚点|参考来源|本轮引用)/i.test(trimmed)) {
+      inAnchorSection = true;
+      continue;
+    }
+    if (/^#{1,6}\s+/.test(trimmed)) {
+      inAnchorSection = false;
+      continue;
+    }
+    if (inAnchorSection || !trimmed) continue;
+    if (/^[-*+]?\s*\[[^\]]*\]\(\/\?document=[^)]+\)$/.test(trimmed)) continue;
+
+    const line = rawLine.replace(/^\s*[-*+]\s+/, '').trim();
+    const sep = line.indexOf('::');
+    if (sep > 2 && sep < line.length - 3 && !line.startsWith('http') && !line.includes('://')) {
+      const front = line.slice(0, sep).trim();
+      const back = line.slice(sep + 2).trim();
+      if (front.length >= 2 && back.length >= 4 && inlineRows.length < 8) {
+        inlineRows.push({ front, back, legacySuffix: `inline-${inlineIdx++}` });
       }
+    } else if (trimmed.length >= 3) {
+      supportingLines.push(trimmed);
     }
+  }
+  if (inlineRows.length) {
+    const contextBlock = supportingLines.length
+      ? truncateMarkdownSafe(supportingLines.join('\n'), 420)
+      : '';
+    return assignUniqueFingerprints(inlineRows.map(row => ({
+      front: row.front,
+      back: contextBlock && !row.back.includes(contextBlock)
+        ? `${row.back}\n\n${contextBlock}`.slice(0, 1400)
+        : row.back,
+      prefix: 'inline-fp' as const,
+      legacySuffix: row.legacySuffix,
+    })));
   }
 
   // Pattern 3: Concept recall card from note title + summary/body
-  if (!pairs.length) {
-    const title = (note.title || '').trim();
-    const summary = note.summary?.trim() || noteExcerpt(body);
-    if (title && (body.length >= 16 || summary.length >= 12)) {
-      pairs.push({
-        front: title,
-        back: body.slice(0, 1400),
-        suffix: 'concept',
-      });
-    }
+  const title = (note.title || '').trim();
+  const summary = note.summary?.trim() || noteExcerpt(body);
+  if (title && (body.length >= 16 || summary.length >= 12)) {
+    return [{
+      front: title,
+      back: body.slice(0, 1400),
+      suffix: 'concept',
+    }];
   }
 
-  return pairs;
+  return [];
+}
+
+/**
+ * Builds an unambiguous migration map from legacy positional note card IDs (`inline-N`, `qa-N`)
+ * to stable normalized-fingerprint IDs (`inline-fp-...`, `qa-fp-...`).
+ * Never migrates when correspondence cannot be uniquely confirmed (prevents UX P0-02 history transfer).
+ */
+export function buildNoteLegacyIdMap(
+  notes: readonly StudyNote[],
+  schedules: Readonly<Record<string, FlashcardSchedule>>,
+): Map<string, string> {
+  const migrations = new Map<string, string>();
+  const scheduleEntries = Object.entries(schedules);
+  if (!scheduleEntries.length) return migrations;
+
+  for (const note of notes) {
+    const pairs = extractNoteFlashcardPairs(note);
+    if (!pairs.length) continue;
+
+    for (const kind of ['inline', 'qa'] as const) {
+      const kindPairs = pairs.filter(p => p.legacySuffix?.startsWith(`${kind}-`));
+      if (!kindPairs.length) continue;
+
+      const legacyPrefix = `fc:note:${note.id}:${kind}-`;
+      const legacyRecords = scheduleEntries.filter(([id]) => {
+        if (!id.startsWith(legacyPrefix)) return false;
+        const tail = id.slice(legacyPrefix.length);
+        return /^\d+$/.test(tail);
+      });
+      if (!legacyRecords.length) continue;
+
+      const pairByNormFront = new Map<string, ExtractedNoteFlashcardPair[]>();
+      for (const pair of kindPairs) {
+        const norm = normalizeFingerprintText(pair.front);
+        const list = pairByNormFront.get(norm) ?? [];
+        list.push(pair);
+        pairByNormFront.set(norm, list);
+      }
+
+      const claimedTargets = new Set<string>();
+      for (const [legacyId, entry] of legacyRecords) {
+        if (entry.front?.trim()) {
+          const normLegacyFront = normalizeFingerprintText(entry.front);
+          const matchingPairs = pairByNormFront.get(normLegacyFront) ?? [];
+          if (matchingPairs.length === 1) {
+            const targetId = `fc:note:${note.id}:${matchingPairs[0].suffix}`;
+            if (!schedules[targetId] && !claimedTargets.has(targetId)) {
+              migrations.set(legacyId, targetId);
+              claimedTargets.add(targetId);
+            }
+          }
+          continue;
+        }
+        // Without a stored front snapshot, only migrate when the note has a single card of this kind
+        // and a single legacy positional record (`inline-0` or `qa-0`), guaranteeing unique ownership.
+        if (kindPairs.length === 1 && legacyRecords.length === 1 && legacyId === `${legacyPrefix}0`) {
+          const targetId = `fc:note:${note.id}:${kindPairs[0].suffix}`;
+          if (!schedules[targetId] && !claimedTargets.has(targetId)) {
+            migrations.set(legacyId, targetId);
+            claimedTargets.add(targetId);
+          }
+        }
+      }
+    }
+  }
+  return migrations;
 }
 
 type IndexedTopic = CourseTopicCard & { diagnostics: ReturnType<typeof computeTopicDiagnostics> };
+type EvidenceWithTurn = TopicCard['evidence'][number] & { turn?: number; turnId?: string };
+
+function addTopicToBucket(map: Map<string, Set<IndexedTopic>>, key: string, topic: IndexedTopic) {
+  let set = map.get(key);
+  if (!set) {
+    set = new Set<IndexedTopic>();
+    map.set(key, set);
+  }
+  set.add(topic);
+}
 
 export function indexFlashcardTopics(topicCards: readonly CourseTopicCard[], now = getClientLogicalNow()) {
   const topics = new Map<string, IndexedTopic>();
   const byCourse = new Map<string, Map<string, IndexedTopic>>();
+  const byTurnId = new Map<string, Set<IndexedTopic>>();
+  const byTurn = new Map<string, Set<IndexedTopic>>();
+  const byQuestion = new Map<string, Set<IndexedTopic>>();
+  const byThreadAll = new Map<string, Set<IndexedTopic>>();
   const legacyOwners = new Map<string, string | null>();
+
   for (const { course, card } of topicCards) {
     const id = `fc:weak:${course}::${card.key}`;
     if (topics.has(id)) continue;
-    const topic = {
+    const topic: IndexedTopic = {
       course,
       card,
       diagnostics: card.diagnostics ?? computeTopicDiagnostics(card.evidence, card.stage === 'mastered', now),
@@ -435,10 +765,22 @@ export function indexFlashcardTopics(topicCards: readonly CourseTopicCard[], now
     const matches = byCourse.get(course) ?? new Map<string, IndexedTopic>();
     byCourse.set(course, matches);
     const score = BAND_BOOST[topic.diagnostics.band] + topic.diagnostics.weaknessScore;
-    for (const { threadId } of card.evidence) {
-      const best = matches.get(threadId);
+    for (const rawEv of card.evidence) {
+      const ev = rawEv as EvidenceWithTurn;
+      const best = matches.get(ev.threadId);
       if (!best || score > BAND_BOOST[best.diagnostics.band] + best.diagnostics.weaknessScore) {
-        matches.set(threadId, topic);
+        matches.set(ev.threadId, topic);
+      }
+      addTopicToBucket(byThreadAll, `${course}\0${ev.threadId}`, topic);
+      if (typeof ev.turnId === 'string' && ev.turnId.trim()) {
+        addTopicToBucket(byTurnId, `${course}\0${ev.threadId}\0${ev.turnId.trim()}`, topic);
+      }
+      if (typeof ev.turn === 'number' && Number.isInteger(ev.turn)) {
+        addTopicToBucket(byTurn, `${course}\0${ev.threadId}\0${ev.turn}`, topic);
+      }
+      if (typeof ev.question === 'string' && ev.question.trim()) {
+        const normQ = normalizeFingerprintText(ev.question);
+        if (normQ) addTopicToBucket(byQuestion, `${course}\0${ev.threadId}\0${normQ}`, topic);
       }
     }
   }
@@ -447,7 +789,7 @@ export function indexFlashcardTopics(topicCards: readonly CourseTopicCard[], now
   for (const [legacyId, id] of legacyOwners) {
     if (id && !topics.has(legacyId)) legacyIds.set(legacyId, id);
   }
-  return { topics, byCourse, legacyIds };
+  return { topics, byCourse, byTurnId, byTurn, byQuestion, byThreadAll, legacyIds };
 }
 
 export function migrateLegacyFlashcardSchedules(
@@ -467,7 +809,15 @@ export function migrateLegacyFlashcardSchedules(
     delete schedules[legacyId];
   }
   const reviewedIds = [...new Set(store.daily.reviewedIds.map(id => migrations.get(id) ?? id))];
-  return { schedules, daily: { ...store.daily, reviewedIds } };
+  const pendingEvents = store.pendingEvents?.map(ev => {
+    const mapped = migrations.get(ev.cardId);
+    return mapped ? { ...ev, cardId: mapped } : ev;
+  });
+  return {
+    schedules,
+    daily: { ...store.daily, reviewedIds },
+    ...(pendingEvents?.length ? { pendingEvents } : {}),
+  };
 }
 
 function computeCardPriority(
@@ -496,13 +846,93 @@ function buildGroundedQaFront(question: string, topic: string, locale: Locale): 
   return locale === 'en' ? `Explain concept: ${topic}` : `请解释概念：${topic}`;
 }
 
+/**
+ * Current "solid / mastered" classification, strictly mutually exclusive with `isWeakFlashcard`.
+ * Historical lapses are tracked separately via `hasLapseHistory` rather than permanently trapping
+ * recovered cards in the weak queue (fixes UX P1-02).
+ */
+export function isSolidFlashcard(card: StudyFlashcard): boolean {
+  if (card.schedule.lastRating === 'again' || card.schedule.lastRating === 'hard') return false;
+  if (card.band === 'weak' || card.band === 'shaky') return false;
+  if (card.source === 'weakness' && card.topicCard?.stage !== 'mastered') return false;
+  return (card.schedule.goodStreak >= 2 || (card.schedule.lastRating === 'easy' && card.schedule.streak >= 2))
+    && card.schedule.scheduledDays >= 2;
+}
+
 export function isWeakFlashcard(card: StudyFlashcard): boolean {
-  return card.source === 'weakness'
-    || card.band === 'weak'
-    || card.band === 'shaky'
-    || card.schedule.lapses > 0
-    || card.schedule.lastRating === 'hard'
-    || card.schedule.lastRating === 'again';
+  if (isSolidFlashcard(card)) return false;
+  if (card.source === 'weakness' || card.band === 'weak' || card.band === 'shaky') return true;
+  if (card.schedule.lastRating === 'again' || card.schedule.lastRating === 'hard') return true;
+  if (card.schedule.lapses > 0 && (card.schedule.streak < 2 || card.schedule.scheduledDays < 2)) return true;
+  return false;
+}
+
+/**
+ * Selects up to `count` cards for an explicit bonus challenge round without silently switching
+ * the active filter to `all`. Prefers highest priority & forgetting risk among non-due cards.
+ */
+export function selectChallengeCards(cards: readonly StudyFlashcard[], count = 3): StudyFlashcard[] {
+  if (count <= 0 || !cards.length) return [];
+  const pool = [...cards].sort((a, b) =>
+    (Number(isWeakFlashcard(b)) - Number(isWeakFlashcard(a)))
+    || (b.forgettingRisk - a.forgettingRisk)
+    || (b.priority - a.priority)
+    || a.id.localeCompare(b.id));
+  return pool.slice(0, count);
+}
+
+/**
+ * Prevents global `Space` card-flip handler from hijacking native Space activation on focused
+ * buttons, links, switches, or tabs (fixes UX P2-02).
+ */
+export function shouldIgnoreFlashcardSpaceKey(target: EventTarget | null): boolean {
+  if (!target || typeof target !== 'object') return false;
+  const el = target as { tagName?: string; closest?: (selector: string) => unknown };
+  const tag = typeof el.tagName === 'string' ? el.tagName.toUpperCase() : '';
+  if (tag === 'BUTTON' || tag === 'A' || tag === 'SUMMARY') return true;
+  if (typeof el.closest === 'function') {
+    return Boolean(el.closest('button, a[href], summary, [role="button"], [role="tab"], [role="switch"], [role="checkbox"], [role="radio"]'));
+  }
+  return false;
+}
+
+function resolveQaTopicBinding(
+  topicIndex: ReturnType<typeof indexFlashcardTopics>,
+  course: string,
+  entry: ReviewDocument['entries'][number],
+  entriesInThread: number,
+): { matched?: IndexedTopic; unique: boolean } {
+  // 1. Exact (course, threadId, turnId) match
+  if (entry.turnId?.trim()) {
+    const bucket = topicIndex.byTurnId.get(`${course}\0${entry.threadId}\0${entry.turnId.trim()}`);
+    if (bucket && bucket.size > 0) {
+      if (bucket.size === 1) return { matched: [...bucket][0], unique: true };
+      return { matched: undefined, unique: false };
+    }
+  }
+  // 2. Exact (course, threadId, turn) match
+  if (typeof entry.turn === 'number' && Number.isInteger(entry.turn)) {
+    const bucket = topicIndex.byTurn.get(`${course}\0${entry.threadId}\0${entry.turn}`);
+    if (bucket && bucket.size > 0) {
+      if (bucket.size === 1) return { matched: [...bucket][0], unique: true };
+      return { matched: undefined, unique: false };
+    }
+  }
+  // 3. Exact (course, threadId, normalized question) match
+  const normQ = normalizeFingerprintText(entry.question);
+  if (normQ) {
+    const bucket = topicIndex.byQuestion.get(`${course}\0${entry.threadId}\0${normQ}`);
+    if (bucket && bucket.size > 0) {
+      if (bucket.size === 1) return { matched: [...bucket][0], unique: true };
+      return { matched: undefined, unique: false };
+    }
+  }
+  // 4. Thread-level fallback ONLY when both thread entries and thread topics are strictly unique (1:1).
+  const threadTopics = topicIndex.byThreadAll.get(`${course}\0${entry.threadId}`);
+  if (threadTopics && threadTopics.size === 1 && entriesInThread === 1) {
+    return { matched: [...threadTopics][0], unique: true };
+  }
+  return { matched: undefined, unique: false };
 }
 
 export function buildFlashcards({
@@ -525,6 +955,11 @@ export function buildFlashcards({
   const cards: StudyFlashcard[] = [];
   const seenIds = new Set<string>();
   const qaCardsByThread = new Map<string, StudyFlashcard[]>();
+  const noteLegacyMigrations = buildNoteLegacyIdMap(notes, store.schedules);
+  const reverseNoteLegacy = new Map<string, string>();
+  for (const [legacyId, targetId] of noteLegacyMigrations) {
+    if (!reverseNoteLegacy.has(targetId)) reverseNoteLegacy.set(targetId, legacyId);
+  }
 
   // 1. Weakness topic cards (highest exam value)
   for (const [id, { course, card: topicCard, diagnostics: diag }] of topicIndex.topics) {
@@ -543,8 +978,19 @@ export function buildFlashcards({
       : translate(locale, '请用自己的话复述核心主题「{topic}」的关键结论与易错点。', {
           topic: topicCard.topic,
         });
+    const progressEv = topicCard.evidence.find(ev => ev.kind === 'progress');
+    const takeaway = progressEv?.detail
+      || (diag.latestMisconception
+        ? translate(locale, '核对「{topic}」的成立前提与反例，避免：{detail}', {
+            topic: topicCard.topic,
+            detail: diag.latestMisconception,
+          })
+        : translate(locale, '回顾「{topic}」的定义、核心推导与边界条件。', {
+            topic: topicCard.topic,
+          }));
     const backLines = [
       `**${topicCard.topic}**`,
+      `- ${translate(locale, '正确结论与核对要点')}：${takeaway}`,
       ...(diag.latestMisconception ? [`- ${translate(locale, '常见误区')}：${diag.latestMisconception}`] : []),
       ...topicCard.evidence.slice(0, 3).map(ev => `- ${ev.file} · ${translate(locale, '第 {0} 页', { 0: ev.page })}：${ev.detail}`),
     ];
@@ -564,25 +1010,40 @@ export function buildFlashcards({
       topic: topicCard.topic,
       topicKey: topicCard.key,
       topicCard,
+      topicBindingUnique: true,
+      hasLapseHistory: schedule.lapses > 0,
+      ...(diag.latestMisconception ? { misconception: diag.latestMisconception } : {}),
+      ...(diag.diagnosticSummary ? { diagnosticSummary: diag.diagnosticSummary } : {}),
       priority: computeCardPriority(schedule, diag.band, 'weakness', now),
       milestoneBadge: schedule.milestoneBadge, forgettingRisk: schedule.forgettingRisk, schedule,
       due,
     });
   }
 
-  // 2. Real Q&A entries with answers
+  // 2. Real Q&A entries with answers (strict per-turn topic binding — fixes UX P0-01)
+  const answeredCountByThread = new Map<string, number>();
   for (const { doc, entries } of reviewDocs) {
     if (project !== null && doc.course !== project) continue;
-    const matches = topicIndex.byCourse.get(doc.course);
     for (const entry of entries) {
       if (!entry.answer?.trim()) continue;
-      const id = `fc:qa:${entry.key}`;
+      const key = `${doc.course}\0${entry.threadId}`;
+      answeredCountByThread.set(key, (answeredCountByThread.get(key) ?? 0) + 1);
+    }
+  }
+
+  for (const { doc, entries } of reviewDocs) {
+    if (project !== null && doc.course !== project) continue;
+    for (const entry of entries) {
+      if (!entry.answer?.trim()) continue;
+      const legacyQaId = `fc:qa:${entry.key}`;
+      const id = entry.turnId?.trim() ? `fc:qa:${entry.threadId}:${entry.turnId.trim()}` : legacyQaId;
       if (seenIds.has(id)) continue;
       seenIds.add(id);
 
-      const matched = matches?.get(entry.threadId);
+      const entriesInThread = answeredCountByThread.get(`${doc.course}\0${entry.threadId}`) ?? 1;
+      const { matched, unique } = resolveQaTopicBinding(topicIndex, doc.course, entry, entriesInThread);
       const band = matched?.diagnostics.band;
-      const schedule = scheduleAt(store, id, now);
+      const schedule = scheduleAt(store, id, now, id !== legacyQaId ? legacyQaId : undefined);
       const due = now >= schedule.nextReviewAt;
       const rawQuestion = entry.question.trim();
       const templateLike = isQuickAskTemplate(rawQuestion) || lowInformationQuestion(rawQuestion);
@@ -610,14 +1071,20 @@ export function buildFlashcards({
         docId: doc.id,
         docTitle: docTitle(doc),
         threadId: entry.threadId,
+        ...(entry.turn !== undefined ? { turn: entry.turn } : {}),
+        ...(entry.turnId ? { turnId: entry.turnId } : {}),
         noteId: entry.noteIds?.[0],
         page: entry.page,
         ...(entry.image ? { image: entry.image } : {}),
         ...(anchorExcerpt ? { anchorExcerpt } : {}),
         ...(entry.rect?.length ? { rect: entry.rect } : {}),
         topic: cleanTopic,
-        topicKey: matched?.card.key,
-        topicCard: matched?.card,
+        topicKey: unique ? matched?.card.key : undefined,
+        topicCard: unique ? matched?.card : undefined,
+        topicBindingUnique: unique,
+        hasLapseHistory: schedule.lapses > 0,
+        ...(matched?.diagnostics.latestMisconception ? { misconception: matched.diagnostics.latestMisconception } : {}),
+        ...(matched?.diagnostics.diagnosticSummary ? { diagnosticSummary: matched.diagnostics.diagnosticSummary } : {}),
         priority: computeCardPriority(schedule, band, 'qa', now),
         milestoneBadge: schedule.milestoneBadge, forgettingRisk: schedule.forgettingRisk, schedule,
         due,
@@ -629,20 +1096,20 @@ export function buildFlashcards({
     }
   }
 
-  // 3. Saved notes (explicit Q&A pairs, RemNote `::` pairs, or concept cards)
+  // 3. Saved notes (synthesized `### 卡片 N`, explicit Q&A pairs, RemNote `::` pairs, or concept cards)
   for (const note of notes) {
-    const noteProjects = note.sources.map(s => s.project).filter(Boolean);
-    if (project !== null && !noteProjects.includes(project)) continue;
-    const primarySource = note.sources.find(s => s.docId) ?? note.sources[0];
+    const resolved = resolveNoteSourceForProject(note, project);
+    if (!resolved.matched) continue;
+    const primarySource = resolved.source;
     const pairs = extractNoteFlashcardPairs(note);
     if (!pairs.length) continue;
 
     // Deduplicate one-click saved Q&A notes against existing QA flashcards sharing the same threadId,
-    // while preserving explicit `::` inline cards created by the student.
-    const hasDistinctInline = pairs.some(pair => pair.suffix.startsWith('inline-'));
-    const linkedThreadIds = note.sources.map(s => s.threadId).filter((v): v is string => !!v);
+    // while preserving explicit `::` inline cards and synthesized `### 卡片 N` flashcard notes.
+    const hasExplicitCards = pairs.some(pair => pair.suffix.startsWith('inline-') || pair.suffix.startsWith('card-'));
+    const linkedThreadIds = resolved.sources.map(s => s.threadId).filter((v): v is string => !!v);
     const matchingQaCards = linkedThreadIds.flatMap(tid => qaCardsByThread.get(tid) ?? []);
-    if (matchingQaCards.length > 0 && !hasDistinctInline) {
+    if (matchingQaCards.length > 0 && !hasExplicitCards) {
       const noteHint = note.tags?.length ? note.tags.slice(0, 4).join(' · ') : note.summary?.slice(0, 80);
       for (const qaCard of matchingQaCards) {
         if (!qaCard.noteId) qaCard.noteId = note.id;
@@ -655,7 +1122,7 @@ export function buildFlashcards({
       const id = `fc:note:${note.id}:${pair.suffix}`;
       if (seenIds.has(id)) continue;
       seenIds.add(id);
-      const schedule = scheduleAt(store, id, now);
+      const schedule = scheduleAt(store, id, now, reverseNoteLegacy.get(id));
       const due = now >= schedule.nextReviewAt;
       const rawFront = pair.front.trim();
       const cleanedFront = isQuickAskTemplate(rawFront)
@@ -683,6 +1150,8 @@ export function buildFlashcards({
         noteId: note.id,
         page: primarySource?.page,
         topic: cardTopic,
+        topicBindingUnique: false,
+        hasLapseHistory: schedule.lapses > 0,
         priority: computeCardPriority(schedule, undefined, 'note', now),
         milestoneBadge: schedule.milestoneBadge, forgettingRisk: schedule.forgettingRisk, schedule,
         due,
@@ -740,7 +1209,7 @@ export function computeDailyReviewStats(
       : Math.min(rawGoal, cards.length);
   const progressPct = Math.min(100, Math.round((reviewedToday / goal) * 100));
   const weakCount = cards.filter(isWeakFlashcard).length;
-  const masteredCount = cards.filter(c => c.schedule.goodStreak >= 2 && c.schedule.scheduledDays >= 2).length;
+  const masteredCount = cards.filter(isSolidFlashcard).length;
   return {
     reviewedToday,
     goal,

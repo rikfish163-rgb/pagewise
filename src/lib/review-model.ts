@@ -11,6 +11,10 @@ export type ReviewEntry = {
   sourcePages: number[];
   threadStart: boolean;
   threadId: string;
+  /** Matches `memory_evidence.turn` (0-based index of the paired assistant reply in `thread.messages`). */
+  turn?: number;
+  /** Stable per-turn identifier when present on the message. */
+  turnId?: string;
   noteIds: string[];
   selectionText?: string;
   image?: string;
@@ -30,6 +34,28 @@ export type ReviewNote = {
 
 export type ReviewModel = {documents: ReviewDocument[]; notes: ReviewNote[]; total: number};
 
+type MessageWithTurnId = Discussion['messages'][number] & { turnId?: string; id?: string };
+
+/**
+ * Unified course-scoped note source resolution shared by review list, flashcards, and corrections.
+ * Prevents cross-course notes from jumping to or writing back against a different course's source.
+ */
+export function resolveNoteSourceForProject(
+  note: StudyNote,
+  project: string | null,
+): { matched: boolean; sources: StudyNote['sources']; source?: StudyNote['sources'][number] } {
+  if (project !== null) {
+    const sources = note.sources.filter(item => item.project === project);
+    if (!sources.length) return { matched: false, sources: [] };
+    return { matched: true, sources, source: sources.find(item => item.docId) ?? sources[0] };
+  }
+  return {
+    matched: true,
+    sources: note.sources,
+    source: note.sources.find(item => item.docId) ?? note.sources[0],
+  };
+}
+
 function validPage(page?:number): page is number {
   return page !== undefined && Number.isSafeInteger(page) && page > 0;
 }
@@ -41,11 +67,18 @@ export function buildReview({docs, threads, notes, project = null}:
   for (const thread of threads) {
     const entries = grouped.get(thread.docId);
     if (thread.id.startsWith('draft-') || !entries) continue;
-    const messages = thread.messages.filter(message => message.role === 'user' || message.role === 'assistant');
-    messages.forEach((question, index) => {
+    const indexedMessages = thread.messages
+      .map((message, rawIndex) => ({ message: message as MessageWithTurnId, rawIndex }))
+      .filter(({ message }) => message.role === 'user' || message.role === 'assistant');
+    indexedMessages.forEach(({ message: question, rawIndex: questionRawIndex }, index) => {
       if (question.role !== 'user' || !question.content.trim()) return;
-      const next = messages[index + 1];
-      const reply = next?.role === 'assistant' && next.content.trim() ? next : undefined;
+      const nextItem = indexedMessages[index + 1];
+      const reply = nextItem?.message.role === 'assistant' && nextItem.message.content.trim() ? nextItem.message : undefined;
+      const turn = reply ? nextItem.rawIndex : questionRawIndex + 1;
+      const turnId = (typeof question.turnId === 'string' && question.turnId.trim())
+        || (typeof reply?.turnId === 'string' && reply.turnId.trim())
+        || (typeof question.id === 'string' && question.id.trim())
+        || undefined;
       const roundSources = messageSources(reply ?? {}, thread.docId);
       const sourcePages = [...new Set(roundSources
         .filter(source => source.kind !== 'answer' && source.docId === thread.docId && validPage(source.page))
@@ -69,6 +102,8 @@ export function buildReview({docs, threads, notes, project = null}:
       })).map(note => note.id);
       entries.push({
         key: `review:${thread.id}:${index}`, docId:thread.docId, threadId:thread.id,
+        turn,
+        ...(turnId ? { turnId } : {}),
         page, threadStart:roundPage === undefined, question:question.content,
         ...(reply ? {answer:reply.content} : {}), sourcePages, noteIds,
         ...(selectionText ? {selectionText} : {}),
@@ -85,9 +120,9 @@ export function buildReview({docs, threads, notes, project = null}:
     return [{doc, entries, noteIds: [...new Set(entries.flatMap(entry => entry.noteIds))]}];
   });
   const reviewNotes = [...notes].sort((a, b) => b.updatedAt - a.updatedAt).flatMap(note => {
-    const sources = project === null ? note.sources : note.sources.filter(source => source.project === project);
-    if (project !== null && !sources.length) return [];
-    const source = sources.find(item => item.docId) ?? sources[0];
+    const resolved = resolveNoteSourceForProject(note, project);
+    if (!resolved.matched) return [];
+    const { source } = resolved;
     return [{
       note,
       project: source?.project ?? '',
