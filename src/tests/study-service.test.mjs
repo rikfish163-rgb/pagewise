@@ -61,7 +61,7 @@ function setup({beforeFractionalMigration} = {}) {
     async delete(keys) { for (const key of Array.isArray(keys) ? keys : [keys]) objects.delete(key); },
   };
   let seen;
-  const ctx = { db, bucket, probe:async()=>false, owner:'alice', key:'test-not-a-real-key', async answer(v) { seen=v; return '有依据的讲解'; } };
+  const ctx = { db, bucket, probe:async()=>false, owner:'alice', key:'test-not-a-real-key', vaultSecrets:['test-vault-secret-32-bytes-minimum-key'], async answer(v) { seen=v; return '有依据的讲解'; } };
   const req = async (path, method='GET', value) => {
     if (value && value.source !== 'personal' && (path.endsWith('/ask') || path === 'memory/index')) {
       value = {requestId: crypto.randomUUID(), maxCredits: path === 'memory/index' ? 1 : 4, ...value};

@@ -27,7 +27,6 @@ export const enW7: Readonly<Record<string, string>> = {
   '创建第一条学习笔记，或打开示例讲义体验划词摘录与 [[#001]] 双链，知识网络会自动生长出来。': 'Create your first study note or open the sample handout to try highlights and [[#001]] links—your knowledge network will grow automatically.',
   '尝试清除部分筛选条件或切换课程项目，查看完整知识脉络。': 'Try clearing some filters or switching courses to view the full knowledge network.',
   '+ 新建第一条笔记': '+ Create first note',
-  '打开示例讲义': 'Open sample handout',
   '重置筛选条件': 'Reset filters',
   '复习状态（图标与边框）': 'Review status (icon & border)',
   '薄弱 · 实心强调': 'Weak · solid emphasis',

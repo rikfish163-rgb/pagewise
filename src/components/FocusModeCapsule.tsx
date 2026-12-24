@@ -31,7 +31,10 @@ export default function FocusModeCapsule({
   const [documentName,setDocumentName] = useState('');
   useEffect(() => {
     // Workspace supplies the id; its reader heading carries the display title.
-    setDocumentName(docId ? document.querySelector<HTMLElement>('.desk:not([hidden]) .document-identity h1')?.title ?? '' : '');
+    const frame = requestAnimationFrame(() => {
+      setDocumentName(docId ? document.querySelector<HTMLElement>('.desk:not([hidden]) .document-identity h1')?.title ?? '' : '');
+    });
+    return () => cancelAnimationFrame(frame);
   },[docId]);
   const [today,setToday] = useState(0);
   const [notice,setNotice] = useState('');

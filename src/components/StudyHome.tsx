@@ -35,6 +35,8 @@ import type { HybridCardSchedule } from '../lib/v3-contract';
 export const OPEN_COMMAND_PALETTE_EVENT = 'pagewise:open-command-palette';
 
 export type StudyHomeProps = StudyHomeV4Props & {
+  budgetLimit?: number | null;
+  onMasteryDelta?: (delta: import('@/lib/v4-memory-contract').TopicMasteryDelta) => void;
   accountKey?: string;
   onFeedbackError?: (message:string) => void;
   onOpenCommandPalette?: () => void;
@@ -462,7 +464,7 @@ function getWideDesktopSnapshot() {
   return window.matchMedia(WIDE_DESKTOP_QUERY).matches;
 }
 
-function StudyHomeContent({ accountKey = '', onFeedbackError, onOpenCommandPalette, onProjectChange, clockOffset, docs, savedProjects = [], onCreateProject, onManageProject, onMoveDoc, onPinDoc, onRemoveDoc, active, backgroundPaused, threads = [], notes = [], onOpenDoc, onViewSource = onOpenDoc, onOpenNote, onPractice, onDrillWeakness, onMarkTopicMastered, loadMemory, memoryViews, onImport, onSample, onOpenMemory, onOpenNotebook, onOpenNetwork, onExportGuide, surfaceRequest, loading = false, error, insights, onMemoryFeedback, onStartTodayReview }: StudyHomeProps) {
+function StudyHomeContent({ accountKey = '', onFeedbackError, onOpenCommandPalette, onProjectChange, clockOffset, docs, savedProjects = [], onCreateProject, onManageProject, onMoveDoc, onPinDoc, onRemoveDoc, active, backgroundPaused, threads = [], notes = [], onOpenDoc, onViewSource = onOpenDoc, onOpenNote, onPractice, onDrillWeakness, onMarkTopicMastered, loadMemory, memoryViews, onImport, onSample, onOpenMemory, onOpenNotebook, onOpenNetwork, onExportGuide, surfaceRequest, loading = false, error, insights, onMemoryFeedback, onStartTodayReview, budgetLimit, onMasteryDelta }: StudyHomeProps) {
   const { t, locale } = useLocale();
   const { resolved } = useTheme();
   const reduced = Boolean(useReducedMotion());
@@ -1228,6 +1230,8 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onOpenCommandPalet
           onOpenNote={onOpenNote}
           onPractice={onPractice}
           onMarkTopicMastered={onMarkTopicMastered}
+          budgetLimit={budgetLimit}
+          onMasteryDelta={onMasteryDelta}
         />
       ) : <>
       {reviewDocs.length>0&&<section className="sh-review-docs" aria-labelledby="sh-review-docs-title">

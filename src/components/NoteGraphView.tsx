@@ -1009,14 +1009,17 @@ export default function NoteGraphView({
                     {creatingNote ? t('创建中…') : t('+ 新建第一条笔记')}
                   </button>
                 )}
-                <a
+                <button
+                  type="button"
                   className="ng-empty-cta"
-                  href="/?document=sample&page=1#reader"
-                  onClick={onOpenSample ? (e => { e.preventDefault(); onOpenSample(); }) : undefined}
+                  onClick={() => {
+                    if (onOpenSample) onOpenSample();
+                    else window.location.assign('/?document=sample&page=1#reader');
+                  }}
                 >
                   <BookOpen size={15} aria-hidden="true" />
                   {t('打开示例讲义')}
-                </a>
+                </button>
               </>
             ) : (
               <button

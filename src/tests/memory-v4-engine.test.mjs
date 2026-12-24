@@ -503,10 +503,13 @@ test('D8: last_gap_at uses full evidence (>6 items) and moving/deleting document
   const oldestGapTs = NOW - 10 * DAY_MS;
   for (let i = 0; i < 7; i++) {
     const ts = i === 0 ? oldestGapTs : NOW - (7 - i) * 3600_000;
+    const rawMsgs = s.sql.prepare('SELECT messages FROM threads WHERE id=?').get(threads[i])?.messages;
+    const parsedMsgs = rawMsgs ? JSON.parse(rawMsgs) : [];
+    const actualTurnId = parsedMsgs[0]?.turnId ?? `tid-${i}`;
     s.sql.prepare(
       `INSERT INTO memory_evidence (owner, thread_id, turn, topic_key, topic, detail, kind, asked_at, turn_id, question_snapshot, source_kind)
        VALUES ('alice', ?, 1, 'sampling', '采样定理', '细节', ?, ?, ?, ?, 'qa')`,
-    ).run(threads[i], i === 0 ? 'gap' : 'practice', ts, `tid-${i}`, `关于采样的问题 ${i}`);
+    ).run(threads[i], i === 0 ? 'gap' : 'practice', ts, actualTurnId, `关于采样的问题 ${i}`);
   }
 
   const pm = new ProjectMemory(s.db, 'alice');

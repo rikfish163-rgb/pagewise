@@ -373,7 +373,10 @@ test('backend study tools APIs: formula-ocr, handout-latex, exam-generate + pers
         title: '线性代数期末模拟卷',
         totalPoints: 100,
         counts: { single: 1, blank: 0, calculation: 1, short: 0, proof: 0 },
-        pages: [{ docName: 'LA_Ch4.pdf', page: 1, text: 'Ax=lambda x, det(A-lambda I)=0' }],
+        pages: [
+          { docName: 'LA_Ch4.pdf', page: 1, text: 'Ax=lambda x, det(A-lambda I)=0' },
+          { docName: 'LA_Ch4.pdf', page: 2, text: '对角矩阵特征值即主对角元' },
+        ],
         maxCredits: 4,
       }),
     }),

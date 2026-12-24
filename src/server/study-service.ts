@@ -620,10 +620,9 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
             const search=operation?.calls.find(call=>call.purpose==='retrieval');
             if(search)search.chargeable=false;
           }
-          const memories=[...new Set(snippets)].slice(0,3);
-          const local=matching?[]:relevant.slice(0,3-memories.length);
+          const local=matching?[]:relevant.slice(0,3);
           const refs=local.map(t=>t.id);
-          memories.push(...local.map(memoryContent));
+          const memories=[...local.map(memoryContent),...[...new Set(snippets)].slice(0,Math.max(0,3-local.length))];
           const memorySources=matching?.length?memorySourceRefs(matching):undefined;
           try {
             let image:string|undefined;
