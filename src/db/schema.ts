@@ -14,6 +14,7 @@ export const threads = sqliteTable('threads', {
   page: integer('page').notNull(), selectionText: text('selection_text'), image: text('image'), rect: text('rect'),
   messages: text('messages').notNull().default('[]'), refs: text('refs').notNull().default('[]'),
   created: integer('created').notNull(),
+  version: integer('version').notNull().default(1),
 }, t => [index('threads_owner_doc').on(t.owner,t.docId)]);
 
 export const memoryEvidence = sqliteTable('memory_evidence', {
@@ -28,6 +29,11 @@ export const memoryEvidence = sqliteTable('memory_evidence', {
   confidence: integer('confidence'),
   misconception: text('misconception'),
   errorType: text('error_type'),
+  turnId: text('turn_id'),
+  questionSnapshot: text('question_snapshot'),
+  sourceKind: text('source_kind').notNull().default('qa'),
+  invalidatedAt: integer('invalidated_at'),
+  resolvedAt: integer('resolved_at'),
 }, t => [
   primaryKey({columns:[t.owner,t.threadId,t.turn]}),
   index('memory_evidence_thread').on(t.threadId),
@@ -48,6 +54,14 @@ export const memoryTopicState = sqliteTable('memory_topic_state', {
   nextReviewAt: integer('next_review_at'),
   summary: text('summary'),
   updatedAt: integer('updated_at').notNull(),
+  bktMastery: real('bkt_mastery').notNull().default(0.35),
+  diagnosticConfidence: real('diagnostic_confidence').notNull().default(0.25),
+  fsrsStateJson: text('fsrs_state_json'),
+  signalCountsJson: text('signal_counts_json').notNull().default('{}'),
+  rootCauseTopicKey: text('root_cause_topic_key'),
+  resolvedAt: integer('resolved_at'),
+  dismissedAt: integer('dismissed_at'),
+  revision: integer('revision').notNull().default(1),
 }, t => [
   primaryKey({columns:[t.owner,t.course,t.topicKey]}),
   index('memory_topic_state_weakness').on(t.owner,t.course,t.weaknessScore),
@@ -57,6 +71,7 @@ export const memoryTopicState = sqliteTable('memory_topic_state', {
 
 export const memoryMastery = sqliteTable('memory_mastery', {
   owner: text('owner').notNull(), course: text('course').notNull(), topicKey: text('topic_key').notNull(),
+  masteredAt: integer('mastered_at'),
 }, t => [primaryKey({columns:[t.owner,t.course,t.topicKey]})]);
 
 export const memoryJobs = sqliteTable('memory_jobs', {
@@ -189,6 +204,7 @@ export const studyHighlights = sqliteTable('study_highlights', {
   suffix: text('suffix'),
   rects: text('rects').notNull(),
   annotation: text('annotation'),
+  styleJson: text('style_json'),
   threadId: text('thread_id').references(() => threads.id, {onDelete:'set null'}),
   noteId: text('note_id').references(() => studyNotes.id, {onDelete:'set null'}),
   createdAt: integer('created_at').notNull(),
@@ -332,6 +348,10 @@ export const studyFlashcardSchedules = sqliteTable('study_flashcard_schedules', 
   lastReviewedAt: integer('last_reviewed_at'),
   nextReviewAt: integer('next_review_at').notNull(),
   updatedAt: integer('updated_at').notNull(),
+  topicKey: text('topic_key'),
+  algorithmVersion: text('algorithm_version').notNull().default('hybrid-v3'),
+  fsrsStateJson: text('fsrs_state_json'),
+  revision: integer('revision').notNull().default(1),
 }, t => [
   primaryKey({ columns: [t.owner, t.cardId] }),
   index('study_flashcard_schedules_owner_due').on(t.owner, t.nextReviewAt),
@@ -350,6 +370,11 @@ export const studyReviewLogs = sqliteTable('study_review_logs', {
   scheduledDays: real('scheduled_days').notNull().default(0),
   forgettingRisk: real('forgetting_risk').notNull().default(0),
   reviewedAt: integer('reviewed_at').notNull(),
+  eventId: text('event_id'),
+  topicKey: text('topic_key'),
+  errorType: text('error_type'),
+  algorithmVersion: text('algorithm_version'),
+  questionSnapshotJson: text('question_snapshot_json'),
 }, t => [
   index('study_review_logs_owner_time').on(t.owner, t.reviewedAt),
   check('study_review_logs_kind', sql`${t.kind} IN ('flashcard', 'exam_diagnostic', 'weakness_drill')`),
@@ -435,4 +460,106 @@ export const studyExamPapers = sqliteTable('study_exam_papers', {
 }, t => [
   index('study_exam_papers_owner_created').on(t.owner, t.createdAt),
   index('study_exam_papers_owner_course').on(t.owner, t.course),
+]);
+
+/* ==================== Synced 0017 Tables ==================== */
+
+export const externalSyncConnections = sqliteTable('external_sync_connections', {
+  owner: text('owner').notNull(),
+  provider: text('provider').notNull(),
+  workspaceName: text('workspace_name').notNull().default(''),
+  workspaceIcon: text('workspace_icon'),
+  tokenEnc: text('token_enc').notNull(),
+  defaultTargetId: text('default_target_id'),
+  defaultTargetTitle: text('default_target_title'),
+  updatedAt: integer('updated_at').notNull(),
+}, t => [
+  primaryKey({ columns: [t.owner, t.provider] }),
+]);
+
+export const externalOauthStates = sqliteTable('external_oauth_states', {
+  state: text('state').primaryKey(),
+  owner: text('owner').notNull(),
+  provider: text('provider').notNull(),
+  returnTo: text('return_to').notNull().default('/#reader'),
+  expiresAt: integer('expires_at').notNull(),
+});
+
+/* ==================== Memory v4 Tables (0018_memory_v4) ==================== */
+// Note: FTS5 virtual table `memory_fts` is managed directly in `drizzle/0018_memory_v4.sql`.
+
+export const memoryConceptAliases = sqliteTable('memory_concept_aliases', {
+  owner: text('owner').notNull(),
+  course: text('course').notNull(),
+  aliasNorm: text('alias_norm').notNull(),
+  topicKey: text('topic_key').notNull(),
+  canonicalName: text('canonical_name').notNull(),
+  origin: text('origin').notNull().default('auto'),
+  updatedAt: integer('updated_at').notNull(),
+}, t => [
+  primaryKey({ columns: [t.owner, t.course, t.aliasNorm] }),
+  index('memory_concept_aliases_owner_topic').on(t.owner, t.course, t.topicKey),
+]);
+
+export const memoryTopicEdges = sqliteTable('memory_topic_edges', {
+  owner: text('owner').notNull(),
+  course: text('course').notNull(),
+  fromTopicKey: text('from_topic_key').notNull(),
+  toTopicKey: text('to_topic_key').notNull(),
+  relation: text('relation', { enum: ['prerequisite', 'contrast', 'extends', 'applies_to', 'resolves'] }).notNull(),
+  weight: real('weight').notNull().default(0.6),
+  confidence: real('confidence').notNull().default(0.7),
+  origin: text('origin').notNull().default('ai'),
+  validTo: integer('valid_to'),
+  updatedAt: integer('updated_at').notNull(),
+}, t => [
+  primaryKey({ columns: [t.owner, t.course, t.fromTopicKey, t.toTopicKey, t.relation] }),
+  index('memory_topic_edges_owner_target').on(t.owner, t.course, t.toTopicKey),
+  check('memory_topic_edges_distinct', sql`${t.fromTopicKey} <> ${t.toTopicKey}`),
+  check('memory_topic_edges_relation', sql`${t.relation} IN ('prerequisite', 'contrast', 'extends', 'applies_to', 'resolves')`),
+]);
+
+export const memorySignalEvents = sqliteTable('memory_signal_events', {
+  id: text('id').primaryKey(),
+  owner: text('owner').notNull(),
+  course: text('course').notNull(),
+  topicKey: text('topic_key'),
+  docId: text('doc_id'),
+  page: integer('page'),
+  threadId: text('thread_id'),
+  turnId: text('turn_id'),
+  sourceKind: text('source_kind', { enum: ['qa', 'flashcard', 'highlight', 'dwell', 'exam', 'drill', 'feedback'] }).notNull(),
+  outcome: text('outcome').notNull(),
+  errorType: text('error_type'),
+  weight: real('weight').notNull().default(1.0),
+  dedupeKey: text('dedupe_key').notNull(),
+  payloadJson: text('payload_json').notNull().default('{}'),
+  occurredAt: integer('occurred_at').notNull(),
+  invalidatedAt: integer('invalidated_at'),
+}, t => [
+  uniqueIndex('memory_signal_events_owner_dedupe').on(t.owner, t.dedupeKey),
+  index('memory_signal_events_owner_course_topic').on(t.owner, t.course, t.topicKey, t.occurredAt),
+  check('memory_signal_events_source_kind', sql`${t.sourceKind} IN ('qa', 'flashcard', 'highlight', 'dwell', 'exam', 'drill', 'feedback')`),
+]);
+
+export const studyDiagnosticSessions = sqliteTable('study_diagnostic_sessions', {
+  id: text('id').primaryKey(),
+  owner: text('owner').notNull(),
+  course: text('course').notNull(),
+  itemsJson: text('items_json').notNull(),
+  createdAt: integer('created_at').notNull(),
+  expiresAt: integer('expires_at').notNull(),
+}, t => [
+  index('study_diagnostic_sessions_owner_course').on(t.owner, t.course, t.createdAt),
+]);
+
+export const memorySearchDocs = sqliteTable('memory_search_docs', {
+  entityKey: text('entity_key').primaryKey(),
+  owner: text('owner').notNull(),
+  course: text('course').notNull(),
+  topicKey: text('topic_key').notNull(),
+  tokens: text('tokens').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+}, t => [
+  index('memory_search_docs_owner_course').on(t.owner, t.course, t.topicKey),
 ]);

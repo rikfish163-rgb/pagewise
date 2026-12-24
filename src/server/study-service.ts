@@ -7,9 +7,10 @@ import { handleExternalSync } from './external-sync-service.ts';
 import { handleFsrsReview } from './fsrs-review-service.ts';
 import { handleFocus } from './focus-service.ts';
 import { handleDailyDigest } from './daily-digest-service.ts';
+import { handleMemoryRoutes } from './memory-routes.ts';
 import { handleDevClockRequest, getLogicalNow } from './dev-clock.ts';
 import {manageProject,projectName} from './study-projects.ts';
-import {learningAccount,persistWithCredit,parseCreditCursor,validRequestId,requestFingerprint,claimCreditRequest,releaseCreditRequest,creditQuote,sitePricing,settleSiteMemory,settleSiteAnswer} from './learning-credits.ts';
+import {learningAccount,persistWithCredit,parseCreditCursor,validRequestId,requestFingerprint,claimCreditRequest,releaseCreditRequest,creditQuote,sitePricing,settleSiteAnswer} from './learning-credits.ts';
 import {holdForOperation,openSiteOperation,runSiteCall,siteReceipt,UnpricedSiteUsage,type SiteOperation} from './site-billing.ts';
 import {makeSearchTask, memoryMatches, memoryPromptData, type ModelTask, type MemorySourceRef} from '../lib/learning-memory.ts';
 import {ProjectMemory, memorySourceRefs} from './project-memory.ts';
@@ -226,75 +227,10 @@ export async function handleStudy(request:Request,path:string[],ctx:Context):Pro
     if(path.join('/')==='dev/clock')return await handleDevClockRequest(request,db,owner);
     if(path[0]==='personal-api')return await handleProviderSettings(request,path,{db,bucket,owner,probe:ctx.probe,diagnose:ctx.diagnose,vaultSecrets:ctx.vaultSecrets});
     if(path[0]==='memory') {
-      const payload=request.method==='POST' ? await request.json() as {
-        course?:string; threadId?:string; token?:string; requestId?:unknown; maxCredits?:unknown; output?:string; topic?:string; mastered?:boolean;
-        source?:unknown; revision?:unknown; model?:unknown; reasoningEffort?:unknown; speed?:unknown;
-      } : undefined;
-      const course=payload?.course??new URL(request.url).searchParams.get('course');
-      if(typeof course!=='string'||!course||course.length>100)return json({error:'请选择项目。'},400);
-      await ensureMastery();
-      if(path.length===1&&request.method==='GET')return json(await projectMemory.view(course,await getLogicalNow(db,owner)));
-      if(payload&&path.length===2&&request.method==='POST'){
-        if(path[1]==='status'&&typeof payload.topic==='string'&&typeof payload.mastered==='boolean'){
-          const now=await getLogicalNow(db,owner);
-          const updated=await projectMemory.setMastered(course,payload.topic,payload.mastered,now);
-          return updated?json({ok:true}):json({error:'找不到这个学习主题。'},404);
-        }
-        if(path[1]==='start')return json(await projectMemory.start(course,typeof payload.threadId==='string'?payload.threadId:undefined));
-        if(path[1]==='index'){
-          const personal=await personalFor(payload.source,payload.revision,payload.model);
-          if(!personal&&!ctx.key)return json({error:'请先选择可用的模型来整理记忆。'},503);
-          const settings=personal?{}:resolveTutorSettings(payload,{
-            allowCustomModel:Boolean(ctx.baseUrl),defaultModel:ctx.defaultModel,preferDefaultForLegacyOpenAi:Boolean(ctx.baseUrl),
-          });
-          const priority=typeof payload.threadId==='string'?payload.threadId:undefined;
-          let operation:SiteOperation|undefined,jobToken:string|undefined;
-          if(!personal){
-            const opened=await openSiteOperation(db,owner,payload.requestId,['index',course,priority??null,settings],payload.maxCredits,'index');
-            if(opened.reply)return opened.reply;
-            operation=opened.operation;
-          }
-          try{
-            if(operation&&ctx.siteModelPause)return pausedSiteModel(ctx.siteModelPause);
-            const {job,busy}=await projectMemory.start(course,priority);
-            if(!job)return json({indexed:false,busy:!!busy,creditsCharged:0});
-            jobToken=job.token;
-            if(operation){
-              const rejected=await holdForOperation(db,owner,operation,payload.maxCredits,sitePricing.memoryCap);
-              if(rejected)return rejected;
-            }
-            const output=await runMemoryModel(job.task,personal,settings,'index',operation);
-            if(!operation){
-              const tokenToFinish=job.token;
-              jobToken=undefined;
-              await projectMemory.finish(course,tokenToFinish,output);
-              return json({indexed:true,creditsCharged:0});
-            }
-            const action=await projectMemory.evidenceWrite(course,job.token,output);
-            const usage=siteReceipt(operation);
-            const response={indexed:true,creditsCharged:usage.creditsCharged};
-            const detail={course,operation:'index',source:'site',model:usage.calls.at(-1)?.model,...usage};
-            const settled=await settleSiteMemory(db,{owner,requestId:operation.id,token:operation.token,charge:usage.creditsCharged,
-              sourceId:course,detail,response:JSON.stringify(response),action});
-            return settled?json(response):json({error:'整理状态已变更，本次未扣费，请重试。'},409);
-          }catch(error){
-            if(error instanceof UnpricedSiteUsage)return json({error:'站点模型本次无法核算用量，整理未保存，未扣积分。'},502);
-            return json({error:'当前模型未能完成整理，可以稍后重试。'},502);
-          }finally{
-            if(jobToken)await projectMemory.cancel(course,jobToken);
-            if(operation)await releaseCreditRequest(db,owner,operation.id,operation.token);
-          }
-        }
-        if(typeof payload.token==='string'&&payload.token.length<=40) {
-          if(path[1]==='cancel'){await projectMemory.cancel(course,payload.token);return json({ok:true});}
-          if(path[1]==='finish'&&typeof payload.output==='string'&&payload.output.length<=24_000){
-            try{await projectMemory.finish(course,payload.token,payload.output);}
-            catch(error){return json({error:error instanceof Error?error.message:'未能整理记忆。'},422);}
-            return json({ok:true});
-          }
-        }
-      }
-      return json({error:'找不到这个操作。'},404);
+      return await handleMemoryRoutes(request,path,{
+        db,owner,key:ctx.key,baseUrl:ctx.baseUrl,defaultModel:ctx.defaultModel,siteModelPause:ctx.siteModelPause,
+        ensureMastery,personalFor,runMemoryModel,
+      });
     }
     if(path.join('/')==='projects'&&request.method==='POST') {
       const body=await request.json() as {name?:unknown}|null;

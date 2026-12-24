@@ -1,3 +1,14 @@
+import { enW1 } from './i18n/en-w1.ts';
+import { enW2 } from './i18n/en-w2.ts';
+import { enW3 } from './i18n/en-w3.ts';
+import { enW4 } from './i18n/en-w4.ts';
+import { enW5 } from './i18n/en-w5.ts';
+import { enW6 } from './i18n/en-w6.ts';
+import { enW7 } from './i18n/en-w7.ts';
+import { enW8 } from './i18n/en-w8.ts';
+import { enW9 } from './i18n/en-w9.ts';
+import { enW10 } from './i18n/en-w10.ts';
+
 export const englishMessages: Readonly<Record<string, string>> = {
   "多模态 · 支持文字与图表讲解": "Multimodal · Text and diagrams",
   "多模态 · 轻量视觉与快速讲解": "Multimodal · Fast visual explanations",
@@ -2055,5 +2066,15 @@ export const englishMessages: Readonly<Record<string, string>> = {
   "服务协议与隐私政策": "Terms of Service and Privacy Policy",
   "用户服务协议": "Terms of Service",
   "隐私政策": "Privacy Policy",
-  "阅读并同意": "Read and agree"
+  "阅读并同意": "Read and agree",
+  ...enW1,
+  ...enW2,
+  ...enW3,
+  ...enW4,
+  ...enW5,
+  ...enW6,
+  ...enW7,
+  ...enW8,
+  ...enW9,
+  ...enW10,
 };
