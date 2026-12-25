@@ -3,7 +3,7 @@
 import { useLocale } from './LocaleProvider';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUpRight, Copy, History, Mail, Settings, Sparkles, X } from 'lucide-react';
+import { ArrowUpRight, BookOpen, Copy, History, Mail, Settings, Sparkles, X } from 'lucide-react';
 import {
   buildDigestReflection,
   digestMarkdown,
@@ -43,6 +43,7 @@ type DrawerView = 'preview' | 'settings' | 'history';
 const TRANSPORT_ORDER: DigestTransport[] = ['auto', 'gmail_api', 'resend', 'local_eml'];
 const status = { sent: '已发送', failed: '发送失败', queued: '等待发送' };
 const HAS_MATH_RE = /(?<!\\)\$|\\\(|\\\[/;
+const COUNT_UP_DURATION_MS = 480;
 
 function renderTransportLabel(kind: DigestTransport, locale: string, t: (key: string) => string): string {
   if (kind === 'auto') return t('自动选择');
@@ -60,6 +61,46 @@ async function digestRequest<T>(suffix = '', body?: object, signal?: AbortSignal
   const result = (await response.json()) as T & { error?: string };
   if (!response.ok) throw new Error(result.error || '无法获取日报');
   return result;
+}
+
+/**
+ * SSR-safe 480ms tabular-nums count-up.
+ * Renders the exact target value on SSR & initial hydration (zero mismatch),
+ * and animates smoothly on the client via requestAnimationFrame unless reduced motion is requested.
+ */
+function CountUpValue({ value }: { value: number }) {
+  const [display, setDisplay] = useState(value);
+  const fromRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const startVal = fromRef.current ?? 0;
+    fromRef.current = value;
+    if (
+      typeof window === 'undefined' ||
+      value === startVal ||
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    ) {
+      const raf = window.requestAnimationFrame(() => setDisplay(value));
+      return () => window.cancelAnimationFrame(raf);
+    }
+
+    let frameId = 0;
+    let startTime = 0;
+    const step = (ts: number) => {
+      if (!startTime) startTime = ts;
+      const progress = Math.min(1, (ts - startTime) / COUNT_UP_DURATION_MS);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      const next = Math.round(startVal + (value - startVal) * eased);
+      setDisplay(next);
+      if (progress < 1) {
+        frameId = window.requestAnimationFrame(step);
+      }
+    };
+    frameId = window.requestAnimationFrame(step);
+    return () => window.cancelAnimationFrame(frameId);
+  }, [value]);
+
+  return <>{display}</>;
 }
 
 export default function DailyDigestModal({ open = true, ...props }: DailyDigestModalProps) {
@@ -175,6 +216,11 @@ function DigestDialog({
     });
     return plan.steps.length > 0 ? plan : null;
   }, [insights]);
+
+  const nonEmptySections = useMemo(
+    () => (d ? digestSections(d).filter(([, items]) => items.length > 0) : []),
+    [d],
+  );
 
   function openItemDeepLink(item: StudyDigestItem) {
     if (!onNavigateDeepLink) return;
@@ -487,20 +533,26 @@ function DigestDialog({
           <dl className="digest-metrics">
             <div>
               <dt>{t('阅读页数')}</dt>
-              <dd>{d.pagesReadCount}</dd>
+              <dd>
+                <CountUpValue value={d.pagesReadCount} />
+              </dd>
             </div>
             <div>
               <dt>{t('有效专注（分）')}</dt>
-              <dd>{d.validFocusMinutes}</dd>
+              <dd>
+                <CountUpValue value={d.validFocusMinutes} />
+              </dd>
             </div>
             <div>
               <dt>{t('闪卡复习')}</dt>
-              <dd>{d.reviewedFlashcardsCount}</dd>
+              <dd>
+                <CountUpValue value={d.reviewedFlashcardsCount} />
+              </dd>
             </div>
             <div>
               <dt>{t('已攻克难点')}</dt>
               <dd className={d.conqueredWeakSpots.length > 0 ? 'digest-metric-aurora' : undefined}>
-                {d.conqueredWeakSpots.length}
+                <CountUpValue value={d.conqueredWeakSpots.length} />
               </dd>
             </div>
           </dl>
@@ -557,59 +609,89 @@ function DigestDialog({
             </section>
           )}
 
-          {digestSections(d).map(([name, items]) => (
-            <section key={name} className="digest-section">
-              <div className="digest-section-head">
-                <h4>{t(name)}</h4>
-                <span className="digest-section-count">{items.length}</span>
+          {nonEmptySections.length > 0 ? (
+            nonEmptySections.map(([name, items]) => (
+              <section key={name} className="digest-section">
+                <div className="digest-section-head">
+                  <h4>{t(name)}</h4>
+                  <span className="digest-section-count">{items.length}</span>
+                </div>
+                {items.map((item) => {
+                  const detailText = items === d.tomorrowDueQueue ? t(item.detail) : item.detail;
+                  const titleHasMath = HAS_MATH_RE.test(item.title);
+                  const detailHasMath = items !== d.tomorrowDueQueue && HAS_MATH_RE.test(detailText);
+                  return (
+                    <a
+                      key={item.id}
+                      className="digest-item-link"
+                      href={item.deepLink}
+                      onClick={(e) => {
+                        if (!onNavigateDeepLink || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button) return;
+                        const route = parseWorkspaceRoute(new URL(e.currentTarget.href).search);
+                        if (!route.document || !route.page) return;
+                        e.preventDefault();
+                        onNavigateDeepLink(route.document, route.page, route.discussion, route.highlight);
+                        onClose();
+                      }}
+                    >
+                      {titleHasMath ? (
+                        <strong className="digest-title-math">
+                          <MarkdownAnswer content={item.title} />
+                        </strong>
+                      ) : (
+                        <strong>{item.title}</strong>
+                      )}
+                      {detailHasMath ? (
+                        <div className="digest-detail">
+                          <MarkdownAnswer content={detailText} />
+                        </div>
+                      ) : (
+                        detailText && <small>{detailText}</small>
+                      )}
+                      <span className="digest-item-source">
+                        {item.course}
+                        {item.documentName ? ` · 《${item.documentName}》` : ''}
+                        {' · '}
+                        <span className="digest-page">
+                          {t('第 {page} 页', { page: item.page })}
+                          <ArrowUpRight size={13} />
+                        </span>
+                      </span>
+                    </a>
+                  );
+                })}
+              </section>
+            ))
+          ) : (
+            <section className="digest-quiet-card" aria-label={t('今日起步引导')}>
+              <div className="digest-quiet-copy">
+                <h4>{t('此刻很安静，正好轻装起步')}</h4>
+                <p>{t('翻阅一页讲义、划出一处疑惑，或完成 3 分钟轻托管热身，今日星盘就会为你连成轨迹。')}</p>
               </div>
-              {!items.length && <small className="digest-empty-note">{t('暂无记录')}</small>}
-              {items.map((item) => {
-                const detailText = items === d.tomorrowDueQueue ? t(item.detail) : item.detail;
-                const titleHasMath = HAS_MATH_RE.test(item.title);
-                const detailHasMath = items !== d.tomorrowDueQueue && HAS_MATH_RE.test(detailText);
-                return (
-                  <a
-                    key={item.id}
-                    className="digest-item-link"
-                    href={item.deepLink}
-                    onClick={(e) => {
-                      if (!onNavigateDeepLink || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button) return;
-                      const route = parseWorkspaceRoute(new URL(e.currentTarget.href).search);
-                      if (!route.document || !route.page) return;
-                      e.preventDefault();
-                      onNavigateDeepLink(route.document, route.page, route.discussion, route.highlight);
+              <div className="digest-quiet-actions">
+                {onLaunchFlow && (
+                  <button
+                    type="button"
+                    className="digest-launch-flow"
+                    onClick={() => {
+                      onLaunchFlow({
+                        course: insights?.course ?? null,
+                        budgetMinutes: 3,
+                      });
                       onClose();
                     }}
                   >
-                    {titleHasMath ? (
-                      <strong className="digest-title-math">
-                        <MarkdownAnswer content={item.title} />
-                      </strong>
-                    ) : (
-                      <strong>{item.title}</strong>
-                    )}
-                    {detailHasMath ? (
-                      <div className="digest-detail">
-                        <MarkdownAnswer content={detailText} />
-                      </div>
-                    ) : (
-                      detailText && <small>{detailText}</small>
-                    )}
-                    <span className="digest-item-source">
-                      {item.course}
-                      {item.documentName ? ` · 《${item.documentName}》` : ''}
-                      {' · '}
-                      <span className="digest-page">
-                        {t('第 {page} 页', { page: item.page })}
-                        <ArrowUpRight size={13} />
-                      </span>
-                    </span>
-                  </a>
-                );
-              })}
+                    <Sparkles size={14} aria-hidden="true" />
+                    {t('开始 3 分钟热身')}
+                  </button>
+                )}
+                <button type="button" className="digest-back-reader" onClick={onClose}>
+                  <BookOpen size={14} aria-hidden="true" />
+                  {t('回到讲义')}
+                </button>
+              </div>
             </section>
-          ))}
+          )}
         </article>
       )}
     </dialog>

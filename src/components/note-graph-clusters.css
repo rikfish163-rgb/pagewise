@@ -87,9 +87,9 @@
 
 /* SVG Cluster Zones */
 .ng-cluster-zone {
-  fill: color-mix(in srgb, color-mix(in srgb, var(--cluster-tone) 6%, var(--paper)) 78%, transparent);
-  stroke: color-mix(in srgb, var(--cluster-tone) 25%, var(--paper));
-  stroke-width: 1;
+  fill: color-mix(in srgb, color-mix(in srgb, var(--cluster-tone) 9%, var(--paper)) 82%, transparent);
+  stroke: color-mix(in srgb, var(--cluster-tone) 32%, var(--paper));
+  stroke-width: 1.25;
   transition: fill 160ms ease, stroke 160ms ease, opacity 160ms ease;
   --cluster-tone: var(--muted);
 }

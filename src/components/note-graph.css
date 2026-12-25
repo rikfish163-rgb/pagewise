@@ -1,6 +1,6 @@
 /* Pagewise knowledge graph and synthesis controls. */
 
-/* Static nebula. High-contrast backgrounds retain only object-level status. */
+/* Static luminous nebula + 24px architectural dot-grid. High-contrast backgrounds stay texture-free. */
 .ng-shell {
   position: relative;
   display: flex;
@@ -8,20 +8,30 @@
   flex: 1;
   min-width: 0;
   min-height: 0;
-  background-color: var(--surface);
+  background-color: color-mix(in srgb, var(--lumen-cool, #5685d4) 3.5%, var(--surface));
   color: var(--ink);
   overflow: hidden;
   background-image:
-    radial-gradient(ellipse at 18% 25%, color-mix(in srgb, var(--lumen-warm) 16%, transparent), transparent 56%),
-    radial-gradient(ellipse at 85% 75%, color-mix(in srgb, var(--lumen-cool) 12%, transparent), transparent 60%);
+    radial-gradient(ellipse 68% 54% at 18% 22%, color-mix(in srgb, var(--lumen-warm) 15%, transparent), transparent 60%),
+    radial-gradient(ellipse 64% 58% at 84% 74%, color-mix(in srgb, var(--lumen-cool) 15%, transparent), transparent 64%),
+    radial-gradient(circle, color-mix(in srgb, var(--ink) 11%, transparent) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 24px 24px;
   font-family: var(--font-sans);
   font-variant-numeric: tabular-nums lining-nums;
 }
 
 :root[data-theme="dark"] .ng-shell {
-  background-image: radial-gradient(ellipse at 73% 64%, color-mix(in srgb, var(--lumen-cool) 14%, transparent), transparent 70%);
+  background-color: color-mix(in srgb, var(--lumen-cool, #5685d4) 5%, var(--surface));
+  background-image:
+    radial-gradient(ellipse 68% 58% at 74% 62%, color-mix(in srgb, var(--lumen-cool) 16%, transparent), transparent 70%),
+    radial-gradient(ellipse 52% 46% at 22% 24%, color-mix(in srgb, var(--lumen-aurora) 10%, transparent), transparent 65%),
+    radial-gradient(circle, color-mix(in srgb, var(--ink) 13%, transparent) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 24px 24px;
 }
-:root:is([data-background="white"], [data-background="black"]) .ng-shell { background-image: none; }
+:root:is([data-background="white"], [data-background="black"]) .ng-shell {
+  background-color: var(--surface);
+  background-image: none;
+}
 .ng-review-count {
   display: inline-flex;
   align-items: center;
@@ -960,6 +970,33 @@
   text-align: center;
   color: var(--muted);
 }
+.ng-empty-constellation {
+  display: block;
+  margin-bottom: 4px;
+  overflow: visible;
+}
+.ng-empty-orbit {
+  fill: none;
+  stroke: color-mix(in srgb, var(--lumen-moon-ink, #7d8792) 30%, transparent);
+  stroke-width: 1;
+  stroke-dasharray: 2.5 5;
+}
+.ng-empty-link {
+  stroke: color-mix(in srgb, var(--lumen-moon-ink, #7d8792) 45%, transparent);
+  stroke-width: 1.25;
+  stroke-linecap: round;
+}
+.ng-empty-link--accent {
+  stroke: color-mix(in srgb, var(--lumen-cool-ink, #3e6fc2) 55%, transparent);
+  stroke-dasharray: 3 3;
+}
+.ng-empty-halo {
+  fill: color-mix(in srgb, var(--lumen-aurora, #71bd9d) 20%, transparent);
+}
+.ng-empty-node--aurora { fill: var(--lumen-aurora-ink, #2c8766); }
+.ng-empty-node--cool { fill: var(--lumen-cool-ink, #3e6fc2); }
+.ng-empty-node--warm { fill: var(--lumen-warm-ink, #b47825); }
+.ng-empty-node--moon { fill: var(--lumen-moon-ink, #7d8792); }
 .ng-empty h3 {
   margin: 4px 0 0;
   font: 550 18px/1.4 var(--font-sans);
