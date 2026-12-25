@@ -307,14 +307,18 @@ export default function AmbientDustCanvas({
       attributeFilter: ['data-theme', 'data-background', 'data-background-motion'],
     });
 
-    const deskObserver = new MutationObserver(() => {
-      syncEnvironment();
-    });
-    deskObserver.observe(document.body, {
-      subtree: true,
-      attributes: true,
-      attributeFilter: ['hidden'],
-    });
+    const deskEl = document.querySelector('.desk');
+    const deskObserver = deskEl
+      ? new MutationObserver(() => {
+          syncEnvironment();
+        })
+      : null;
+    if (deskEl && deskObserver) {
+      deskObserver.observe(deskEl, {
+        attributes: true,
+        attributeFilter: ['hidden'],
+      });
+    }
 
     reducedMotionQuery.addEventListener('change', syncEnvironment);
     finePointerQuery.addEventListener('change', syncEnvironment);
@@ -335,7 +339,7 @@ export default function AmbientDustCanvas({
       resizeObserver.disconnect();
       intersectionObserver?.disconnect();
       rootObserver.disconnect();
-      deskObserver.disconnect();
+      deskObserver?.disconnect();
       reducedMotionQuery.removeEventListener('change', syncEnvironment);
       finePointerQuery.removeEventListener('change', syncEnvironment);
       document.removeEventListener('visibilitychange', syncEnvironment);

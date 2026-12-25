@@ -3,8 +3,6 @@
 import {
   ArrowUp,
   CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
   FileText,
   GitBranch,
   KeyRound,
@@ -15,11 +13,10 @@ import {
   NotebookPen,
   RotateCw,
   ScanLine,
-  Sparkles,
 } from 'lucide-react';
 import { m, useReducedMotion, useScroll, useSpring } from 'motion/react';
 import Link from 'next/link';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { INSTANT_TRANSITION, SPRING_GENTLE, resolveMotionTransition } from '../lib/motion-tokens';
 import AmbientDustCanvas from './AmbientDustCanvas';
 import './language-switcher.css';
@@ -27,6 +24,7 @@ import { useLocale } from './LocaleProvider';
 import MotionProvider from './MotionProvider';
 import PagewiseLogo from './PagewiseLogo';
 import PointerSpotlight from './PointerSpotlight';
+import { SpringLayoutGroup, SpringPill } from './SpringPill';
 import styles from './landing-page.module.css';
 
 // The sample stems and continuous signal share the same coordinates.
@@ -133,6 +131,7 @@ function LandingPageContent() {
   const [demoNoteSaved, setDemoNoteSaved] = useState(false);
   const [flashcardFlipped, setFlashcardFlipped] = useState(false);
   const [flashcardRating, setFlashcardRating] = useState<'forgot' | 'recalled' | null>(null);
+  const lensGroupId = useId();
   const heroRef = useRef<HTMLElement>(null);
   const activeScenario = LANDING_DEMO_SCENARIOS.find(item => item.id === activePromptId) ?? LANDING_DEMO_SCENARIOS[0];
   const activeRegion = activeScenario.region;
@@ -286,6 +285,11 @@ function LandingPageContent() {
               />
             )}
             <div className={styles.heroVeil} />
+            <div className={styles.heroLumenHaze}>
+              <span className={styles.heroHazeWarm} />
+              <span className={styles.heroHazeCool} />
+              <span className={styles.heroHazeAurora} />
+            </div>
           </div>
 
           <div className={styles.heroInner}>
@@ -295,7 +299,7 @@ function LandingPageContent() {
                 <span>{copy('在页边思考。', 'Think in the margins.')}</span>
               </h1>
               <p className={styles.lead}>
-                {copy('阅读课件，在原文旁追问，把读懂的概念连成可回看的笔记。', 'Read your course materials, ask questions beside the source, and connect what you learn in notes you can revisit.')}
+                {copy('把讲义放进来，在原文旁追问，遗忘节奏与复习排期交给系统全接管。', 'Drop in your course materials, ask beside the source, and let Pagewise take over memory and review.')}
               </p>
               <div className={styles.actions}>
                 <a className={styles.primaryBtn} href="/login?mode=register">{copy('开始阅读', 'Start reading')}</a>
@@ -332,26 +336,21 @@ function LandingPageContent() {
             </div>
 
             <figure className={styles.previewWrap}>
-              <m.div
+              <div
                 className={styles.previewCard}
                 role="region"
                 aria-label={copy('30 秒交互式学习微演示', '30-second interactive study demo')}
                 data-demo-isolated="true"
-                whileHover={reduced ? undefined : { y: -2 }}
-                transition={gallerySpring}
               >
                 <PointerSpotlight />
                 <div className={styles.previewBar}>
-                  <span className={styles.windowDots} aria-hidden="true"><i /><i /><i /></span>
                   <span className={styles.previewDoc}>
                     <FileText size={13} aria-hidden="true" />
                     <span>{copy('采样与混叠 · 第 04 讲.pdf', 'Sampling & aliasing · Lecture 04.pdf')}</span>
                   </span>
                   <span className={styles.demoIsolationBadge}>
-                    <Sparkles size={12} aria-hidden="true" />
                     {copy('演示数据 · 与真实记忆隔离', 'Demo data · Isolated from real memory')}
                   </span>
-                  <span className={styles.pageCount} aria-hidden="true"><ChevronLeft size={13} />1 / 24<ChevronRight size={13} /></span>
                 </div>
                 <div className={styles.previewSpread}>
                   <div className={styles.previewReader}>
@@ -441,22 +440,31 @@ function LandingPageContent() {
                       <span>{copy('第 1 页', 'Page 1')}</span>
                     </div>
                     <div className={styles.marginBody}>
-                      <div className={styles.demoPresetRow} role="group" aria-label={copy('切换预设追问', 'Switch sample follow-up questions')}>
-                        {LANDING_DEMO_SCENARIOS.map(scenario => (
-                          <button
-                            key={scenario.id}
-                            type="button"
-                            className={styles.demoPresetChip}
-                            aria-pressed={activePromptId === scenario.id && !submittedCustomQuestion}
-                            onClick={() => {
-                              setSubmittedCustomQuestion('');
-                              setActivePromptId(scenario.id);
-                            }}
-                          >
-                            {copy(scenario.questionZh, scenario.questionEn)}
-                          </button>
-                        ))}
-                      </div>
+                      <SpringLayoutGroup id={lensGroupId}>
+                        <div className={styles.conceptLensRail} role="group" aria-label={copy('概念透镜与预设追问', 'Concept lens and sample prompts')}>
+                          {LANDING_DEMO_SCENARIOS.map(scenario => {
+                            const selected = activePromptId === scenario.id && !submittedCustomQuestion;
+                            return (
+                              <button
+                                key={scenario.id}
+                                type="button"
+                                className={styles.conceptLensBtn}
+                                aria-pressed={selected}
+                                onClick={() => {
+                                  setSubmittedCustomQuestion('');
+                                  setActivePromptId(scenario.id);
+                                }}
+                              >
+                                {selected && <SpringPill layoutId={`${lensGroupId}-pill`} className={styles.conceptLensPill} />}
+                                <span className={styles.conceptLensInner}>
+                                  <strong>{copy(scenario.conceptZh, scenario.conceptEn)}</strong>
+                                  <span className={styles.conceptLensQuestion}>{copy(scenario.questionZh, scenario.questionEn)}</span>
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </SpringLayoutGroup>
 
                       <p className={styles.previewQuestion}>
                         {submittedCustomQuestion || copy(activeScenario.questionZh, activeScenario.questionEn)}
@@ -467,26 +475,6 @@ function LandingPageContent() {
                           <strong>{copy(activeScenario.leadZh, activeScenario.leadEn)}</strong>{' '}
                           {copy(activeScenario.detailZh, activeScenario.detailEn)}
                         </p>
-                      </div>
-
-                      <div className={styles.marginLink}>
-                        <span className={styles.marginLinkLabel}><Network size={14} aria-hidden="true" />{copy('概念高亮联动', 'Linked concept highlights')}</span>
-                        <div className={styles.linkedConcepts} role="group" aria-label={copy('点击概念联动讲义高亮', 'Click a concept to highlight the slide')}>
-                          {LANDING_DEMO_SCENARIOS.map(scenario => (
-                            <button
-                              key={scenario.id}
-                              type="button"
-                              className={styles.conceptChipBtn}
-                              aria-pressed={activePromptId === scenario.id}
-                              onClick={() => {
-                                setSubmittedCustomQuestion('');
-                                setActivePromptId(scenario.id);
-                              }}
-                            >
-                              {copy(scenario.conceptZh, scenario.conceptEn)}
-                            </button>
-                          ))}
-                        </div>
                       </div>
 
                       <div className={styles.demoFlashcard} data-flipped={flashcardFlipped ? 'true' : 'false'}>
@@ -505,42 +493,49 @@ function LandingPageContent() {
                             {flashcardFlipped ? copy('看题面', 'Show prompt') : copy('翻转看解析', 'Flip card')}
                           </button>
                         </div>
-                        {!flashcardFlipped ? (
-                          <p className={styles.demoFlashcardBody}>
-                            {copy('若信号最高频率为 4 kHz，以 6 kHz 采样会出现什么现象？', 'If a signal peaks at 4 kHz and is sampled at 6 kHz, what happens?')}
-                          </p>
-                        ) : (
-                          <div className={styles.demoFlashcardAnswer}>
-                            <p>
-                              {copy('会发生频谱混叠：4 kHz 会折叠成 |6 − 4| = 2 kHz 的虚假低频，且无法靠事后低通滤波恢复。（依据：第 1 页 · 奈奎斯特准则）', 'Aliasing occurs: 4 kHz folds into a false |6 − 4| = 2 kHz tone that post-filtering cannot remove. (Source: Page 1 · Nyquist criterion)')}
-                            </p>
-                            <div className={styles.demoRatingRow}>
-                              <button
-                                type="button"
-                                className={styles.demoRatingBtn}
-                                aria-pressed={flashcardRating === 'forgot'}
-                                onClick={() => setFlashcardRating('forgot')}
-                              >
-                                {copy('没想起来', 'Forgot')}
-                              </button>
-                              <button
-                                type="button"
-                                className={styles.demoRatingBtn}
-                                aria-pressed={flashcardRating === 'recalled'}
-                                onClick={() => setFlashcardRating('recalled')}
-                              >
-                                {copy('答对了', 'Got it')}
-                              </button>
-                            </div>
-                            {flashcardRating && (
-                              <p className={styles.demoRatingNote} role="status">
-                                {flashcardRating === 'forgot'
-                                  ? copy('演示排期：系统将标出「边界条件」薄弱点，并在 10 分钟后复测（演示数据不写入账户）。', 'Demo schedule: flagged as a boundary gap for a 10-minute retry (demo only).')
-                                  : copy('演示排期：已记为演示掌握，真实账号将在 3 天后自动安排复测。', 'Demo schedule: marked recalled in demo; real accounts re-test in 3 days.')}
+                        <div className={styles.demoFlipStage}>
+                          <div className={styles.demoFlipInner} data-flipped={flashcardFlipped ? 'true' : 'false'}>
+                            <div className={styles.demoFlipFace} aria-hidden={flashcardFlipped}>
+                              <p className={styles.demoFlashcardBody}>
+                                {copy('若信号最高频率为 4 kHz，以 6 kHz 采样会出现什么现象？', 'If a signal peaks at 4 kHz and is sampled at 6 kHz, what happens?')}
                               </p>
-                            )}
+                            </div>
+                            <div className={`${styles.demoFlipFace} ${styles.demoFlipBack}`} aria-hidden={!flashcardFlipped}>
+                              <div className={styles.demoFlashcardAnswer}>
+                                <p>
+                                  {copy('会发生频谱混叠：4 kHz 会折叠成 |6 − 4| = 2 kHz 的虚假低频，且无法靠事后低通滤波恢复。（依据：第 1 页 · 奈奎斯特准则）', 'Aliasing occurs: 4 kHz folds into a false |6 − 4| = 2 kHz tone that post-filtering cannot remove. (Source: Page 1 · Nyquist criterion)')}
+                                </p>
+                                <div className={styles.demoRatingRow}>
+                                  <button
+                                    type="button"
+                                    className={styles.demoRatingBtn}
+                                    aria-pressed={flashcardRating === 'forgot'}
+                                    tabIndex={flashcardFlipped ? 0 : -1}
+                                    onClick={() => setFlashcardRating('forgot')}
+                                  >
+                                    {copy('还没稳', 'Still shaky')}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className={styles.demoRatingBtn}
+                                    aria-pressed={flashcardRating === 'recalled'}
+                                    tabIndex={flashcardFlipped ? 0 : -1}
+                                    onClick={() => setFlashcardRating('recalled')}
+                                  >
+                                    {copy('拿下了', 'Got it')}
+                                  </button>
+                                </div>
+                                {flashcardRating && (
+                                  <p className={styles.demoRatingNote} role="status">
+                                    {flashcardRating === 'forgot'
+                                      ? copy('已自动排入 10 分钟后复测（仅演示，不写入账号）。', 'Auto-scheduled for a 10-minute retry (demo only).')
+                                      : copy('已记为掌握，真实账号将在 3 天后无感自动复测。', 'Marked mastered; real accounts auto-retest in 3 days.')}
+                                  </p>
+                                )}
+                              </div>
+                            </div>
                           </div>
-                        )}
+                        </div>
                       </div>
 
                       <form
@@ -579,7 +574,7 @@ function LandingPageContent() {
                     </div>
                   </div>
                 </div>
-              </m.div>
+              </div>
             </figure>
           </m.div>
         </section>
