@@ -9,7 +9,9 @@ import {
   Clock,
   FileText,
   Flag,
+  GitBranch,
   HelpCircle,
+  MoreHorizontal,
   PencilLine,
   RefreshCw,
   RotateCcw,
@@ -34,7 +36,11 @@ import {
   type TopicDiagnostics,
 } from '../lib/learning-memory';
 import type { Locale } from '../lib/i18n';
-import type { MemoryFeedbackAction, MemoryFeedbackRequest } from '../lib/v4-memory-contract';
+import type {
+  MemoryFeedbackAction,
+  MemoryFeedbackRequest,
+  TodayReviewItem,
+} from '../lib/v4-memory-contract';
 import type { MemoryRun } from './useProjectMemory';
 
 export type { MemoryRun };
@@ -188,11 +194,16 @@ export default function ProjectMemory(props: ProjectMemoryProps) {
     canAnalyze,
     run,
     initialView = null,
+    insights = null,
+    focusDocId = null,
+    focusPage = null,
+    compactDrawer = false,
   } = props;
 
   const [loadedView, setLoadedView] = useState<ProjectMemoryView | null>(null);
   const view = initialView ?? loadedView;
   const [loadError, setLoadError] = useState('');
+  const [drawerScope, setDrawerScope] = useState<'page' | 'course'>(() => (focusDocId ? 'page' : 'course'));
   const [filter, setFilter] = useState<MasteryBand | 'all'>('all');
   const [sortBy, setSortBy] = useState<'weakness' | 'recent'>('weakness');
   const [search, setSearch] = useState('');
@@ -424,6 +435,244 @@ export default function ProjectMemory(props: ProjectMemoryProps) {
             : (view?.remaining
               ? t('{0} 轮待整理', { 0: view.remaining })
               : t('手动整理'));
+
+  const insightByTopic = useMemo(() => {
+    const map = new Map<string, TodayReviewItem>();
+    if (!insights) return map;
+    for (const item of [...(insights.todayQueue ?? []), ...(insights.extraRecommended ?? [])]) {
+      if (item.course === course && !map.has(item.topicKey)) {
+        map.set(item.topicKey, item);
+      }
+    }
+    return map;
+  }, [insights, course]);
+
+  const drawerFilteredCards = useMemo(() => {
+    const activeCards = cards.filter(card => !dismissedKeys.has(`${course}::${card.key}`));
+    if (!compactDrawer || drawerScope !== 'page' || !focusDocId) {
+      return activeCards;
+    }
+    const pageMatches = activeCards.filter(card =>
+      card.evidence.some(
+        ev => ev.documentId === focusDocId && (!focusPage || ev.page === focusPage || ev.pages?.includes(focusPage)),
+      ),
+    );
+    return pageMatches.length > 0 ? pageMatches : activeCards;
+  }, [cards, dismissedKeys, course, compactDrawer, drawerScope, focusDocId, focusPage]);
+
+  if (compactDrawer) {
+    const sortedStoryCards = [...drawerFilteredCards].sort((a, b) => {
+      const da = diagnosticsFor(a);
+      const db = diagnosticsFor(b);
+      const rank: Record<MasteryBand, number> = { weak: 0, shaky: 1, developing: 2, mastered: 3 };
+      return (rank[da.band] - rank[db.band]) || (db.weaknessScore - da.weaknessScore);
+    });
+    const focusStory = sortedStoryCards[0] ?? null;
+    const restStories = sortedStoryCards.slice(1);
+    const hasActiveGap = sortedStoryCards.some(c => {
+      const band = diagnosticsFor(c).band;
+      return band === 'weak' || band === 'shaky';
+    });
+
+    const renderStoryBody = (card: TopicCard, expanded: boolean) => {
+      const diag = diagnosticsFor(card);
+      const focus = focusEvidence(card);
+      const basis = buildDiagnosticBasis(card, diag, t, locale);
+      const matchedInsight = insightByTopic.get(card.key);
+      const warmthPct = Math.max(
+        6,
+        Math.min(100, Math.round(matchedInsight?.retrievabilityPct ?? diag.retrievability ?? diag.masteryScore)),
+      );
+      const warmthTone = diag.band === 'weak' ? 'warm' : diag.band === 'mastered' ? 'aurora' : 'cool';
+      const summaryCopy = matchedInsight?.humanSummary || diag.latestMisconception || focus?.detail || '';
+
+      return (
+        <article className={`pm-story-card${expanded ? ' is-focus' : ''}`} data-band={diag.band} key={card.key}>
+          <div className="pm-story-head">
+            <span className="pm-story-dot" data-tone={warmthTone} aria-hidden="true" />
+            <h3 className="pm-story-topic">{card.topic}</h3>
+            <span className="pm-story-stat">{formatGapSummaryLabel(diag.gapCount, t)}</span>
+          </div>
+
+          {matchedInsight?.rootCause && (
+            <div className="pm-root-chain" aria-label={t('先修根因')}>
+              <svg className="pm-root-svg" width="16" height="44" viewBox="0 0 16 44" aria-hidden="true">
+                <circle className="pm-root-node is-origin" cx="8" cy="7" r="4" />
+                <line className="pm-root-line" x1="8" y1="12" x2="8" y2="32" pathLength={1} />
+                <circle className="pm-root-node is-target" cx="8" cy="37" r="4" />
+              </svg>
+              <div className="pm-root-copy">
+                <div className="pm-root-origin">
+                  <GitBranch size={12} aria-hidden="true" />
+                  <strong>{t('先修根因')}：</strong>
+                  <span>{matchedInsight.rootCause.topic}</span>
+                </div>
+                <p className="pm-root-reason">{matchedInsight.rootCause.reason}</p>
+              </div>
+            </div>
+          )}
+
+          {summaryCopy && <p className="pm-story-summary">{summaryCopy}</p>}
+
+          <div
+            className="pm-warmth-bar"
+            role="meter"
+            aria-label={t('记忆保鲜度 {0}%', { 0: warmthPct })}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={warmthPct}
+          >
+            <span className="pm-warmth-fill" data-tone={warmthTone} style={{ transform: `scaleX(${(warmthPct / 100).toFixed(3)})` }} />
+          </div>
+
+          <div className="pm-story-actions">
+            <button type="button" className="memory-drill-primary" onClick={() => drillCard(card)}>
+              <Zap size={14} aria-hidden="true" />
+              {t('针对性巩固')}
+            </button>
+            <details className="pm-story-overflow" name="pm-drawer-overflow">
+              <summary aria-label={t('更多操作')}>
+                <MoreHorizontal size={15} aria-hidden="true" />
+              </summary>
+              <div className="pm-story-overflow-menu pw-glass-2">
+                {focus && (
+                  <button
+                    type="button"
+                    onClick={event => {
+                      event.currentTarget.closest('details')?.removeAttribute('open');
+                      props.openSource(focus);
+                    }}
+                  >
+                    <BookOpen size={13} aria-hidden="true" />
+                    {t('回看原文')} · {evidencePageLabel(focus, locale)}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={changing !== null}
+                  onClick={event => {
+                    event.currentTarget.closest('details')?.removeAttribute('open');
+                    void submitCardFeedback(card, 'confirm_mastered');
+                  }}
+                >
+                  <CircleCheck size={13} aria-hidden="true" />
+                  {t('我已经会了')}
+                </button>
+                <button
+                  type="button"
+                  disabled={changing !== null}
+                  onClick={event => {
+                    event.currentTarget.closest('details')?.removeAttribute('open');
+                    void submitCardFeedback(card, 'dismiss_false_positive');
+                  }}
+                >
+                  <Flag size={13} aria-hidden="true" />
+                  {t('判断有误')}
+                </button>
+              </div>
+            </details>
+          </div>
+
+          {basis && (
+            <details className="pm-story-why">
+              <summary>{t('为什么这样判断？')}</summary>
+              <p className="memory-diagnostic-basis">
+                <strong>{t('诊断依据')}：</strong>{basis}
+              </p>
+              <SourceList evidence={card.evidence} openSource={props.openSource} />
+            </details>
+          )}
+        </article>
+      );
+    };
+
+    return (
+      <div className="memory-list project-memory pm-drawer-story" data-compact-drawer="true">
+        <header className="pm-drawer-strip">
+          <div className="pm-drawer-identity">
+            <span className="pm-story-dot" data-tone={hasActiveGap ? 'warm' : 'moon'} aria-hidden="true" />
+            <span className="pm-drawer-course">{course}</span>
+          </div>
+          {focusDocId && (
+            <div className="pm-drawer-scope" role="group" aria-label={t('记忆范围')}>
+              <button
+                type="button"
+                aria-pressed={drawerScope === 'page'}
+                onClick={() => setDrawerScope('page')}
+              >
+                {t('本页关联')}
+              </button>
+              <button
+                type="button"
+                aria-pressed={drawerScope === 'course'}
+                onClick={() => setDrawerScope('course')}
+              >
+                {t('本课薄弱总览')}
+              </button>
+            </div>
+          )}
+        </header>
+
+        {run?.loading && <div className="pw-light-rail" role="progressbar" aria-label={t('正在整理问答…')} />}
+
+        {(loadError || run?.error || activeFeedbackNotice || actionError) && (
+          <div className="memory-feedback" aria-live="polite">
+            {loadError && (
+              <>
+                <span role="alert">{t(loadError)}</span>
+                <button type="button" className="text-button" disabled={reloading} onClick={() => void handleReload()}>
+                  {t('重新加载')}
+                </button>
+              </>
+            )}
+            {!loadError && run?.error && <span role="alert">{t(run.error)}</span>}
+            {activeFeedbackNotice && <span className="memory-feedback-ok" role="status">{activeFeedbackNotice}</span>}
+            {actionError && <span role="alert">{t(actionError)}</span>}
+          </div>
+        )}
+
+        {focusStory ? (
+          <>
+            {renderStoryBody(focusStory, true)}
+            {restStories.length > 0 && (
+              <div className="pm-story-rest">
+                {restStories.map(card => {
+                  const diag = diagnosticsFor(card);
+                  const dotTone = diag.band === 'weak' ? 'warm' : diag.band === 'mastered' ? 'aurora' : 'cool';
+                  return (
+                    <details className="pm-story-pill" key={card.key}>
+                      <summary>
+                        <span className="pm-story-dot" data-tone={dotTone} aria-hidden="true" />
+                        <span className="pm-story-pill-title">{card.topic}</span>
+                        <span className="pm-story-stat">{formatGapSummaryLabel(diag.gapCount, t)}</span>
+                      </summary>
+                      <div className="pm-story-pill-body">{renderStoryBody(card, false)}</div>
+                    </details>
+                  );
+                })}
+              </div>
+            )}
+          </>
+        ) : (
+          <p className="empty-memory">{t('完成一轮课件问答后，学习线索会整理到这里。')}</p>
+        )}
+
+        {view && view.remaining > 0 && !automatic && canAnalyze && (
+          <footer className="pm-drawer-consent">
+            <span>{t('{0} 轮新问答可深度归纳', { 0: view.remaining })}</span>
+            <button
+              type="button"
+              className="text-button"
+              disabled={!!run?.loading}
+              onClick={() => analyze(course)}
+            >
+              {t('手动整理')}
+            </button>
+          </footer>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="memory-list project-memory">

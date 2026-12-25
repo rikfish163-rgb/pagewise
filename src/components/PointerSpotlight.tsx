@@ -7,6 +7,53 @@ export type PointerSpotlightProps = {
   className?: string;
 };
 
+// Module-level singleton environment subscription (zero document.body subtree observers, zero rAF loops).
+const envListeners = new Set<() => void>();
+let rootEnvObserver: MutationObserver | null = null;
+let deskEnvObserver: MutationObserver | null = null;
+let reducedMotionEnvQuery: MediaQueryList | null = null;
+
+function notifyEnvListeners(): void {
+  for (const listener of envListeners) {
+    listener();
+  }
+}
+
+function subscribeSpotlightEnv(listener: () => void): () => void {
+  envListeners.add(listener);
+  if (envListeners.size === 1 && typeof window !== 'undefined' && typeof document !== 'undefined') {
+    reducedMotionEnvQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+    reducedMotionEnvQuery.addEventListener('change', notifyEnvListeners);
+
+    rootEnvObserver = new MutationObserver(notifyEnvListeners);
+    rootEnvObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-background', 'data-background-motion'],
+    });
+
+    const deskEl = document.querySelector('.desk');
+    if (deskEl) {
+      deskEnvObserver = new MutationObserver(notifyEnvListeners);
+      deskEnvObserver.observe(deskEl, {
+        attributes: true,
+        attributeFilter: ['hidden'],
+      });
+    }
+  }
+
+  return () => {
+    envListeners.delete(listener);
+    if (envListeners.size === 0) {
+      rootEnvObserver?.disconnect();
+      rootEnvObserver = null;
+      deskEnvObserver?.disconnect();
+      deskEnvObserver = null;
+      reducedMotionEnvQuery?.removeEventListener('change', notifyEnvListeners);
+      reducedMotionEnvQuery = null;
+    }
+  };
+}
+
 export default function PointerSpotlight({ className }: PointerSpotlightProps) {
   const layerRef = useRef<HTMLSpanElement | null>(null);
 
@@ -15,17 +62,7 @@ export default function PointerSpotlight({ className }: PointerSpotlightProps) {
     const host = layer?.parentElement;
     if (!layer || !host) return;
 
-    const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
-    let rafId = 0;
-    let pendingClientX = 0;
-    let pendingClientY = 0;
-    let pendingPointerType = 'mouse';
-
     const clearSpotlight = () => {
-      if (rafId) {
-        window.cancelAnimationFrame(rafId);
-        rafId = 0;
-      }
       layer.style.removeProperty('--spot-x');
       layer.style.removeProperty('--spot-y');
       layer.style.removeProperty('--spot-glow');
@@ -34,16 +71,15 @@ export default function PointerSpotlight({ className }: PointerSpotlightProps) {
     const isEligible = (pointerType: string): boolean => {
       return isSpotlightAllowed({
         pointerType,
-        reducedMotion: reducedMotionQuery.matches,
+        reducedMotion: Boolean(reducedMotionEnvQuery?.matches),
         background: document.documentElement.dataset.background ?? 'paper',
         motion: document.documentElement.dataset.backgroundMotion ?? 'on',
         reading: Boolean(document.querySelector('.desk:not([hidden])')),
       });
     };
 
-    const flush = () => {
-      rafId = 0;
-      if (!isEligible(pendingPointerType)) {
+    const onPointerMove = (event: PointerEvent) => {
+      if (!isEligible(event.pointerType)) {
         clearSpotlight();
         return;
       }
@@ -52,23 +88,10 @@ export default function PointerSpotlight({ className }: PointerSpotlightProps) {
         clearSpotlight();
         return;
       }
-      const { x, y } = computeSpotlightPercent(pendingClientX, pendingClientY, rect);
+      const { x, y } = computeSpotlightPercent(event.clientX, event.clientY, rect);
       layer.style.setProperty('--spot-x', `${x.toFixed(2)}%`);
       layer.style.setProperty('--spot-y', `${y.toFixed(2)}%`);
       layer.style.setProperty('--spot-glow', '1');
-    };
-
-    const onPointerMove = (event: PointerEvent) => {
-      if (!isEligible(event.pointerType)) {
-        clearSpotlight();
-        return;
-      }
-      pendingClientX = event.clientX;
-      pendingClientY = event.clientY;
-      pendingPointerType = event.pointerType;
-      if (!rafId) {
-        rafId = window.requestAnimationFrame(flush);
-      }
     };
 
     const syncEligibility = () => {
@@ -77,29 +100,14 @@ export default function PointerSpotlight({ className }: PointerSpotlightProps) {
       }
     };
 
-    const rootObserver = new MutationObserver(syncEligibility);
-    rootObserver.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ['data-background', 'data-background-motion'],
-    });
-
-    const deskObserver = new MutationObserver(syncEligibility);
-    deskObserver.observe(document.body, {
-      subtree: true,
-      attributes: true,
-      attributeFilter: ['hidden'],
-    });
-
-    reducedMotionQuery.addEventListener('change', syncEligibility);
+    const unsubscribeEnv = subscribeSpotlightEnv(syncEligibility);
     host.addEventListener('pointermove', onPointerMove, { passive: true });
     host.addEventListener('pointerleave', clearSpotlight, { passive: true });
     host.addEventListener('pointercancel', clearSpotlight, { passive: true });
 
     return () => {
       clearSpotlight();
-      rootObserver.disconnect();
-      deskObserver.disconnect();
-      reducedMotionQuery.removeEventListener('change', syncEligibility);
+      unsubscribeEnv();
       host.removeEventListener('pointermove', onPointerMove);
       host.removeEventListener('pointerleave', clearSpotlight);
       host.removeEventListener('pointercancel', clearSpotlight);
