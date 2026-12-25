@@ -60,6 +60,10 @@ export type ProjectMemoryProps = {
   analyze: (course: string) => void;
   mark: (course: string, card: TopicCard, mastered: boolean) => Promise<void>;
   onFeedback?: (req: MemoryFeedbackRequest) => Promise<void>;
+  insights?: import('@/lib/v4-memory-contract').MemoryInsightsResponse | null;
+  focusDocId?: string | null;
+  focusPage?: number | null;
+  compactDrawer?: boolean;
   openSource: (source: Evidence) => void;
   startReview: (card: TopicCard) => void;
   onOpenPendingSignal?: (signal: PendingSignal) => void;

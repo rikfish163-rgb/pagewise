@@ -218,6 +218,10 @@ export type StudyHomeV4Props = {
   insights?: MemoryInsightsResponse | null;
   onMemoryFeedback?: (req: MemoryFeedbackRequest) => Promise<void>;
   onStartTodayReview?: (budgetMinutes?: number) => void;
+  onLaunchFlow?: (req: FlowLaunchRequest) => void;
+  focusActive?: boolean;
+  onOpenDigest?: () => void;
+  onOpenReviewList?: (course?: string | null) => void;
 };
 
 export type ReaderV4Props = {
@@ -232,5 +236,9 @@ export type NoteGraphV4Props = {
 
 export type FlashcardSessionV4Props = {
   budgetLimit?: number | null;
+  cardLimit?: number | null;
+  budgetMinutes?: AutoPilotBudgetMinutes | 'all';
+  topicKeys?: readonly string[];
   onMasteryDelta?: (delta: TopicMasteryDelta) => void;
+  onSessionComplete?: () => void;
 };

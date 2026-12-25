@@ -13,6 +13,8 @@ import './focus-mode.css';
 export type FocusModeCapsuleProps = {
   course?:string; docId?:string; page?:number; open?:boolean; immersiveFocus?:boolean;
   onToggleImmersiveFocus?: () => void; afkThresholdMs?:number;
+  onActiveChange?: (active: boolean) => void;
+  onOpenDigest?: () => void;
 };
 
 const docks = ['top-right','bottom-left','bottom-center','top-left'] as const;

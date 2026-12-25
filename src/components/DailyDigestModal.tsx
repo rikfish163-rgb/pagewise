@@ -14,6 +14,8 @@ export type DailyDigestModalProps = {
   open?: boolean;
   onClose: () => void;
   onNavigateDeepLink?: (docId:string,page:number,threadId?:string,highlightId?:string) => void;
+  insights?: import('@/lib/v4-memory-contract').MemoryInsightsResponse | null;
+  onLaunchFlow?: (req: import('@/lib/v4-memory-contract').FlowLaunchRequest) => void;
 };
 
 type Overview = {
