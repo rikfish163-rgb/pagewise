@@ -53,6 +53,13 @@
   --masthead-h: 0px;
 }
 
+/* Desktop reading mode eliminates duplicate .document-heading bar (title/page/sync pill live in masthead) */
+@media (min-width: 960px) {
+  .workspace.is-reading .desk > .reader-column > .document-heading {
+    display: none;
+  }
+}
+
 .bar-reader-reveal-zone {
   position: fixed;
   top: 0;

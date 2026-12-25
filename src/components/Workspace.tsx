@@ -31,7 +31,20 @@ import type {
 import { applyFlowFeedback, buildAutoPilotFlowPlan, type AutoPilotFlashcardInput } from '@/lib/auto-pilot-flow';
 import { deriveLumenState } from '@/lib/lumen-state';
 import { buildReview } from '@/lib/review-model';
-import { buildFlashcards, indexFlashcardTopics, loadFlashcardStore, mergeRemoteSchedules, type CourseTopicCard } from '@/lib/flashcards-model';
+import {
+  applyFlashcardRating,
+  buildFlashcards,
+  dequeuePendingReviewEvents,
+  enqueuePendingReviewEvent,
+  indexFlashcardTopics,
+  loadFlashcardStore,
+  mergeRemoteSchedules,
+  saveFlashcardStore,
+  type CourseTopicCard,
+  type FlashcardRating,
+  type PendingReviewEvent,
+} from '@/lib/flashcards-model';
+import { FSRS_V5_ALGORITHM_VERSION, type FsrsCardSchedule } from '@/lib/fsrs-ebbinghaus';
 import { getClientLogicalNow } from '@/lib/dev-clock';
 import {
   buildNoteAiRouteKey,
@@ -353,7 +366,7 @@ class ThreadConflictError extends Error {
 async function request<T>(url:string, init?:RequestInit):Promise<T> {
  const res=await fetch(`/api/study${url}`,init); const data=await res.json().catch(()=>({error:'服务暂时无法响应，请稍后重试。'})) as {error?:string|{message?:string};message?:string;code?:string};
  if(res.status===401)throw new Error('请先登录，以保存讲义和讨论。');
- if(res.status===409&&data.code==='quote_changed')throw new QuoteChangedError('报价已变更，请核对最新上限后重试。');
+ if(res.status===409&&data.code==='quote_changed')throw new QuoteChangedError('额度估算已更新，请重新发送。');
  if(res.status===409&&(data.code==='thread_conflict'||data.code==='version_conflict'||url.endsWith('/ask'))) {
    throw new ThreadConflictError(typeof data.error==='string'?data.error:'线程已在其他窗口更新，已为您刷新最新对话，请确认后再重试。');
  }
@@ -369,7 +382,100 @@ export type ActiveFlowSession = {
   open: boolean;
   returnPending: boolean;
   startedAt: number;
+  topicKeys?: string[] | null;
 };
+
+export async function persistFlowStepRating(params: {
+  accountKey: string;
+  step: AutoPilotFlowStep;
+  rating: FlashcardRating;
+  now: number;
+  fetcher?: typeof fetch;
+}): Promise<{
+  masteryDelta: TopicMasteryDelta | null;
+  schedule: FsrsCardSchedule | null;
+  offlineQueued: boolean;
+  skippedPositiveColdProbe?: boolean;
+}> {
+  const { accountKey, step, rating, now, fetcher = fetch } = params;
+  // Scientific honesty: self-checked cold probes never inflate BKT K on positive ratings.
+  if (step.kind === 'cold_probe' && (rating === 'good' || rating === 'easy')) {
+    return { masteryDelta: null, schedule: null, offlineQueued: false, skippedPositiveColdProbe: true };
+  }
+
+  const cardId =
+    step.cardId?.trim() ||
+    (step.kind === 'cold_probe'
+      ? `fc:probe:${step.id}`
+      : step.topicKey
+        ? `fc:weak:${step.course}:${step.topicKey}`
+        : `fc:flow:${step.id}`);
+  const eventId = `flow-${now}-${crypto.randomUUID().slice(0, 8)}`;
+  const localBefore = loadFlashcardStore(accountKey, now);
+  const previous = localBefore.schedules[cardId];
+  const ratedStore = applyFlashcardRating(localBefore, cardId, rating, now);
+  const updatedLocal = ratedStore.schedules[cardId];
+  const pendingEvent: PendingReviewEvent = {
+    eventId,
+    cardId,
+    course: step.course,
+    ...(step.topicKey ? { topicKey: step.topicKey } : {}),
+    ...(step.topic ? { topic: step.topic } : {}),
+    ...(step.docId ? { docId: step.docId } : {}),
+    ...(step.page ? { page: step.page } : {}),
+    front: (step.topic ?? step.reason ?? cardId).slice(0, 8192),
+    rating,
+    scheduledDays: updatedLocal?.scheduledDays ?? 0,
+    forgettingRisk: updatedLocal?.forgettingRisk ?? 0,
+    algorithmVersion: FSRS_V5_ALGORITHM_VERSION,
+    reviewedAt: now,
+  };
+  const queuedStore = enqueuePendingReviewEvent(ratedStore, pendingEvent);
+  saveFlashcardStore(accountKey, queuedStore);
+
+  try {
+    const res = await fetcher('/api/study/review/fsrs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        cardId,
+        course: step.course,
+        ...(step.docId ? { docId: step.docId } : {}),
+        ...(step.page ? { page: step.page } : {}),
+        ...(step.topicKey ? { topicKey: step.topicKey } : {}),
+        ...(step.topic ? { topic: step.topic } : {}),
+        front: (step.topic ?? step.reason ?? cardId).slice(0, 8192),
+        rating,
+        eventId,
+        ...(previous?.reps ? { previous } : {}),
+        questionSnapshot: {
+          stepKind: step.kind,
+          ...(step.kind === 'cold_probe' ? { probeSelf: true } : {}),
+        },
+      }),
+    });
+    if (!res.ok) {
+      return { masteryDelta: null, schedule: null, offlineQueued: true };
+    }
+    const payload = (await res.json()) as {
+      schedule?: FsrsCardSchedule;
+      masteryDelta?: TopicMasteryDelta | null;
+    };
+    const latestStore = loadFlashcardStore(accountKey, now);
+    const merged = payload.schedule
+      ? mergeRemoteSchedules(latestStore, [payload.schedule])
+      : latestStore;
+    const synced = dequeuePendingReviewEvents(merged, [eventId]);
+    saveFlashcardStore(accountKey, synced);
+    return {
+      masteryDelta: payload.masteryDelta ?? null,
+      schedule: payload.schedule ?? null,
+      offlineQueued: false,
+    };
+  } catch {
+    return { masteryDelta: null, schedule: null, offlineQueued: true };
+  }
+}
 
 const FLOW_SESSION_STORAGE_PREFIX = 'pagewise:v5:flow-session:';
 
@@ -410,12 +516,16 @@ export function parseFlowSession(raw: string | null): ActiveFlowSession | null {
     const currentIndex = typeof parsed.currentIndex === 'number' && Number.isFinite(parsed.currentIndex)
       ? Math.min(maxIdx, Math.max(0, Math.floor(parsed.currentIndex)))
       : 0;
+    const topicKeys = Array.isArray(parsed.topicKeys)
+      ? parsed.topicKeys.filter((k): k is string => typeof k === 'string' && k.trim().length > 0)
+      : null;
     return {
       plan: parsed.plan,
       currentIndex,
       open: Boolean(parsed.open),
       returnPending: Boolean(parsed.returnPending),
       startedAt: typeof parsed.startedAt === 'number' && Number.isFinite(parsed.startedAt) ? parsed.startedAt : Date.now(),
+      ...(topicKeys && topicKeys.length > 0 ? { topicKeys } : {}),
     };
   } catch {
     return null;
@@ -640,7 +750,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
        if(route.discussion){setActive(route.discussion);setTab('discussions');}
        if(route.page){
          const linkedThread=route.discussion?threadsRef.current.find(t=>t.id===route.discussion):undefined;
-         requestReaderPage(route.page);
+         requestReaderPage(route.page,false,route.highlight,true);
          setSourceFocus({page:route.page,...(linkedThread?.rect&&linkedThread.page===route.page?{rect:linkedThread.rect}:{})});
        }
        setFocusHighlightId(route.highlight??null);
@@ -695,14 +805,14 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
      ...(filterThread&&!thread.id.startsWith('draft-')?{threadId:thread.id}:{}),noteId});
    setTab('note');setLibrary(false);setMobilePanel(true);
  }
- const [readerRequest,setReaderRequest]=useState({resume:true,revision:0});
+ const [readerRequest,setReaderRequest]=useState<{resume:boolean;revision:number;spotlight?:boolean}>({resume:true,revision:0,spotlight:false});
  function lastPage(id:string){
    return readProgress(id)?.page??1;
  }
- function requestReaderPage(value:number,resume=false,highlightId?:string){
+ function requestReaderPage(value:number,resume=false,highlightId?:string,spotlight=false){
    setFocusHighlightId(highlightId??null);
    setSourceFocus(null);
-   setReaderRequest(request=>({resume,revision:request.revision+1}));
+   setReaderRequest(request=>({resume,revision:request.revision+1,spotlight:Boolean(spotlight||highlightId)}));
    setPage(value);
  }
  function openDocument(rawItem:StudyDoc, sourcePage?:number, threadId?:string){
@@ -919,20 +1029,18 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
  const sourceLabel=resolveActiveSourceLabel(personal,locale,siteProviderName);
  const activeModelLabel=resolveActiveModelLabel(personal,personalModel,settings.model,locale,siteProviderName,normalizedSiteModels);
  const pricing=credits.account?.pricing;
- const pricePending=credits.loading?t('正在读取积分报价…'):t(credits.error);
- const rateLabel=pricing?t('每 1 美元折合 {credits} 分',{credits:creditNumber.format(pricing.creditsPerUsd)}):'';
+ const pricePending=credits.loading?t('正在读取学习额度…'):t(credits.error);
  const newAnswerPrice=!freeQuestion&&!credits.account?pricePending:'';
  const creditSummary=freeQuestion
-   ? t('个人 API · 0 站内积分')
+   ? t('个人 API · 不消耗站点额度')
    : credits.account
-     ? t('余额 {balance} 分 · 本次上限 ≤ {limit} 分',{balance:formatCompactCreditCap(credits.account.availableBalance),limit:formatCompactCreditCap(answerLimit)})
+     ? t('学习额度 {balance} 分',{balance:formatCompactCreditCap(credits.account.availableBalance)})
      : '';
- const memoryPriceLabel=freeQuestion?t('{source}整理 · 0.000 站内积分',{source:sourceLabel}):availability.status==='empty'?t(availability.message):pricing?
-   (siteProviderName
-     ? t('≤ {limit} 积分',{limit:formatCompactCreditCap(memoryLimit)})
-     : t('站点整理按实际用量和 OpenAI 官方单价计费（{rate}）。当前每批最多 {limit} 分。',{rate:rateLabel,limit:creditNumber.format(memoryLimit)})) :pricePending;
+ const memoryPriceLabel=freeQuestion?t('{source}整理 · 0.000 站内积分',{source:sourceLabel}):availability.status==='empty'?t(availability.message):pricing
+   ? t('按实际用量结算，单次约 1–{limit} 积分',{limit:formatCompactCreditCap(memoryLimit)})
+   : pricePending;
  const automaticPriceLabel=pricing?
-   t('自动整理单独计费，每批最多 {limit} 分，以整理时的可用余额为限。',{limit:creditNumber.format(pricing.memoryCap)}):'';
+   t('深度整理每次最多使用 {limit} 积分',{limit:creditNumber.format(pricing.memoryCap)}):'';
  const refreshQuote=credits.refresh;
  const personalRevision=personal?.revision;
  const memoryReady=freeQuestion||!!(availability.ready&&!credits.loading&&memoryLimit>0);
@@ -1199,7 +1307,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
    ...(primaryImage?[{attachmentId:'primary-image',page:thread.page,image:primaryImage,rect:thread.rect}]:[]),
    ...citations,
  ];
- const replayLabel=replayQuestion&&failedAsk.cap!==undefined?t('重试原问题沿用上限 {limit} 分，已结算的请求不重复扣分。',{limit:creditNumber.format(failedAsk.cap)}):'';
+ const replayLabel=replayQuestion&&failedAsk.cap!==undefined?t('重试不会重复计费，可放心继续。'):'';
  const priceLabel=replayLabel||newAnswerPrice;
  const ready=personal?(!primaryImage||personalVision):availability.ready;
  function removePrimaryImage(){discardAttempt(active);setOmitImage(value=>({...value,[active]:true}));}
@@ -1683,7 +1791,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
  function locateSource(item:StudyDoc,sourcePage:number,rect?:number[],highlightId?:string){
    captureReadingPosition();
    setDocId(item.id);
-   requestReaderPage(sourcePage,false,highlightId);
+   requestReaderPage(sourcePage,false,highlightId,true);
    setSourceFocus({page:sourcePage,rect});
    setMobilePanel(false);
  }
@@ -1705,7 +1813,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
      displayedHash.current='#reader';
      setSourceReturn(origin);
      sourceTrigger.current=document.activeElement instanceof HTMLElement?document.activeElement:null;
-     requestReaderPage(sourcePage,false,highlightId);
+     requestReaderPage(sourcePage,false,highlightId,true);
      setSourceFocus({page:sourcePage,...(targetRect?{rect:targetRect}:{})});
      setDocId(item.id);
      if(threadId){setActive(threadId);setTab('discussions');}
@@ -1734,7 +1842,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
      returnLocation.current=null;
      setCanReturnToReading(false);
      setDocId(target.id);
-     requestReaderPage(targetPage,false,highlightId);
+     requestReaderPage(targetPage,false,highlightId,true);
      setSourceFocus({page:targetPage,...(linked?.rect&&linked.page===targetPage?{rect:linked.rect}:{})});
      if(linked){setActive(linked.id);setTab('discussions');}
      else newQuestion();
@@ -2784,6 +2892,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
      return;
    }
    const entryIndex=req.entryStepId?plan.steps.findIndex(step=>step.id===req.entryStepId):-1;
+   const scopedTopicKeys=req.topicKeys&&req.topicKeys.length>0?[...req.topicKeys]:null;
    setDrawerState(null);
    setDigestOpen(false);
    setActiveFlowSession({
@@ -2792,6 +2901,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
      open:true,
      returnPending:false,
      startedAt:Date.now(),
+     ...(scopedTopicKeys?{topicKeys:scopedTopicKeys}:{}),
    });
  },[insightsOffline,memoryInsights,flowFlashcards,docs,t]);
 
@@ -2853,6 +2963,31 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
    if(delta.course)memory.invalidate(delta.course);
    void refreshInsights();
  },[memory,refreshInsights]);
+ const handleRateFlowStep=useCallback(async(step:AutoPilotFlowStep,rating:FlashcardRating):Promise<TopicMasteryDelta|null>=>{
+   const now=getClientLogicalNow()+clockOffset;
+   const result=await persistFlowStepRating({
+     accountKey,
+     step,
+     rating,
+     now,
+   });
+   if(result.schedule){
+     const updated=result.schedule;
+     setFsrsSchedules(prev=>{
+       const filtered=prev.filter(item=>item.cardId!==updated.cardId);
+       return [...filtered,updated];
+     });
+   }
+   if(result.masteryDelta){
+     handleMasteryDelta(result.masteryDelta);
+     return result.masteryDelta;
+   }
+   if(!result.skippedPositiveColdProbe){
+     if(step.course)memory.invalidate(step.course);
+     void refreshInsights();
+   }
+   return null;
+ },[accountKey,clockOffset,handleMasteryDelta,memory,refreshInsights]);
  function handleFlowOpenSource(step:AutoPilotFlowStep){
    setActiveFlowSession(prev=>prev?{...prev,open:false,returnPending:true}:prev);
    if(step.sourceDeepLink){
@@ -2883,6 +3018,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
        docs,
        courseScope:prev.plan.courseScope,
        docIdScope:prev.plan.docIdScope,
+       topicKeys:prev.topicKeys??null,
        budgetMinutes:nextBudget,
      });
      if(nextPlan.steps.length===0)return prev;
@@ -2890,6 +3026,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
        ...prev,
        plan:nextPlan,
        currentIndex:0,
+       ...(prev.topicKeys?{topicKeys:prev.topicKeys}:{}),
      };
    });
  },[insightsOffline,memoryInsights,flowFlashcards,docs]);
@@ -3159,6 +3296,16 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
    {reading&&<div className="bar-reader-context">
      <span className="bar-reader-title" title={doc.name}>{doc.name.replace(/\.(pdf|pptx)$/i,'')}</span>
      <span className="bar-reader-page">{activePageCount>0?t('第 {0}/{1} 页',{0:page,1:activePageCount}):t('第 {page} 页',{page})}</span>
+     {activeUploadEntry&&(
+       <span
+         className={`document-sync-pill is-${activeUploadEntry.status==='synced'?'done':activeUploadEntry.status}`}
+         role="status"
+       >
+         {activeUploadEntry.status==='uploading'&&<><span>{t("同步云端 {0}%",{0:activeUploadEntry.progress??0})}</span><i style={{width:`${activeUploadEntry.progress??0}%`}}/></>}
+         {activeUploadEntry.status==='synced'&&<span>{t("已同步云端")}</span>}
+         {activeUploadEntry.status==='error'&&<><span>{t("云端同步失败")}</span><button type="button" onClick={()=>{const payload=uploadPayloads.current.get(activeUploadEntry.tempId);if(payload)void startCloudUpload(activeUploadEntry.tempId,payload.file,activeUploadEntry.course,activeUploadEntry.kind,payload.bytes).catch(()=>{});}}>{t("重试")}</button></>}
+       </span>
+     )}
      <LumenRing
        size={20}
        state={readingLumenState}
@@ -3901,6 +4048,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
      onChangeBudget={handleFlowChangeBudget}
      onOpenSource={handleFlowOpenSource}
      onFeedback={handleMemoryFeedback}
+     onRateStep={handleRateFlowStep}
      onMasteryDelta={handleMasteryDelta}
      onComplete={handleFlowComplete}
      onClose={() => setActiveFlowSession(null)}

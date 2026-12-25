@@ -69,14 +69,14 @@ function CallCharge({ call }: { call: ExpenseCall }) {
   const usd=price?.usd??call.costUsd??0;
   return <>
     <p>{price
-      ? t('按用量结算 · {tier}档', { tier: t(tierLabels[price.tier] ?? price.tier) })
+      ? t('按实际用量结算 · {tier}档', { tier: t(tierLabels[price.tier] ?? price.tier) })
       : t('服务商回传费用')}
       {' · '}{t('US${usd} · 折合 {credits} 分', {
         usd: usdNumber.format(usd), credits: creditNumber.format(call.meteredCredits),
       })}
       {!call.chargeable && t(' · 本次免计（0 分）')}
     </p>
-    {price&&<p>{t('官方单价（美元／百万 token） · 输入 {input} · 缓存读取 {cached} · 输出 {output}', {
+    {price&&<p>{t('费率参考（美元／百万 token） · 输入 {input} · 缓存读取 {cached} · 输出 {output}', {
       input: price.rates.input, cached: price.rates.cached, output: price.rates.output,
     })}
       {!!call.cacheWrite30mTokens && t(' · 30 分钟写入 {rate}', { rate: price.rates.write30m })}
@@ -93,7 +93,7 @@ function ExpenseUsage({ entry }: { entry: LedgerEntry }) {
   const charged = detail?.creditsCharged ?? Math.abs(entry.credits);
   return <div className="study-account__usage">
     <p><strong>{entry.kind === 'site_memory' || detail?.operation === 'index' ? t("记忆整理") : t("站点问答")}</strong>
-      {t(" · 实扣 ")}{creditNumber.format(charged)}{t("分")}{detail?.cap != null && <>{t(" · 本次上限 ")}{creditNumber.format(detail.cap)}{t(" 分")}</>}
+      {t(" · 使用 ")}{creditNumber.format(charged)}{t(" 积分")}
     </p>
     <p>{detail?.meteredCredits != null && <>{t("计费调用合计 ")}{creditNumber.format(detail.meteredCredits)}{t(" 分")}</>}
       {detail?.sponsoredCredits != null && <>{t(" · 站点承担 ")}{creditNumber.format(detail.sponsoredCredits)}{t(" 分")}</>}
@@ -263,9 +263,9 @@ export default function StudyAccount({ onClose, showAdmin = false }: {
             </div>
             <p>{t("每日奖励按北京时间 00:00 刷新")}</p>
             <p>{hasPricing(account.pricing)
-              ? t("站点按用量扣分，回答每次最多 {answer} 分，记忆整理每批最多 {memory} 分。", {
+              ? t("按实际用量结算，单次问答最多 {answer} 积分，深度整理每批最多 {memory} 积分。", {
                 answer:creditNumber.format(account.pricing.answerCap),memory:creditNumber.format(account.pricing.memoryCap),
-              }) : t("当前站点报价暂不可用。")} {t("个人 API 不扣站内积分。")}</p>
+              }) : t("当前额度说明暂不可用。")} {t("个人 API 不消耗站点额度。")}</p>
           </div>
           {account.availableBalance < 0.001 && <p className="study-account__low-balance">{t("积分不足以使用站点额度回答。可先获得学习奖励，或切换个人 API 继续学习。")}</p>}
         </section>
@@ -284,8 +284,8 @@ export default function StudyAccount({ onClose, showAdmin = false }: {
         <details className="study-account__disclosure">
           <summary id={pricingId}>{t("积分使用规则")}</summary>
           <div className="study-account__disclosure-body" aria-labelledby={pricingId}>
-            {hasPricing(account.pricing) ? <p>{t("按实际 token 用量计费，每 1 美元折算为 {0} 分。每次回答最多 {1} 分，记忆整理另计，每批最多 {2} 分。两项均以可用积分为限。", { 0: creditNumber.format(account.pricing.creditsPerUsd), 1: creditNumber.format(account.pricing.answerCap), 2: creditNumber.format(account.pricing.memoryCap) })}</p> : <p>{t("当前站点报价暂不可用。")}</p>}
-            <p>{t("问答的记忆检索和生成回答分别核价，合计后结算。超过本次上限的部分由站点承担。")}</p>
+            {hasPricing(account.pricing) ? <p>{t("按实际用量结算（每 1 美元折合 {0} 积分），单次问答最多 {1} 积分，深度整理每批最多 {2} 积分。", { 0: creditNumber.format(account.pricing.creditsPerUsd), 1: creditNumber.format(account.pricing.answerCap), 2: creditNumber.format(account.pricing.memoryCap) })}</p> : <p>{t("当前额度说明暂不可用。")}</p>}
+            <p>{t("按实际用量结算，超出预估部分由平台承担。")}</p>
             <p>{t("个人 API 使用自己的额度，问答和记忆整理均为 0 站内积分。")}</p>
           </div>
         </details>
