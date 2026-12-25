@@ -63,6 +63,7 @@ export type FlowStageProps = {
   onChangeBudget?: (budget: AutoPilotBudgetMinutes) => void;
   onOpenSource: (step: AutoPilotFlowStep) => void;
   onFeedback?: (req: MemoryFeedbackRequest) => Promise<void>;
+  onRateStep?: (step: AutoPilotFlowStep, rating: 'again' | 'hard' | 'good' | 'easy') => Promise<TopicMasteryDelta | null>;
   onMasteryDelta?: (delta: TopicMasteryDelta) => void;
   onComplete: () => void;
   onClose: () => void;

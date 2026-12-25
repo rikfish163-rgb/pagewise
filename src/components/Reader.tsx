@@ -78,7 +78,7 @@ export type ReaderHandle = {
 export type Props = ReaderV4Props & {
   ref?: Ref<ReaderHandle>;
   documentId:string;
-  navigation:{resume:boolean;revision:number;temporary?:boolean};
+  navigation:{resume:boolean;revision:number;temporary?:boolean;spotlight?:boolean};
   lookup: React.RefObject<import('./study-context').PageReader|null>;
   url: string;
   localFile?: File;
