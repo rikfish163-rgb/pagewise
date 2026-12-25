@@ -43,6 +43,7 @@ export default function PagewiseThinking({ modelLabel, onStop }: PagewiseThinkin
       exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
       transition={resolveMotionTransition(SPRING_GENTLE, reducedMotion)}
     >
+      <span className="pw-thinking-rail" aria-hidden="true" />
       <div className="pw-thinking-head">
         <span className="pw-thinking-emblem" aria-hidden="true">
           <span className="pw-thinking-halo" />

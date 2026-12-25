@@ -112,7 +112,29 @@
   background: var(--hl-fill);
   mix-blend-mode: multiply;
   box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--hl-border) 62%, transparent);
+  transform-origin: left center;
   transition: box-shadow var(--dur-hover) var(--ease-state), background-color var(--dur-hover) var(--ease-state);
+}
+
+.reader-hl-rect[data-fresh="true"] {
+  animation: hl-sweep 180ms var(--ease-out) var(--hl-sweep-delay, 0ms) both;
+}
+
+@keyframes hl-sweep {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+.document-reader[data-paper="inverted"] .reader-hl-rect[data-pen="highlight"],
+.document-reader[data-paper="inverted"] .reader-hl-rect:not([data-pen]) {
+  background: color-mix(in srgb, var(--hl-fill) 60%, transparent);
+  box-shadow: inset 0 -2px 0 var(--hl-dot);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reader-hl-rect[data-fresh="true"] {
+    animation: none;
+  }
 }
 
 .reader-hl-rect[data-pen="highlight"][data-weight="thin"] {

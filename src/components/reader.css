@@ -923,8 +923,69 @@
   min-width: 0;
   min-height: 24px;
   margin: 0;
-  accent-color: var(--accent-ink);
+  appearance: none;
+  -webkit-appearance: none;
+  background: transparent;
+  accent-color: var(--lumen-cool-ink);
   cursor: pointer;
+}
+
+.reader-pagination input::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(
+    to right,
+    var(--lumen-cool-ink) 0%,
+    var(--lumen-cool-ink) var(--reader-progress, 0%),
+    var(--line-strong) var(--reader-progress, 0%),
+    var(--line-strong) 100%
+  );
+}
+
+.reader-pagination input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border-radius: 50%;
+  border: 1.5px solid var(--lumen-cool-ink);
+  background: var(--elevated);
+  box-shadow: var(--shadow-1);
+  transition: transform var(--dur-instant, 65ms) var(--ease-out), box-shadow var(--dur-fast, 160ms) var(--ease-out);
+}
+
+.reader-pagination input:not(:disabled):hover::-webkit-slider-thumb,
+.reader-pagination input:not(:disabled):active::-webkit-slider-thumb {
+  transform: scale(1.12);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--lumen-cool) 28%, transparent);
+}
+
+.reader-pagination input::-moz-range-track {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--line-strong);
+}
+
+.reader-pagination input::-moz-range-progress {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--lumen-cool-ink);
+}
+
+.reader-pagination input::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1.5px solid var(--lumen-cool-ink);
+  background: var(--elevated);
+  box-shadow: var(--shadow-1);
+  transition: transform var(--dur-instant, 65ms) var(--ease-out), box-shadow var(--dur-fast, 160ms) var(--ease-out);
+}
+
+.reader-pagination input:not(:disabled):hover::-moz-range-thumb,
+.reader-pagination input:not(:disabled):active::-moz-range-thumb {
+  transform: scale(1.12);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--lumen-cool) 28%, transparent);
 }
 
 .reader-pagination input:disabled { cursor: default; }
