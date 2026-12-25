@@ -37,12 +37,14 @@ import {
   isValidNormalizedRect,
   resolveHighlightAutoFocusToken,
   type HighlightAutoFocusToken,
+  type HighlightColor,
   type HighlightCreateInput,
   type HighlightUpdateInput,
   type NormalizedRect,
   type StudyHighlight,
 } from '../lib/highlights-model';
 import { HighlightInspector, PageHighlightLayer } from './HighlightOverlay';
+import SelectionMagicBar from './SelectionMagicBar';
 import { normalizedRect, pixelRect, pageWithin, syncReaderPage, selectionMenuPosition, type Rect } from './reader-geometry';
 import { locateAnchor, pageProgressAt, scrollTopFor, scrollTopForProgress, type PageBox } from './reading-position';
 import { annotationsVisible, pageRenderState, pageWeakness } from './reader-page-state';
@@ -835,11 +837,15 @@ export default function Reader({
     } else scroll.current?.focus({preventScroll:true});
   }
 
-  async function createTextAnnotation() {
+  async function createTextAnnotation(overrideColor?: HighlightColor, openInspector = true) {
     if (!selectionAction || !onCreateHighlight) return;
     const { page: selPage, text: quote, rects, rect, prefix, suffix } = selectionAction.source;
     const finalRects: NormalizedRect[] = rects?.length ? rects : (rect?.length === 4 ? [rect as NormalizedRect] : []);
     if (!finalRects.length) return;
+    const chosenColor = overrideColor ?? color;
+    const chosenStyle: HighlightStyle = overrideColor
+      ? { ...activeStyle, paletteColor: overrideColor }
+      : activeStyle;
     const id = crypto.randomUUID();
     const now = getClientLogicalNow();
     const input: HighlightCreateInput = {
@@ -847,8 +853,8 @@ export default function Reader({
       docId: documentId,
       page: selPage,
       kind: 'text',
-      color,
-      style: activeStyle,
+      color: chosenColor,
+      style: chosenStyle,
       quote,
       ...(prefix ? { prefix } : {}),
       ...(suffix ? { suffix } : {}),
@@ -859,8 +865,8 @@ export default function Reader({
       docId: documentId,
       page: selPage,
       kind: 'text',
-      color,
-      style: activeStyle,
+      color: chosenColor,
+      style: chosenStyle,
       quote,
       ...(prefix ? { prefix } : {}),
       ...(suffix ? { suffix } : {}),
@@ -873,19 +879,27 @@ export default function Reader({
     const selected = window.getSelection();
     if (selected && scroll.current?.contains(selected.anchorNode)) selected.removeAllRanges();
     setOptimisticHighlight(optimistic);
-    setAutoFocusToken(createHighlightAutoFocusToken(id));
+    if (openInspector) {
+      setAutoFocusToken(createHighlightAutoFocusToken(id));
+    }
     const createPromise = Promise.resolve(onCreateHighlight(input)).then(saved => saved ?? null, () => null);
     highlightCoordinator.current.registerCreate(id, createPromise);
-    setActiveHighlightId(id);
+    if (openInspector) {
+      setActiveHighlightId(id);
+    }
     const saved = await createPromise;
     if (saved) {
       setOptimisticHighlight(prev => (prev && prev.id === id ? { ...saved, annotation: prev.annotation ?? saved.annotation } : saved));
-      setAutoFocusToken(prev => resolveHighlightAutoFocusToken(prev, id, saved.id));
-      setActiveHighlightState(prev => (prev && prev.docId === documentId && prev.id === id ? { docId: documentId, id: saved.id } : prev));
+      if (openInspector) {
+        setAutoFocusToken(prev => resolveHighlightAutoFocusToken(prev, id, saved.id));
+        setActiveHighlightState(prev => (prev && prev.docId === documentId && prev.id === id ? { docId: documentId, id: saved.id } : prev));
+      }
     } else {
       setOptimisticHighlight(prev => (prev && prev.id === id ? null : prev));
-      setAutoFocusToken(prev => resolveHighlightAutoFocusToken(prev, id, null));
-      setActiveHighlightState(prev => (prev?.id === id ? null : prev));
+      if (openInspector) {
+        setAutoFocusToken(prev => resolveHighlightAutoFocusToken(prev, id, null));
+        setActiveHighlightState(prev => (prev?.id === id ? null : prev));
+      }
     }
   }
 
@@ -1375,6 +1389,14 @@ export default function Reader({
     const page = cropFeedback && viewport.querySelector<HTMLElement>(`.reader-page[data-page="${cropFeedback.page}"]`);
     const visual = window.visualViewport;
     const position = () => {
+      if (selectionAction && typeof window !== 'undefined' && window.matchMedia?.('(max-width: 767px)').matches) {
+        tools.style.top = '';
+        tools.style.left = '';
+        tools.style.maxWidth = '';
+        tools.style.maxHeight = '';
+        tools.style.visibility = 'visible';
+        return;
+      }
       const parent = root.getBoundingClientRect();
       const box = viewport.getBoundingClientRect();
       const left = Math.max(box.left, visual?.offsetLeft ?? 0);
@@ -1397,7 +1419,8 @@ export default function Reader({
       const room = Math.max(anchor.top - top, bottom - anchor.bottom) - 12;
       const side = Math.max(anchor.left - left, right - anchor.right) - 12;
       const beside = room < 62 && side >= 180;
-      tools.style.maxWidth = Math.min(selectionAction ? 384 : 360, beside ? side : right - left - 8) + 'px';
+      const selectionLimit = tools.dataset.formulaOpen === 'true' ? 388 : 280;
+      tools.style.maxWidth = Math.min(selectionAction ? selectionLimit : 360, beside ? side : right - left - 8) + 'px';
       tools.style.maxHeight = (beside ? bottom - top - 8 : Math.min(bottom - top - 8, Math.max(62, room))) + 'px';
       const pos = selectionMenuPosition(anchor, { top, left, right, bottom },
         { width: tools.offsetWidth, height: tools.offsetHeight });
@@ -1455,7 +1478,6 @@ export default function Reader({
       }}>
       <AlignLeft size={16} aria-hidden="true"/>
       <span>{t("文字阅读")}</span>
-      {!textMode && <small>{t("推荐")}</small>}
     </button>
   );
   const panelLabel = panelCollapsed ? t("展开页边讨论") : t("收起页边讨论");
@@ -1673,18 +1695,25 @@ export default function Reader({
         <button type="button" className="reader-crop-cmd" onClick={exitCropMode}><TextSelect size={12} aria-hidden="true" />{t("回到选文字")}</button>
       </div>
     </div>}
-    {selectionAction&&<div ref={selectionTools} className="reader-selection-actions" role="group" aria-label={t("选区操作")}>
-      {(selectionAction.source.rect||!!selectionAction.source.rects?.length)&&swatches}
-      <div className="reader-selection-tier-actions">
-        {onVerifyFormula&&containsFormula(selectionAction.source.text)&&<button type="button"
-          onClick={()=>{finishSelection();onVerifyFormula(selectionAction.source.text);}}><Calculator size={14} aria-hidden="true"/>{t('送去验算')}</button>}
-        <button type="button" className="reader-selection-primary" title={t("围绕这段内容新建一个问题")} onClick={()=>{finishSelection('ask');}}>{t("提问")}</button>
-        {canAppendToCurrent&&<button type="button" title={t("作为补充引用加入右侧当前问题")} onClick={()=>{finishSelection('add');}}>{t("加入当前问题")}</button>}
-        {onCreateHighlight&&(selectionAction.source.rects?.length||selectionAction.source.rect?.length===4)&&<button type="button" title={t("在这段文字旁写一句小批注")} onClick={()=>{void createTextAnnotation();}}>{t("批注")}</button>}
-        <button type="button" title={t("将这段内容存入笔记")} onClick={()=>{finishSelection('save');}}>{t("存入笔记")}</button>
-        <button type="button" className="reader-selection-close" aria-label={t("取消选区操作")} title={t("取消")} onClick={()=>{finishSelection();}}><X size={14}/></button>
-      </div>
-    </div>}
+    {selectionAction && (
+      <SelectionMagicBar
+        key={`${selectionAction.source.page}:${selectionAction.source.text.slice(0, 64)}`}
+        barRef={selectionTools}
+        page={selectionAction.source.page}
+        selectedText={selectionAction.source.text}
+        hasGeometry={Boolean(selectionAction.source.rects?.length || selectionAction.source.rect?.length === 4)}
+        canAppendToCurrent={canAppendToCurrent}
+        canCreateHighlight={Boolean(onCreateHighlight)}
+        hasFormula={containsFormula(selectionAction.source.text)}
+        onHighlightColor={(chosenColor) => { void createTextAnnotation(chosenColor, false); }}
+        onAsk={() => { finishSelection('ask'); }}
+        onAddToCurrent={() => { finishSelection('add'); }}
+        onAnnotate={() => { void createTextAnnotation(); }}
+        onSaveToNote={() => { finishSelection('save'); }}
+        onOpenFullFormulaVerifier={onVerifyFormula}
+        onClose={() => { finishSelection(); }}
+      />
+    )}
     {activeHighlight&&!selectionAction&&<HighlightInspector
       key={activeHighlight.id}
       highlight={activeHighlight}
@@ -1711,6 +1740,13 @@ export default function Reader({
         step={scrollDriven?"any":1}
         value={scrollDriven?progress.value:current}
         disabled={scrollDriven?progress.max===0:count===1}
+        style={{
+          '--reader-progress': `${(
+            scrollDriven
+              ? (progress.max > 0 ? Math.min(100, Math.max(0, (progress.value / progress.max) * 100)) : 0)
+              : (count > 1 ? Math.min(100, Math.max(0, ((current - 1) / (count - 1)) * 100)) : 100)
+          ).toFixed(2)}%`,
+        } as React.CSSProperties}
         onChange={event=>scrollDriven?goToProgress(event.currentTarget.valueAsNumber):goToPage(event.currentTarget.valueAsNumber)}
       />
       <span aria-hidden="true">{count}</span>
@@ -1849,12 +1885,6 @@ export default function Reader({
       </div>
     )}
     {ctxToast && <div className="reader-ctx-toast" role="status">{ctxToast}</div>}
-    <p className="reader-hint">{textMode
-      ? t("文字阅读来自 PDF 文本层，查看原文图像可回到版式与图表。")
-      : mode==='crop'
-        ? <><span className="reader-hint-pointer">{t("拖动框选图表，右键选区可复制或删除。")}</span><span className="reader-hint-touch">{t("拖动框选图表。")}</span></>
-        : <><span className="reader-hint-pointer">{t("划选文字可高亮、划线或提问，右键选区可复制或取消。")}</span><span className="reader-hint-touch">{t("长按划选文字开始讨论或批注。")}</span></>
-    }{kind==='pptx'?t(" PPTX 为静态预览，复杂版式建议使用 PDF。"):''}</p>
   </section>;
 }
 

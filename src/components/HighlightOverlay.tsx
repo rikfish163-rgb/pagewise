@@ -93,6 +93,35 @@ export function PageHighlightLayer({
   onContextHighlight,
 }: PageHighlightLayerProps) {
   const { t } = useLocale();
+  const layerRef = useRef<HTMLDivElement>(null);
+  const seenIdsRef = useRef<Set<string> | null>(null);
+
+  useLayoutEffect(() => {
+    const seen = seenIdsRef.current;
+    if (seen === null) {
+      seenIdsRef.current = new Set(highlights.map(h => h.id));
+      return;
+    }
+    const fresh = new Set<string>();
+    for (const h of highlights) {
+      if (!seen.has(h.id)) {
+        fresh.add(h.id);
+        seen.add(h.id);
+      }
+    }
+    if (!fresh.size || !layerRef.current) return;
+    const perHighlightIndex = new Map<string, number>();
+    const nodes = layerRef.current.querySelectorAll<HTMLElement>('.reader-hl-rect');
+    for (const el of nodes) {
+      const hid = el.dataset.highlightId;
+      if (!hid || !fresh.has(hid)) continue;
+      const idx = perHighlightIndex.get(hid) ?? 0;
+      perHighlightIndex.set(hid, idx + 1);
+      el.style.setProperty('--hl-sweep-delay', `${Math.min(idx, 8) * 30}ms`);
+      el.dataset.fresh = 'true';
+    }
+  }, [highlights]);
+
   if (!highlights.length) return null;
 
   const textHighlights = highlights.filter(h => h.kind === 'text');
@@ -107,7 +136,7 @@ export function PageHighlightLayer({
   return (
     <>
       {(textHighlights.length > 0 || freehandHighlights.length > 0) && (
-        <div className="reader-highlights-layer" aria-hidden="true">
+        <div ref={layerRef} className="reader-highlights-layer" aria-hidden="true">
           {textHighlights.map(highlight => {
             const isActive = activeHighlightId === highlight.id;
             const isFocus = focusHighlightId === highlight.id;

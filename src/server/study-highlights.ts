@@ -1,4 +1,4 @@
-import { recordMemorySignal } from './memory-signals.ts';
+import { buildInvalidateSignalStmt, recordMemorySignal } from './memory-signals.ts';
 import { recordLearnerSignal } from './learner-profile-service.ts';
 import { getLogicalNow } from './dev-clock.ts';
 import {
@@ -174,6 +174,13 @@ function isMissingTableError(error: unknown): boolean {
   return error instanceof Error && /no such table:\s*(main\.)?study_highlights/i.test(error.message);
 }
 
+function isMissingSignalSchemaError(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    /no such (?:table|column).*(?:memory_signal_events|invalidated_at)/i.test(error.message)
+  );
+}
+
 export async function handleHighlights(
   request: Request,
   path: string[],
@@ -220,10 +227,21 @@ export async function handleHighlights(
 
     if (request.method === 'DELETE') {
       if (!id) return reply({ error: '缺少高亮标识。' }, 400);
-      const result = await db
+      const now = await getLogicalNow(db, owner);
+      const deleteStmt = db
         .prepare('DELETE FROM study_highlights WHERE id=? AND owner=?')
-        .bind(id, owner)
-        .run();
+        .bind(id, owner);
+      let result: D1Result;
+      try {
+        const [deleteRes] = await db.batch([
+          deleteStmt,
+          buildInvalidateSignalStmt(db, owner, `highlight:${id}`, now),
+        ]);
+        result = deleteRes;
+      } catch (err) {
+        if (!isMissingSignalSchemaError(err)) throw err;
+        result = await deleteStmt.run();
+      }
       if (!changed(result)) return reply({ error: '找不到这条高亮。' }, 404);
       return reply({ ok: true });
     }
@@ -416,19 +434,59 @@ export async function handleHighlights(
       if (!patch.size) return reply({ highlight: rowToHighlight(existing) });
       const now = await getLogicalNow(db, owner);
       const fields = [...patch.keys()];
-      const updated = await db
-        .prepare(
-          `UPDATE study_highlights
-             SET ${fields.map(field => `${field}=?`).join(', ')}, updated_at=?
-           WHERE id=? AND owner=? AND ${fields.map(field => `${field} IS ?`).join(' AND ')}
-           RETURNING *`,
-        )
-        .bind(...patch.values(), now, id, owner, ...fields.map(field => existing[field]))
-        .first<HighlightRow>();
+      const nextColor = patch.get('color');
+      const leavingCoral = existing.color === 'coral' && nextColor !== undefined && nextColor !== 'coral';
+      let updated: HighlightRow | null = null;
+      if (leavingCoral) {
+        const updateStmt = db
+          .prepare(
+            `UPDATE study_highlights
+               SET ${fields.map(field => `${field}=?`).join(', ')}, updated_at=?
+             WHERE id=? AND owner=? AND ${fields.map(field => `${field} IS ?`).join(' AND ')}`,
+          )
+          .bind(...patch.values(), now, id, owner, ...fields.map(field => existing[field]));
+        let updateRes: D1Result;
+        try {
+          const [res] = await db.batch([
+            updateStmt,
+            buildInvalidateSignalStmt(db, owner, `highlight:${id}`, now),
+          ]);
+          updateRes = res;
+        } catch (err) {
+          if (!isMissingSignalSchemaError(err)) throw err;
+          updateRes = await updateStmt.run();
+        }
+        if (changed(updateRes)) {
+          updated = await db
+            .prepare('SELECT * FROM study_highlights WHERE id=? AND owner=?')
+            .bind(id, owner)
+            .first<HighlightRow>();
+        }
+      } else {
+        updated = await db
+          .prepare(
+            `UPDATE study_highlights
+               SET ${fields.map(field => `${field}=?`).join(', ')}, updated_at=?
+             WHERE id=? AND owner=? AND ${fields.map(field => `${field} IS ?`).join(' AND ')}
+             RETURNING *`,
+          )
+          .bind(...patch.values(), now, id, owner, ...fields.map(field => existing[field]))
+          .first<HighlightRow>();
+      }
       if (!updated) {
         const present = await db.prepare('SELECT id FROM study_highlights WHERE id=? AND owner=?').bind(id, owner).first();
         if (!present) return reply({ error: '找不到这条高亮。' }, 404);
         throw new HighlightError('这条高亮已被修改，请刷新后重试。', 409, 'highlight_conflict');
+      }
+      if (existing.color !== 'coral' && nextColor === 'coral') {
+        try {
+          await db
+            .prepare('UPDATE memory_signal_events SET invalidated_at = NULL WHERE owner = ? AND dedupe_key = ?')
+            .bind(owner, `highlight:${id}`)
+            .run();
+        } catch (err) {
+          if (!isMissingSignalSchemaError(err)) throw err;
+        }
       }
       const annotation = patch.get('annotation');
       if (annotation && annotation !== existing.annotation) {

@@ -189,6 +189,29 @@
   .markdown-answer :is(th, td) { padding: .45em .6em; }
 }
 
+/* Luminous Atelier — staggered ≤420ms paragraph reveal (KaTeX opacity-only, no blur) */
+.markdown-answer.is-revealing > * {
+  animation: pw-md-reveal 240ms var(--ease-out) both;
+}
+.markdown-answer.is-revealing > :nth-child(2) { animation-delay: 45ms; }
+.markdown-answer.is-revealing > :nth-child(3) { animation-delay: 90ms; }
+.markdown-answer.is-revealing > :nth-child(4) { animation-delay: 135ms; }
+.markdown-answer.is-revealing > :nth-child(n + 5) { animation-delay: 180ms; }
+.markdown-answer.is-revealing > .katex-display {
+  animation-name: pw-md-fade;
+}
+
+@keyframes pw-md-reveal {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes pw-md-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .markdown-answer a { transition: none; }
+  .markdown-answer.is-revealing > * { animation: none; }
 }
