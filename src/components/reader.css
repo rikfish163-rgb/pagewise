@@ -334,13 +334,11 @@
   padding: 8px 12px;
   border: 1px solid var(--line-strong);
   border-radius: 14px;
-  background: color-mix(in srgb, var(--elevated) 98%, transparent);
+  background: var(--elevated);
   color: var(--ink);
   font-size: 12px;
   line-height: 1.4;
   box-shadow: var(--shadow-2);
-  -webkit-backdrop-filter: blur(20px) saturate(120%);
-  backdrop-filter: blur(20px) saturate(120%);
   pointer-events: auto;
 }
 
@@ -398,11 +396,9 @@
   padding: 12px;
   border: 1px solid var(--line-strong);
   border-radius: 12px;
-  background: color-mix(in srgb, var(--elevated) 98%, transparent);
+  background: var(--elevated);
   color: var(--ink);
   box-shadow: var(--shadow-2);
-  -webkit-backdrop-filter: blur(20px) saturate(120%);
-  backdrop-filter: blur(20px) saturate(120%);
 }
 
 .reader-hl-popover-bar {
@@ -721,11 +717,9 @@
   overflow: auto;
   border: 1px solid var(--line-strong);
   border-radius: 11px;
-  background: var(--glass-strong);
+  background: var(--elevated);
   color: var(--ink);
   box-shadow: inset 0 1px 0 var(--edge-highlight), var(--shadow-2);
-  -webkit-backdrop-filter: blur(18px) saturate(140%);
-  backdrop-filter: blur(18px) saturate(140%);
 }
 
 .reader-page-annotation-item {
@@ -941,14 +935,6 @@
 .reader-scroll .reader-page > canvas[hidden] { display: none; }
 .reader-scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
-@supports not (backdrop-filter: blur(1px)) {
-  .reader-pagination { background: var(--surface); }
-  .reader-selection-actions,
-  .reader-crop-feedback,
-  .reader-highlights-popover,
-  .reader-page-annotation-popover { background: var(--elevated); }
-}
-
 @media (max-width: 767px) {
   .reader-hint-pointer { display: none; }
   .reader-hint-touch { display: inline; }
@@ -1003,10 +989,8 @@
     overflow: auto;
     border: 1px solid var(--line-strong);
     border-radius: 12px;
-    background: var(--glass-strong);
+    background: var(--elevated);
     box-shadow: inset 0 1px 0 var(--edge-highlight), var(--shadow-2);
-    -webkit-backdrop-filter: blur(20px) saturate(140%);
-    backdrop-filter: blur(20px) saturate(140%);
   }
   .reader-tools-body > details[open] { flex-basis: 100%; min-width: 0; }
   .reader-hl-popover-bar { flex-wrap: wrap; }
@@ -1104,9 +1088,6 @@
 }
 @media (max-width: 959px) {
   .document-reader .reader-toolbar > button.reader-panel-toggle { display: none; }
-  .workspace:has(> .desk:not([hidden]) .document-reader[data-compact-header="true"]) {
-    --masthead-h: 0px;
-  }
   .workspace:has(> .desk:not([hidden]) .document-reader[data-compact-header="true"]) > .workspace-bar.is-reader,
   .reader-column:has(.document-reader[data-compact-header="true"]) > .document-heading {
     display: none;
@@ -1157,7 +1138,6 @@
   .reader-pagination .reader-text-toggle small { font-size: 10px; }
 }
 @media (max-width: 520px) {
-  .workspace:not(.is-immersive-focus):has(> .desk:not([hidden]) .document-reader[data-compact-header="false"]) { --masthead-h: 92px; }
   :root .workspace .masthead.workspace-bar.is-reader :is(.bar-control, .bar-wordmark, .study-actions .pw-button) {
     min-width: 44px;
     min-height: 44px;

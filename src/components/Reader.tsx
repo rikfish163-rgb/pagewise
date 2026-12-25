@@ -3,7 +3,7 @@
 import { getClientLogicalNow } from '../lib/dev-clock';
 import { withChunkReload } from '../lib/chunk-reload';
 import { useLocale } from './LocaleProvider';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type Ref } from 'react';
 import type { ReaderV4Props } from '../lib/v4-memory-contract';
 import { AlignLeft, BookOpen, Calculator, Ellipsis, PanelRightClose, PanelRightOpen, PanelTopClose, PanelTopOpen, ChevronLeft, ChevronRight, Copy, Eye, EyeOff, Highlighter, ListTree, MessageSquare, Moon, Scan, Search, StickyNote, Strikethrough, TextSelect, Trash2, Underline, Waves, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { useTheme } from './ThemeProvider';
@@ -69,7 +69,12 @@ type ReaderContextMenu =
 export type ReaderAnnotation = {id:string;page:number;label:string;rect?:number[]};
 import type {ReaderLocation} from './study-context';
 export type {ReaderLocation} from './study-context';
+export type ReaderHandle = {
+  startAreaSelect(): void;
+  jumpTo(page: number): void;
+};
 export type Props = ReaderV4Props & {
+  ref?: Ref<ReaderHandle>;
   documentId:string;
   navigation:{resume:boolean;revision:number;temporary?:boolean};
   lookup: React.RefObject<import('./study-context').PageReader|null>;
@@ -222,6 +227,7 @@ function areaText(viewport:HTMLElement|null,page:number,rect:number[]) {
 }
 
 export default function Reader({
+  ref,
   documentId,navigation,lookup:lookupRef,url,localFile,kind,page,canAppendToCurrent=false,onPage,onSelect,onVerifyFormula,onExtractFormula,onCrop,onCropPreset,onCropStart,onCropState,onDismiss,onReady,focusRect,focusPage,annotations=[],onOpenAnnotation,
   pageHighlights, onOpenPageWeakness,
   highlights=[],focusHighlightId=null,onCreateHighlight,onUpdateHighlight,onDeleteHighlight,onAskHighlight,onSaveHighlightToNote,onOpenHighlightThread,onOpenHighlightNote,
@@ -623,6 +629,23 @@ export default function Reader({
     setJumpRequest({ page: targetPage, rect, highlightId, sequence: ++jumpSequence.current });
     if (!navigation.temporary) saveProgress(documentId, { page: targetPage, anchorPage: targetPage, fraction: 0 });
   }, [count, page, documentId, navigation.temporary, onPage, textMode]);
+
+  useImperativeHandle(ref, () => ({
+    startAreaSelect() {
+      if (textMode) {
+        alignAfterText.current = true;
+        setTextReading(false);
+      }
+      dismissCropFeedback();
+      setMode('crop');
+      closeTools();
+      scroll.current?.focus({ preventScroll: true });
+    },
+    jumpTo(targetPage: number) {
+      if (textMode) goToPage(targetPage);
+      else requestJump(targetPage);
+    },
+  }));
 
   // Center in the reader's own scrollport. Keep the target anchored as lazy
   // pages acquire real aspect ratios, without reporting intermediate pages.

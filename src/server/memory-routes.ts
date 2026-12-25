@@ -23,6 +23,7 @@ import {
 import { resolveTutorSettings, type TutorSettings } from '../lib/tutor-models.ts';
 import { buildStudyDeepLink, type LearnerErrorCategory } from '../lib/v3-contract.ts';
 import type {
+  AutoPilotBudgetMinutes,
   MemoryBand,
   MemoryEdgeRelation,
   MemoryFeedbackRequest,
@@ -433,6 +434,20 @@ async function computeMemoryInsights(
     if (!isMissingSchemaError(error)) throw error;
   }
 
+  let reviewedFlashcardsCount = 0;
+  try {
+    const revRow = await db
+      .prepare(
+        `SELECT COUNT(*) AS total FROM study_review_logs
+         WHERE owner = ?${courseWhere}`,
+      )
+      .bind(...courseBind)
+      .first<{ total: number }>();
+    reviewedFlashcardsCount = revRow?.total ?? 0;
+  } catch (error) {
+    if (!isMissingSchemaError(error)) throw error;
+  }
+
   // 4. Merge ProjectMemory cards and persisted multi-signal memory_topic_state rows.
   const stateMap = new Map(stateRows.map(row => [`${row.course}::${row.topic_key}`, row]));
   const allKeys = new Set<string>();
@@ -712,12 +727,18 @@ async function computeMemoryInsights(
   );
 
   // Today queue strictly holds top 3 genuinely due/urgent items; overflow goes to extraRecommended.
-  // When dueItems is empty AND dueFlashcardsCount === 0, todayQueue stays [] and allCaughtUp === true!
+  // allCaughtUp requires real study history (active topics OR review logs) AND nothing due today.
   const todayQueue = dueItems.slice(0, 3);
   const extraRecommended = [...dueItems.slice(3, 8), ...extraItems.slice(0, 4)].slice(0, 6);
   const dueTodayCount = dueItems.length + dueFlashcardsCount;
-  const allCaughtUp = dueItems.length === 0 && dueFlashcardsCount === 0;
+  const hasStudyHistory = activeTopics.length > 0 || reviewedFlashcardsCount > 0;
+  const allCaughtUp = hasStudyHistory && dueItems.length === 0 && dueFlashcardsCount === 0;
   const urgentTopicsCount = activeTopics.filter(t => t.band === 'weak' || t.band === 'shaky').length;
+  const onlyColdStart =
+    !hasStudyHistory ||
+    (dueItems.length > 0 && dueItems.every(item => item.taskKind === 'probe') && dueFlashcardsCount === 0);
+  const recommendedBudget: AutoPilotBudgetMinutes =
+    onlyColdStart || (urgentTopicsCount <= 1 && dueFlashcardsCount <= 3) ? 3 : 10;
   const estimatedMinutes = todayQueue.reduce((sum, item) => sum + item.estimatedMinutes, 0) +
     (todayQueue.length === 0 && dueFlashcardsCount > 0 ? Math.max(1, Math.ceil(dueFlashcardsCount * 0.5)) : 0);
   const overallMasteryPct = activeTopics.length
@@ -735,10 +756,13 @@ async function computeMemoryInsights(
       estimatedMinutes,
       overallMasteryPct,
       pendingSignalsCount,
+      hasStudyHistory,
+      reviewedFlashcardsCount,
     },
     todayQueue,
     extraRecommended,
     pageHighlights: pageHighlights.slice(0, 24),
+    recommendedBudget,
   };
 }
 

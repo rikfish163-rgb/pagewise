@@ -236,7 +236,7 @@
 }
 
 /* Solid crisp surfaces across all workspaces */
-.workspace :is(.masthead, .margin-panel, .document-heading, .notebook-library, .appearance-sheet) {
+.workspace :is(.masthead, .margin-panel, .document-heading, .notebook-library) {
   background: var(--paper);
 }
 .workspace :is(.library, .reader-toolbar, .notebook-library .nl-index) {
@@ -254,8 +254,6 @@
   color: #111111;
   opacity: 1;
   border-radius: 5px;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
   box-shadow: var(--shadow-sheet);
 }
 
@@ -269,8 +267,6 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-control);
   opacity: 1;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
 }
 
 .workspace :is(.assistant-message :not(pre) > code, .nb :not(pre) > code, .md-body :not(pre) > code) {
@@ -281,6 +277,4 @@
 .workspace :is(.katex, .katex-display) {
   color: var(--ink);
   opacity: 1;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
 }

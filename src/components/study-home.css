@@ -1027,9 +1027,7 @@
 }
 .study-home .sh-create-dialog::backdrop,
 .move-document-dialog::backdrop {
- background: rgba(9, 9, 11, 0.32);
-  -webkit-backdrop-filter: blur(4px);
-  backdrop-filter: blur(4px);
+  background: var(--backdrop);
 }
 .study-home .sh-create-dialog form,
 .move-document-dialog form { display: grid; gap: 12px; }
@@ -1142,9 +1140,7 @@
   }
 }
 .study-home .sh-project-dialog::backdrop {
- background: rgba(9, 9, 11, 0.32);
-  -webkit-backdrop-filter: blur(4px);
-  backdrop-filter: blur(4px);
+  background: var(--backdrop);
 }
 .study-home .sh-drawer-content { isolation: isolate; padding: 0 16px max(16px, env(safe-area-inset-bottom)); }
 .study-home .sh-project-drawer-heading {
@@ -1239,9 +1235,6 @@
   ):is(:hover, :focus-within, :active) {
     transform: none !important;
   }
-}
-@supports not (backdrop-filter: blur(1px)) {
-  .study-home .sh-sidebar { background: var(--paper); }
 }
 
 /* Review surface shares the home paper language. */

@@ -637,6 +637,25 @@ export function buildInvalidateEvidenceStmt(
 }
 
 /**
+ * Builds a D1 statement to invalidate a `memory_signal_events` row by `dedupeKey`
+ * inside an atomic batch (preserving any earlier `invalidated_at` timestamp).
+ */
+export function buildInvalidateSignalStmt(
+  db: D1Database,
+  owner: string,
+  dedupeKey: string,
+  now: number,
+): D1PreparedStatement {
+  return db
+    .prepare(
+      `UPDATE memory_signal_events
+       SET invalidated_at = COALESCE(invalidated_at, ?)
+       WHERE owner = ? AND dedupe_key = ?`,
+    )
+    .bind(now, owner, dedupeKey);
+}
+
+/**
  * Builds a D1 statement to clear any in-flight `memory_jobs` for a course when thread history changes.
  */
 export function buildCancelMemoryJobsStmt(

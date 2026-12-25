@@ -194,7 +194,6 @@
 
 .reader-hl-freehand-stroke[data-active="true"] {
   opacity: 1;
-  filter: drop-shadow(0 0 2px color-mix(in srgb, var(--hl-dot) 65%, transparent));
 }
 
 .reader-page.reader-drawing {
@@ -278,10 +277,8 @@
   padding: 6px 10px;
   border: 1px solid var(--control-line, var(--line-strong));
   border-radius: 999px;
-  background: color-mix(in srgb, var(--elevated) 96%, transparent);
+  background: var(--elevated);
   box-shadow: var(--shadow-2);
-  -webkit-backdrop-filter: blur(16px);
-  backdrop-filter: blur(16px);
 }
 
 .reader-draw-floating-bar .hl-dot {
@@ -306,10 +303,8 @@
   gap: 2px;
   border: 1px solid var(--control-line, var(--line-strong));
   border-radius: 10px;
-  background: color-mix(in srgb, var(--elevated) 98%, transparent);
+  background: var(--elevated);
   box-shadow: var(--shadow-2);
-  -webkit-backdrop-filter: blur(16px);
-  backdrop-filter: blur(16px);
   animation: selection-arrive 110ms var(--ease-out);
 }
 
@@ -544,11 +539,9 @@
   padding: 12px;
   border: 1px solid var(--control-line);
   border-radius: 12px;
-  background: color-mix(in srgb, var(--elevated) 98%, transparent);
+  background: var(--elevated);
   color: var(--ink);
   box-shadow: var(--shadow-2);
-  -webkit-backdrop-filter: blur(20px) saturate(120%);
-  backdrop-filter: blur(20px) saturate(120%);
   animation: selection-arrive 150ms var(--ease-out);
 }
 
@@ -766,12 +759,6 @@
   color: var(--accent-foreground);
   box-shadow: var(--shadow-2);
   transform: none;
-}
-
-@supports not (backdrop-filter: blur(1px)) {
-  .hl-inspector {
-    background: var(--elevated);
-  }
 }
 
 @media (max-width: 767px), (pointer: coarse) {

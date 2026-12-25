@@ -19,10 +19,8 @@
 }
 .study-account[open]{display:flex;flex-direction:column;animation:study-account-enter 240ms var(--ease-out,cubic-bezier(.16,1,.3,1)) backwards}
 .study-account::backdrop {
-  background: rgba(9, 9, 11, 0.32);
+  background: var(--backdrop);
   animation: study-account-backdrop-enter 180ms var(--ease-state, ease) backwards;
-  -webkit-backdrop-filter: blur(4px);
-  backdrop-filter: blur(4px);
 }
 @keyframes study-account-enter{from{transform:translateX(20px)}to{transform:translateX(0)}}
 @keyframes study-account-backdrop-enter{from{opacity:0}to{opacity:1}}

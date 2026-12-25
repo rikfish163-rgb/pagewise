@@ -15,7 +15,7 @@ export type FocusModeCapsuleProps = {
   onToggleImmersiveFocus?: () => void; afkThresholdMs?:number;
 };
 
-const docks = ['bottom-left','bottom-center','top-left'] as const;
+const docks = ['top-right','bottom-left','bottom-center','top-left'] as const;
 type Dock = typeof docks[number];
 const mmss = (seconds:number) => [Math.floor(seconds / 60),seconds % 60].map(n => String(n).padStart(2,'0')).join(':');
 
@@ -23,7 +23,7 @@ export default function FocusModeCapsule({
   course = '', docId, page, open, immersiveFocus, onToggleImmersiveFocus, afkThresholdMs,
 }:FocusModeCapsuleProps) {
   const { t } = useLocale();
-  const [dock,setDock] = useState<Dock>('bottom-left');
+  const [dock,setDock] = useState<Dock>('top-right');
   const [mode,setMode] = useState<FocusModeKind>('pomodoro');
   const [target,setTarget] = useState(25);
   const [now,setNow] = useState(getClientLogicalNow);
@@ -187,7 +187,11 @@ export default function FocusModeCapsule({
           drag.current = null;
           if (!start || Math.hypot(start.x-e.clientX,start.y-e.clientY)<5) return;
           dragged.current = true;
-          setDock(e.clientY < innerHeight * 0.35 ? 'top-left' : e.clientX < innerWidth * 0.42 ? 'bottom-left' : 'bottom-center');
+          setDock(
+            e.clientY < innerHeight * 0.35
+              ? (e.clientX < innerWidth * 0.5 ? 'top-left' : 'top-right')
+              : (e.clientX < innerWidth * 0.42 ? 'bottom-left' : 'bottom-center'),
+          );
         }}
         onClick={e => { if (!dragged.current || e.detail === 0) setDock(docks[(docks.indexOf(dock)+1)%docks.length]); }}>
         <GripVertical size={15}/>

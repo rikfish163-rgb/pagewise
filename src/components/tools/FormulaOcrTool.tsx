@@ -22,7 +22,7 @@ import {
   latexToVerifierExpression,
   renderLatexToPng,
 } from '../../lib/formula-render';
-import { triggerBlobDownload } from '../../lib/academic-pdf-builder';
+import { triggerBlobDownload } from '../../lib/blob-download';
 import type { FormulaOcrItem } from '../../lib/study-tools-contract';
 
 export type ToolAiParams = {

@@ -118,9 +118,8 @@
 }
 
 .memory-sync-pill[data-tone="syncing"] .memory-sync-dot {
-  background: var(--accent);
+  background: var(--lumen-cool-ink);
   box-shadow: 0 0 0 3px var(--accent-soft);
-  animation: memory-pulse 1.4s ease-in-out infinite;
 }
 
 .memory-sync-pill[data-tone="pending"] .memory-sync-dot {
@@ -129,11 +128,6 @@
 
 .memory-sync-pill[data-tone="error"] .memory-sync-dot {
   background: var(--error, #b8294a);
-}
-
-@keyframes memory-pulse {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.45; transform: scale(0.86); }
 }
 
 .memory-sync-popover {
@@ -244,7 +238,7 @@
   bottom: -1px;
   height: 2px;
   overflow: hidden;
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  background: color-mix(in srgb, var(--lumen-cool-ink) 16%, transparent);
 }
 
 .memory-progress-bar::after {
@@ -252,13 +246,8 @@
   display: block;
   width: 38%;
   height: 100%;
-  background: var(--accent);
-  animation: memory-slide 1.2s ease-in-out infinite;
-}
-
-@keyframes memory-slide {
-  0% { transform: translateX(-110%); }
-  100% { transform: translateX(300%); }
+  background: var(--lumen-cool-ink);
+  animation: pw-light-rail 1.25s var(--ease-out) infinite;
 }
 
 .memory-feedback {

@@ -163,10 +163,10 @@ test('round citation extracts and AnswerSources deduplicate generic page pills a
   assert.equal((html.match(/<small>P3<\/small>/g)||[]).length,1);
 });
 
-test('FocusModeCapsule defaults to non-overlapping bottom-left dock and HighlightInspector avoids covering diagrams',()=>{
+test('FocusModeCapsule defaults to top-right dock and HighlightInspector avoids covering diagrams',()=>{
   const html=renderToStaticMarkup(React.createElement(FocusModeCapsule,{open:true,immersiveFocus:true}));
-  assert.match(html,/data-dock="bottom-left"/);
-  assert.doesNotMatch(html,/data-dock="top-right"/);
+  assert.match(html,/data-dock="top-right"/);
+  assert.doesNotMatch(html,/data-dock="bottom-left"/);
   assert.doesNotMatch(html,/data-dock="bottom-right"/);
 
   // Diagram centered in viewport with room to the right, tight top/bottom

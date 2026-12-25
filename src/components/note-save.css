@@ -14,9 +14,7 @@
 }
 .nsd[open] { display: flex; flex-direction: column; }
 .nsd::backdrop {
-  background: rgba(9, 9, 11, 0.32);
-  -webkit-backdrop-filter: blur(4px);
-  backdrop-filter: blur(4px);
+  background: var(--backdrop);
 }
 .nsd-sheet { display: flex; flex-direction: column; min-height: 0; max-height: inherit; font: 14px/1.55 var(--font-sans); }
 .nsd-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }

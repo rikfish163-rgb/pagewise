@@ -42,6 +42,13 @@
   bottom: auto;
   transform: none;
 }
+.focus-capsule[data-dock="top-right"] {
+  top: calc(var(--masthead-h, 48px) + 6px + env(safe-area-inset-top));
+  right: 16px;
+  left: auto;
+  bottom: auto;
+  transform: none;
+}
 @media (min-width: 960px) {
   .workspace:has(> .desk:not([hidden])) .focus-capsule[data-dock="bottom-center"] {
     left: calc((100vw - 360px) / 2);
@@ -76,21 +83,21 @@
 .focus-capsule[data-state="paused"] .focus-badge { color: var(--warning); }
 .workspace:has(> .focus-capsule) { --focus-height: 84px; }
 
-/* Top-left dock reserves a clean strip above workspace content so it never covers tabs, heading, or reader toolbar. */
-.workspace:has(> .focus-capsule[data-dock="top-left"]) > :is(.desk, .home-surface) {
+/* Top docks reserve a clean strip above workspace content so they never cover tabs, heading, or reader toolbar. */
+.workspace:has(> .focus-capsule:is([data-dock="top-left"], [data-dock="top-right"])) > :is(.desk, .home-surface) {
   margin-top: var(--focus-height);
   height: calc(100dvh - var(--masthead-h, 48px) - var(--focus-height));
 }
-.workspace:has(> .focus-capsule[data-dock="top-left"]) .desk > :is(.library.is-open, .margin-panel.is-open) {
+.workspace:has(> .focus-capsule:is([data-dock="top-left"], [data-dock="top-right"])) .desk > :is(.library.is-open, .margin-panel.is-open) {
   top: calc(var(--masthead-h, 48px) + var(--focus-height));
   max-height: calc(100dvh - var(--masthead-h, 48px) - var(--focus-height));
 }
 
 /* Bottom docks reserve safe clearance inside the reader column so pagination/hint stay clickable. */
-.workspace:has(> .focus-capsule:not([data-dock="top-left"])) {
+.workspace:has(> .focus-capsule:not([data-dock="top-left"], [data-dock="top-right"])) {
   --focus-bottom-clearance: calc(var(--focus-height) + env(safe-area-inset-bottom));
 }
-.workspace:has(> .focus-capsule:not([data-dock="top-left"])) .desk > .reader-column {
+.workspace:has(> .focus-capsule:not([data-dock="top-left"], [data-dock="top-right"])) .desk > .reader-column {
   padding-bottom: var(--focus-bottom-clearance, 56px);
 }
 
@@ -151,42 +158,13 @@
 .pw-tomato-calyx {
   transform-origin: 12px 7px;
 }
-@media (prefers-reduced-motion: no-preference) {
-  .pw-tomato-icon.is-animated {
-    animation: pw-tomato-breathe 2.6s ease-in-out infinite;
-  }
-  .pw-tomato-icon.is-animated .pw-tomato-calyx {
-    animation: pw-tomato-leaf 2.6s ease-in-out infinite;
-  }
-  .focus-tomato-ring[data-state="active"]::after {
-    content: "";
-    position: absolute;
-    inset: -2px;
-    border-radius: 50%;
-    border: 1.5px solid color-mix(in srgb, #e0533c 38%, transparent);
-    animation: pw-tomato-halo 2.6s ease-out infinite;
-    pointer-events: none;
-  }
-  .focus-tomato-ring[data-state="active"][data-mode="countup"] .focus-ring-svg {
-    animation: pw-ring-orbit 12s linear infinite;
-  }
-  @keyframes pw-tomato-breathe {
-    0%, 100% { transform: scale(1); }
-    50% { transform: scale(1.08); }
-  }
-  @keyframes pw-tomato-leaf {
-    0%, 100% { transform: rotate(0deg); }
-    35% { transform: rotate(-7deg); }
-    70% { transform: rotate(6deg); }
-  }
-  @keyframes pw-tomato-halo {
-    0% { transform: scale(0.92); opacity: 0.72; }
-    100% { transform: scale(1.28); opacity: 0; }
-  }
-  @keyframes pw-ring-orbit {
-    from { transform: rotate(-90deg); }
-    to { transform: rotate(270deg); }
-  }
+.focus-tomato-ring[data-state="active"]::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: 50%;
+  border: 1.5px solid color-mix(in srgb, #e0533c 38%, transparent);
+  pointer-events: none;
 }
 .focus-toast, .focus-toast button { white-space: normal; overflow-wrap: anywhere; }
 .focus-toast {
@@ -201,6 +179,12 @@
 .focus-capsule[data-dock="top-left"] .focus-toast {
   top: calc(100% + 6px);
   bottom: auto;
+}
+.focus-capsule[data-dock="top-right"] .focus-toast {
+  top: calc(100% + 6px);
+  bottom: auto;
+  left: auto;
+  right: 0;
 }
 @media (max-width: 900px) {
   .focus-capsule[data-dock="bottom-left"],
@@ -220,7 +204,7 @@
   .workspace:has(> .focus-capsule) { --focus-height: 98px; }
   .focus-capsule :is(button,select), .focus-capsule .focus-grip { min-height: 44px; min-width: 44px; }
   .focus-exit-label { display: none; }
-  .workspace:has(> .focus-capsule:not([data-dock="top-left"])) .desk > .margin-panel.is-open {
+  .workspace:has(> .focus-capsule:not([data-dock="top-left"], [data-dock="top-right"])) .desk > .margin-panel.is-open {
     padding-bottom: var(--focus-bottom-clearance, 56px);
   }
 }
@@ -236,6 +220,10 @@
   .focus-capsule strong { margin-inline: 3px; font-size: 14px; }
   .focus-capsule[data-dock="top-left"] {
     left: 8px;
+    max-width: calc(100vw - 16px);
+  }
+  .focus-capsule[data-dock="top-right"] {
+    right: 8px;
     max-width: calc(100vw - 16px);
   }
 }

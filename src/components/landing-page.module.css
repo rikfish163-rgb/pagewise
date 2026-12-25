@@ -64,14 +64,12 @@
   z-index: 20;
   border-bottom: 1px solid transparent;
   background: transparent;
-  transition: background-color 220ms var(--ease), border-color 220ms var(--ease), backdrop-filter 220ms var(--ease);
+  transition: background-color 220ms var(--ease), border-color 220ms var(--ease);
 }
 
 .header[data-scrolled="true"] {
   border-bottom-color: var(--line);
-  background: color-mix(in srgb, var(--paper) 86%, transparent);
-  -webkit-backdrop-filter: blur(20px) saturate(135%);
-  backdrop-filter: blur(20px) saturate(135%);
+  background: var(--paper);
 }
 
 .scrollProgress {
@@ -178,8 +176,6 @@
   border-color: var(--ink-secondary);
   color: var(--ink);
   background: var(--elevated);
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
 }
 .secondaryBtn:hover { background: var(--elevated); border-color: var(--ink-secondary); transform: translateY(-1px); }
 :is(.navCta, .primaryBtn, .secondaryBtn):active { transform: scale(0.98); }
@@ -563,8 +559,7 @@
   padding: 6px 9px;
   border: 1px solid #e4e4e7;
   border-radius: 8px;
-  background: rgb(255 255 255 / 0.92);
-  backdrop-filter: blur(12px);
+  background: rgb(255 255 255 / 0.96);
   color: #27272a;
   box-shadow: 0 4px 14px rgb(0 0 0 / 0.1);
   font-size: 11px;

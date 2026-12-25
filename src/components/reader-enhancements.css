@@ -17,9 +17,7 @@
   flex-direction: column;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-card, 14px);
-  background: var(--glass-strong, var(--paper));
-  -webkit-backdrop-filter: blur(18px) saturate(140%);
-  backdrop-filter: blur(18px) saturate(140%);
+  background: var(--elevated);
   box-shadow: var(--shadow-2);
   overflow: hidden;
 }

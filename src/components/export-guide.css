@@ -17,9 +17,7 @@
 }
 
 .eg-dialog::backdrop {
-  background: rgba(9, 9, 11, 0.32);
-  -webkit-backdrop-filter: blur(4px);
-  backdrop-filter: blur(4px);
+  background: var(--backdrop);
 }
 
 .eg-sheet {

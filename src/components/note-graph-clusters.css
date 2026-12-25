@@ -413,10 +413,8 @@
   padding: 11px 13px;
   border: 1px solid var(--line-strong);
   border-radius: 13px;
-  background: color-mix(in srgb, var(--paper) 96%, transparent);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  box-shadow: var(--shadow-2);
+  background: var(--paper);
+  box-shadow: var(--shadow-3);
   pointer-events: none;
   display: flex;
   flex-direction: column;

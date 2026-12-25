@@ -459,7 +459,7 @@
 .nl-compact .nl-source-link > span > span { max-width: 22ch; }
 .nl-compact .nl-sources > p { font-size: 13px; }
 .nl-dialog { margin: auto; width: min(460px, calc(100vw - 32px)); max-height: calc(100dvh - 40px); overflow: auto; border: 1px solid var(--line-strong, var(--line)); color: var(--ink); padding: 24px; border-radius: 16px; background: var(--paper); box-shadow: var(--shadow-3);   }
-.nl-dialog::backdrop { background: rgba(9, 9, 11, 0.32); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
+.nl-dialog::backdrop { background: var(--backdrop); }
 .nl-dialog h2 {
   font: 600 19px/1.38 var(--font-sans); }
 .nl-dialog p { margin: 12px 0; color: var(--muted); font-size: 15px; }

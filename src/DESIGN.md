@@ -9,7 +9,11 @@
 
 页边是一个面向高密度 PDF / PPTX 课程讲义精读的学习工作空间，而不是通用聊天落地页。**讲义原文始终是唯一视觉主角**；书架、页边讨论、可溯源笔记本、知识网络、闪卡复习与学术工具箱都作为原文的延展与锚点。
 
-- **Architectural Prism 美学基调**：采用克制的暖纸与深灰表面阶梯，避免装饰性噪点与“边框胶囊汤”。
+- **Architectural Prism + Luminous Atelier 美学宪法**：在克制的暖纸与深灰表面阶梯之上叠加 **Luminous Atelier** 状态光层，遵守一条铁律与三条全站规则：
+  - **第一铁律**：**光只表达学习状态，不做装饰。**
+  - **规则 A（玻璃给控件，实色给内容）**：`backdrop-filter` 字面值仅允许出现在 `app/globals.css` 令牌块中，业务组件只消费 `.pw-glass-1/2/3` 或 `var(--glass-*-filter)`；常驻面板（顶栏、侧栏、页边）、阅读纸面与全部遮罩、正文预览浮层、移动端底部抽屉/魔法条一律使用实色表面（`--paper` / `--elevated` / `--backdrop`）。
+  - **规则 B（每个视口最多 1 个持续动画）**：`infinite` 动效严格受 8 项白名单约束，禁止同屏叠加多处循环脉冲或闪烁。
+  - **规则 C（全站「机器在工作」唯一表达 = 2px `--lumen-cool-ink` 光轨）**：统一使用纯合成器 `translateX/translateY` 的 `@keyframes pw-light-rail`，取代边框扫光、声呐双环、波浪柱与文字 shimmer。
 - **主操作色与强调色严格解耦**：实心主操作按钮统一使用炭黑/极白（`--primary-fill` + `--accent-foreground`）；钴蓝（`--accent` / `--accent-ink`）仅用于键盘焦点环、选中态、激活指示与可点击链接。
 - **双语（`zh-CN` / `en`）**：默认中文，全界面支持实时中英切换（`LocaleProvider` + `lib/messages-en.ts`）；用户自建课程名、讲义文件名、引用原文与笔记正文始终保留原样，不被误译。英文模式下标题字重提升（`html:lang(en) :is(h1, h2) { font-weight: 700 }`）。
 
@@ -35,22 +39,46 @@
 
 - **纯白底色（`data-background="white"`）**：强制亮色高对比方案（`--surface/--paper/--elevated: #ffffff`，`--desk: #f5f5f7`，`--accent: #0071E3`，`--primary-fill: #18181B`）。
 - **OLED 纯黑底色（`data-background="black"`）**：强制纯黑方案（`--surface/--desk: #000000`，`--paper: #0a0a0c`，`--elevated: #141417`，`--accent: #3B82F6`，`--primary-fill: #fafafa`，发丝线增强至 `#52545b`）。
-- **比例尺**：字号 `--text-xs`（12px）至 `--text-2xl`（28px），间距 `--space-1`（4px）至 `--space-8`（32px），圆角 `--radius-xs: 6px` / `--radius-control: 8px` / `--radius-card: 12px` / `--radius-hero: 18px` / `--radius-pill: 999px`。
+- **Luminous Atelier 光 / 墨双层令牌**（先写 hex 回退再写 `oklch`，chroma 上限：光雾 ≤ `.08`，交互峰值 ≤ `.14`，禁用 hue `290–340°`）：
+  - **lumen 只用于学习状态**（系统状态如积分、同步、网络、保存失败、测速分档一律使用扁平 `--success / --warning / --error / --ink-secondary` 语义色或 `moon`）。
+  - **光层 `--lumen-*`** 仅用于 bloom、光雾、外扩光环与背景填充；**墨层 `--lumen-*-ink`** 用于环弧描边、状态点、星图符号与 2px 光轨，所有底色下非文本对比度 ≥ 3:1（环内文字统一使用 `--ink` / `--ink-secondary`，≥ 4.5:1）。
+
+| 令牌 | 浅色（`paper` / `white`） | 深色（`dark` / `black`） | 语义归属 |
+|---|---|---|---|
+| `--lumen-warm` / `--lumen-warm-ink` | `#E4B572` `oklch(.80 .10 75)` / `#B47825` `oklch(.62 .12 70)` | `#D9AF75` `oklch(.78 .09 75)` / 同光层 | `needs_repair`（待修补卡点） |
+| `--lumen-cool` / `--lumen-cool-ink` | `#5685D4` `oklch(.62 .13 260)` / `#3E6FC2` `oklch(.55 .14 260)` | `#7CA5E9` `oklch(.72 .11 260)` / 同光层 | `due_retain` / `cold_start_probe` / 专注 / AI 光轨 |
+| `--lumen-aurora` / `--lumen-aurora-ink` | `#71BD9D` `oklch(.74 .09 165)` / `#2C8766` `oklch(.56 .10 165)` | `#8CCFB1` `oklch(.80 .08 165)` / 同光层 | `mastery_jump`（真实跃迁）/ `all_caught_up`（收官） |
+| `--lumen-moon` / `--lumen-moon-ink` | `#C7D2DE` `oklch(.86 .02 250)` / `#7D8792` `oklch(.62 .02 250)` | `#C7D2DE` `oklch(.86 .02 250)` / `#B4BFCA` `oklch(.80 .02 250)` | 加载 / 中性 / 专注 `drift` 与 `paused` |
+
+- **三档玻璃令牌**（仅限控件型浮层，不支持 `backdrop-filter` 时统一回退实色 `--elevated`）：
+  - `glass-1`（`.pw-glass-1`）：`--paper` 72% + `blur(12px) saturate(130%)` — 静默存笔记 Toast（桌面端）、tooltip、芯片；
+  - `glass-2`（`.pw-glass-2`）：`--paper` 80% + `blur(16px) saturate(140%)` + 顶部内高光 — 划词魔法条（桌面端）、笔记本选区浮泡、伴学/模型胶囊浮层、心流回流胶囊、专注 Popover / Orb；
+  - `glass-3`（`.pw-glass-3`）：`--elevated` 86% + `blur(24px) saturate(150%)` + `--shadow-3` — `⌘K`、`ContextDrawer` 外壳、外观/设置对话框外壳。
+- **比例尺与时长令牌**：字号 `--text-xs`（12px）至 `--text-2xl`（28px），间距 `--space-1`（4px）至 `--space-8`（32px），圆角 `--radius-xs: 6px` / `--radius-control: 8px` / `--radius-card: 12px` / `--radius-hero: 18px` / `--radius-pill: 999px`；动效时长 `--dur-instant: 65ms` / `--dur-fast: 160ms` / `--dur-base: 240ms` / `--dur-slow: 420ms` / `--dur-ceremony: 900ms`。
 
 ### 2.2 外观偏好与主题×画布协调规则
 
 外观模型与弹窗实现于 `lib/appearance.ts`、`components/ThemeProvider.tsx` 与 `components/AppearanceDialog.tsx`：
 
 - **单一统一视觉体系**：已废弃历史多品牌预设（`data-style` / `data-surface` / `design-style`）；解析旧 Cookie 时静默忽略废弃字段并安全回退至默认外观（`background: 'paper'`, `motion: 'on'`）。
-- **偏好弹窗结构**：包含「AI 整理笔记」（开关 + 智能路由 / 手动指定模型）、「外观主题」（`system` / `light` / `dark`）、「画布底色」（`paper` 柔和 / `white` 纯白 / `black` OLED 纯黑）、「首页飘叶动效」开关与「界面语言」切换。
+- **偏好弹窗结构**：包含「AI 整理笔记」（开关 + 智能路由 / 手动指定模型）、「外观主题」（`system` / `light` / `dark`）、「画布底色」（`paper` 柔和 / `white` 纯白 / `black` OLED 纯黑）、「界面语言」切换，以及折叠在 `<details>` 内的「飘叶彩蛋」开关。
+- **四种底色视觉矩阵**：
+
+| 底色 | 光雾层 | 状态光 | 玻璃 | 结界边缘光晕 | 星图星云 |
+|---|---|---|---|---|---|
+| `paper` | warm+cool 双色，透明度 ≤ `.22`，静态（入场一次） | 100% | `glass-1/2/3` | `.desk` 底板 warm 9% | 静态径向 |
+| `dark` | cool 为主，透明度 ≤ `.14`，静态 | 100% | `glass-1/2/3` | `.desk` 底板 cool 13% | 静态径向 |
+| `white` | 不铺 | 光层透明度 ×0.7，墨层不变 | `--shadow-2` + 加深发丝线 | 无 | 无 |
+| `black` (OLED) | 不铺 | bloom 透明度 `.16`（`box-shadow`） | **实色** `#141417` + `#52545b` 发丝线 + 顶部内高光 | 无 | 无 |
 - **主题与底色互斥协调**（`reconcileThemeChange` / `reconcileAppearanceChange`）：
   - 选择 `white` 底色时自动切换为 `light` 主题；选择 `black` 底色时自动切换为 `dark` 主题；
   - 主动切换为 `dark`（原为 `white`）、`light`（原为 `black`）或 `system`（原为 `white` / `black`）时，底色自动回退为 `paper`，确保主题与画布状态永不冲突。
 
-### 2.3 神圣文档与公式可读性保障
+### 2.3 神圣文档与公式可读性保障（纸面红线）
 
-- **讲义原页保护**：`.workspace .reader-page` 默认保持不透明纯白纸面（`background: #ffffff; color: #111111; opacity: 1` + `--shadow-sheet`），禁止背景动效或半透明滤镜污染正文。
-- **可选深色护眼页**：深色模式下阅读器支持显式切换 `.reader-page.is-dark-paper`（`filter: invert(0.88) hue-rotate(180deg) contrast(0.95)`），且底层 canvas 像素不被篡改，确保图表框选与截图保持原色。
+- **讲义原页保护**：`.workspace .reader-page` 默认保持不透明纯白纸面（`background: #ffffff; color: #111111; opacity: 1` + `--shadow-sheet`），光晕仅绘制在纸面下方的 `.desk` 底板层；禁止在 `.reader-page` 及其上方使用任何玻璃或装饰性滤镜。
+- **可选护眼与深色反色纸面**：阅读器通过 `.document-reader[data-paper="soft|inverted"]` 对渲染后的 canvas 应用滤镜（`soft`: `brightness(.78)`，`inverted`: `invert(.88) hue-rotate(180deg) contrast(.95)`），底层 canvas 像素不被篡改，确保框选与截图保持原色。
+- **高亮混合模式与纸面滤镜精确白名单**：默认 5 色高亮（amber 重点 / coral 疑问 / sage 公式 / sky 考点 / lavender 例题，永不发光）；常规纸面使用 `.reader-hl-rect { mix-blend-mode: multiply }`，反色纸面使用 `.document-reader[data-paper="inverted"] .reader-hl-rect { mix-blend-mode: screen }`（下划线/波浪线/删除线重置为 `normal`）。除上述两条与 `.document-reader[data-paper] :is(.reader-pdf, .reader-thumb-preview) > canvas { filter }` 外，`.reader-page` 及其子孙禁止出现任何 `filter` / `backdrop-filter` / `mix-blend-mode`。
 - **公式与代码**：正文与笔记使用 KaTeX（`markdown-it` + `@mdit/plugin-katex` + `DOMPurify`），学术工具箱及复杂 LaTeX 预览由 `lib/formula-render.ts` 调度浏览器端 MathJax ES5（`/mathjax/tex-svg.js`）；代码块保持实色背景与清晰边框。
 
 ---
@@ -64,9 +92,15 @@
   - Google Sans `--type-google`：`Google Sans Variable`（经 `@fontsource-variable/google-sans/index.css` 加载）+ `--type-sans` 中文回退；
   - 等宽代码 `--font-code`：`JetBrains Mono` + `ui-monospace`。
   - 全局启用 `font-variant-numeric: tabular-nums lining-nums` 保证页码、时间、积分与倒计时不抖动。字体切换仅在笔记本编辑器（`NotebookEditor.tsx`）内提供（界面字体 / Google Sans / 系统黑体 / 霞鹜文楷 / 宋体 / 等宽字体）。
-- **触感物理动效与氛围层**：
-  - `lib/motion-tokens.ts` 定义 `SPRING_TACTILE` / `SPRING_DRAWER` / `SPRING_SPOTLIGHT` / `SPRING_CHECKMARK`，由 `ThemeProvider` 在支持 `linear()` 的浏览器采样为 `--pw-spring-*` CSS 变量，搭配 `components/styles/tactile-motion.css` 统一控制悬浮微抬（`-1px`）与按压反馈（`scale(0.97)`）。主题与底色切换通过 `runViewTransition` 平滑过渡。
-  - **氛围粒子收敛规则**：宽屏（`>= 1024px`）学习首页在 `paper` 底色且未打开弹窗时渲染 `PaperLeaves`（枫叶、银杏、柳叶、花瓣、桂花、纸屑 6 类粒子，自动避让侧栏、卡片与核心操作区）；落地页、登录页右栏与全屏笔记本提供轻度 `AmbientDustCanvas`。凡进入阅读工作区 `.desk`、启用 `white`/`black` 底色、关闭动效开关或系统开启 `prefers-reduced-motion: reduce`，所有氛围层与非必要动画一律停用隐藏。
+- **触感物理动效、反馈分级与持续动画上限**：
+  - `lib/motion-tokens.ts` 定义 `SPRING_TACTILE` / `SPRING_SNAPPY` / `SPRING_DRAWER` / `SPRING_SPOTLIGHT` / `SPRING_CHECKMARK` / `SPRING_GENTLE`，搭配 `components/styles/tactile-motion.css` 统一控制悬浮微抬（`-1px`）与按压反馈（`scale(0.97)`）。引用跳转定位框复用 2.2s `pw-jump-spotlight`（仅 `--lumen-cool-ink` 描边、无铺底、无二次闪烁）。主题与底色切换通过 `runViewTransition` 平滑过渡。
+  - **反馈分级**：
+    - `L0 按压`（65–160ms）：弹簧回弹、滑块头部光晕、拖放区上浮；
+    - `L1 确认`（240ms）：对勾、描边亮起、Toast `✦` 旋入、笔记 Tab 计数弹跳；「还没稳 / 没记住」使用 1px warm 中性描边（不抖动、不用红色，`pw-shake` 仅保留给系统错误）；
+    - `L2 里程碑`（600–900ms，每 60s 最多 1 次，需真实 `TopicMasteryDelta ≥ 5` 或晋级）：首页/心流舞台粒子飞入 Ring，阅读态仅放 aurora 外扩光环、粒子不飞越纸面；
+    - `L3 仪式`（≤1200ms 并行，每天 1 次）：Ring 闭合且日报卡 300ms 入场立即可读；L2/L3 全程 `pointer-events: none`、可打断、不抢焦点并通过 `aria-live="polite"` 播报。
+  - **各视图持续动画计数（规则 B）与 `infinite` 白名单**：首页 1（Lumen Ring 呼吸，0 文档/`all_caught_up`/专注开启时静态）、阅读页 0（等待时仅 2px 光轨，专注开启时为 Orb）、心流舞台 1（36px Ring）、星图 1（仅 Top-1 信标）、落地页 1（错相光雾漂移）。全仓 `infinite` 白名单锁死 8 条：`lumen-breathe`、`pw-light-rail`、`landing-haze-drift`、`ng-beacon`、`focus-orb-breathe`、`pw-spin`、`auth-spin`、`pw-leaf-breeze`（飘叶彩蛋，仅在 `data-background-motion="on"` 下启用；不再作为首页默认氛围，开关收拢至外观设置 `<details>`）。
+  - **氛围收敛与 `prefers-reduced-motion` 静态等价**：进入阅读工作区 `.desk`、启用 `white`/`black` 底色、关闭动效开关或系统开启 `prefers-reduced-motion: reduce` 时，所有非必要运动切换为信息完整的静态等价形态——Ring 呼吸固定透明度 `0.8`、光雾/星云转为静态渐变、AI 等待光轨变为静态 2px `--lumen-cool-ink` 竖线 + 文字、苏醒/L2/L3 与段落揭示直接落终态、卡片光泽转为静态 1px 描边、闪卡翻面改为 120ms 透明度切换、顶栏收起保留操作反馈并将过渡时长归零。
 - **无障碍基线**：
   - 全站可见焦点环（`2px solid var(--ring); outline-offset: 2px`），主滚动容器预留 `scroll-padding-top: 64px; scroll-padding-bottom: 72px`（WCAG 2.2 AA Focus Not Obscured）；
   - 认证页与核心控件支持 `@media (forced-colors: active)`；窄屏下工具按钮与下拉框最小触控热区提升至 `36px–44px`；全部核心流支持键盘操作与快捷键速查表（`?`）。
@@ -163,5 +197,5 @@
 
 项目采用端到端真实数据与真实存储路径，不允许用占位假数据替代运行态；设计系统与交互契约通过以下持续门禁校验：
 
-- **单元测试（`npm test`）**：基于 `node:test` + 内存 `node:sqlite` 完整验证 18 份迁移（`0000`–`0017`）与核心契约，包括外观与主题状态机（`appearance-backgrounds.test.mjs`）、字体栈与本地字形顺序（`font-stack.test.mjs`）、触感与氛围动效（`tactile-motion.test.mjs`、`motion-atmosphere.test.mjs`）、工作区并发讨论/上下文规划/Deep Link（`workspace-*.test.mjs`）、笔记本与知识网络（`study-notes.test.mjs`、`note-graph*.test.mjs`）、艾宾豪斯×FSRS/防挂机专注/日报（`fsrs-ebbinghaus.test.mjs`、`focus-anti-afk.test.mjs`、`daily-digest-gmail.test.mjs`）、学术工具箱与同步（`academic-mcp.test.mjs`、`study-tools.test.mjs`、`external-sync-mcp.test.mjs`）、多协议网关与 E2EE（`gateway-protocol-rectifier.test.mjs`、`e2ee-vault.test.mjs`）、认证与密码安全（`password-login.test.mjs`、`oidc.test.mjs`）以及中英双语零泄漏（`locale.test.mjs`）。
+- **单元测试（`npm test`）**：基于 `node:test` + 内存 `node:sqlite` 完整验证 18 份迁移（`0000`–`0017`）与核心契约，包括外观与主题状态机（`appearance-backgrounds.test.mjs`）、字体栈与本地字形顺序（`font-stack.test.mjs`）、触感与氛围动效（`tactile-motion.test.mjs`、`motion-atmosphere.test.mjs`）、**Luminous Atelier 视觉守护（`v5-visual-guards.test.mjs`：`backdrop-filter` 令牌化、`.reader-page` 纸面滤镜白名单、`infinite` 动效 8 项白名单、描边仅用 `--lumen-*-ink`、专注防挂机遥测类名契约、`--masthead-h` 单源归口）**、工作区并发讨论/上下文规划/Deep Link（`workspace-*.test.mjs`）、笔记本与知识网络（`study-notes.test.mjs`、`note-graph*.test.mjs`）、艾宾豪斯×FSRS/防挂机专注/日报（`fsrs-ebbinghaus.test.mjs`、`focus-anti-afk.test.mjs`、`daily-digest-gmail.test.mjs`）、学术工具箱与同步（`academic-mcp.test.mjs`、`study-tools.test.mjs`、`external-sync-mcp.test.mjs`）、多协议网关与 E2EE（`gateway-protocol-rectifier.test.mjs`、`e2ee-vault.test.mjs`）、认证与密码安全（`password-login.test.mjs`、`oidc.test.mjs`）以及中英双语零泄漏（`locale.test.mjs`）。
 - **静态检查与构建（`npm run lint` & `npm run build`）**：确保 TypeScript、ESLint、CSS 与 Cloudflare Worker + vinext 生产构建零报错。

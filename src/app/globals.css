@@ -1,7 +1,6 @@
 @import "tailwindcss";
 @import "../components/styles/tactile-motion.css";
 :root {
-  --masthead-h: 48px;
   --radius-xs: 6px;
   --diff-added: #00c853;
   --diff-removed: #ff5f38;
@@ -143,7 +142,31 @@ html { scroll-padding-top: calc(var(--masthead-h, 52px) + 12px); }
   --bevel-button: inset 0 1px 0 rgb(255 255 255 / 0.14), 0 1px 2px rgb(0 0 0 / 0.08);
   --glass: color-mix(in srgb, var(--paper) 92%, transparent);
   --glass-strong: var(--paper);
+  --glass-1-bg: color-mix(in srgb, var(--paper) 72%, transparent);
+  --glass-2-bg: color-mix(in srgb, var(--paper) 80%, transparent);
+  --glass-3-bg: color-mix(in srgb, var(--elevated) 86%, transparent);
+  --glass-1-filter: blur(12px) saturate(130%);
+  --glass-2-filter: blur(16px) saturate(140%);
+  --glass-3-filter: blur(24px) saturate(150%);
   --backdrop: rgb(15 23 42 / 0.36);
+
+  /* Luminous Atelier — dual-layer light / ink tokens (hex fallback then oklch) */
+  --lumen-warm: #E4B572;
+  --lumen-warm: oklch(.80 .10 75);
+  --lumen-warm-ink: #B47825;
+  --lumen-warm-ink: oklch(.62 .12 70);
+  --lumen-cool: #5685D4;
+  --lumen-cool: oklch(.62 .13 260);
+  --lumen-cool-ink: #3E6FC2;
+  --lumen-cool-ink: oklch(.55 .14 260);
+  --lumen-aurora: #71BD9D;
+  --lumen-aurora: oklch(.74 .09 165);
+  --lumen-aurora-ink: #2C8766;
+  --lumen-aurora-ink: oklch(.56 .10 165);
+  --lumen-moon: #C7D2DE;
+  --lumen-moon: oklch(.86 .02 250);
+  --lumen-moon-ink: #7D8792;
+  --lumen-moon-ink: oklch(.62 .02 250);
 
   /* Elevation follows the surface hierarchy. */
   --shadow-rgb: 0 0 0;
@@ -169,6 +192,11 @@ html { scroll-padding-top: calc(var(--masthead-h, 52px) + 12px); }
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-state: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --dur-instant: 65ms;
+  --dur-fast: 160ms;
+  --dur-base: 240ms;
+  --dur-slow: 420ms;
+  --dur-ceremony: 900ms;
   --dur-press: 80ms;
   --dur-popover: 140ms;
   --dur-hover: 150ms;
@@ -220,7 +248,29 @@ html { scroll-padding-top: calc(var(--masthead-h, 52px) + 12px); }
   --bevel-button: inset 0 1px 0 rgb(255 255 255 / 0.16);
   --glass: color-mix(in srgb, var(--paper) 92%, transparent);
   --glass-strong: var(--paper);
+  --glass-1-bg: color-mix(in srgb, var(--paper) 72%, transparent);
+  --glass-2-bg: color-mix(in srgb, var(--paper) 80%, transparent);
+  --glass-3-bg: color-mix(in srgb, var(--elevated) 86%, transparent);
+  --glass-1-filter: blur(12px) saturate(130%);
+  --glass-2-filter: blur(16px) saturate(140%);
+  --glass-3-filter: blur(24px) saturate(150%);
   --backdrop: rgb(0 0 0 / 0.68);
+  --lumen-warm: #D9AF75;
+  --lumen-warm: oklch(.78 .09 75);
+  --lumen-warm-ink: #D9AF75;
+  --lumen-warm-ink: oklch(.78 .09 75);
+  --lumen-cool: #7CA5E9;
+  --lumen-cool: oklch(.72 .11 260);
+  --lumen-cool-ink: #7CA5E9;
+  --lumen-cool-ink: oklch(.72 .11 260);
+  --lumen-aurora: #8CCFB1;
+  --lumen-aurora: oklch(.80 .08 165);
+  --lumen-aurora-ink: #8CCFB1;
+  --lumen-aurora-ink: oklch(.80 .08 165);
+  --lumen-moon: #C7D2DE;
+  --lumen-moon: oklch(.86 .02 250);
+  --lumen-moon-ink: #B4BFCA;
+  --lumen-moon-ink: oklch(.80 .02 250);
   --shadow-rgb: 0 0 0;
   --shadow-nav: 0 12px 36px -14px rgb(0 0 0 / 0.78);
   --shadow-1: 0 1px 2px rgb(0 0 0 / 0.32), 0 0 0 1px var(--line);
@@ -286,6 +336,28 @@ body::after{display:none}
   --primary-fill: #18181B;
   --primary-border: #18181B;
   --accent-hover: #27272A;
+  --glass-1-bg: color-mix(in srgb, var(--paper) 72%, transparent);
+  --glass-2-bg: color-mix(in srgb, var(--paper) 80%, transparent);
+  --glass-3-bg: color-mix(in srgb, var(--elevated) 86%, transparent);
+  --glass-1-filter: blur(12px) saturate(130%);
+  --glass-2-filter: blur(16px) saturate(140%);
+  --glass-3-filter: blur(24px) saturate(150%);
+  --lumen-warm: #E4B572;
+  --lumen-warm: oklch(.80 .10 75);
+  --lumen-warm-ink: #B47825;
+  --lumen-warm-ink: oklch(.62 .12 70);
+  --lumen-cool: #5685D4;
+  --lumen-cool: oklch(.62 .13 260);
+  --lumen-cool-ink: #3E6FC2;
+  --lumen-cool-ink: oklch(.55 .14 260);
+  --lumen-aurora: #71BD9D;
+  --lumen-aurora: oklch(.74 .09 165);
+  --lumen-aurora-ink: #2C8766;
+  --lumen-aurora-ink: oklch(.56 .10 165);
+  --lumen-moon: #C7D2DE;
+  --lumen-moon: oklch(.86 .02 250);
+  --lumen-moon-ink: #7D8792;
+  --lumen-moon-ink: oklch(.62 .02 250);
 }
 :root[data-background="white"] body,
 :root[data-theme="dark"][data-background="white"] body {
@@ -318,6 +390,88 @@ body::after{display:none}
   --primary-fill: #fafafa;
   --primary-border: #fafafa;
   --accent-hover: #e4e4e7;
+  --glass-1-bg: #141417;
+  --glass-2-bg: #141417;
+  --glass-3-bg: #141417;
+  --glass-1-filter: none;
+  --glass-2-filter: none;
+  --glass-3-filter: none;
+  --lumen-warm: #D9AF75;
+  --lumen-warm: oklch(.78 .09 75);
+  --lumen-warm-ink: #D9AF75;
+  --lumen-warm-ink: oklch(.78 .09 75);
+  --lumen-cool: #7CA5E9;
+  --lumen-cool: oklch(.72 .11 260);
+  --lumen-cool-ink: #7CA5E9;
+  --lumen-cool-ink: oklch(.72 .11 260);
+  --lumen-aurora: #8CCFB1;
+  --lumen-aurora: oklch(.80 .08 165);
+  --lumen-aurora-ink: #8CCFB1;
+  --lumen-aurora-ink: oklch(.80 .08 165);
+  --lumen-moon: #C7D2DE;
+  --lumen-moon: oklch(.86 .02 250);
+  --lumen-moon-ink: #B4BFCA;
+  --lumen-moon-ink: oklch(.80 .02 250);
+}
+
+/* Luminous Atelier glass tiers (only tokenized glass utilities may apply backdrop-filter) */
+.pw-glass-1 {
+  background: var(--glass-1-bg);
+  -webkit-backdrop-filter: var(--glass-1-filter);
+  backdrop-filter: var(--glass-1-filter);
+}
+.pw-glass-2 {
+  background: var(--glass-2-bg);
+  -webkit-backdrop-filter: var(--glass-2-filter);
+  backdrop-filter: var(--glass-2-filter);
+  box-shadow: inset 0 1px 0 var(--edge-highlight), var(--shadow-2);
+}
+.pw-glass-3 {
+  background: var(--glass-3-bg);
+  -webkit-backdrop-filter: var(--glass-3-filter);
+  backdrop-filter: var(--glass-3-filter);
+  box-shadow: inset 0 1px 0 var(--edge-highlight), var(--shadow-3);
+}
+:root[data-background="black"] :is(.pw-glass-1, .pw-glass-2, .pw-glass-3) {
+  background: #141417;
+  border-color: #52545b;
+  box-shadow: inset 0 1px 0 var(--edge-highlight), var(--shadow-2);
+}
+:root[data-background="black"] .pw-glass-3 {
+  box-shadow: inset 0 1px 0 var(--edge-highlight), var(--shadow-3);
+}
+@supports not (backdrop-filter: blur(1px)) {
+  :root {
+    --glass-1-bg: var(--elevated);
+    --glass-2-bg: var(--elevated);
+    --glass-3-bg: var(--elevated);
+  }
+  .pw-glass-1,
+  .pw-glass-2,
+  .pw-glass-3 {
+    background: var(--elevated);
+  }
+}
+
+/* Shared 2px light-rail animation (Rule C — sole machine-working indicator) */
+@keyframes pw-light-rail {
+  0% { transform: translateX(var(--pw-rail-from-x, -110%)) translateY(var(--pw-rail-from-y, 0%)); }
+  100% { transform: translateX(var(--pw-rail-to-x, 260%)) translateY(var(--pw-rail-to-y, 0%)); }
+}
+.pw-light-rail {
+  position: relative;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--lumen-cool-ink) 16%, transparent);
+}
+.pw-light-rail::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 38%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--lumen-cool-ink);
+  animation: pw-light-rail 1.25s var(--ease-out) infinite;
 }
 :root[data-background="black"] body,
 :root[data-theme="dark"][data-background="black"] body {
@@ -428,8 +582,6 @@ body:has(.desk:not([hidden])) .spotlight-layer {
 }
 .modal-backdrop {
   animation: gallery-backdrop-in 180ms var(--ease-out);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
 }
 .modal-backdrop > .dialog,
 dialog[open]:not(.study-account) {
@@ -437,9 +589,6 @@ dialog[open]:not(.study-account) {
 }
 dialog::backdrop {
   animation: gallery-backdrop-in 180ms var(--ease-out);
-}
-.workspace button:active:not(:disabled) {
-  transform: scale(0.982);
 }
 
 /* Pagewise falling-leaf emblem physics */
@@ -453,7 +602,7 @@ dialog::backdrop {
   transform-box: fill-box;
   transform-origin: 34% 72%;
 }
-.pw-leaf-logo.is-animated .pw-leaf-sway {
+:root[data-background-motion="on"] .pw-leaf-logo.is-animated .pw-leaf-sway {
   animation: pw-leaf-breeze 2.8s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
 }
 @keyframes pw-leaf-breeze {
@@ -466,7 +615,12 @@ dialog::backdrop {
   .modal-backdrop > .dialog,
   dialog[open],
   dialog::backdrop { animation: none !important; }
-  .workspace button:active:not(:disabled) { transform: none !important; }
+  .pw-light-rail::after {
+    animation: none !important;
+    transform: none !important;
+    width: 100%;
+    opacity: 0.72;
+  }
   .pw-leaf-logo,
   .pw-leaf-logo.is-animated .pw-leaf-sway { animation: none !important; transition: none !important; }
 }
@@ -503,7 +657,6 @@ dialog::backdrop {
   background-color: var(--accent-soft);
   border-color: var(--accent);
 }
-.workspace.is-immersive-focus { --masthead-h: 0px; }
 .workspace.is-immersive-focus > .masthead.workspace-bar,
 .workspace.is-immersive-focus .desk > :is(.library,.shelf-divider,.reader-shelf-backdrop) { display: none; }
 .study-tool-dialog {

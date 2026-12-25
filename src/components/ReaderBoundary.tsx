@@ -2,7 +2,8 @@
 
 import { useLocale } from './LocaleProvider';
 import {lazy, Suspense} from 'react';
-import type {Props} from './Reader';
+import type { Props, ReaderHandle } from './Reader';
+export type { ReaderHandle };
 import { withChunkReload } from '../lib/chunk-reload';
 
 const Reader=lazy(()=>withChunkReload(()=>import('./Reader')));

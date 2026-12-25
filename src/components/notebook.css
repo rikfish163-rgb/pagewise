@@ -149,9 +149,7 @@
   box-shadow: var(--shadow-3);
 }
 .nb-dialog::backdrop {
-  -webkit-backdrop-filter: blur(4px);
-  backdrop-filter: blur(4px);
-  background: rgba(9, 9, 11, 0.32);
+  background: var(--backdrop);
 }
 
 .nb-menu,

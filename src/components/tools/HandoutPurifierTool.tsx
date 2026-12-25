@@ -5,7 +5,8 @@ import { useToolRequest } from './useToolRequest';
 import { useState } from 'react';
 import { Check, Cloud, Copy, Download, Eye, FileCode2, FileText, ShieldCheck, Sparkles, Upload } from 'lucide-react';
 import MarkdownAnswer from '../MarkdownAnswer';
-import { buildHandoutPdf, triggerBlobDownload } from '../../lib/academic-pdf-builder';
+import { buildHandoutPdf } from '../../lib/academic-pdf-builder';
+import { triggerBlobDownload } from '../../lib/blob-download';
 import { downloadCloudXelatexPdf } from '../../lib/cloud-latex-client';
 import {
   DEFAULT_PURIFY_OPTIONS,
