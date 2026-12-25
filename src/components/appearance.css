@@ -241,6 +241,46 @@
   border-radius: 12px;
   background: var(--surface);
 }
+.appearance-advanced {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  overflow: hidden;
+  transition: border-color 150ms var(--ease-state);
+}
+.appearance-advanced:hover {
+  border-color: var(--line-strong);
+}
+.appearance-advanced__summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 14px;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+.appearance-advanced__summary::-webkit-details-marker {
+  display: none;
+}
+.appearance-advanced__summary::after {
+  content: '▾';
+  font-size: 12px;
+  color: var(--muted);
+  transition: transform 150ms var(--ease-state);
+}
+.appearance-advanced[open] > .appearance-advanced__summary::after {
+  transform: rotate(180deg);
+}
+.appearance-advanced > .appearance-note-ai,
+.appearance-advanced > .appearance-toggle-row {
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  padding: 11px 14px;
+  background: transparent;
+}
 .appearance-toggle-row.is-embedded {
   padding: 0;
   border: 0;

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   AlertTriangle,
   BookOpen,
@@ -20,20 +20,31 @@ import {
   Plus,
   Quote,
   RotateCcw,
+  ScanText,
   Search,
   Sigma,
+  Sparkles,
   Sun,
   Timer,
   X,
 } from 'lucide-react';
 import type { BackgroundPreset } from '../lib/appearance';
+import { buildAutoPilotFlowPlan, type AutoPilotFlashcardInput } from '../lib/auto-pilot-flow';
 import type { StudyNote } from '../lib/notebook-model';
 import { parsePageJumpQuery, STUDY_SHORTCUTS, type ShortcutCategory } from '../lib/shortcuts-model';
 import { docTitle, searchStudy, type StudySearchResult } from '../lib/study-search';
-import type { MemoryInsightsResponse, TodayReviewItem } from '../lib/v4-memory-contract';
+import type {
+  AutoPilotFlowStep,
+  FlowLaunchRequest,
+  MemoryInsightsResponse,
+  TodayReviewItem,
+} from '../lib/v4-memory-contract';
 import { discussionTitle, latestQuestionTime, type Discussion, type StudyDoc } from '../lib/workspace-model';
+import { DEFAULT_BOTTOM_SHEET_SNAP_POINTS, useBottomSheetDrag } from '../hooks/useBottomSheetDrag';
 import { useLocale } from './LocaleProvider';
 import './command-palette.css';
+
+export type AcademicToolTab = 'formula_ocr' | 'handout_purify' | 'smart_exam' | 'verify' | 'sync';
 
 export type CommandPaletteEntry = {
   id: string;
@@ -57,6 +68,8 @@ export type CommandPaletteEntry = {
     | 'weakness'
     | 'focus'
     | 'toolbox'
+    | 'ocr'
+    | 'sparkle'
     | 'digest'
     | 'export'
     | 'graph'
@@ -75,6 +88,7 @@ export type CommandPaletteProps = {
   threads: readonly Discussion[];
   notes: readonly StudyNote[];
   insights?: MemoryInsightsResponse | null;
+  flashcards?: readonly AutoPilotFlashcardInput[];
   activeProject?: string | null;
   reading: boolean;
   currentPage?: number;
@@ -88,6 +102,7 @@ export type CommandPaletteProps = {
   onOpenDoc: (doc: StudyDoc, page?: number, threadId?: string) => void;
   onOpenSample?: () => void;
   onOpenWeakness?: (item: TodayReviewItem) => void;
+  onLaunchFlow?: (req: FlowLaunchRequest) => void;
   onAskInCurrentDoc?: (prompt: string) => void;
   onOpenNote: (noteId: string) => void;
   onOpenNotebook: () => void;
@@ -100,6 +115,7 @@ export type CommandPaletteProps = {
   onOpenModelSource?: () => void;
   onOpenFocus?: () => void;
   onOpenToolbox?: () => void;
+  onOpenToolTab?: (tab: AcademicToolTab) => void;
   onOpenDigest?: () => void;
 };
 
@@ -109,6 +125,24 @@ const BUILTIN_SAMPLE_DOC: StudyDoc = {
   kind: 'pdf',
   course: '信号与系统',
 };
+
+const MOBILE_QUERY = '(max-width: 767px)';
+
+function subscribeMobile(onStoreChange: () => void): () => void {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return () => {};
+  }
+  const mql = window.matchMedia(MOBILE_QUERY);
+  mql.addEventListener?.('change', onStoreChange);
+  return () => mql.removeEventListener?.('change', onStoreChange);
+}
+
+function getMobileSnapshot(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false;
+  }
+  return window.matchMedia(MOBILE_QUERY).matches;
+}
 
 function EntryIcon({ kind, resolvedTheme }: { kind: CommandPaletteEntry['icon']; resolvedTheme: 'light' | 'dark' }) {
   switch (kind) {
@@ -125,6 +159,8 @@ function EntryIcon({ kind, resolvedTheme }: { kind: CommandPaletteEntry['icon'];
     case 'weakness': return <AlertTriangle size={16} aria-hidden="true" />;
     case 'focus': return <Timer size={16} aria-hidden="true" />;
     case 'toolbox': return <Sigma size={16} aria-hidden="true" />;
+    case 'ocr': return <ScanText size={16} aria-hidden="true" />;
+    case 'sparkle': return <Sparkles size={16} aria-hidden="true" />;
     case 'digest': return <Newspaper size={16} aria-hidden="true" />;
     case 'export': return <Download size={16} aria-hidden="true" />;
     case 'graph': return <Network size={16} aria-hidden="true" />;
@@ -144,6 +180,7 @@ export function CommandPalette({
   threads,
   notes,
   insights = null,
+  flashcards = [],
   activeProject = null,
   reading,
   currentPage = 1,
@@ -157,6 +194,7 @@ export function CommandPalette({
   onOpenDoc,
   onOpenSample,
   onOpenWeakness,
+  onLaunchFlow,
   onAskInCurrentDoc,
   onOpenNote,
   onOpenNotebook,
@@ -169,9 +207,11 @@ export function CommandPalette({
   onOpenModelSource,
   onOpenFocus,
   onOpenToolbox,
+  onOpenToolTab,
   onOpenDigest,
 }: CommandPaletteProps) {
   const { t, locale, setLocale } = useLocale();
+  const isMobile = useSyncExternalStore(subscribeMobile, getMobileSnapshot, () => false);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -180,6 +220,14 @@ export function CommandPalette({
   const [activeIndex, setActiveIndex] = useState(0);
   const [keyboardNavSeq, setKeyboardNavSeq] = useState(0);
   const lastScrolledSeqRef = useRef(0);
+
+  const drag = useBottomSheetDrag({
+    snapPoints: DEFAULT_BOTTOM_SHEET_SNAP_POINTS,
+    onClose,
+    enabled: open && isMobile,
+    sheetRef: dialogRef,
+    scrollRef: listRef,
+  });
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -190,13 +238,13 @@ export function CommandPalette({
       setActiveIndex(0);
       if (!dialog.open) dialog.showModal();
       if (listRef.current) listRef.current.scrollTop = 0;
-      requestAnimationFrame(() => {
+      const frame = requestAnimationFrame(() => {
         if (listRef.current) listRef.current.scrollTop = 0;
         inputRef.current?.focus();
       });
-    } else if (dialog.open) {
-      dialog.close();
+      return () => cancelAnimationFrame(frame);
     }
+    if (dialog.open) dialog.close();
   }, [open]);
 
   const indexedDocs = useMemo<StudyDoc[]>(() => {
@@ -219,10 +267,61 @@ export function CommandPalette({
     return combined;
   }, [insights]);
 
+  const topAutoPilotSteps = useMemo<readonly AutoPilotFlowStep[]>(() => {
+    const plan = buildAutoPilotFlowPlan({
+      insights,
+      flashcards,
+      docs: indexedDocs,
+      courseScope: reading ? activeProject : null,
+      budgetMinutes: 'all',
+    });
+    return plan.steps.slice(0, 3);
+  }, [insights, flashcards, indexedDocs, reading, activeProject]);
+
   const entries = useMemo<CommandPaletteEntry[]>(() => {
     const list: CommandPaletteEntry[] = [];
     const trimmed = query.trim();
     const lower = trimmed.toLocaleLowerCase();
+
+    const openTool = (tab: AcademicToolTab) => {
+      onClose();
+      if (onOpenToolTab) onOpenToolTab(tab);
+      else if (onOpenToolbox) onOpenToolbox();
+    };
+
+    const openWeakness = (item: TodayReviewItem) => {
+      onClose();
+      if (onOpenWeakness) onOpenWeakness(item);
+      else if (onLaunchFlow) {
+        onLaunchFlow({
+          course: item.course,
+          topicKeys: [item.topicKey],
+        });
+      } else {
+        onOpenReview();
+      }
+    };
+
+    const runFlowStep = (step: AutoPilotFlowStep) => {
+      onClose();
+      if (onLaunchFlow) {
+        onLaunchFlow({
+          course: step.course,
+          docId: step.docId ?? null,
+          ...(step.topicKey ? { topicKeys: [step.topicKey] } : {}),
+          entryStepId: step.id,
+        });
+        return;
+      }
+      const matchedWeakness = step.topicKey
+        ? weaknessItems.find(item => item.course === step.course && item.topicKey === step.topicKey)
+        : undefined;
+      if (matchedWeakness && onOpenWeakness) {
+        onOpenWeakness(matchedWeakness);
+        return;
+      }
+      onOpenReview();
+    };
 
     // Direct page jump when reading (e.g. "p12" or "第12页")
     if (reading && pageCount > 0 && onJumpPage) {
@@ -245,16 +344,23 @@ export function CommandPalette({
         group: t('常用命令'),
         title: t('进入主动回忆闪卡复习'),
         subtitle: t('按薄弱优先与间隔曲线刷复习卡片'),
-        keywords: 'review flashcard fsrs 闪卡 复习 薄弱点',
+        keywords: 'review flashcard fsrs flow 心流 闪卡 复习 薄弱点',
         icon: 'review',
-        run: () => { onClose(); onOpenReview(); },
+        run: () => {
+          onClose();
+          if (onLaunchFlow) {
+            onLaunchFlow({ course: reading ? activeProject : null });
+          } else {
+            onOpenReview();
+          }
+        },
       },
       {
         id: 'act-network',
         group: t('常用命令'),
         title: t('打开知识网络'),
         subtitle: t('按知识类型与掌握度聚类查看关联'),
-        keywords: 'graph network knowledge 知识网络 图谱',
+        keywords: 'graph network knowledge constellation 星图 知识网络 图谱',
         icon: 'graph',
         run: () => { onClose(); onOpenNetwork(); },
       },
@@ -263,7 +369,7 @@ export function CommandPalette({
         group: t('常用命令'),
         title: t('打开学习笔记本'),
         subtitle: t('整理与检索所有学习笔记'),
-        keywords: 'notebook notes 笔记',
+        keywords: 'notebook notes 笔记 笔记本',
         icon: 'note',
         run: () => { onClose(); onOpenNotebook(); },
       },
@@ -290,7 +396,7 @@ export function CommandPalette({
         group: t('常用命令'),
         title: t('模型来源'),
         subtitle: t('配置站点默认、个人 API 或订阅账号'),
-        keywords: 'model api provider key 模型 来源',
+        keywords: 'model api provider key byok 模型 来源',
         icon: 'model',
         run: () => {
           onClose();
@@ -318,20 +424,9 @@ export function CommandPalette({
         group: t('常用命令'),
         title: t('专注模式'),
         subtitle: t('开启或收起沉浸专注计时'),
-        keywords: 'focus pomodoro timer 专注 番茄钟',
+        keywords: 'focus pomodoro timer 专注 结界 番茄钟',
         icon: 'focus',
         run: () => { onClose(); onOpenFocus(); },
-      });
-    }
-    if (onOpenToolbox) {
-      baseActions.push({
-        id: 'act-toolbox',
-        group: t('常用命令'),
-        title: t('工具箱'),
-        subtitle: t('打开学术工具箱（公式验算、OCR、组卷、同步）'),
-        keywords: 'toolbox mcp formula ocr exam sync 工具箱 公式 验算 组卷 同步 obsidian notion',
-        icon: 'toolbox',
-        run: () => { onClose(); onOpenToolbox(); },
       });
     }
     if (onOpenDigest) {
@@ -340,11 +435,59 @@ export function CommandPalette({
         group: t('常用命令'),
         title: t('学习日报'),
         subtitle: t('查看今日学习与薄弱点日报'),
-        keywords: 'digest daily report 日报',
+        keywords: 'digest daily report constellation 日报 星图',
         icon: 'digest',
         run: () => { onClose(); onOpenDigest(); },
       });
     }
+
+    const toolActions: CommandPaletteEntry[] = (onOpenToolTab || onOpenToolbox) ? [
+      {
+        id: 'act-tool-verify',
+        group: t('学术工具'),
+        title: t('公式验算'),
+        subtitle: t('检验推导步骤、矩阵与边界条件'),
+        keywords: 'toolbox mcp verify formula math 工具箱 公式 验算 推导',
+        icon: 'toolbox',
+        run: () => openTool('verify'),
+      },
+      {
+        id: 'act-tool-ocr',
+        group: t('学术工具'),
+        title: t('公式 OCR 识别'),
+        subtitle: t('识别截图或页面公式并转为 LaTeX'),
+        keywords: 'toolbox mcp ocr latex formula 工具箱 识别 公式',
+        icon: 'ocr',
+        run: () => openTool('formula_ocr'),
+      },
+      {
+        id: 'act-tool-purify',
+        group: t('学术工具'),
+        title: t('讲义去水印与净化'),
+        subtitle: t('去除讲义水印、批注底纹并重排 PDF'),
+        keywords: 'toolbox mcp purify watermark pdf 工具箱 去水印 净化 讲义',
+        icon: 'sparkle',
+        run: () => openTool('handout_purify'),
+      },
+      {
+        id: 'act-tool-exam',
+        group: t('学术工具'),
+        title: t('智能组卷与刷题'),
+        subtitle: t('按薄弱点生成模拟试卷与解析'),
+        keywords: 'toolbox mcp exam quiz paper 工具箱 组卷 刷题 模拟卷',
+        icon: 'action',
+        run: () => openTool('smart_exam'),
+      },
+      {
+        id: 'act-tool-sync',
+        group: t('学术工具'),
+        title: t('笔记同步（Obsidian / Notion）'),
+        subtitle: t('连接本地 Obsidian 或 Notion 双向同步'),
+        keywords: 'toolbox mcp sync obsidian notion vault 工具箱 同步 笔记',
+        icon: 'export',
+        run: () => openTool('sync'),
+      },
+    ] : [];
 
     if (reading && onToggleCrop) {
       baseActions.push({
@@ -417,13 +560,7 @@ export function CommandPalette({
       },
     ];
 
-    const allActions = [...baseActions, ...appearanceActions];
-
-    const openWeakness = (item: TodayReviewItem) => {
-      onClose();
-      if (onOpenWeakness) onOpenWeakness(item);
-      else onOpenReview();
-    };
+    const allActions = [...baseActions, ...toolActions, ...appearanceActions];
 
     if (trimmed) {
       const matchedWeaknesses = weaknessItems
@@ -482,16 +619,29 @@ export function CommandPalette({
         `${item.title} ${item.subtitle ?? ''} ${item.keywords ?? ''}`.toLocaleLowerCase().includes(lower));
       list.push(...matchedActions);
     } else {
-      // Empty query: surface weak spots, recent Q&A, recent docs (including sample), then commands
-      for (const item of weaknessItems.slice(0, 3)) {
-        list.push({
-          id: `weakness:${item.course}:${item.topicKey}`,
-          group: t('今日薄弱点'),
-          title: item.topic,
-          subtitle: `${item.course} · ${item.humanSummary}`,
-          icon: 'weakness',
-          run: () => openWeakness(item),
-        });
+      // Empty query: top 3 Auto-Pilot priorities first, then recent Q&A, recent docs, tools & commands
+      if (topAutoPilotSteps.length > 0) {
+        for (const step of topAutoPilotSteps) {
+          list.push({
+            id: `autopilot:${step.id}`,
+            group: t('此刻最该做的 3 件事'),
+            title: step.topic ?? step.reason,
+            subtitle: `${step.course} · ${step.reason}`,
+            icon: step.kind === 'repair_quiz' || step.kind === 'prereq_warmup' ? 'weakness' : 'review',
+            run: () => runFlowStep(step),
+          });
+        }
+      } else {
+        for (const item of weaknessItems.slice(0, 3)) {
+          list.push({
+            id: `weakness:${item.course}:${item.topicKey}`,
+            group: t('今日薄弱点'),
+            title: item.topic,
+            subtitle: `${item.course} · ${item.humanSummary}`,
+            icon: 'weakness',
+            run: () => openWeakness(item),
+          });
+        }
       }
 
       const docMap = new Map(indexedDocs.map(d => [d.id, d]));
@@ -533,10 +683,11 @@ export function CommandPalette({
     return list;
   }, [
     query, reading, pageCount, onJumpPage, currentPage, resolvedTheme, t, locale, setLocale,
-    indexedDocs, threads, notes, weaknessItems, onClose, onOpenReview, onOpenNetwork, onOpenNotebook,
-    onOpenExport, onOpenImport, onOpenModelSource, onToggleTheme, onSetTheme, onSetBackground,
-    onToggleCrop, onOpenShortcuts, onOpenProject, onOpenNote, onOpenDoc, onOpenWeakness,
-    onOpenFocus, onOpenToolbox, onOpenDigest,
+    indexedDocs, threads, notes, weaknessItems, topAutoPilotSteps, activeProject, onClose,
+    onOpenReview, onOpenNetwork, onOpenNotebook, onOpenExport, onOpenImport, onOpenModelSource,
+    onToggleTheme, onSetTheme, onSetBackground, onToggleCrop, onOpenShortcuts, onOpenProject,
+    onOpenNote, onOpenDoc, onOpenWeakness, onLaunchFlow, onOpenFocus, onOpenToolbox, onOpenToolTab,
+    onOpenDigest,
   ]);
 
   const clampedIndex = entries.length > 0 ? Math.min(activeIndex, entries.length - 1) : 0;
@@ -573,12 +724,18 @@ export function CommandPalette({
       ref={dialogRef}
       role="dialog"
       aria-modal="true"
-      className="cmd-dialog"
+      className={isMobile ? 'cmd-dialog cmd-dialog--sheet' : 'cmd-dialog pw-glass-3'}
+      style={isMobile ? drag.sheetStyle : undefined}
       aria-label={t('全局命令与搜索面板')}
       onClose={onClose}
       onClick={e => { if (e.target === e.currentTarget) onClose(); }}
     >
       <div className="cmd-sheet">
+        {isMobile && (
+          <div className="cmd-drag-handle" aria-hidden="true" {...drag.handleProps}>
+            <span className="cmd-drag-bar" />
+          </div>
+        )}
         <div className="cmd-input-row">
           <Search size={17} aria-hidden="true" />
           <input
@@ -611,9 +768,16 @@ export function CommandPalette({
                 e.preventDefault();
                 setActiveIndex(entries.length ? (clampedIndex - 1 + entries.length) % entries.length : 0);
                 setKeyboardNavSeq(seq => seq + 1);
-              } else if (e.key === 'Enter' && entries[clampedIndex]) {
-                e.preventDefault();
-                entries[clampedIndex].run();
+              } else if (e.key === 'Enter') {
+                if (entries[clampedIndex]) {
+                  e.preventDefault();
+                  entries[clampedIndex].run();
+                } else if (reading && trimmedQuery && onAskInCurrentDoc) {
+                  // Free-form question: prefill margin composer only (never overwrite non-empty draft or auto-send)
+                  e.preventDefault();
+                  onClose();
+                  onAskInCurrentDoc(trimmedQuery);
+                }
               } else if (e.key === 'Escape') {
                 e.preventDefault();
                 onClose();
@@ -629,7 +793,14 @@ export function CommandPalette({
           {liveAnnouncement}
         </div>
 
-        <div ref={listRef} id={listboxId} className="cmd-list" role="listbox" aria-label={t('匹配结果与命令')}>
+        <div
+          ref={listRef}
+          id={listboxId}
+          className="cmd-list"
+          role="listbox"
+          aria-label={t('匹配结果与命令')}
+          {...(isMobile ? drag.bodyProps : undefined)}
+        >
           {grouped.length === 0 ? (
             <div className="cmd-empty-wrap">
               <p className="cmd-empty" role="status">{t('没有找到匹配的讲义、笔记、历史问答或命令。')}</p>
@@ -641,7 +812,7 @@ export function CommandPalette({
                     onClick={() => { onClose(); onAskInCurrentDoc(trimmedQuery); }}
                   >
                     <MessageSquareText size={14} aria-hidden="true" />
-                    <span>{t('在当前讲义中提问「{0}」', { 0: trimmedQuery })}</span>
+                    <span>{t('预填到页边提问「{0}」', { 0: trimmedQuery })}</span>
                   </button>
                 )}
                 <button
@@ -733,7 +904,7 @@ export function ShortcutHelpDialog({ open, onClose }: { open: boolean; onClose: 
       ref={dialogRef}
       role="dialog"
       aria-modal="true"
-      className="cmd-kbd-dialog"
+      className="cmd-kbd-dialog pw-glass-3"
       aria-labelledby="shortcut-help-title"
       onClose={onClose}
       onClick={e => { if (e.target === e.currentTarget) onClose(); }}

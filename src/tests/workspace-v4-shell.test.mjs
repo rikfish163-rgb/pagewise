@@ -267,14 +267,16 @@ test('AppearanceDialog exposes dialog semantics, radio aria-labels, Sync & Integ
   assert.match(appearanceCss, /\.appearance-content\s*\{[^}]*overflow-y:\s*auto;[^}]*padding:\s*14px 18px 28px;/);
 });
 
-test('Workspace shell renders single-row 1024px masthead overflow, persistent discussion controls, and avoids leaking closed CommandPalette text', () => {
+test('Workspace shell renders v5 5-anchor 48px single-row masthead without bar-more-menu and avoids leaking closed CommandPalette text', () => {
   const zhHtml = render(React.createElement(Workspace, { accountKey: 'shell-v4-test' }), 'zh-CN');
-  assert.match(zhHtml, /class="bar-more-menu"/);
-  assert.match(zhHtml, /class="thread-strip"/);
-  assert.match(zhHtml, /class="thread-add"[^>]*aria-label="新建讨论"/);
-  assert.match(zhHtml, /class="composer-quick-chips"/);
-  assert.match(zhHtml, /梳理本页/);
-  assert.match(zhHtml, /考考我/);
+  assert.doesNotMatch(zhHtml, /class="bar-more-menu"/);
+  assert.match(zhHtml, /class="bar-wordmark"/);
+  assert.match(zhHtml, /class="bar-control bar-notes-graph"/);
+  assert.match(zhHtml, /class="bar-control bar-command-trigger"/);
+  assert.match(zhHtml, /class="bar-control bar-focus"/);
+  assert.match(zhHtml, /class="bar-avatar-menu"/);
+  assert.match(zhHtml, /class="bar-menu-item bar-menu-item--theme"/);
+  assert.match(zhHtml, /笔记与星图/);
   // Closed CommandPalette must not render hidden <strong>切换为深色模式</strong> nodes into the page
   assert.doesNotMatch(zhHtml, /<strong>切换为深色模式<\/strong>/);
 

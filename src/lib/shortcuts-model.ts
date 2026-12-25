@@ -17,6 +17,7 @@ export const STUDY_SHORTCUTS: readonly ShortcutDefinition[] = [
   { id: 'reader-zoom-reset', category: 'reader', keys: ['0'], label: '重置缩放' },
   { id: 'reader-crop', category: 'reader', keys: ['C'], label: '切换「选文字 / 框选图片」模式' },
   { id: 'reader-outline', category: 'reader', keys: ['O'], label: '打开 / 收起文档章节大纲' },
+  { id: 'reader-shelf-toggle', category: 'reader', keys: ['⌘/Ctrl', '\\'], label: '折叠 / 展开资料库书架' },
   { id: 'reader-focus-ask', category: 'reader', keys: ['/'], label: '聚焦页边提问输入框' },
   { id: 'fc-flip', category: 'flashcard', keys: ['Space'], label: '闪卡自测：翻转查看答案' },
   { id: 'fc-rate', category: 'flashcard', keys: ['1', '2', '3', '4'], label: '闪卡自评：1 忘记 / 2 吃力 / 3 良好 / 4 轻松' },

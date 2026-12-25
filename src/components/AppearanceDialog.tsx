@@ -109,96 +109,6 @@ export default function AppearanceDialog({
       </header>
 
       <div className="appearance-content">
-        <section className="appearance-note-ai" aria-label={t('AI 整理笔记设置')}>
-          <div className="appearance-toggle-row is-embedded">
-            <label className="appearance-toggle-copy" htmlFor={noteAiToggleId}>
-              <span className="appearance-toggle-title">
-                <Sparkles size={14} aria-hidden="true" />
-                <strong>{t('AI 整理笔记')}</strong>
-              </span>
-              <span className="appearance-toggle-desc">
-                {noteAi.enabled
-                  ? t('开启后，存入笔记直接展示 4 种整理风格并调用模型整理。')
-                  : t('关闭后，存入笔记默认直接原文加入，不显示 4 种风格按钮。')}
-              </span>
-            </label>
-            <label className="appearance-switch" htmlFor={noteAiToggleId}>
-              <input
-                id={noteAiToggleId}
-                type="checkbox"
-                checked={noteAi.enabled}
-                aria-label={t('AI 整理笔记')}
-                onChange={event => setNoteAi({ enabled: event.currentTarget.checked })}
-              />
-              <span className="appearance-switch__track" aria-hidden="true" />
-            </label>
-          </div>
-
-          {noteAi.enabled && (
-            <div className="note-ai-route-box">
-              <div className="note-ai-route-modes" role="radiogroup" aria-label={t('整理模型选择方式')}>
-                <label>
-                  <input
-                    type="radio"
-                    name="note-ai-model-mode"
-                    value="auto"
-                    aria-label={t('智能路由')}
-                    checked={noteAi.modelMode === 'auto'}
-                    onChange={() => setNoteAi({ modelMode: 'auto' })}
-                  />
-                  <span>{t('智能路由')}</span>
-                </label>
-                <label>
-                  <input
-                    type="radio"
-                    name="note-ai-model-mode"
-                    value="manual"
-                    aria-label={t('手动指定模型')}
-                    checked={noteAi.modelMode === 'manual'}
-                    disabled={noteAiModels.length === 0 && !selectedManualModel}
-                    onChange={() => {
-                      const nextModel = selectedManualModel || noteAiModels[0]?.id;
-                      if (nextModel) setNoteAi({ modelMode: 'manual', model: nextModel });
-                    }}
-                  />
-                  <span>{t('手动指定模型')}</span>
-                </label>
-              </div>
-
-              {noteAi.modelMode === 'auto' ? (
-                <p className="note-ai-route-hint">
-                  {t('未指定模型时，按风格与内容长度在「{0}」中自动选择轻量或深度模型。', { 0: sourceCaption })}
-                </p>
-              ) : (
-                <div className="note-ai-manual-picker">
-                  <label htmlFor={modelSelectId}>{t('笔记整理模型（{0}）', { 0: sourceCaption })}</label>
-                  <select
-                    id={modelSelectId}
-                    aria-label={t('笔记整理模型')}
-                    value={selectedManualModel}
-                    disabled={noteAiModels.length === 0}
-                    onChange={event => setNoteAi({ modelMode: 'manual', model: event.currentTarget.value })}
-                  >
-                    {!manualModelMatched && noteAi.model && (
-                      <option value={noteAi.model}>{noteAi.model} ({t('非当前来源')})</option>
-                    )}
-                    {noteAiModels.map(item => (
-                      <option key={item.id} value={item.id}>
-                        {item.label}
-                      </option>
-                    ))}
-                  </select>
-                  {noteAiModels.length > 0 && !manualModelMatched && noteAi.model && (
-                    <p className="note-ai-route-warn" role="status">
-                      {t('已指定模型不在「{0}」可用列表中，本次整理将自动回退智能路由。', { 0: sourceCaption })}
-                    </p>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-        </section>
-
         <fieldset className="appearance-field">
           <legend>{t('外观主题')}</legend>
           <div className="theme-choices">
@@ -245,26 +155,6 @@ export default function AppearanceDialog({
         </fieldset>
 
         <div className="appearance-toggle-row">
-          <label className="appearance-toggle-copy" htmlFor={leavesToggleId}>
-            <span className="appearance-toggle-title">
-              <Leaf size={14} aria-hidden="true" />
-              <strong>{t('首页飘叶动效')}</strong>
-            </span>
-            <span className="appearance-toggle-desc">{t('在宽屏学习首页显示轻柔落叶，阅读讲义时自动静止。')}</span>
-          </label>
-          <label className="appearance-switch" htmlFor={leavesToggleId}>
-            <input
-              id={leavesToggleId}
-              type="checkbox"
-              checked={resolved.motion === 'on'}
-              aria-label={t('首页飘叶动效')}
-              onChange={event => setAppearance({ motion: event.currentTarget.checked ? 'on' : 'off' })}
-            />
-            <span className="appearance-switch__track" aria-hidden="true" />
-          </label>
-        </div>
-
-        <div className="appearance-toggle-row">
           <label className="appearance-toggle-copy is-shortcut-toggle" htmlFor={shortcutToggleId}>
             <span className="appearance-toggle-title">
               <Keyboard size={14} aria-hidden="true" />
@@ -306,6 +196,132 @@ export default function AppearanceDialog({
             {t('配置同步')}
           </button>
         </div>
+
+        <details className="appearance-advanced">
+          <summary className="appearance-advanced__summary">
+            <span className="appearance-toggle-title">
+              <Sparkles size={14} aria-hidden="true" />
+              <strong>{t('AI 整理笔记与路由设置')}</strong>
+            </span>
+          </summary>
+          <section className="appearance-note-ai" aria-label={t('AI 整理笔记设置')}>
+            <div className="appearance-toggle-row is-embedded">
+              <label className="appearance-toggle-copy" htmlFor={noteAiToggleId}>
+                <span className="appearance-toggle-title">
+                  <Sparkles size={14} aria-hidden="true" />
+                  <strong>{t('AI 整理笔记')}</strong>
+                </span>
+                <span className="appearance-toggle-desc">
+                  {noteAi.enabled
+                    ? t('开启后，存入笔记直接展示 4 种整理风格并调用模型整理。')
+                    : t('关闭后，存入笔记默认直接原文加入，不显示 4 种风格按钮。')}
+                </span>
+              </label>
+              <label className="appearance-switch" htmlFor={noteAiToggleId}>
+                <input
+                  id={noteAiToggleId}
+                  type="checkbox"
+                  checked={noteAi.enabled}
+                  aria-label={t('AI 整理笔记')}
+                  onChange={event => setNoteAi({ enabled: event.currentTarget.checked })}
+                />
+                <span className="appearance-switch__track" aria-hidden="true" />
+              </label>
+            </div>
+
+            {noteAi.enabled && (
+              <div className="note-ai-route-box">
+                <div className="note-ai-route-modes" role="radiogroup" aria-label={t('整理模型选择方式')}>
+                  <label>
+                    <input
+                      type="radio"
+                      name="note-ai-model-mode"
+                      value="auto"
+                      aria-label={t('智能路由')}
+                      checked={noteAi.modelMode === 'auto'}
+                      onChange={() => setNoteAi({ modelMode: 'auto' })}
+                    />
+                    <span>{t('智能路由')}</span>
+                  </label>
+                  <label>
+                    <input
+                      type="radio"
+                      name="note-ai-model-mode"
+                      value="manual"
+                      aria-label={t('手动指定模型')}
+                      checked={noteAi.modelMode === 'manual'}
+                      disabled={noteAiModels.length === 0 && !selectedManualModel}
+                      onChange={() => {
+                        const nextModel = selectedManualModel || noteAiModels[0]?.id;
+                        if (nextModel) setNoteAi({ modelMode: 'manual', model: nextModel });
+                      }}
+                    />
+                    <span>{t('手动指定模型')}</span>
+                  </label>
+                </div>
+
+                {noteAi.modelMode === 'auto' ? (
+                  <p className="note-ai-route-hint">
+                    {t('未指定模型时，按风格与内容长度在「{0}」中自动选择轻量或深度模型。', { 0: sourceCaption })}
+                  </p>
+                ) : (
+                  <div className="note-ai-manual-picker">
+                    <label htmlFor={modelSelectId}>{t('笔记整理模型（{0}）', { 0: sourceCaption })}</label>
+                    <select
+                      id={modelSelectId}
+                      aria-label={t('笔记整理模型')}
+                      value={selectedManualModel}
+                      disabled={noteAiModels.length === 0}
+                      onChange={event => setNoteAi({ modelMode: 'manual', model: event.currentTarget.value })}
+                    >
+                      {!manualModelMatched && noteAi.model && (
+                        <option value={noteAi.model}>{noteAi.model} ({t('非当前来源')})</option>
+                      )}
+                      {noteAiModels.map(item => (
+                        <option key={item.id} value={item.id}>
+                          {item.label}
+                        </option>
+                      ))}
+                    </select>
+                    {noteAiModels.length > 0 && !manualModelMatched && noteAi.model && (
+                      <p className="note-ai-route-warn" role="status">
+                        {t('已指定模型不在「{0}」可用列表中，本次整理将自动回退智能路由。', { 0: sourceCaption })}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+        </details>
+
+        <details className="appearance-advanced">
+          <summary className="appearance-advanced__summary">
+            <span className="appearance-toggle-title">
+              <Leaf size={14} aria-hidden="true" />
+              <strong>{t('氛围彩蛋 · 首页飘叶')}</strong>
+            </span>
+          </summary>
+          <div className="appearance-toggle-row is-embedded">
+            <label className="appearance-toggle-copy" htmlFor={leavesToggleId}>
+              <span className="appearance-toggle-title">
+                <Leaf size={14} aria-hidden="true" />
+                <strong>{t('首页飘叶动效')}</strong>
+              </span>
+              <span className="appearance-toggle-desc">{t('在宽屏学习首页显示轻柔落叶，阅读讲义时自动静止。')}</span>
+            </label>
+            <label className="appearance-switch" htmlFor={leavesToggleId}>
+              <input
+                id={leavesToggleId}
+                type="checkbox"
+                checked={resolved.motion === 'on'}
+                aria-label={t('首页飘叶动效')}
+                onChange={event => setAppearance({ motion: event.currentTarget.checked ? 'on' : 'off' })}
+              />
+              <span className="appearance-switch__track" aria-hidden="true" />
+            </label>
+          </div>
+        </details>
 
         <div className="appearance-language">
           <span>{t('界面语言')}</span>
