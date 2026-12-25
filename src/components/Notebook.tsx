@@ -788,7 +788,7 @@ export default function Notebook({
         <div className="nl-list-empty">
           <NotebookPen size={26} aria-hidden="true"/>
           <p>{notes.length ? t("没有匹配的笔记") : t("还没有笔记")}</p>
-          {(!full || notes.length > 0) && (
+          {!full && (
             <button type="button" className="nl-empty-create" disabled={creating} onClick={() => {void create();}}>
               <Plus size={16} aria-hidden="true"/>{creating ? t("创建中…") : t("新建笔记")}
             </button>
@@ -814,8 +814,7 @@ export default function Notebook({
             <img src="/art/study-empty.webp" width={1200} height={900} alt="" loading="lazy"/>
           </figure>
           <h2>{t("把思考留在笔记里")}</h2>
-          <p>{t("选择一条笔记继续写，或新建一条。")}<br/>{t("笔记可以关联来自不同项目的对话。")}</p>
-          <button type="button" disabled={creating} onClick={() => {void create();}}><Plus size={16}/>{t("新建笔记")}</button>
+          <p>{t("选择一条笔记继续写，或点击上方「新建笔记」。")}<br/>{t("笔记可以关联来自不同项目的对话。")}</p>
         </div>
       ) : null;
     }
@@ -928,7 +927,7 @@ export default function Notebook({
   const content = <section className={`notebook-library ${full ? 'nl-full' : 'nl-compact'} ${mobileEditing ? 'nl-editing' : ''} ${full ? `nl-mode-${surfaceMode}` : ''}`}
     hidden={!visible} aria-label={t("学习笔记本")}>
     <header className="nl-header">
-      <div className="nl-header-brand"><NotebookPen size={21}/><h1>{t("笔记本")}</h1></div>
+      {!full && <div className="nl-header-brand"><NotebookPen size={21}/><h1>{t("笔记本")}</h1></div>}
       {full && (
         <div className="nl-header-nav">
           <SpringLayoutGroup id={viewSwitchGroupId}>

@@ -38,7 +38,31 @@ type ConstellationEdge = {
 };
 
 const WIDTH = 560;
-const HEIGHT = 188;
+const HEIGHT = 204;
+
+// Deterministic static stardust backdrop (zero infinite animations, 100% SSR-deterministic).
+const STARDUST: ReadonlyArray<{ x: number; y: number; r: number; o: number }> = [
+  { x: 34, y: 28, r: 0.9, o: 0.36 },
+  { x: 78, y: 54, r: 0.7, o: 0.25 },
+  { x: 112, y: 22, r: 1.1, o: 0.42 },
+  { x: 158, y: 40, r: 0.8, o: 0.28 },
+  { x: 204, y: 24, r: 0.9, o: 0.34 },
+  { x: 256, y: 18, r: 1.2, o: 0.45 },
+  { x: 318, y: 26, r: 0.8, o: 0.3 },
+  { x: 374, y: 19, r: 1.0, o: 0.38 },
+  { x: 432, y: 34, r: 0.75, o: 0.26 },
+  { x: 486, y: 24, r: 1.1, o: 0.44 },
+  { x: 528, y: 48, r: 0.85, o: 0.32 },
+  { x: 46, y: 152, r: 0.8, o: 0.28 },
+  { x: 96, y: 174, r: 1.0, o: 0.35 },
+  { x: 168, y: 168, r: 0.7, o: 0.24 },
+  { x: 242, y: 182, r: 0.95, o: 0.32 },
+  { x: 336, y: 176, r: 0.8, o: 0.28 },
+  { x: 418, y: 164, r: 1.05, o: 0.36 },
+  { x: 492, y: 172, r: 0.85, o: 0.3 },
+  { x: 534, y: 138, r: 0.75, o: 0.24 },
+  { x: 22, y: 94, r: 0.85, o: 0.28 },
+];
 
 function hashString(input: string): number {
   let hash = 2166136261;
@@ -92,8 +116,8 @@ export default function GrowthConstellationHero({
       const x = clamp(74 + ratio * (WIDTH - 148), 64, WIDTH - 64);
       const arcOffset = Math.sin(ratio * Math.PI) * -22;
       const jitter = ((hashString(courseKey) % 17) - 8) * 1.4;
-      const y = clamp(HEIGHT * 0.54 + arcOffset + jitter, 46, HEIGHT - 50);
-      const radius = clamp(5.5 + (sec / maxSec) * 6.5, 5.5, 12);
+      const y = clamp(HEIGHT * 0.54 + arcOffset + jitter, 50, HEIGHT - 54);
+      const radius = clamp(5.5 + (sec / maxSec) * 6.2, 5.5, 11.7);
       const displayCourse = courseKey === '__free__' ? t('自由学习') : courseKey;
       const mins = Math.max(0, Math.round(sec / 60));
       coursePos.set(courseKey, { x, y });
@@ -141,7 +165,7 @@ export default function GrowthConstellationHero({
         const angle = baseAngle + idx * 0.72 + ((hashString(item.id) % 11) - 5) * 0.06;
         const dist = orbitRadius + (idx % 2) * 12;
         const x = clamp(anchor.x + Math.cos(angle) * dist, 28, WIDTH - 28);
-        const y = clamp(anchor.y + Math.sin(angle) * dist * 0.72, 24, HEIGHT - 28);
+        const y = clamp(anchor.y + Math.sin(angle) * dist * 0.72, 26, HEIGHT - 28);
         builtStars.push({
           id: `${kind}:${item.id}`,
           kind,
@@ -164,12 +188,12 @@ export default function GrowthConstellationHero({
       });
     };
 
-    // Conquered weak spots: ONLY glowing aurora stars, positioned in the upper zenith arc.
-    addSatellites(conqueredWeakSpots, 'conquered', 6, -Math.PI * 0.72, 46, 5.2);
-    // Remaining weak spots: small quiet warm-ink stars in lower orbit.
-    addSatellites(weakSpots, 'weak', 4, Math.PI * 0.22, 42, 3.6);
-    // New traceable notes: subtle cool-ink stars tucked nearby.
-    addSatellites(newTraceableNotes, 'note', 5, -Math.PI * 0.18, 38, 3.2);
+    // Conquered weak spots: glowing emerald aurora stars in upper zenith arc.
+    addSatellites(conqueredWeakSpots, 'conquered', 6, -Math.PI * 0.72, 48, 5.4);
+    // Remaining weak spots: warm amber stars in lower orbit.
+    addSatellites(weakSpots, 'weak', 4, Math.PI * 0.22, 44, 3.8);
+    // New traceable notes: cool sapphire stars tucked nearby.
+    addSatellites(newTraceableNotes, 'note', 5, -Math.PI * 0.18, 40, 3.4);
 
     return { stars: builtStars, edges: builtEdges };
   }, [focusByCourse, conqueredWeakSpots, weakSpots, newTraceableNotes, t]);
@@ -179,101 +203,164 @@ export default function GrowthConstellationHero({
     [stars, activeId],
   );
 
-  const hasActivity = stars.length > 0 || pagesReadCount > 0 || validFocusMinutes > 0;
+  const hasStars = stars.length > 0;
+  const hasActivity = hasStars || pagesReadCount > 0 || validFocusMinutes > 0;
 
   return (
     <section className="digest-constellation" aria-label={t('今日成长星图')}>
       <div className="digest-constellation-stage">
-        {hasActivity ? (
-          <svg
-            className="digest-constellation-svg"
-            viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
-            role="img"
-            aria-label={t('今日成长星图：阅读 {pages} 页，专注 {mins} 分钟，攻克 {conquered} 个难点', {
-              pages: pagesReadCount,
-              mins: validFocusMinutes,
-              conquered: conqueredWeakSpots.length,
-            })}
-          >
-            {/* Subtle meridian guide arcs */}
+        <svg
+          className="digest-constellation-svg"
+          viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+          role="img"
+          aria-label={t('今日成长星图：阅读 {pages} 页，专注 {mins} 分钟，攻克 {conquered} 个难点', {
+            pages: pagesReadCount,
+            mins: validFocusMinutes,
+            conquered: conqueredWeakSpots.length,
+          })}
+        >
+          {/* Subtle Midnight Astrolabe static stardust */}
+          <g className="digest-sky-dust" aria-hidden="true">
+            {STARDUST.map((dot, idx) => (
+              <circle
+                key={idx}
+                cx={dot.x}
+                cy={dot.y}
+                r={dot.r}
+                opacity={dot.o}
+                className="digest-dust-dot"
+              />
+            ))}
+          </g>
+
+          {/* Dual concentric astrolabe rings & horizon axis */}
+          <g className="digest-sky-guides" aria-hidden="true">
             <ellipse
-              className="digest-sky-orbit"
+              className="digest-sky-orbit digest-sky-orbit--outer"
               cx={WIDTH / 2}
-              cy={HEIGHT * 0.56}
-              rx={WIDTH * 0.42}
-              ry={HEIGHT * 0.34}
+              cy={HEIGHT * 0.54}
+              rx={WIDTH * 0.43}
+              ry={HEIGHT * 0.38}
+            />
+            <ellipse
+              className="digest-sky-orbit digest-sky-orbit--inner"
+              cx={WIDTH / 2}
+              cy={HEIGHT * 0.54}
+              rx={WIDTH * 0.26}
+              ry={HEIGHT * 0.22}
             />
             <line
               className="digest-sky-axis"
-              x1={32}
-              y1={HEIGHT * 0.56}
-              x2={WIDTH - 32}
-              y2={HEIGHT * 0.56}
+              x1={28}
+              y1={HEIGHT * 0.54}
+              x2={WIDTH - 28}
+              y2={HEIGHT * 0.54}
             />
+            <line
+              className="digest-sky-meridian"
+              x1={WIDTH / 2}
+              y1={18}
+              x2={WIDTH / 2}
+              y2={HEIGHT - 18}
+            />
+          </g>
 
-            {/* One-shot 520ms filament draw-in */}
-            <g className="digest-constellation-edges">
-              {edges.map((edge) => (
-                <line
-                  key={edge.id}
-                  className={`digest-edge digest-edge--${edge.kind}`}
-                  x1={edge.x1}
-                  y1={edge.y1}
-                  x2={edge.x2}
-                  y2={edge.y2}
-                  strokeDasharray={edge.length.toFixed(1)}
-                  style={{ '--edge-len': edge.length.toFixed(1) } as React.CSSProperties}
-                />
-              ))}
-            </g>
+          {hasStars ? (
+            <>
+              {/* One-shot 520ms filament draw-in */}
+              <g className="digest-constellation-edges">
+                {edges.map((edge) => (
+                  <line
+                    key={edge.id}
+                    className={`digest-edge digest-edge--${edge.kind}`}
+                    x1={edge.x1}
+                    y1={edge.y1}
+                    x2={edge.x2}
+                    y2={edge.y2}
+                    strokeDasharray={edge.length.toFixed(1)}
+                    style={{ '--edge-len': edge.length.toFixed(1) } as React.CSSProperties}
+                  />
+                ))}
+              </g>
 
-            {/* Stars */}
-            <g className="digest-constellation-stars">
-              {stars.map((star) => {
-                const interactive = Boolean(star.item && onSelectItem);
-                const isSelected = activeId === star.id;
-                return (
-                  <g
-                    key={star.id}
-                    className={`digest-star digest-star--${star.kind}${isSelected ? ' is-active' : ''}${interactive ? ' is-clickable' : ''}`}
-                    transform={`translate(${star.x.toFixed(1)} ${star.y.toFixed(1)})`}
-                    tabIndex={0}
-                    role={interactive ? 'button' : 'img'}
-                    aria-label={`${star.label} · ${star.sublabel}`}
-                    onMouseEnter={() => setActiveId(star.id)}
-                    onMouseLeave={() => setActiveId((prev) => (prev === star.id ? null : prev))}
-                    onFocus={() => setActiveId(star.id)}
-                    onBlur={() => setActiveId((prev) => (prev === star.id ? null : prev))}
-                    onClick={() => {
-                      if (star.item && onSelectItem) onSelectItem(star.item);
-                    }}
-                    onKeyDown={(e) => {
-                      if ((e.key === 'Enter' || e.key === ' ') && star.item && onSelectItem) {
-                        e.preventDefault();
-                        onSelectItem(star.item);
-                      }
-                    }}
-                  >
-                    {/* ONLY conquered weak spots carry the soft aurora bloom */}
-                    {star.kind === 'conquered' && (
-                      <circle className="digest-star-halo" r={star.r * 2.5} />
-                    )}
-                    <circle className="digest-star-hit" r={Math.max(12, star.r + 7)} />
-                    <circle className="digest-star-core" r={star.r} />
-                    {star.kind === 'course' && (
-                      <text className="digest-star-label" y={star.r + 14} textAnchor="middle">
-                        {star.label.length > 10 ? `${star.label.slice(0, 10)}…` : star.label}
-                      </text>
-                    )}
-                  </g>
-                );
-              })}
+              {/* Stars */}
+              <g className="digest-constellation-stars">
+                {stars.map((star) => {
+                  const interactive = Boolean(star.item && onSelectItem);
+                  const isSelected = activeId === star.id;
+                  return (
+                    <g
+                      key={star.id}
+                      className={`digest-star digest-star--${star.kind}${isSelected ? ' is-active' : ''}${interactive ? ' is-clickable' : ''}`}
+                      transform={`translate(${star.x.toFixed(1)} ${star.y.toFixed(1)})`}
+                      tabIndex={0}
+                      role={interactive ? 'button' : 'img'}
+                      aria-label={`${star.label} · ${star.sublabel}`}
+                      onMouseEnter={() => setActiveId(star.id)}
+                      onMouseLeave={() => setActiveId((prev) => (prev === star.id ? null : prev))}
+                      onFocus={() => setActiveId(star.id)}
+                      onBlur={() => setActiveId((prev) => (prev === star.id ? null : prev))}
+                      onClick={() => {
+                        if (star.item && onSelectItem) onSelectItem(star.item);
+                      }}
+                      onKeyDown={(e) => {
+                        if ((e.key === 'Enter' || e.key === ' ') && star.item && onSelectItem) {
+                          e.preventDefault();
+                          onSelectItem(star.item);
+                        }
+                      }}
+                    >
+                      <circle className="digest-star-halo" r={star.kind === 'conquered' ? star.r * 2.8 : star.r * 2.1} />
+                      <circle className="digest-star-hover-ring" r={star.r + 5} />
+                      <circle className="digest-star-hit" r={Math.max(13, star.r + 8)} />
+                      <circle className="digest-star-core" r={star.r} />
+                      {star.kind === 'conquered' && (
+                        <path
+                          className="digest-star-spark"
+                          d="M0 -10 L1.8 -1.8 L10 0 L1.8 1.8 L0 10 L-1.8 1.8 L-10 0 L-1.8 -1.8 Z"
+                          aria-hidden="true"
+                        />
+                      )}
+                      {star.kind === 'course' && (
+                        <text className="digest-star-label" y={star.r + 15} textAnchor="middle">
+                          {star.label.length > 10 ? `${star.label.slice(0, 10)}…` : star.label}
+                        </text>
+                      )}
+                    </g>
+                  );
+                })}
+              </g>
+            </>
+          ) : (
+            /* Guiding Morning Star when today's sky is just opening (never a blank white box) */
+            <g className="digest-guiding-star" transform={`translate(${WIDTH / 2} ${HEIGHT * 0.44})`}>
+              <circle className="digest-guiding-halo" r={28} />
+              <circle className="digest-guiding-ring" r={16} />
+              <path
+                className="digest-guiding-flare"
+                d="M0 -13 L2.6 -2.6 L13 0 L2.6 2.6 L0 13 L-2.6 2.6 L-13 0 L-2.6 -2.6 Z"
+              />
+              <circle className="digest-guiding-core" r={4.2} />
+              <text className="digest-guiding-label" y={36} textAnchor="middle">
+                {hasActivity ? t('今日启明星已点亮') : t('今日启明星')}
+              </text>
             </g>
-          </svg>
-        ) : (
-          <div className="digest-constellation-empty">
-            <span className="digest-empty-dot" aria-hidden="true" />
-            <p>{t('今晚的星图正等待第一颗锚点星，翻开讲义或完成一轮专注即可点亮。')}</p>
+          )}
+        </svg>
+
+        {!hasStars && (
+          <p className="digest-astrolabe-hint">
+            {hasActivity
+              ? t('已记录今日学习起步，继续深入提问或攻克薄弱点，星盘连线会自动展开。')
+              : t('今晚的星盘正等待第一颗锚点星，翻开讲义或完成一轮专注即可点亮。')}
+          </p>
+        )}
+
+        {activeStar && (
+          <div className="digest-star-tag" role="status">
+            <span className={`digest-legend-dot digest-legend-dot--${activeStar.kind}`} aria-hidden="true" />
+            <strong>{activeStar.label}</strong>
+            <span>{activeStar.sublabel}</span>
           </div>
         )}
       </div>
@@ -297,11 +384,8 @@ export default function GrowthConstellationHero({
             {t('新笔记')}
           </span>
         </div>
-        {activeStar && (
-          <div className="digest-constellation-caption" role="status">
-            <strong>{activeStar.label}</strong>
-            <span>{activeStar.sublabel}</span>
-          </div>
+        {!activeStar && hasStars && (
+          <span className="digest-constellation-tip">{t('悬停星点查看溯源，点击直达原页')}</span>
         )}
       </div>
     </section>

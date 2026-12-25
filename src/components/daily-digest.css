@@ -1,4 +1,4 @@
-/* 640px single-column Growth Constellation Daily Digest (solid --paper ritual card).
+/* 640px single-column Growth Constellation Daily Digest (Midnight Astrolabe + solid --paper ritual card).
  * Guardrails: zero literal backdrop-filter, zero non-ink --lumen-* on stroke/border/outline,
  * zero infinite animations (only one-shot 520ms constellation draw-in).
  */
@@ -130,57 +130,80 @@
   overflow-wrap: anywhere;
 }
 
-/* Growth Constellation Hero */
+/* Midnight Astrolabe Growth Constellation Hero */
 .digest-constellation {
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--surface);
+  border: 1px solid color-mix(in srgb, #293656 72%, var(--line));
+  border-radius: 16px;
+  background: #111626;
   overflow: hidden;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), var(--shadow-1);
 }
 
 .digest-constellation-stage {
   position: relative;
-  min-height: 168px;
+  min-height: 196px;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
   background:
-    radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--lumen-aurora, #71bd9d) 9%, transparent) 0%, transparent 62%),
-    var(--surface);
+    radial-gradient(ellipse 64% 58% at 24% 24%, color-mix(in srgb, var(--lumen-cool, #5685d4) 22%, transparent) 0%, transparent 66%),
+    radial-gradient(ellipse 56% 54% at 78% 28%, color-mix(in srgb, var(--lumen-aurora, #71bd9d) 19%, transparent) 0%, transparent 64%),
+    radial-gradient(ellipse 52% 48% at 50% 88%, color-mix(in srgb, var(--lumen-warm, #e4b572) 12%, transparent) 0%, transparent 66%),
+    linear-gradient(158deg, #111626 0%, #151d33 52%, #18223a 100%);
 }
 
 .digest-constellation-svg {
   display: block;
   width: 100%;
   height: auto;
-  max-height: 200px;
+  max-height: 210px;
 }
 
-.digest-sky-orbit,
-.digest-sky-axis {
+.digest-dust-dot {
+  fill: #dbe6ff;
+}
+
+.digest-sky-orbit {
   fill: none;
-  stroke: color-mix(in srgb, var(--lumen-moon-ink, #7d8792) 18%, transparent);
+  stroke: rgba(190, 208, 244, 0.16);
   stroke-width: 1;
-  stroke-dasharray: 2 5;
+}
+
+.digest-sky-orbit--outer {
+  stroke-dasharray: 2 6;
+}
+
+.digest-sky-orbit--inner {
+  stroke: rgba(190, 208, 244, 0.1);
+}
+
+.digest-sky-axis,
+.digest-sky-meridian {
+  fill: none;
+  stroke: rgba(190, 208, 244, 0.09);
+  stroke-width: 1;
+  stroke-dasharray: 3 7;
 }
 
 .digest-edge {
   fill: none;
-  stroke-width: 1.1;
+  stroke-width: 1.2;
   stroke-linecap: round;
-  stroke: color-mix(in srgb, var(--lumen-moon-ink, #7d8792) 34%, transparent);
+  stroke: rgba(206, 220, 248, 0.36);
 }
 
 .digest-edge--conquered {
-  stroke: color-mix(in srgb, var(--lumen-aurora-ink, #2c8766) 52%, transparent);
+  stroke: color-mix(in srgb, var(--lumen-aurora-ink, #2c8766) 72%, #a6f2d4);
+  stroke-width: 1.35;
 }
 
 .digest-edge--weak {
-  stroke: color-mix(in srgb, var(--lumen-warm-ink, #b47825) 40%, transparent);
+  stroke: color-mix(in srgb, var(--lumen-warm-ink, #b47825) 70%, #f5c982);
 }
 
 .digest-edge--note {
-  stroke: color-mix(in srgb, var(--lumen-cool-ink, #3e6fc2) 38%, transparent);
+  stroke: color-mix(in srgb, var(--lumen-cool-ink, #3e6fc2) 72%, #9dc0ff);
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -201,64 +224,147 @@
   fill: transparent;
 }
 
+.digest-star-halo {
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease;
+  opacity: 0.85;
+}
+
+.digest-star-hover-ring {
+  fill: none;
+  stroke: rgba(232, 240, 255, 0.52);
+  stroke-width: 1.1;
+  opacity: 0;
+  transform: scale(0.84);
+  transition: opacity 180ms ease, transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 .digest-star-core {
-  transition: transform 160ms ease;
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .digest-star:hover .digest-star-core,
 .digest-star:focus-visible .digest-star-core,
 .digest-star.is-active .digest-star-core {
-  transform: scale(1.22);
+  transform: scale(1.24);
+}
+
+.digest-star:hover .digest-star-halo,
+.digest-star:focus-visible .digest-star-halo,
+.digest-star.is-active .digest-star-halo {
+  transform: scale(1.32);
+  opacity: 1;
+}
+
+.digest-star:hover .digest-star-hover-ring,
+.digest-star:focus-visible .digest-star-hover-ring,
+.digest-star.is-active .digest-star-hover-ring {
+  opacity: 1;
+  transform: scale(1.06);
 }
 
 .digest-star--course .digest-star-core {
-  fill: var(--lumen-moon-ink, #7d8792);
+  fill: #edf3ff;
+}
+
+.digest-star--course .digest-star-halo {
+  fill: rgba(214, 228, 255, 0.16);
 }
 
 .digest-star--conquered .digest-star-core {
-  fill: var(--lumen-aurora-ink, #2c8766);
+  fill: #7ee3bc;
 }
 
 .digest-star--conquered .digest-star-halo {
-  fill: color-mix(in srgb, var(--lumen-aurora, #71bd9d) 24%, transparent);
+  fill: color-mix(in srgb, var(--lumen-aurora, #71bd9d) 34%, transparent);
+}
+
+.digest-star-spark {
+  fill: #c6fae4;
+  opacity: 0.72;
+  pointer-events: none;
 }
 
 .digest-star--weak .digest-star-core {
-  fill: var(--lumen-warm-ink, #b47825);
+  fill: #f0be72;
+}
+
+.digest-star--weak .digest-star-halo {
+  fill: color-mix(in srgb, var(--lumen-warm, #e4b572) 24%, transparent);
 }
 
 .digest-star--note .digest-star-core {
-  fill: var(--lumen-cool-ink, #3e6fc2);
+  fill: #84b3ff;
+}
+
+.digest-star--note .digest-star-halo {
+  fill: color-mix(in srgb, var(--lumen-cool, #5685d4) 24%, transparent);
 }
 
 .digest-star-label {
-  fill: var(--ink-secondary);
+  fill: rgba(232, 240, 255, 0.88);
   font: 500 10.5px var(--font-sans);
   pointer-events: none;
 }
 
-.digest-constellation-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  padding: 30px 20px;
-  text-align: center;
-  color: var(--muted);
-  font-size: 13px;
+/* Guiding Star (quiet day astrolabe centerpiece) */
+.digest-guiding-halo {
+  fill: color-mix(in srgb, var(--lumen-aurora, #71bd9d) 18%, transparent);
 }
 
-.digest-constellation-empty p {
+.digest-guiding-ring {
+  fill: none;
+  stroke: rgba(190, 212, 252, 0.34);
+  stroke-width: 1;
+  stroke-dasharray: 2 4;
+}
+
+.digest-guiding-flare {
+  fill: rgba(226, 242, 255, 0.85);
+}
+
+.digest-guiding-core {
+  fill: #f6fbff;
+}
+
+.digest-guiding-label {
+  fill: rgba(220, 232, 252, 0.84);
+  font: 500 11.5px var(--font-sans);
+}
+
+.digest-astrolabe-hint {
   margin: 0;
-  max-width: 360px;
+  padding: 0 18px 14px;
+  text-align: center;
+  font-size: 12px;
+  line-height: 1.55;
+  color: rgba(204, 218, 244, 0.76);
+  max-width: 440px;
 }
 
-.digest-empty-dot {
-  width: 10px;
-  height: 10px;
+/* Floating astrolabe star tag */
+.digest-star-tag {
+  position: absolute;
+  left: 12px;
+  bottom: 10px;
+  max-width: calc(100% - 24px);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px;
   border-radius: 999px;
-  background: var(--lumen-moon-ink, #7d8792);
-  opacity: 0.45;
+  background: rgba(14, 19, 34, 0.86);
+  border: 1px solid rgba(194, 212, 248, 0.24);
+  color: rgba(214, 226, 248, 0.86);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+.digest-star-tag strong {
+  color: #f4f8ff;
+  font-weight: 600;
 }
 
 .digest-constellation-footer {
@@ -267,11 +373,11 @@
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
-  padding: 8px 14px;
-  border-top: 1px solid var(--line);
-  background: var(--paper);
-  font-size: 12px;
-  color: var(--muted);
+  padding: 9px 14px;
+  border-top: 1px solid rgba(188, 206, 242, 0.14);
+  background: rgba(12, 16, 28, 0.94);
+  font-size: 11.5px;
+  color: rgba(196, 210, 238, 0.76);
 }
 
 .digest-constellation-legend {
@@ -292,27 +398,17 @@
   height: 7px;
   border-radius: 999px;
   display: inline-block;
+  flex-shrink: 0;
 }
 
-.digest-legend-dot--course { background: var(--lumen-moon-ink, #7d8792); }
-.digest-legend-dot--conquered { background: var(--lumen-aurora-ink, #2c8766); }
-.digest-legend-dot--weak { background: var(--lumen-warm-ink, #b47825); }
-.digest-legend-dot--note { background: var(--lumen-cool-ink, #3e6fc2); }
+.digest-legend-dot--course { background: #edf3ff; }
+.digest-legend-dot--conquered { background: #7ee3bc; }
+.digest-legend-dot--weak { background: #f0be72; }
+.digest-legend-dot--note { background: #84b3ff; }
 
-.digest-constellation-caption {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--ink-secondary);
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.digest-constellation-caption strong {
-  color: var(--ink);
-  font-weight: 600;
+.digest-constellation-tip {
+  color: rgba(184, 200, 232, 0.62);
+  font-size: 11px;
 }
 
 /* Warm 1-sentence reflection */
@@ -409,6 +505,37 @@
   color: var(--ink-secondary);
 }
 
+/* Quiet-day single gentle guidance card (replaces 4× empty blocks) */
+.digest-quiet-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 20px;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.digest-quiet-copy h4 {
+  margin: 0 0 4px;
+  font: 600 15px/1.4 var(--font-serif);
+  color: var(--ink);
+}
+
+.digest-quiet-copy p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--ink-secondary);
+}
+
+.digest-quiet-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .digest-dialog .digest-launch-flow {
   flex-shrink: 0;
   background: var(--ink);
@@ -422,6 +549,15 @@
 .digest-dialog .digest-launch-flow:hover {
   background: var(--accent);
   color: var(--accent-foreground);
+}
+
+.digest-dialog .digest-back-reader {
+  border-color: var(--line-strong);
+  background: var(--paper);
+  color: var(--ink);
+  padding: 8px 14px;
+  border-radius: 999px;
+  font-size: 12.5px;
 }
 
 /* Traceable Sections */
@@ -451,11 +587,6 @@
   border-radius: 999px;
   padding: 0 7px;
   line-height: 1.6;
-}
-
-.digest-empty-note {
-  color: var(--muted);
-  font-size: 12.5px;
 }
 
 .digest-dialog a {
@@ -666,6 +797,14 @@
 @media (prefers-reduced-motion: no-preference) {
   .focus-capsule {
     transition: opacity 150ms ease, visibility 150ms;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .digest-star-core,
+  .digest-star-halo,
+  .digest-star-hover-ring {
+    transition: none;
   }
 }
 

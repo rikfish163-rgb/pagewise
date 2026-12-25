@@ -1013,7 +1013,23 @@ export default function NoteGraphView({
 
       {!graph.nodes.length ? (
         <div className="ng-empty">
-          <Network size={32} strokeWidth={1.5} aria-hidden="true" />
+          <svg
+            className="ng-empty-constellation"
+            viewBox="0 0 220 96"
+            width="220"
+            height="96"
+            aria-hidden="true"
+          >
+            <ellipse className="ng-empty-orbit" cx="110" cy="52" rx="88" ry="34" />
+            <line className="ng-empty-link" x1="48" y1="62" x2="108" y2="34" />
+            <line className="ng-empty-link" x1="108" y1="34" x2="168" y2="54" />
+            <line className="ng-empty-link ng-empty-link--accent" x1="108" y1="34" x2="132" y2="74" />
+            <circle className="ng-empty-halo" cx="108" cy="34" r="14" />
+            <circle className="ng-empty-node ng-empty-node--cool" cx="48" cy="62" r="4.5" />
+            <circle className="ng-empty-node ng-empty-node--aurora" cx="108" cy="34" r="6" />
+            <circle className="ng-empty-node ng-empty-node--warm" cx="168" cy="54" r="4.5" />
+            <circle className="ng-empty-node ng-empty-node--moon" cx="132" cy="74" r="3.5" />
+          </svg>
           <h3>
             {notes.length === 0
               ? t('还没有可展示的笔记节点')
