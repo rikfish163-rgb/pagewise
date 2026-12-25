@@ -123,6 +123,7 @@ export const enW4: Readonly<Record<string, string>> = {
   "选中任意公式，页边即时解惑并锚定原页": "Select any formula for instant margin answers anchored to the page",
   "采样频率需严格大于最高频率两倍，否则频谱发生折叠混叠。": "Sample strictly above 2fmax so spectral copies never overlap.",
   "系统按遗忘曲线静默排期，无需手动建卡": "Silently scheduled on your forgetting curve—no manual deck admin",
+  "采样定理 · 掌握度 88% · 稳定区": "Sampling theorem · 88% mastery · Stable",
   "今日巩固完成 → 3 天后自动复测": "Consolidated today → Auto-retest in 3 days",
   "跨页概念与先修脉络自动织成知识星图": "Prerequisites and concepts weave into a live constellation",
   "傅里叶级数": "Fourier series",

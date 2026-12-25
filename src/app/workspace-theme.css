@@ -1,9 +1,9 @@
-.workspace :is(.sh-primary, .sh-resume-button, .import-button, .primary-button, .send-button):not(.source-trigger) {
+.workspace :is(.sh-primary, .import-button, .primary-button, .send-button):not(.source-trigger) {
   background: var(--primary-fill);
   border-color: var(--primary-border);
   color: var(--accent-foreground) !important;
 }
-:root .workspace :is(button.sh-primary, button.sh-resume-button, button.import-button, button.primary-button, button.send-button):not(.source-trigger):hover:not(:disabled) {
+:root .workspace :is(button.sh-primary, button.import-button, button.primary-button, button.send-button):not(.source-trigger):hover:not(:disabled) {
   background: var(--accent-hover);
   border-color: var(--accent-hover);
   color: var(--accent-foreground);

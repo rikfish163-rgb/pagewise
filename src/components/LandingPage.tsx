@@ -377,7 +377,7 @@ function LandingPageContent() {
                       <path d="M8 24 H172" stroke="#dce4f0" strokeWidth="1" />
                       <path d="M10 24 Q 32 4, 54 24 T 98 24 T 142 24 T 170 18" stroke="#141416" strokeWidth="1.5" strokeLinecap="round" />
                       {[20, 42, 64, 86, 108, 130, 152].map(x => (
-                        <circle key={x} cx={x} cy={24 - Math.sin((x - 10) * Math.PI / 44) * 14} r="2.2" fill="#1c54b2" />
+                        <circle key={x} cx={x} cy={Number((24 - Math.sin((x - 10) * Math.PI / 44) * 14).toFixed(2))} r="2.2" fill="#1c54b2" />
                       ))}
                     </svg>
                   </div>
@@ -416,8 +416,8 @@ function LandingPageContent() {
           <m.div className={styles.editorialGrid} {...sectionLiftProps}>
             <m.figure
               className={styles.artFrame}
-              whileHover={reduced ? undefined : { y: -3 }}
-              whileTap={reduced ? undefined : { scale: 0.995 }}
+              whileHover={{ y: -3 }}
+              whileTap={{ scale: 0.995 }}
               transition={gallerySpring}
             >
               {/* eslint-disable-next-line @next/next/no-img-element -- Pre-sized editorial WebP */}
@@ -724,8 +724,8 @@ function LandingPageContent() {
             </div>
             <m.figure
               className={styles.artFrame}
-              whileHover={reduced ? undefined : { y: -3 }}
-              whileTap={reduced ? undefined : { scale: 0.995 }}
+              whileHover={{ y: -3 }}
+              whileTap={{ scale: 0.995 }}
               transition={gallerySpring}
             >
               {/* eslint-disable-next-line @next/next/no-img-element -- Pre-sized editorial WebP */}

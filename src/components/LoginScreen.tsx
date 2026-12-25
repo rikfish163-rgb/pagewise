@@ -102,9 +102,9 @@ function LiveAtelierShowcase({ allowMotion, reduced }: { allowMotion: boolean; r
             key={activeScene.id}
             className={`${styles.showcaseCard} pw-glass-2`}
             data-scene={activeScene.id}
-            initial={reduced ? { opacity: 1 } : { opacity: 0, y: 10, scale: 0.985 }}
+            initial={{ opacity: 0, y: 8, scale: 0.988 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={reduced ? { opacity: 0 } : { opacity: 0, y: -8, scale: 0.985 }}
+            exit={{ opacity: 0, y: -6, scale: 0.99, transition: { duration: 0.12 } }}
             transition={cardTransition}
           >
             {sceneIndex === 0 && (
@@ -148,7 +148,7 @@ function LiveAtelierShowcase({ allowMotion, reduced }: { allowMotion: boolean; r
                     <span className={styles.showcaseAuroraDot} aria-hidden="true" />
                     <span>{t('今日巩固完成 → 3 天后自动复测')}</span>
                   </span>
-                  <p className={styles.showcaseMemorySub}>{t('系统按遗忘曲线静默排期，无需手动建卡')}</p>
+                  <p className={styles.showcaseMemorySub}>{t('采样定理 · 掌握度 88% · 稳定区')}</p>
                 </div>
               </div>
             )}
