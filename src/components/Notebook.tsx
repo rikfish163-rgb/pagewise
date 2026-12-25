@@ -373,7 +373,7 @@ export default function Notebook({
       const entry = previous[note.id];
       if (!entry || entry.status === 'saved') return {...previous, [note.id]: savedNoteEntry(note)};
       return {...previous, [note.id]: {...entry, saved: note, pending: undefined, status: 'conflict',
-        error: '已追加到服务器，但这里有未保存的编辑。导出后重新读取已保存版本。'}};
+        error: '云端已更新，当前有未保存内容，请先导出备份再刷新。'}};
     });
     setOperationError('');
     window.dispatchEvent(new Event('pagewise:credits-changed'));
@@ -1086,7 +1086,7 @@ export default function Notebook({
     <dialog className="nl-dialog" ref={synthDialog} aria-modal="true" aria-labelledby="note-synth-title">
       <form onSubmit={e => { e.preventDefault(); void runSynthesis('ai'); }}>
         <h2 id="note-synth-title">{t("提炼精炼笔记")}</h2>
-        <p>{t("将讨论、讲义高亮与薄弱点整合为结构化 Markdown 笔记，并自动保留原文页码锚点。")}</p>
+        <p>{t("把讨论、高亮和薄弱点整理为一篇结构化笔记，并关联原文页码。")}</p>
         <label>{t("来源项目")}
           <select value={synthProject} onChange={e => {
             const nextProj = e.target.value;

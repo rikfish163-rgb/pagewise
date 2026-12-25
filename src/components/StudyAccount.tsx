@@ -273,7 +273,7 @@ export default function StudyAccount({ onClose, showAdmin = false }: {
           <div className="study-account__section-heading"><h3 id={ledgerId} ref={ledgerHeading} tabIndex={-1}>{t("收支明细")}</h3><span>{t("按时间倒序（本地时间）")}</span></div>
           {account.ledger.length ? <ol key={cursors[cursors.length - 1] || 'latest'}>
             {account.ledger.map(entry => <LedgerRow key={entry.id} entry={entry} timestamp={timestamp} onClose={onClose} />)}
-          </ol> : <div className="study-account__empty"><p>{cursors.length > 1 ? t("这一页没有记录") : t("还没有收支记录")}</p><p>{cursors.length > 1 ? t("返回上一页，或刷新至最新记录。") : t("完成问答或修改并保存非空笔记后，可在这里查看学习奖励。")}</p></div>}
+          </ol> : <div className="study-account__empty"><p>{cursors.length > 1 ? t("这一页没有记录") : t("还没有收支记录")}</p><p>{cursors.length > 1 ? t("返回上一页，或刷新至最新记录。") : t("参与讲义问答或整理笔记后，学习奖励会记录在这里。")}</p></div>}
           <nav className="study-account__pagination" aria-label={t("收支明细分页")}>
             <button type="button" disabled={loading || cursors.length === 1} onClick={() => void load(cursors.slice(0, -1), true)}>{t("上一页")}</button>
             <span>{t("第 {0} 页", { 0: cursors.length })}</span>
@@ -286,7 +286,7 @@ export default function StudyAccount({ onClose, showAdmin = false }: {
           <div className="study-account__disclosure-body" aria-labelledby={pricingId}>
             {hasPricing(account.pricing) ? <p>{t("按实际用量结算（每 1 美元折合 {0} 积分），单次问答最多 {1} 积分，深度整理每批最多 {2} 积分。", { 0: creditNumber.format(account.pricing.creditsPerUsd), 1: creditNumber.format(account.pricing.answerCap), 2: creditNumber.format(account.pricing.memoryCap) })}</p> : <p>{t("当前额度说明暂不可用。")}</p>}
             <p>{t("按实际用量结算，超出预估部分由平台承担。")}</p>
-            <p>{t("个人 API 使用自己的额度，问答和记忆整理均为 0 站内积分。")}</p>
+            <p>{t("使用个人 API 时不消耗站内额度。")}</p>
           </div>
         </details>
         <details className="study-account__disclosure">
@@ -297,7 +297,7 @@ export default function StudyAccount({ onClose, showAdmin = false }: {
               <span className="study-account__credit">+{creditNumber.format(rule.credits)}<small>{t(" 分")}</small></span>
             </li>)}</ul>
             <p className="study-account__note">{t("每个账户一次性获赠 200 分。每日奖励按北京时间 00:00 重置。")}</p>
-            <p className="study-account__note">{t("阅读、上传、空白或未修改的笔记不计分。")}</p>
+            <p className="study-account__note">{t("空白或未修改的笔记不计入奖励。")}</p>
           </div>
         </details>
       </div>}

@@ -185,7 +185,7 @@ function buildStepAnswer(
     }
   }
   if (parts.length === 0) {
-    parts.push(t('可点击「查看原页」核对讲义推导细节，确认无误后继续下一步。'));
+    parts.push(t('点右上角「查看原页」可核对讲义推导细节。'));
   }
   return parts.join('\n\n');
 }
@@ -419,7 +419,7 @@ export default function FlowStage({
       const label =
         action === 'confirm_mastered'
           ? t('已将「{0}」标记为已掌握。', { 0: activeStep.topic || activeStep.course })
-          : t('已记录「判断有误」，后续将降低「{0}」的推荐权重。', {
+          : t('已收到，之后不再重点推荐「{0}」。', {
               0: activeStep.topic || activeStep.course,
             });
       showToast({ tone: 'info', message: label });

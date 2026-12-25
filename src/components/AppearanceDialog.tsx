@@ -213,8 +213,8 @@ export default function AppearanceDialog({
                 </span>
                 <span className="appearance-toggle-desc">
                   {noteAi.enabled
-                    ? t('开启后，存入笔记直接展示 4 种整理风格并调用模型整理。')
-                    : t('关闭后，存入笔记默认直接原文加入，不显示 4 种风格按钮。')}
+                    ? t('存入笔记时可用 AI 梳理结构与要点。')
+                    : t('关闭后直接保存原文。')}
                 </span>
               </label>
               <label className="appearance-switch" htmlFor={noteAiToggleId}>
@@ -262,7 +262,7 @@ export default function AppearanceDialog({
 
                 {noteAi.modelMode === 'auto' ? (
                   <p className="note-ai-route-hint">
-                    {t('未指定模型时，按风格与内容长度在「{0}」中自动选择轻量或深度模型。', { 0: sourceCaption })}
+                    {t('按内容复杂度在「{0}」中自动选用合适的模型。', { 0: sourceCaption })}
                   </p>
                 ) : (
                   <div className="note-ai-manual-picker">
@@ -285,7 +285,7 @@ export default function AppearanceDialog({
                     </select>
                     {noteAiModels.length > 0 && !manualModelMatched && noteAi.model && (
                       <p className="note-ai-route-warn" role="status">
-                        {t('已指定模型不在「{0}」可用列表中，本次整理将自动回退智能路由。', { 0: sourceCaption })}
+                        {t('所选模型在「{0}」中暂不可用，将自动切换为默认模型。', { 0: sourceCaption })}
                       </p>
                     )}
                   </div>

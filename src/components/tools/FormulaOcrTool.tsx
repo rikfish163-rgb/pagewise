@@ -165,16 +165,10 @@ export function FormulaOcrTool({
         setFormulas(payload.data.formulas);
         setActiveId(payload.data.formulas[0].id);
         onCreditsChanged?.();
-        const creditNote =
-          payload.receipt && payload.receipt.creditsCharged > 0
-            ? en
-              ? ` · ${payload.receipt.creditsCharged} credits`
-              : ` · 本次消耗 ${payload.receipt.creditsCharged} 积分`
-            : '';
         setStatus(
-          (en
-            ? `Recognized ${payload.data.formulas.length} formula(s)`
-            : `已识别 ${payload.data.formulas.length} 条公式，可直接复制超清图片或 TeX 源码`) + creditNote,
+          en
+            ? `Recognized ${payload.data.formulas.length} formula(s).`
+            : `已识别 ${payload.data.formulas.length} 条公式，可复制图片或 TeX 源码。`,
         );
       } catch (err) {
         setStatus(err instanceof Error ? err.message : en ? 'Recognition failed.' : '识别未完成，请重试。');

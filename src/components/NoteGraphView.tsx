@@ -1173,7 +1173,7 @@ export default function NoteGraphView({
                       ))}
                     </ul>
                   ) : (
-                    <small className="ng-stats">{t('暂无直接关联，可点击上方「手动关联」或「AI 发现关联」')}</small>
+                    <small className="ng-stats">{t('暂无关联笔记')}</small>
                   )}
                 </section>
               );
@@ -1941,7 +1941,7 @@ export function NoteLocalGraphDrawer({
           </>
         ) : (
           <small className="ng-stats">
-            {t('暂无关联笔记。在正文中输入 [[#001]] 或点击「关联」即可织入知识网络。')}
+            {t('输入 [[#001]] 即可关联其他笔记。')}
           </small>
         )}
       </div>

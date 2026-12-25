@@ -384,9 +384,6 @@ export default function GrowthConstellationHero({
             {t('新笔记')}
           </span>
         </div>
-        {!activeStar && hasStars && (
-          <span className="digest-constellation-tip">{t('悬停星点查看溯源，点击直达原页')}</span>
-        )}
       </div>
     </section>
   );

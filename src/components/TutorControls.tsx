@@ -111,7 +111,7 @@ export function TutorControls({ value, onChange, availability, onOpenModelSource
   const { models, status, ready } = availability;
   const selected = models.find(model => model.id === value.model);
   const premium = value.speed === 'fast' || value.speed === 'ultrafast';
-  const premiumMessage = t('该档按 API 加价计费，实际档位以回复为准。');
+  const premiumMessage = t('高速档按加价结算，消耗额度略高。');
 
   return (
     <div className="tutor-controls" role="group" aria-label={t('下次提问设置')}>

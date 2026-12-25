@@ -155,21 +155,6 @@ export function friendlySiteModelLabel(id:string, locale: Locale = 'zh-CN', avai
 function siteModelLabel(id:string, availableModels?:readonly TutorModel[], locale: Locale = 'zh-CN'){
  return friendlySiteModelLabel(id,locale,availableModels);
 }
-function processingLabel(processing:TutorProcessing, locale: Locale, availableModels:readonly TutorModel[]){
- return processing.model ? siteModelLabel(processing.model,availableModels,locale) : translate(locale,'模型未记录');
-}
-function processingDetails(processing:TutorProcessing, locale: Locale, availableModels:readonly TutorModel[], siteProviderName?:string){
- const message=processing.model && processing.message===`站点兼容模型：${processing.model}。`
-   ? translate(locale,'站点兼容模型：{model}。',{model:processingLabel(processing,locale,availableModels)})
-   : translate(locale,processing.message);
- if(processing.tps==null)return message+' '+translate(locale,'本次缺少可用于计算 TPS 的用量或计时。');
- if(processing.answerTokens==null||processing.durationMs==null)return message+' '+translate(locale,'旧口径包含推理 token。');
- const timing=translate(locale,processing.timingSource==='provider'
-   ? (siteProviderName?'模型服务处理耗时':'OpenAI 处理耗时') : '站点实测请求耗时');
- return message+' '+translate(locale,'{tokens} 个输出 token（已扣除推理用量） ÷ {seconds} 秒（{timing}）。',{
-   tokens:processing.answerTokens,seconds:(processing.durationMs/1000).toFixed(3),timing,
- });
-}
 export function documentTextExcerpts(items: DraftCitation[]) {
   return items.filter((item): item is DraftCitation & {text:string} =>
     (!item.kind || item.kind === 'selection' || item.kind === 'page') && !item.image && !!item.text?.trim());
@@ -368,7 +353,7 @@ async function request<T>(url:string, init?:RequestInit):Promise<T> {
  if(res.status===401)throw new Error('请先登录，以保存讲义和讨论。');
  if(res.status===409&&data.code==='quote_changed')throw new QuoteChangedError('额度估算已更新，请重新发送。');
  if(res.status===409&&(data.code==='thread_conflict'||data.code==='version_conflict'||url.endsWith('/ask'))) {
-   throw new ThreadConflictError(typeof data.error==='string'?data.error:'线程已在其他窗口更新，已为您刷新最新对话，请确认后再重试。');
+   throw new ThreadConflictError(typeof data.error==='string'?data.error:'对话已在其他窗口更新，已同步最新内容。');
  }
  if(!res.ok) throw new Error(typeof data.error==='string'?data.error:data.error?.message||data.message||'操作失败，请重试。'); return data as T;
 }
@@ -596,7 +581,6 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
    askControllers.current.clear();
    if(copyTimerRef.current!==null)window.clearTimeout(copyTimerRef.current);
  },[]);
- const [receipts,setReceipts]=useState<Record<string,string>>({});
  const sending=useRef(new Set<string>());
  const attempts=useRef(new Map<string,AskAttempt>());
  const [focusOpen,setFocusOpen]=useState(false);
@@ -961,7 +945,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
          if(controller.signal.aborted)return;
          if(!data?.profile)throw new Error();
          chooseProfile(data.profile);
-         setProviderNotice('已通过 OpenRouter OAuth 一键接入并启用，当前问答不消耗站内积分。');
+         setProviderNotice('已接入 OpenRouter，当前使用个人线路。');
          noticeTimer=window.setTimeout(()=>setProviderNotice(''),8000);
        } catch {
          if(!controller.signal.aborted){
@@ -1036,11 +1020,10 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
    : credits.account
      ? t('学习额度 {balance} 分',{balance:formatCompactCreditCap(credits.account.availableBalance)})
      : '';
- const memoryPriceLabel=freeQuestion?t('{source}整理 · 0.000 站内积分',{source:sourceLabel}):availability.status==='empty'?t(availability.message):pricing
-   ? t('按实际用量结算，单次约 1–{limit} 积分',{limit:formatCompactCreditCap(memoryLimit)})
+ const memoryPriceLabel=freeQuestion?t('{source}整理',{source:sourceLabel}):availability.status==='empty'?t(availability.message):pricing
+   ? t('按实际用量计入学习额度')
    : pricePending;
- const automaticPriceLabel=pricing?
-   t('深度整理每次最多使用 {limit} 积分',{limit:creditNumber.format(pricing.memoryCap)}):'';
+ const automaticPriceLabel='';
  const refreshQuote=credits.refresh;
  const personalRevision=personal?.revision;
  const memoryReady=freeQuestion||!!(availability.ready&&!credits.loading&&memoryLimit>0);
@@ -1054,7 +1037,6 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
    memoryLimit,
    refreshQuote,
  });
- const automaticMemory=memory.automatic;
  const [highlightsByDoc,setHighlightsByDoc]=useState<Record<string,StudyHighlight[]>>({});
  const loadedHighlightsRef=useRef(new Set<string>());
  const highlightLoads=useRef(new Map<string, Promise<void>>());
@@ -1307,7 +1289,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
    ...(primaryImage?[{attachmentId:'primary-image',page:thread.page,image:primaryImage,rect:thread.rect}]:[]),
    ...citations,
  ];
- const replayLabel=replayQuestion&&failedAsk.cap!==undefined?t('重试不会重复计费，可放心继续。'):'';
+ const replayLabel='';
  const priceLabel=replayLabel||newAnswerPrice;
  const ready=personal?(!primaryImage||personalVision):availability.ready;
  function removePrimaryImage(){discardAttempt(active);setOmitImage(value=>({...value,[active]:true}));}
@@ -2043,7 +2025,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
  setComposerEdit(prev=>prev?.threadId===key?null:prev);
  setEditingMessage(prev=>prev?.threadId===key?null:prev);
  setStoppedAsks(v=>{if(!v[key])return v;const next={...v};delete next[key];return next;});
- setPending(v=>({...v,[key]:true}));setErrors(v=>({...v,[key]:''}));setReceipts(v=>({...v,[key]:''}));let id=operation.threadId??key;
+ setPending(v=>({...v,[key]:true}));setErrors(v=>({...v,[key]:''}));let id=operation.threadId??key;
 
  let sentPaidAsk=false;
  let savedAnswer=false;
@@ -2196,7 +2178,6 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
  setFailedAsks(v=>{const next={...v};delete next[key];delete next[id];return next;});
  setStoppedAsks(v=>{const next={...v};delete next[key];delete next[id];return next;});
  setPracticeDrafts(values=>{if(!values[id])return values;const next={...values};delete next[id];return next;});
- setReceipts(v=>({...v,[id]:typeof reply.creditsCharged==='number'?`回答已保存 · 本次扣 ${creditNumber.format(reply.creditsCharged)} 积分`:freeQuestion?'回答已保存 · 0 站内积分':'回答已保存 · 查看账户积分明细'}));
  setThreads(v=>updateThread(v,id,t=>({...t,messages:[...t.messages,{role:'assistant',content:reply.answer,processing:reply.processing,memorySources:reply.memorySources,...(reply.sources?.length?{sources:reply.sources}:{})}],refs:reply.refs})));
  if(freeQuestion)memory.enqueue(doc.course,id);
  else memory.invalidate(doc.course);
@@ -2213,7 +2194,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
        attempts.current.delete(key);attempts.current.delete(id);
        setFailedAsks(v=>{const next={...v};delete next[key];delete next[id];return next;});
        if(operation.optimistic)setThreads(v=>updateThread(v,id,t=>({...t,messages:operation.originalMessages})));
-       setErrors(v=>({...v,[id]:e.message||'线程已在其他窗口更新，已为您刷新最新对话，请确认后再重试。'}));
+       setErrors(v=>({...v,[id]:e.message||'对话已在其他窗口更新，已同步最新内容。'}));
        void request<{docs:StudyDoc[];threads:(Discussion&{version?:number})[]}>('/state').then(fresh=>{
          for(const item of fresh.threads){
            if(typeof item.version==='number')threadVersions.current.set(item.id,item.version);
@@ -3728,12 +3709,9 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
    onRegenerateAnswer={regenerateAnswer}
    onRegenerateFromUserIndex={regenerateFromUserIndex}
    onOpenMemorySource={openMemorySource}
-   formatProcessingLabel={processing=>processingLabel(processing, locale, normalizedSiteModels)}
-   formatProcessingDetails={processing=>processingDetails(processing, locale, normalizedSiteModels, siteProviderName)}
    activeModelLabel={activeModelLabel}
    onStopAsk={stopAsk}
    stoppedAsk={stoppedAsks[active]}
-   receipt={receipts[active]}
    threadError={errors[active]}
    failedAsk={failedAsk}
    replayQuestion={replayQuestion}
@@ -3767,9 +3745,6 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
    creditSummary={creditSummary}
    priceLabel={priceLabel}
    freeQuestion={freeQuestion}
-   automaticMemory={automaticMemory}
-   hasPricing={Boolean(pricing)}
-   automaticPriceLabel={automaticPriceLabel}
    creditsError={credits.error}
    creditsLoading={credits.loading}
    onRefreshCredits={()=>{void credits.refresh();}}
@@ -3897,9 +3872,9 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
      if (preservedExisting) {
        showToast({
          tone: 'info',
-         message: t('页边输入框已有未发送草稿，已为你保留并聚焦。'),
+         message: t('已保留刚才未发出的问题'),
          actions: [{
-           label: t('新建草稿填入'),
+           label: t('新开提问'),
            slot: 'custom',
            onClick: () => {
              const draft = 'draft-' + crypto.randomUUID();
@@ -3914,10 +3889,6 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
        });
      } else {
        setQuestion(nextDraft);
-       showToast({
-         tone: 'info',
-         message: t('已预填到页边输入框，按需编辑后发送。'),
-       });
      }
      requestAnimationFrame(() => questionInput.current?.focus({ preventScroll: true }));
    }}

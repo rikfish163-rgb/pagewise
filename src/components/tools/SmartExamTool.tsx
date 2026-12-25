@@ -198,14 +198,10 @@ export function SmartExamTool({
       setViewMode('blank');
       onCreditsChanged?.();
       void refreshHistory();
-      const costText =
-        payload.receipt && payload.receipt.creditsCharged > 0
-          ? `（消耗 ${payload.receipt.creditsCharged} 积分，后续重复下载与排版均为 0 积分）`
-          : '';
       setStatus(
         en
-          ? `Exam snapshot saved (${payload.exam.questionCount} questions, ${payload.exam.totalPoints} pts).`
-          : `模拟试卷已生成并永久保存快照（共 ${payload.exam.questionCount} 题，满分 ${payload.exam.totalPoints} 分）${costText}。`,
+          ? `Practice exam ready (${payload.exam.questionCount} questions, ${payload.exam.totalPoints} pts).`
+          : `模拟试卷已生成（共 ${payload.exam.questionCount} 题，满分 ${payload.exam.totalPoints} 分）。`,
       );
     } catch (err) {
       setStatus(err instanceof Error ? err.message : '组卷失败。');
@@ -221,7 +217,7 @@ export function SmartExamTool({
       const data = (await res.json()) as { exam?: StoredExamPaper; error?: string };
       if (!res.ok || !data.exam) throw new Error(data.error || '加载试卷失败');
       setActiveExam(data.exam);
-      setStatus(en ? 'Loaded saved exam snapshot (0 credits).' : '已载入历史试卷快照（重复下载与查看均 0 积分）。');
+      setStatus(en ? 'Loaded saved exam.' : '已载入历史试卷。');
     } catch (err) {
       setStatus(err instanceof Error ? err.message : '加载失败');
     } finally {
@@ -257,8 +253,8 @@ export function SmartExamTool({
       triggerBlobDownload(bytes, `${activeExam.title}_${suffix}.pdf`, 'application/pdf');
       setStatus(
         mode === 'blank'
-          ? en ? 'Blank Exam PDF downloaded (answer-free).' : '空白标准模拟卷 PDF 已下载（严格无答案泄露）。'
-          : en ? 'Solutions & Grading Rubric PDF downloaded.' : '独立答案解析与评分标准 PDF 已下载。',
+          ? en ? 'Blank Exam PDF downloaded.' : '空白模拟卷 PDF 已下载。'
+          : en ? 'Solutions & Grading Rubric PDF downloaded.' : '参考答案与解析 PDF 已下载。',
       );
     } catch (err) {
       setStatus(err instanceof Error ? err.message : 'PDF 导出失败。');
@@ -273,11 +269,11 @@ export function SmartExamTool({
     setStatus(
       mode === 'blank'
         ? en
-          ? 'Compiling Blank Exam vector PDF via Cloud XeLaTeX (~1–3s, R2 cached instant)…'
-          : '正在调用云端 XeLaTeX 服务精编空白试卷矢量 PDF（含标准装订密封线与得分栏，命中 R2 缓存秒下）…'
+          ? 'Compiling Blank Exam vector PDF…'
+          : '正在云端编译空白试卷矢量 PDF…'
         : en
-          ? 'Compiling Solutions & Rubric vector PDF via Cloud XeLaTeX…'
-          : '正在调用云端 XeLaTeX 服务精编答案解析矢量 PDF（支持文字复制选中，命中 R2 缓存秒下）…',
+          ? 'Compiling Solutions vector PDF…'
+          : '正在云端编译答案解析矢量 PDF…',
     );
     try {
       const suffix = en ? mode + '_' + activeExam.paper.paperCode : mode === 'blank' ? `XeLaTeX模拟试卷_${activeExam.paper.paperCode}卷` : `XeLaTeX答案解析_${activeExam.paper.paperCode}卷`;
@@ -287,20 +283,14 @@ export function SmartExamTool({
           : { kind: 'exam_doc', paper: activeExam.paper, mode },
         `${activeExam.title}_${suffix}.pdf`,
       );
-      const detail =
-        res.cache === 'HIT'
-          ? en ? 'R2 cache hit · 0s' : '命中 R2 缓存 · 0 算力秒下'
-          : res.compileMs
-            ? `${(res.compileMs / 1000).toFixed(1)}s`
-            : 'XeLaTeX';
       setStatus(
         mode === 'blank'
           ? en
-            ? `Cloud XeLaTeX Blank Exam PDF downloaded (${detail}, ${(res.bytes / 1024).toFixed(0)} KB).`
-            : `云端 XeLaTeX 空白模拟卷矢量 PDF 已下载（${detail} · ${(res.bytes / 1024).toFixed(0)} KB，严格无答案泄露）！`
+            ? `Blank Exam vector PDF downloaded (${(res.bytes / 1024).toFixed(0)} KB).`
+            : `云端空白试卷 PDF 已下载（${(res.bytes / 1024).toFixed(0)} KB）。`
           : en
-            ? `Cloud XeLaTeX Solutions PDF downloaded (${detail}, ${(res.bytes / 1024).toFixed(0)} KB).`
-            : `云端 XeLaTeX 答案解析矢量 PDF 已下载（${detail} · ${(res.bytes / 1024).toFixed(0)} KB）！`,
+            ? `Solutions vector PDF downloaded (${(res.bytes / 1024).toFixed(0)} KB).`
+            : `云端答案解析 PDF 已下载（${(res.bytes / 1024).toFixed(0)} KB）。`,
       );
     } catch (err) {
       setStatus(err instanceof Error ? err.message : '云端 XeLaTeX 编译失败，请先使用本地即时 PDF 导出。');
@@ -329,8 +319,8 @@ export function SmartExamTool({
       <div className="pw-exam-source-box">
         <span className="pw-col-label">{en ? '1. Source PDFs' : '① 命题资料'}</span>
         <small>{en
-          ? 'Up to 4 library PDFs + 1 local file. 20 pages total, 1,800 characters per page, 18,000 overall and 2 images. * truncated text, + image.'
-          : '最多 4 份资料库 PDF 和 1 份本地文件。共 20 页，每页最多 1800 字，合计 18000 字、2 张图。* 表示正文截断，+ 表示附图。'}</small>
+          ? 'Up to 4 library PDFs and 1 local PDF (up to 20 pages per exam).'
+          : '最多可选 4 份讲义与 1 份本地 PDF（单次最多提取 20 页）。'}</small>
         {coverageText && <pre className="pw-code-preview">{en ? 'Last extraction' : '上次提取范围'}{'\n'}{coverageText}</pre>}
         <div className="pw-doc-chips">
           {pdfDocs.map((d) => {
@@ -467,7 +457,7 @@ export function SmartExamTool({
       {history.length > 0 && (
         <div className="pw-exam-history">
           <span className="pw-col-label">
-            <History size={13} /> {en ? 'Saved Exam Snapshots (Free re-download)' : '历史试卷快照（固定版本 · 重复下载 0 积分）'}
+            <History size={13} /> {en ? 'Saved Exams' : '历史试卷'}
           </span>
           <div className="pw-history-list">
             {history.slice(0, 6).map((item) => (
@@ -509,7 +499,7 @@ export function SmartExamTool({
               <button
                 type="button"
                 disabled={busy}
-                title={en ? 'Native Cloud XeLaTeX Blank Exam PDF (ctexart + TikZ seal line, R2 cached)' : '云端原生 XeLaTeX 空白模拟卷矢量 PDF（真 ctexart + TikZ 装订密封线，R2 缓存复用）'}
+                title={en ? 'Cloud XeLaTeX Blank Exam vector PDF' : '云端 XeLaTeX 精编空白试卷（矢量文字、装订密封线）'}
                 onClick={() => void downloadCloudPdf('blank')}
               >
                 <Cloud size={14} /> {en ? 'Cloud XeLaTeX Blank' : '云端 XeLaTeX 空白卷'}
@@ -517,7 +507,7 @@ export function SmartExamTool({
               <button
                 type="button"
                 disabled={busy}
-                title={en ? 'Native Cloud XeLaTeX Solutions PDF (selectable text, R2 cached)' : '云端原生 XeLaTeX 答案解析矢量 PDF（文字可复制选中，R2 缓存复用）'}
+                title={en ? 'Cloud XeLaTeX Solutions vector PDF' : '云端 XeLaTeX 精编答案解析（矢量文字）'}
                 onClick={() => void downloadCloudPdf('solution')}
               >
                 <Cloud size={14} /> {en ? 'Cloud XeLaTeX Solutions' : '云端 XeLaTeX 解析卷'}

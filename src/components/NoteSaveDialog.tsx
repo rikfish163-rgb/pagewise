@@ -423,7 +423,7 @@ export default function NoteSaveDialog({
             </div>
             <div className="nsd-refine-bar">
               <div className="nsd-refine-meta">
-                <span>{cachedAiDraft ? t("已由 AI 整理并保留来源锚点") : routeBadgeLabel}</span>
+                <span>{cachedAiDraft ? t("已整理并关联原页") : routeBadgeLabel}</span>
                 {cachedAiDraft && routeBadgeLabel && <span>· {routeBadgeLabel}</span>}
               </div>
               <div className="nsd-refine-actions">
@@ -539,7 +539,7 @@ export default function NoteSaveDialog({
                   <span>{t("该对话已存入此笔记，再次追加会产生重复段落。")}</span>
                 </p>
               )}
-              {target && <p className="nsd-hint" role="status">{t("追加到正文末尾，原有内容保持不动：{0}", { 0: noteExcerpt(target.body) || t('（空白笔记）') })}</p>}
+              {target && <p className="nsd-hint" role="status">{t("将追加至末尾：{0}", { 0: noteExcerpt(target.body) || t('（空白笔记）') })}</p>}
             </div>}
         </section>
       </div>

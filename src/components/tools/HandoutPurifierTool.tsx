@@ -96,7 +96,7 @@ export function HandoutPurifierTool({
     setLocalFile({ name: file.name, bytes });
     setPreview(null);
     setLatexTitle((prev) => prev || file.name.replace(/\.pdf$/i, ''));
-    setStatus(en ? `Loaded local PDF: ${file.name} (never uploaded in Local mode).` : `已载入本地 PDF：${file.name}（本地净化模式绝不上传服务器）。`);
+    setStatus(en ? `Loaded ${file.name}` : `已载入本地 PDF：${file.name}`);
   };
 
   const handlePreview = async () => {
@@ -143,8 +143,8 @@ export function HandoutPurifierTool({
       triggerBlobDownload(result.pdfBytes, `${base}_${suffix}.pdf`, 'application/pdf');
       setStatus(
         en
-          ? `Exported ${result.stats.outputPages} pages (stripped ${result.stats.strippedAnnotations} watermark objects, inverted ${result.stats.invertedDarkPages} dark slides).`
-          : `导出成功！共输出 ${result.stats.outputPages} 页（移除结构水印对象 ${result.stats.strippedAnnotations} 处，白底省墨 ${result.stats.invertedDarkPages} 页，底纹净化 ${result.stats.cleanedWatermarkPages} 页）。`,
+          ? `Exported ${result.stats.outputPages} pages.`
+          : `导出完成，共 ${result.stats.outputPages} 页。`,
       );
     } catch (err) {
       setStatus(err instanceof Error ? err.message : 'PDF 净化导出失败。');
@@ -193,14 +193,10 @@ export function HandoutPurifierTool({
       }
       setLatexOutput(payload.data);
       onCreditsChanged?.();
-      const costText =
-        payload.receipt && payload.receipt.creditsCharged > 0
-          ? `（消耗 ${payload.receipt.creditsCharged} 积分）`
-          : '';
       setStatus(
         en
           ? `Standard LaTeX handout ready (${payload.data.doc.sections.length} sections). Download PDF or .tex below.`
-          : `标准版 LaTeX 讲义已生成（共 ${payload.data.doc.sections.length} 个章节）${costText}，可直接下载标准 A4 PDF 或 .tex 源码！`,
+          : `标准版 LaTeX 讲义已生成（共 ${payload.data.doc.sections.length} 节），可直接下载 PDF 或 .tex 源码。`,
       );
     } catch (err) {
       setStatus(err instanceof Error ? err.message : '讲义重构失败。');
@@ -229,24 +225,18 @@ export function HandoutPurifierTool({
     setBusy(true);
     setStatus(
       en
-        ? 'Compiling vector PDF via Cloud XeLaTeX service (~1–3s, R2 cached instant)…'
-        : '正在调用云端 XeLaTeX 服务精编可复制矢量 PDF（约 1–3 秒，命中 R2 缓存秒下）…',
+        ? 'Compiling vector PDF via Cloud XeLaTeX…'
+        : '正在云端编译矢量 PDF…',
     );
     try {
       const res = await downloadCloudXelatexPdf(
         { kind: 'handout', doc: latexOutput.doc },
         `${latexOutput.doc.title}_XeLaTeX标准讲义.pdf`,
       );
-      const detail =
-        res.cache === 'HIT'
-          ? en ? 'R2 cache hit · 0s' : '命中 R2 缓存 · 0 算力秒下'
-          : res.compileMs
-            ? `${(res.compileMs / 1000).toFixed(1)}s`
-            : 'XeLaTeX';
       setStatus(
         en
-          ? `Cloud XeLaTeX vector PDF downloaded (${detail}, ${(res.bytes / 1024).toFixed(0)} KB).`
-          : `云端 XeLaTeX 精编矢量 PDF 已下载（${detail} · ${(res.bytes / 1024).toFixed(0)} KB，支持文字复制选中）！`,
+          ? `Vector PDF downloaded (${(res.bytes / 1024).toFixed(0)} KB).`
+          : `云端矢量 PDF 已下载（${(res.bytes / 1024).toFixed(0)} KB）。`,
       );
     } catch (err) {
       setStatus(err instanceof Error ? err.message : '云端 XeLaTeX 编译失败，请使用本地即时 PDF 导出。');
@@ -483,7 +473,7 @@ export function HandoutPurifierTool({
                   <button
                     type="button"
                     disabled={busy}
-                    title={en ? 'Native Cloud XeLaTeX vector PDF (selectable text, R2 cached)' : '云端原生 XeLaTeX 精编矢量 PDF（文字可选中复制，R2 哈希缓存复用）'}
+                    title={en ? 'Cloud XeLaTeX vector PDF (selectable text)' : '云端 XeLaTeX 精编矢量 PDF（文字可选中复制）'}
                     onClick={() => void handleDownloadCloudXelatexPdf()}
                   >
                     <Cloud size={14} /> {en ? 'Cloud XeLaTeX PDF' : '云端 XeLaTeX 精编 PDF'}

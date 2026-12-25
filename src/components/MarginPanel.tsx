@@ -36,7 +36,7 @@ import { resolveMotionTransition, SPRING_GENTLE } from '../lib/motion-tokens';
 import { GentleToast, showToast } from './GentleToast';
 import { noteNumber, type NotebookInsertResult, type StudyNote } from '@/lib/notebook-model';
 import type { Evidence } from '@/lib/learning-memory';
-import type { TutorProcessing, TutorSettings } from '@/lib/tutor-models';
+import type { TutorSettings } from '@/lib/tutor-models';
 import type { PublicProfile } from './PersonalApi';
 import type { ProjectMemoryProps } from './ProjectMemory';
 import { TutorControls, type TutorAvailability } from './TutorControls';
@@ -322,12 +322,9 @@ export type MarginPanelProps = {
   onRegenerateAnswer: (answerIndex: number) => void;
   onRegenerateFromUserIndex: (userIndex: number) => void;
   onOpenMemorySource: (source: Pick<Evidence, 'threadId' | 'page'>) => void;
-  formatProcessingLabel: (processing: TutorProcessing) => string;
-  formatProcessingDetails: (processing: TutorProcessing) => string;
   activeModelLabel: string;
   onStopAsk: (targetId?: string) => void;
   stoppedAsk?: MarginStoppedAsk;
-  receipt?: string;
   threadError?: string;
   failedAsk?: MarginFailedAsk;
   replayQuestion: boolean;
@@ -363,9 +360,6 @@ export type MarginPanelProps = {
   creditSummary: string;
   priceLabel: string;
   freeQuestion: boolean;
-  automaticMemory: boolean;
-  hasPricing: boolean;
-  automaticPriceLabel: string;
   creditsError: string;
   creditsLoading: boolean;
   onRefreshCredits: () => void;
@@ -456,12 +450,9 @@ export default function MarginPanel({
   onRegenerateAnswer,
   onRegenerateFromUserIndex,
   onOpenMemorySource,
-  formatProcessingLabel,
-  formatProcessingDetails,
   activeModelLabel,
   onStopAsk,
   stoppedAsk,
-  receipt,
   threadError,
   failedAsk,
   replayQuestion,
@@ -497,9 +488,6 @@ export default function MarginPanel({
   creditSummary,
   priceLabel,
   freeQuestion,
-  automaticMemory,
-  hasPricing,
-  automaticPriceLabel,
   creditsError,
   creditsLoading,
   onRefreshCredits,
@@ -923,7 +911,7 @@ export default function MarginPanel({
             <>
               {needsDraftImages && (
                 <div className="unsent-drafts unsent-drafts--missing" role="status">
-                  <p className="citation-notice">{t("草稿中的图片未保存在本机。请重新添加图片，或确认忽略缺失的图片。")}</p>
+                  <p className="citation-notice">{t("部分截图已失效，请重新框选或忽略。")}</p>
                   <button type="button" onClick={onDismissMissingDraftImages}>
                     {croppedImageCount ? t("确认当前图片") : t("忽略缺失图片")}
                   </button>
@@ -932,8 +920,8 @@ export default function MarginPanel({
 
               {isPracticeDraft && (
                 <div className="practice-draft" role="status">
-                  <div><strong>{t("自测草稿")}</strong><span>{t("先作答，再讲解 · 发送前显示本次报价，不会自动发送")}</span></div>
-                  <button type="button" onClick={() => { if (canReturnToReading) onReturnToReading(); else onExitToHome(); }}>{t("回到复习材料")}</button>
+                  <strong><Sparkles size={13} aria-hidden="true" />{t("变式自测")}</strong>
+                  <button type="button" onClick={() => { if (canReturnToReading) onReturnToReading(); else onExitToHome(); }}>{t("返回复习")}</button>
                 </div>
               )}
 
@@ -941,7 +929,7 @@ export default function MarginPanel({
                 <div className="discussion-empty">
                   <span className="discussion-empty-badge" aria-hidden="true"><PagewiseLogo size={28} /></span>
                   <h2>{t("从第 {page} 页开始", { page })}</h2>
-                  <p>{t("划选讲义提问，或输入 / 唤醒快捷指令。")}</p>
+                  <p>{t("划选讲义或直接输入你的疑问")}</p>
                 </div>
               )}
 
@@ -1029,7 +1017,7 @@ export default function MarginPanel({
                                 type="button"
                                 className="ws-verify-check-btn"
                                 disabled={currentPending || needsDraftImages || !ready || creditBlocked}
-                                title={t("20 秒无提示 1 题验真，检验是否真正掌握")}
+                                title={t("做一道小测确认掌握")}
                                 onClick={() => {
                                   const topic = msg.memorySources?.[0]?.topic ?? t('当前概念');
                                   void onAsk(t('请围绕「{0}」给我出 1 道 20 秒无提示检验题，不要先给提示，等我回答后再判分。', { 0: topic }));
@@ -1039,12 +1027,6 @@ export default function MarginPanel({
                                 <span>{t("1 题验真")}</span>
                               </button>
                             </div>
-                          )}
-                          {msg.processing && (
-                            <details className="processing-receipt">
-                              <summary title={formatProcessingDetails(msg.processing)}>{t("{0} · 模型与用量", { 0: formatProcessingLabel(msg.processing) })}</summary>
-                              <small>{formatProcessingDetails(msg.processing)}</small>
-                            </details>
                           )}
                         </>
                       ) : isEditingThis ? (
@@ -1093,7 +1075,7 @@ export default function MarginPanel({
 
                 {!currentPending && stoppedAsk && (
                   <div className="thread-stopped" role="status">
-                    <span className="thread-stopped-label">{stoppedAsk.sentPaid ? t("已暂停生成 · 重新生成不会重复计费") : t("已停止本次生成")}</span>
+                    <span className="thread-stopped-label">{t("已暂停生成")}</span>
                     <div className="thread-stopped-actions">
                       <button type="button" className="thread-action-pill is-primary" disabled={needsDraftImages || !!materialPlanError || !ready || creditBlocked} onClick={() => { void onAsk(stoppedAsk.question, { replaceFromIndex: stoppedAsk.baseIndex, retryCitations: stoppedAsk.citations, reuseRequestId: stoppedAsk.requestId }); }}>
                         <RotateCcw size={12.5} aria-hidden="true" />{t("重新生成")}
@@ -1104,8 +1086,6 @@ export default function MarginPanel({
                     </div>
                   </div>
                 )}
-
-                {receipt && <p className="question-receipt" role="status">{t(receipt)}</p>}
 
                 {threadError && (
                   <div className="thread-error" role="alert">
@@ -1179,7 +1159,7 @@ export default function MarginPanel({
                   {composerEdit?.threadId === active && (
                     <div className="composer-edit-bar" role="status">
                       <PencilLine size={12.5} aria-hidden="true" />
-                      <span>{t("正在编辑上次提问，发送后将替换原回答")}</span>
+                      <span>{t("正在修改上一个问题")}</span>
                       <button type="button" onClick={onCancelComposerEdit}>{t("取消")}</button>
                     </div>
                   )}
@@ -1227,9 +1207,9 @@ export default function MarginPanel({
                       )}
                       {insufficientCredits && (
                         <>
-                          <strong>{t("学习额度不足 · 整理学习笔记可领取额度，或切换个人 API 继续使用")}</strong>
-                          <button type="button" onClick={() => onOpenMarginNotes(undefined, false)}>{t("写笔记赚积分")}</button>
-                          <button type="button" onClick={onOpenModelSource}>{t("切换模型来源")}</button>
+                          <strong>{t("学习额度不足，整理笔记可领取额度或切换个人线路")}</strong>
+                          <button type="button" onClick={() => onOpenMarginNotes(undefined, false)}>{t("去记笔记")}</button>
+                          <button type="button" onClick={onOpenModelSource}>{t("切换线路")}</button>
                         </>
                       )}
                     </div>
@@ -1300,7 +1280,7 @@ export default function MarginPanel({
                       onQuestionChange(e.target.value);
                       setSlashIndex(0);
                     }}
-                    placeholder={currentPending ? t("可先输入下一条追问，或按 Esc 停止生成…") : thread.messages.length ? t("继续追问，或输入 / 唤醒指令…") : t("你想弄懂什么？输入 / 可唤醒快捷指令")}
+                    placeholder={currentPending ? t("可先输入下一条追问，按 Esc 暂停…") : thread.messages.length ? t("继续追问…") : t("针对这一页提问…")}
                     rows={2}
                   />
 
@@ -1440,9 +1420,6 @@ export default function MarginPanel({
                               <span className="composer-vibe-credits">
                                 {[creditSummary, priceLabel ? t(priceLabel) : ''].filter(Boolean).join(' · ')}
                               </span>
-                            )}
-                            {!freeQuestion && automaticMemory && hasPricing && (
-                              <span className="composer-vibe-credits">{t(automaticPriceLabel)}</span>
                             )}
                           </div>
                         </div>

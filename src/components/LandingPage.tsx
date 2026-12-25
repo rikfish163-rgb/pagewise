@@ -530,7 +530,7 @@ function LandingPageContent() {
                       {demoNoteSaved && (
                         <p className={styles.demoNoteToast} role="status">
                           <CheckCircle2 size={13} aria-hidden="true" />
-                          {copy('演示反馈：已为第 1 页生成溯源锚点（仅本次试玩，不写入真实记忆）', 'Demo preview: page 1 anchor attached (sandbox only, not saved to real memory)')}
+                          {copy('已锚定第 1 页来源', 'Anchored to page 1')}
                         </p>
                       )}
                       <div className={styles.sheetFooter}><span>{copy('采样定理', 'Sampling theorem')}</span><span>01</span></div>
@@ -663,8 +663,8 @@ function LandingPageContent() {
                                     </div>
                                     <p>
                                       {flashcardRating === 'forgot'
-                                        ? copy('已自动排入 10 分钟后复测（仅演示，不写入账号）。', 'Auto-scheduled for a 10-minute retry (demo only).')
-                                        : copy('已记为掌握，真实账号将在 3 天后无感自动复测。', 'Marked mastered; real accounts auto-retest in 3 days.')}
+                                        ? copy('已排入 10 分钟后复测', 'Scheduled for a 10-minute retry')
+                                        : copy('已掌握 · 3 天后自动复测', 'Mastered · Auto-retest in 3 days')}
                                     </p>
                                   </div>
                                 )}

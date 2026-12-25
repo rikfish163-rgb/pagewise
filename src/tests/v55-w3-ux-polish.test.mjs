@@ -100,8 +100,9 @@ test('v5.5 W3: MarginPanel replaces engineering billing jargon and PagewiseThink
   const marginSrc = fs.readFileSync(path.join(ROOT, 'components/MarginPanel.tsx'), 'utf8');
   assert.doesNotMatch(marginSrc, /复用本次请求编号/);
   assert.doesNotMatch(marginSrc, /站内扣分为 0/);
-  assert.match(marginSrc, /已暂停生成 · 重新生成不会重复计费/);
-  assert.match(marginSrc, /学习额度不足 · 整理学习笔记可领取额度，或切换个人 API 继续使用/);
+  assert.doesNotMatch(marginSrc, /不会自动发送|本次报价|processing-receipt|question-receipt/);
+  assert.match(marginSrc, /已暂停生成/);
+  assert.match(marginSrc, /学习额度不足，整理笔记可领取额度或切换个人线路/);
 
   // PagewiseThinking must be SSR-safe (no reducedMotion ternary in initial prop)
   const thinkingSrc = fs.readFileSync(path.join(ROOT, 'components/PagewiseThinking.tsx'), 'utf8');

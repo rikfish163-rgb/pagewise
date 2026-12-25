@@ -189,7 +189,7 @@ function DigestDialog({
         const { delivery } = await digestRequest<{ delivery: DigestDelivery }>('/send', {});
         setMessage(
           delivery.transport === 'local_eml'
-            ? '已生成邮件预览文件，未发往外部邮箱。'
+            ? '已生成本地邮件文件 (.eml)。'
             : t('{provider} 已接收邮件', { provider: renderTransportLabel(delivery.transport, locale, t) }),
         );
         setView('history');
@@ -290,10 +290,14 @@ function DigestDialog({
             flashcards: reflection.flashcards,
           })
         : reflection.kind === 'light'
-          ? t('今天轻度推进了 {pages} 页与 {notes} 条新笔记，小步向前也算数。', {
-              pages: reflection.pages,
-              notes: reflection.notes,
-            })
+          ? reflection.notes > 0
+            ? t('今天轻度推进了 {pages} 页与 {notes} 条新笔记，小步向前也算数。', {
+                pages: reflection.pages,
+                notes: reflection.notes,
+              })
+            : t('今天轻度推进了 {pages} 页，小步向前也算数。', {
+                pages: reflection.pages,
+              })
           : t('今天还没有留下学习轨迹，随时可以从一页讲义或 3 分钟轻托管开始。')
     : '';
 
@@ -376,7 +380,7 @@ function DigestDialog({
                 <b>{renderTransportLabel(receipt.transport, locale, t)}</b>{' '}
                 {t(
                   receipt.transport === 'local_eml' && receipt.status === 'sent'
-                    ? '已生成预览（未发往邮箱）'
+                    ? '已导出 (.eml)'
                     : status[receipt.status],
                 )}
               </summary>
@@ -436,7 +440,7 @@ function DigestDialog({
               </label>
               {isLocalEml && (
                 <p className="digest-local-note" role="note">
-                  {t('仅生成可下载的邮件文件，不会发往外部邮箱。')}
+                  {t('将生成可离线保存的 .eml 邮件文件。')}
                 </p>
               )}
               <label>

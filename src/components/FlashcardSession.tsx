@@ -658,7 +658,7 @@ function Session({
     <section className="fc-shell" aria-label={t('主动回忆闪卡自测')}>
       {(offline || pendingEventCount > 0) && (
         <small className="fc-offline-note" role="status">
-          {offline ? t('当前离线，已暂存本地并将在联网后补传。') : t('云端暂不可用，已切换到本地复习。')}
+          {offline ? t('离线模式 · 进度已暂存本地，联网后自动同步') : t('云端暂不可用，已切换到本地复习。')}
           {pendingEventCount > 0 && ` · ${t('待同步 {0} 条', { 0: pendingEventCount })}`}
         </small>
       )}
@@ -800,7 +800,7 @@ function Session({
             {Object.values(sessionStats).some(Boolean)
               ? fourTierGrades.map(([grade, zh, en]) => (locale === 'en' ? en : zh) + ' ' + sessionStats[grade]).join(' · ')
               : isDueZeroComplete
-                ? t('今日待复习已全部清零，无需再刷全量题库。')
+                ? t('今日待复习已全部完成。')
                 : t('当前筛选下暂无待复习卡片，可以切换「全部卡片」自由巩固。')}
           </p>
           <div className="fc-summary-actions">
@@ -941,7 +941,6 @@ function Session({
                 )}
                 {!activeCorrection && (
                   <div className="fc-reveal-bar">
-                    {!shortcutsDisabled && <span className="fc-queue-counter fc-kbd-hint">{t('按 Space 翻面查看讲解')}</span>}
                     <button ref={revealBtnRef} type="button" className="fc-reveal-btn" disabled={disabled} onClick={revealCurrentCard}>
                       <Eye size={16} aria-hidden="true" />
                       {t('翻面查看答案')}

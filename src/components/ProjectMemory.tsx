@@ -19,7 +19,6 @@ import {
   Zap,
 } from 'lucide-react';
 import './project-memory.css';
-import { creditNumber } from './useStudyCredits';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   bandLabels,
@@ -134,14 +133,6 @@ export function buildDiagnosticBasis(
     parts.push(`${focus.file} · ${evidencePageLabel(focus, locale)}`);
   }
   return parts.join(' · ');
-}
-function compactCapFromLabels(automaticPriceLabel: string, priceLabel: string): string | null {
-  const source = automaticPriceLabel || priceLabel;
-  const match = source.match(/(?:最多|up to|limit)\s*(\d+(?:\.\d+)?)\s*(?:分|积分|credits?)/i);
-  if (!match) return null;
-  const numeric = Number(match[1]);
-  if (!Number.isFinite(numeric) || numeric <= 0) return null;
-  return Number.isInteger(numeric) ? String(numeric) : String(Number(numeric.toFixed(2)));
 }
 
 function SourceList({ evidence, openSource }: { evidence: Evidence[]; openSource: ProjectMemoryProps['openSource'] }) {
@@ -302,7 +293,7 @@ export default function ProjectMemory(props: ProjectMemoryProps) {
       }
       if (action === 'dismiss_false_positive') {
         setDismissedKeys(previous => new Set([...previous, `${course}::${card.key}`]));
-        setFeedbackNotice({ course, message: t('已记录「判断有误」，后续将降低「{0}」的薄弱权重。', { 0: card.topic }) });
+        setFeedbackNotice({ course, message: t('已收到，之后不再重点推荐「{0}」。', { 0: card.topic }) });
       } else if (action === 'confirm_mastered') {
         setFeedbackNotice({ course, message: t('已将「{0}」标记为已掌握。', { 0: card.topic }) });
       }
@@ -401,12 +392,7 @@ export default function ProjectMemory(props: ProjectMemoryProps) {
     [showPriorityCallout, priorityCard, visible],
   );
 
-  const compactCap = compactCapFromLabels(props.automaticPriceLabel, props.priceLabel);
-  const autoToggleLabel = props.site
-    ? (compactCap
-      ? t('自动诊断（每批约 ≤{0} 积分）', { 0: compactCap })
-      : t('自动诊断（站点积分）'))
-    : t('自动诊断薄弱点（0 站内积分）');
+  const autoToggleLabel = t('自动追踪学习薄弱点');
 
   const syncTone = loadError || run?.error
     ? 'error'
@@ -716,7 +702,7 @@ export default function ProjectMemory(props: ProjectMemoryProps) {
 
               {props.retryQuote && (
                 <button type="button" className="text-button memory-retry-quote" onClick={props.retryQuote}>
-                  {t('重新读取报价')}
+                  {t('刷新状态')}
                 </button>
               )}
 
@@ -743,15 +729,10 @@ export default function ProjectMemory(props: ProjectMemoryProps) {
               <details className="memory-pricing-details" id="memory-pricing">
                 <summary>
                   <HelpCircle size={12} aria-hidden="true" />
-                  <span>{t('计费与模型说明')}</span>
+                  <span>{t('额度与模型说明')}</span>
                 </summary>
                 <div className="memory-pricing-note">
                   <span>{t(props.priceLabel)} {props.site && t(props.automaticPriceLabel)}</span>
-                  {typeof run?.creditsCharged === 'number' && (
-                    <span className="memory-last-charge">
-                      {t('上次深度整理使用 {0} 积分', { 0: creditNumber.format(run.creditsCharged) })}
-                    </span>
-                  )}
                 </div>
               </details>
             </div>
@@ -770,7 +751,6 @@ export default function ProjectMemory(props: ProjectMemoryProps) {
           <>
             <span role="alert">
               {t(run.error)}
-              {retryCap !== undefined && ` ${t('重试不会重复计费。')}`}
             </span>
             <button
               type="button"

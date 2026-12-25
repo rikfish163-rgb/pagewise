@@ -979,7 +979,7 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, c
       setHubFeedbackNotice(
         action === 'confirm_mastered'
           ? t('已将「{0}」标记为已掌握。', { 0: item.topic })
-          : t('已记录「判断有误」，后续将降低「{0}」的推荐权重。', { 0: item.topic }),
+          : t('已收到，之后不再重点推荐「{0}」。', { 0: item.topic }),
       );
     } catch {
       setMasteryError(true);
@@ -1268,7 +1268,7 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, c
                 </button>
                 {todayPlan.remainingCount > 0 && (
                   <span className="sh-today-remaining">
-                    {t('其余 {0} 项留在今日剩余计划', { 0: todayPlan.remainingCount })}
+                    {t('另有 {0} 项稍后复习', { 0: todayPlan.remainingCount })}
                   </span>
                 )}
               </div>
@@ -1492,8 +1492,8 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, c
           {onOpenMemory&&<button type="button" className="sh-memory-link" onClick={()=>onOpenMemory(activeProject)}>{t("在项目记忆中查看")}</button>}</div>
         {memoryLoading?<p className="sh-review-hint" role="status">{t("正在读取项目主题…")}</p>
           :memoryError?null
-          :reviewCards.length>0?<p className="sh-review-hint">{t("本项目已整理 {0} 个知识主题，可在「项目记忆」中统一诊断薄弱项与切换掌握状态。", { 0: reviewCards.length })}</p>
-          :<p className="sh-review-hint">{t("完成一轮课件问答后，学习主题会整理到这里。已掌握状态在项目记忆中切换。")}</p>}
+          :reviewCards.length>0?<p className="sh-review-hint">{t("本课已梳理 {0} 个知识点。", { 0: reviewCards.length })}</p>
+          :<p className="sh-review-hint">{t("完成一轮讲义问答后，本课知识点会自动汇总在这里。")}</p>}
       </section>}
       {reviewNotes.length>0&&<section className="sh-review-notebook" aria-labelledby="sh-review-notebook-title">
         <div className="sh-document-toolbar"><h2 id="sh-review-notebook-title">{t("笔记")}</h2><span className="sh-review-meta">{t("{0} 条已保存", { 0: reviewNotes.length })}</span></div>

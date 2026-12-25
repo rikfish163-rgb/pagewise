@@ -161,8 +161,8 @@ export function LearnerProfilePanel() {
           <small>
             {current.interactionCount > 0
               ? en
-                ? `${current.interactionCount} study signals`
-                : `已沉淀 ${current.interactionCount} 次学习信号`
+                ? `Learned from ${current.interactionCount} sessions`
+                : `已学习 ${current.interactionCount} 次互动偏好`
               : en
                 ? 'Adapts as you study'
                 : '随学习过程持续进化'}
@@ -248,7 +248,7 @@ export function LearnerProfilePanel() {
 
           {dominantErrors.length > 0 && (
             <aside className="profile-fingerprint">
-              <strong>{en ? 'Cognitive error tendencies' : '个人高频失分维度'}</strong>
+              <strong>{en ? 'Frequent mistake areas' : '高频易错环节'}</strong>
               <div className="profile-chip-row">
                 {dominantErrors.map((err) => (
                   <span key={err} className="profile-trait-chip">

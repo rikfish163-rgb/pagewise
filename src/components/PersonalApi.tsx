@@ -2,7 +2,7 @@
 
 import { useLocale } from './LocaleProvider';
 import StudyAccount from './StudyAccount';
-import { chargeLimit, creditNumber, useStudyCredits } from './useStudyCredits';
+import { creditNumber, useStudyCredits } from './useStudyCredits';
 import { ANSWER_BUDGETS, REASONING_EFFORTS, REASONING_LABELS } from '../lib/tutor-models';
 import ProviderOAuthPanel from './ProviderOAuthPanel';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -120,9 +120,8 @@ export function SiteDefaultPanel({
       <h3>{t('站点提供的模型与额度')}</h3>
       <div className="personal-quote">
         <div role="status">
-          {loading ? t('正在读取积分报价…') : account ? <>
+          {loading ? t('正在读取学习额度…') : account ? <>
             <strong>{t('可用 {n} 积分', { n: creditNumber.format(account.availableBalance) })}</strong>
-            {!empty && <span>{t('每次提问最多 {n} 分', { n: creditNumber.format(chargeLimit(account, 'answerCap')) })}</span>}
           </> : <>{t(error)} <button type="button" className="personal-link" onClick={() => void refresh()}>{t('重新读取')}</button></>}
         </div>
         <button type="button" className="personal-link" aria-haspopup="dialog" onClick={onOpenCredits}>
@@ -1940,7 +1939,7 @@ export default function PersonalApi({
                           disabled={testing || !Object.keys(samples).length} onClick={() => setSortLatency(!sortLatency)}>
                           {sortLatency ? t('恢复原顺序') : t('按首字延迟排序')}
                         </button>
-                        <small>{t('每条线路发送一次短请求，可能计费。排序不会更改备用顺序。')}</small>
+                        <small>{t('仅调整显示排序，不影响备用顺序。')}</small>
                       </div>
                       <div className="personal-route-order">
                         <strong>{t('自动故障转移')}</strong>

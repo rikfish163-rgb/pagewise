@@ -52,8 +52,8 @@ export function DiagnosticQuiz({ course, en, invoke }: {
         {en ? 'Weak spots · 3-question quiz' : '薄弱点 3 题自测'}
       </button>
       <small>{!course ? (en ? 'Choose a course first.' : '请先选择课程。') : en
-        ? 'Free · Graded attempts update your study history.'
-        : '免费 · 提交判分后计入学习记忆。'}</small>
+        ? 'Graded answers update your weak spots.'
+        : '提交后自动更新本课薄弱点'}</small>
     </div>
     {questions.map((q, index) => {
       const result = grades[q.id];

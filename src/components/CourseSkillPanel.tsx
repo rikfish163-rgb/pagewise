@@ -289,8 +289,8 @@ function Binding({ course, documentNames, sampleText, chapterHeading }: Props) {
                   <header>
                     <small>
                       {en
-                        ? `Priority ${rule.weight} · Seen ${rule.hits}×`
-                        : `重要度 ${rule.weight} · 出现 ${rule.hits} 次`}
+                        ? `Seen ${rule.hits}×`
+                        : `已提醒 ${rule.hits} 次`}
                     </small>
                     {feedbackActions(rule.id)}
                   </header>
