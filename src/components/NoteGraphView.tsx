@@ -36,10 +36,10 @@ import {
   X,
 } from 'lucide-react';
 import { useLocale } from './LocaleProvider';
-import type { MemoryInsightsResponse, NoteGraphV4Props } from '../lib/v4-memory-contract';
+import type { NoteGraphV4Props } from '../lib/v4-memory-contract';
 import {
   buildNoteGraph,
-  collectClusterPracticeTopicKeys,
+  indexClusterPracticeKeys,
   computeGraphClusters,
   extractFocusSubgraph,
   layoutNoteGraph,
@@ -57,6 +57,7 @@ import {
   type NoteClusterDimension,
   type NoteGraph,
   type NoteGraphEdge,
+  type MemoryTopicEdge,
   type NoteGraphNode,
   type NoteKnowledgeKind,
   type NoteMasteryState,
@@ -76,6 +77,7 @@ export type EdgeFilterGroup = 'all' | 'explicit_manual' | 'source' | 'topic' | '
 export type NoteGraphViewProps = NoteGraphV4Props & {
   notes: StudyNote[];
   persistedEdges: PersistedNoteEdge[];
+  memoryTopicEdges?: MemoryTopicEdge[];
   topicCards?: ScopedTopicCard[];
   docCourseById?: ReadonlyMap<string, string> | Record<string, string>;
   projects: string[];
@@ -125,13 +127,13 @@ function matchesEdgeFilter(edge: NoteGraphEdge, group: EdgeFilterGroup): boolean
   if (group === 'all') return true;
   if (group === 'explicit_manual') return edge.relation === 'explicit_link' || edge.origin === 'manual';
   if (group === 'source') return edge.relation === 'shared_source';
-  if (group === 'topic') return edge.relation === 'shared_topic' || edge.relation === 'resolves_weakness';
+  if (group === 'topic') return edge.id.startsWith('auto:memory:') || edge.relation === 'shared_topic' || edge.relation === 'resolves_weakness';
   return edge.relation === 'concept_similarity' || edge.origin === 'ai';
 }
 
 function edgeStyleClass(edge: NoteGraphEdge): string {
   if (edge.relation === 'resolves_weakness') return 'is-weakness';
-  if (edge.relation === 'shared_topic') return 'is-topic';
+  if (edge.id.startsWith('auto:memory:') || edge.relation === 'shared_topic') return 'is-topic';
   if (edge.origin === 'manual') return 'is-manual';
   if (edge.relation === 'explicit_link') return 'is-explicit';
   if (edge.origin === 'ai') return 'is-ai';
@@ -227,6 +229,7 @@ function cleanPreviewExcerpt(raw: string): string {
 export default function NoteGraphView({
   notes,
   persistedEdges,
+  memoryTopicEdges,
   topicCards,
   insights = null,
   docCourseById,
@@ -257,7 +260,7 @@ export default function NoteGraphView({
   const [edgeFilter, setEdgeFilter] = useState<EdgeFilterGroup>('all');
   const [showWeakSources, setShowWeakSources] = useState(false);
   const [weaknessOnly, setWeaknessOnly] = useState(false);
-  const [reviewView, setReviewView] = useState(true);
+  const camera = useRef<HTMLDivElement>(null);
   const [reviewFilter, setReviewFilter] = useState<NoteReviewStatus | 'all'>('all');
   const [kindFilter, setKindFilter] = useState<NoteKnowledgeKind | 'all'>('all');
   const [masteryFilter, setMasteryFilter] = useState<NoteMasteryState | 'all'>('all');
@@ -347,11 +350,12 @@ export default function NoteGraphView({
     () => buildNoteGraph(notes, {
       topics: topicCards,
       persistedEdges,
+      memoryTopicEdges,
       project: projectFilter || undefined,
       insights,
       docCourseById,
     }),
-    [notes, topicCards, persistedEdges, projectFilter, insights, docCourseById],
+    [notes, topicCards, persistedEdges, memoryTopicEdges, projectFilter, insights, docCourseById],
   );
 
   const reviewAttentionCount = useMemo(
@@ -476,6 +480,12 @@ export default function NoteGraphView({
 
   const nodeMap = useMemo(() => new Map(graph.nodes.map(n => [n.id, n])), [graph.nodes]);
 
+  const beaconId = useMemo(() => graph.nodes
+    .filter(node => node.reviewStatus === 'weak' || node.reviewStatus === 'due')
+    .sort((a, b) => (b.reviewUrgency ?? -1) - (a.reviewUrgency ?? -1)
+      || Number(b.reviewStatus === 'weak') - Number(a.reviewStatus === 'weak')
+      || a.number - b.number)[0]?.id, [graph.nodes]);
+
   // Adjacency for 1-hop hover lens and list view
   const adjacency = useMemo(() => {
     const map = new Map<string, Array<{ neighbor: NoteGraphNode; edge: NoteGraphEdge }>>();
@@ -522,12 +532,34 @@ export default function NoteGraphView({
     if (stage && typeof ResizeObserver !== 'undefined' && stage.clientWidth > 120 && stage.clientHeight > 120 &&
         (stage.clientWidth !== stageSize.width || stage.clientHeight !== stageSize.height)) return;
     const pos = positions[selectedNoteId];
-    if (pos) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- Center from the committed layout before paint.
-      setPan({ x: (fit.x - pos.x) * effectiveZoom, y: (fit.y - pos.y) * effectiveZoom });
+    const wrapper = camera.current;
+    if (!pos || !wrapper) return;
+    const nextZoom = Math.max(zoom, Math.min(2.4, 1 / fit.scale));
+    const scale = nextZoom / zoom;
+    const nextPan = {
+      x: (fit.x - pos.x) * fit.scale * nextZoom,
+      y: (fit.y - pos.y) * fit.scale * nextZoom,
+    };
+    const settle = () => {
+      setPan(nextPan);
+      setZoom(nextZoom);
+      setPendingSearchPan(null);
+    };
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      settle();
+      return;
     }
-    setPendingSearchPan(null);
-  }, [pendingSearchPan, selectedNoteId, positions, fit, effectiveZoom, viewMode, stageSize]);
+    // Transform a single HTML layer about the fit center. The SVG stays
+    // unchanged until the final camera coordinates are committed together.
+    const dx = nextPan.x - scale * pan.x;
+    const dy = nextPan.y - scale * pan.y;
+    const flight = wrapper.animate([
+      { transform: 'translate3d(0,0,0) scale(1)' },
+      { transform: `translate3d(${dx}px,${dy}px,0) scale(${scale})` },
+    ], { duration: 420, easing: 'cubic-bezier(.22,.61,.36,1)', fill: 'forwards' });
+    flight.onfinish = settle;
+    return () => flight.cancel();
+  }, [pendingSearchPan, selectedNoteId, positions, fit, pan, zoom, viewMode, stageSize]);
 
   function changeSearch(value: string) {
     setQuery(value);
@@ -583,6 +615,8 @@ export default function NoteGraphView({
         document:source.docId,page:source.page,discussion:source.threadId,highlight:linkedSource?.highlight,
       })
     : selectedNode?.reviewSourceDeepLink;
+  const practiceKeys = useMemo(() => indexClusterPracticeKeys(graph.nodes, clusterBy), [graph.nodes, clusterBy]);
+  const selectedKeys = selectedNode ? practiceKeys.get(nodeClusterKey(selectedNode, clusterBy))! : [];
   const discoverDisabled = enriching || !canDiscoverLinks || graph.nodes.length < 2;
   const discoverTooltip = enriching
     ? t('正在分析笔记语义关联…')
@@ -593,6 +627,7 @@ export default function NoteGraphView({
         : t('用 AI 自动发现跨笔记的先修、对比与薄弱点关联');
 
   const fitView = useCallback(() => {
+    setPendingSearchPan(null);
     setPan({ x: 0, y: 0 });
     setZoom(1);
     setDraggedState({ key: '', map: {} });
@@ -600,6 +635,7 @@ export default function NoteGraphView({
 
   function onWheel(event: ReactWheelEvent<SVGSVGElement>) {
     event.preventDefault();
+    setPendingSearchPan(null);
     const factor = event.deltaY < 0 ? 1.12 : 0.89;
     setZoom(prev => Math.max(0.42, Math.min(2.4, Math.round(prev * factor * 100) / 100)));
   }
@@ -665,6 +701,10 @@ export default function NoteGraphView({
     };
   }
 
+  const targetSelect = useRef<HTMLSelectElement>(null);
+  useLayoutEffect(() => {
+    if (connectOpen) targetSelect.current?.focus();
+  }, [connectOpen]);
   function openConnectPanel(defaultSourceId?: string) {
     const src = defaultSourceId || selectedNoteId || graph.nodes[0]?.id || '';
     const tgt = graph.nodes.find(n => n.id !== src)?.id || '';
@@ -736,18 +776,9 @@ export default function NoteGraphView({
             )}
           </label>
 
-          <button
-            type="button"
-            className="ng-chip-btn ng-review-toggle"
-            aria-pressed={reviewView}
-            title={t('在节点上叠加薄弱、待验、到期、稳定复习状态与关联路径')}
-            onClick={() => setReviewView(v => !v)}
-          >
-            <Target size={14} aria-hidden="true" />
-            <span>{t('复习视图')}</span>
-            {reviewAttentionCount > 0 && <span className="ng-filter-count">{reviewAttentionCount}</span>}
-          </button>
-
+          <span className="ng-review-count" title={t('复习视图')}>
+            <Target size={14} aria-hidden="true" />{reviewAttentionCount}
+          </span>
           <button
             type="button"
             className="ng-chip-btn ng-filter-toggle"
@@ -954,7 +985,7 @@ export default function NoteGraphView({
             </label>
             <label>
               {t('目标笔记')}
-              <select value={connectTarget} onChange={e => setConnectTarget(e.target.value)} required>
+              <select ref={targetSelect} value={connectTarget} onChange={e => setConnectTarget(e.target.value)} required>
                 {graph.nodes.filter(n => n.id !== connectSource).map(n => (
                   <option key={n.id} value={n.id}>{`${noteNumber(n.number)} ${n.title}`}</option>
                 ))}
@@ -1047,9 +1078,9 @@ export default function NoteGraphView({
             .filter(n => !matchedSearchIds || matchedSearchIds.has(n.id))
             .map(node => {
               const links = adjacency.get(node.id) ?? [];
-              const clusterKeys = collectClusterPracticeTopicKeys(graph, node.id, { activeClusterKey, clusterBy });
+              const clusterKeys = practiceKeys.get(nodeClusterKey(node, clusterBy))!;
               return (
-                <section key={node.id} className={`ng-list-card ${node.id === selectedNoteId ? 'is-selected' : ''}`} data-review-status={reviewView ? node.reviewStatus : undefined}>
+                <section key={node.id} className={`ng-list-card ${node.id === selectedNoteId ? 'is-selected' : ''}`} data-review-status={node.reviewStatus}>
                   <div className="ng-list-card-head">
                     <span className="ng-preview-num">{noteNumber(node.number)}</span>
                     <button
@@ -1061,29 +1092,28 @@ export default function NoteGraphView({
                     >
                       {node.title}
                     </button>
-                    {reviewView ? (
                       <span className="ng-review-badge" data-review-status={node.reviewStatus}>
                         <ReviewStatusIcon status={node.reviewStatus} size={11} />
                         {t(NOTE_REVIEW_STATUS_LABELS[node.reviewStatus])}
                       </span>
-                    ) : node.weaknessLevel !== 'none' && (
-                      <span className={`ng-weak-badge ${node.weaknessLevel === 'shaky' ? 'is-shaky' : ''}`}>
-                        {node.weaknessLevel === 'weak' ? t('薄弱') : t('待巩固')}
-                      </span>
-                    )}
                   </div>
                   <div className="ng-preview-meta">
                     <span>{node.project}</span>
                     <span>· {t('{0} 条关联', { 0: links.length })}</span>
-                    {reviewView && node.isDueToday && node.reviewStatus !== 'due' && (
+                    {node.isDueToday && node.reviewStatus !== 'due' && (
                       <span className="ng-due-pill">
                         <Clock size={11} aria-hidden="true" />
                         {t('今日到期')}
                       </span>
                     )}
                   </div>
-                  {reviewView && node.reviewReason && (
+                  {node.reviewReason && (
                     <p className="ng-list-reason">{node.reviewReason}</p>
+                  )}
+                  {onCreateEdge && graph.nodes.length >= 2 && (
+                    <button type="button" className="ng-cluster-practice-btn" onClick={() => openConnectPanel(node.id)}>
+                      {t('+ 关联到…')}
+                    </button>
                   )}
                   {onPracticeCluster && clusterKeys.length > 0 && (
                     <div className="ng-list-cluster-row">
@@ -1093,7 +1123,7 @@ export default function NoteGraphView({
                         onClick={() => onPracticeCluster(clusterKeys)}
                       >
                         <Target size={12} aria-hidden="true" />
-                        {t('只练这个知识簇')}
+                        {t('只练此星团')}
                       </button>
                     </div>
                   )}
@@ -1135,10 +1165,12 @@ export default function NoteGraphView({
         </div>
       ) : (
         <div className="ng-stage" ref={stageRef}>
+          <div className="ng-camera" ref={camera} style={{ transformOrigin: `${fit.centerX}px 50%` }}
+            onPointerDownCapture={() => setPendingSearchPan(null)}>
           <svg
             className={`ng-svg ${panning ? 'is-panning' : ''}`}
             viewBox={`0 0 ${stageSize.width} ${stageSize.height}`}
-            role="img"
+            role="group"
             aria-label={t('笔记知识关联网络，共 {0} 条笔记，{1} 条关联', { 0: graph.nodes.length, 1: graph.edges.length })}
             onWheel={onWheel}
             onPointerDown={onSvgPointerDown}
@@ -1151,13 +1183,6 @@ export default function NoteGraphView({
                 <feDropShadow dx="0" dy="6" stdDeviation="8" floodColor="rgb(24, 20, 16)" floodOpacity="0.11" />
                 <feDropShadow dx="0" dy="1" stdDeviation="2" floodColor="rgb(24, 20, 16)" floodOpacity="0.06" />
               </filter>
-              <filter id="ng-weak-glow" x="-35%" y="-35%" width="170%" height="170%">
-                <feGaussianBlur stdDeviation="5.5" result="blur" />
-                <feMerge>
-                  <feMergeNode in="blur" />
-                  <feMergeNode in="SourceGraphic" />
-                </feMerge>
-              </filter>
               {/* userSpaceOnUse prevents zero-bbox collapse on purely horizontal or vertical curves */}
               <linearGradient id="ng-edge-accent" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2={stageSize.width} y2={stageSize.height}>
                 <stop offset="0%" stopColor="var(--accent)" stopOpacity="0.48" />
@@ -1165,14 +1190,14 @@ export default function NoteGraphView({
                 <stop offset="100%" stopColor="var(--accent)" stopOpacity="0.48" />
               </linearGradient>
               <linearGradient id="ng-edge-topic" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2={stageSize.width} y2={stageSize.height}>
-                <stop offset="0%" stopColor="var(--info)" stopOpacity="0.42" />
-                <stop offset="50%" stopColor="var(--info)" stopOpacity="0.88" />
-                <stop offset="100%" stopColor="var(--info)" stopOpacity="0.42" />
+                <stop offset="0%" stopColor="var(--lumen-cool-ink)" stopOpacity="0.42" />
+                <stop offset="50%" stopColor="var(--lumen-cool-ink)" stopOpacity="0.88" />
+                <stop offset="100%" stopColor="var(--lumen-cool-ink)" stopOpacity="0.42" />
               </linearGradient>
               <linearGradient id="ng-edge-weak" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2={stageSize.width} y2={stageSize.height}>
-                <stop offset="0%" stopColor="var(--warning)" stopOpacity="0.52" />
-                <stop offset="50%" stopColor="var(--error)" stopOpacity="0.90" />
-                <stop offset="100%" stopColor="var(--warning)" stopOpacity="0.52" />
+                <stop offset="0%" stopColor="var(--lumen-warm-ink)" stopOpacity="0.52" />
+                <stop offset="50%" stopColor="var(--lumen-warm-ink)" stopOpacity="0.90" />
+                <stop offset="100%" stopColor="var(--lumen-warm-ink)" stopOpacity="0.52" />
               </linearGradient>
             </defs>
 
@@ -1181,7 +1206,10 @@ export default function NoteGraphView({
               {layoutMode === 'cluster' && clusters.map(cluster => {
                 const isIsolated = activeClusterKey === cluster.key;
                 const labelText = clusterBy === 'kind' || clusterBy === 'mastery' ? t(cluster.label) : cluster.label;
-                const pillW = Math.max(92, Math.min(220, labelText.length * 12 + 46));
+                const topicKeys = practiceKeys.get(cluster.key)!;
+                const practice = onPracticeCluster && topicKeys.length > 0;
+                const maxWidth = cluster.bounds.width - (practice ? 158 : 28);
+                const pillW = Math.max(92, Math.min(maxWidth, 220, labelText.length * 12 + 46));
                 return (
                   <g key={cluster.id}>
                     <rect
@@ -1212,12 +1240,25 @@ export default function NoteGraphView({
                     >
                       <rect className="ng-cluster-pill-bg" x={0} y={0} width={pillW} height={24} rx={12} />
                       <text className="ng-cluster-pill-text" x={12} y={16}>
-                        {truncateLabel(labelText, 14)}
+                        {truncateLabel(labelText, Math.floor((pillW - 40) / 12))}
                       </text>
                       <text className="ng-cluster-pill-count" x={pillW - 10} y={16} textAnchor="end">
                         {cluster.nodeIds.length}
                       </text>
                     </g>
+                    {practice && <g className="ng-cluster-header ng-cluster-practice" role="button" tabIndex={0}
+                      transform={`translate(${cluster.bounds.x + pillW + 20}, ${cluster.bounds.y + 10})`}
+                      aria-label={`${t('只练此星团')} · ${labelText}`}
+                      onClick={() => onPracticeCluster(topicKeys)}
+                      onKeyDown={event => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                          event.preventDefault();
+                          onPracticeCluster(topicKeys);
+                        }
+                      }}>
+                      <rect className="ng-cluster-pill-bg" width={124} height={24} rx={12}/>
+                      <text className="ng-cluster-pill-text" x={62} y={16} textAnchor="middle">{t('只练此星团')}</text>
+                    </g>}
                   </g>
                 );
               })}
@@ -1241,7 +1282,7 @@ export default function NoteGraphView({
                 const edgeLabelText = truncateLabel(formatEdgeLabel(edge.label, t), 15);
                 const pillWidth = Math.max(70, Math.min(156, edgeLabelText.length * 10 + 20));
 
-                const touchesReviewNode = reviewView && (
+                const touchesReviewNode = (
                   nodeMap.get(edge.sourceNoteId)?.reviewStatus === 'weak'
                   || nodeMap.get(edge.targetNoteId)?.reviewStatus === 'weak'
                   || nodeMap.get(edge.sourceNoteId)?.reviewStatus === 'due'
@@ -1273,7 +1314,7 @@ export default function NoteGraphView({
                 );
               })}
 
-              {/* Sculpted Elevated Glass/Paper Nodes (ZERO dashed boxes!) */}
+              {/* Solid paper nodes */}
               {graph.nodes.map(node => {
                 const pos = positions[node.id];
                 if (!pos) return null;
@@ -1290,8 +1331,8 @@ export default function NoteGraphView({
                 return (
                   <g
                     key={node.id}
-                    className={`ng-node ${isSelected ? 'is-selected' : ''} ${dimmed ? 'is-dimmed' : ''} ${reviewView ? `is-review-${node.reviewStatus}` : ''}`}
-                    data-review-status={reviewView ? node.reviewStatus : 'off'}
+                    className={`ng-node ${isSelected ? 'is-selected' : ''} ${dimmed ? 'is-dimmed' : ''} is-review-${node.reviewStatus}`}
+                    data-review-status={node.reviewStatus}
                     transform={`translate(${pos.x}, ${pos.y})`}
                     role="button"
                     tabIndex={0}
@@ -1314,21 +1355,15 @@ export default function NoteGraphView({
                       }
                     }}
                   >
-                    {/* Soft emphasis halo on weak/due nodes */}
-                    {(node.weaknessLevel !== 'none' || (reviewView && (node.reviewStatus === 'weak' || node.reviewStatus === 'due'))) && (
+                    {(node.reviewStatus === 'weak' || node.reviewStatus === 'due') && (
                       <rect
-                        className={`ng-node-halo ${node.reviewStatus === 'weak' || node.weaknessLevel === 'weak' ? 'is-weak' : 'is-shaky'}`}
-                        x={-w / 2 - 4}
-                        y={-h / 2 - 4}
-                        width={w + 8}
-                        height={h + 8}
-                        rx={16}
-                        filter="url(#ng-weak-glow)"
+                        className={`ng-node-halo is-${node.reviewStatus}${node.id === beaconId ? ' ng-beacon' : ''}`}
+                        x={-w / 2 - 4} y={-h / 2 - 4} width={w + 8} height={h + 8} rx={16}
                       />
                     )}
                     {/* Main card plate (dashed outline for unverified, solid emphasis for weak) */}
                     <rect
-                      className={`ng-node-card ${reviewView ? `is-review-${node.reviewStatus}` : ''}`}
+                      className={`ng-node-card is-review-${node.reviewStatus}`}
                       x={-w / 2}
                       y={-h / 2}
                       width={w}
@@ -1346,7 +1381,7 @@ export default function NoteGraphView({
                     />
                     {/* Semantic jewel accent bar colored by knowledge kind */}
                     <rect
-                      className={`ng-node-jewel ${node.weaknessLevel !== 'none' ? `is-${node.weaknessLevel}` : ''}`}
+                      className="ng-node-jewel"
                       data-kind={node.knowledgeKind}
                       x={-w / 2 + 5}
                       y={-h / 2 + 11}
@@ -1355,58 +1390,45 @@ export default function NoteGraphView({
                       rx={2}
                     />
                     <title>{`${noteNumber(node.number)} ${node.title} (${statusLabel}${node.isDueToday ? ` · ${t('今日到期')}` : ''} · ${t(NOTE_KNOWLEDGE_KIND_LABELS[node.knowledgeKind])})`}</title>
-                    {/* Top row: tabular mono badge + review status or kind & degree */}
+                    {/* Note number, review status and degree */}
                     <text className="ng-node-num" x={-w / 2 + 16} y={-h / 2 + 20}>
                       {noteNumber(node.number)}
                     </text>
-                    <text className="ng-node-meta" x={w / 2 - (reviewView ? 28 : 22)} y={-h / 2 + 20} textAnchor="end">
-                      {reviewView
-                        ? `${statusLabel} · ${filteredDegree}`
-                        : `${t(NOTE_KNOWLEDGE_KIND_LABELS[node.knowledgeKind])} · ${filteredDegree}`}
+                    <text className="ng-node-meta" x={w / 2 - (node.isDueToday && node.reviewStatus !== 'due' ? 38 : 28)} y={-h / 2 + 20} textAnchor="end">
+                      {`${statusLabel} · ${filteredDegree}`}
                     </text>
-                    {/* Non-color-only shape + icon review glyph */}
-                    {reviewView ? (
-                      <g className={`ng-review-glyph is-${node.reviewStatus}`} transform={`translate(${w / 2 - 15}, ${-h / 2 + 16})`}>
-                        {node.reviewStatus === 'weak' && (
-                          <>
-                            <polygon points="0,-7.5 7.5,0 0,7.5 -7.5,0" className="ng-glyph-shape" />
-                            <text className="ng-glyph-mark" textAnchor="middle" dy="3.2">!</text>
-                          </>
-                        )}
-                        {node.reviewStatus === 'unverified' && (
-                          <>
-                            <circle r={7} className="ng-glyph-shape" />
-                            <text className="ng-glyph-mark" textAnchor="middle" dy="3.2">?</text>
-                          </>
-                        )}
-                        {node.reviewStatus === 'due' && (
-                          <>
-                            <circle r={7} className="ng-glyph-shape" />
-                            <path d="M 0 -3.5 L 0 0 L 2.8 1.8" className="ng-glyph-clock" />
-                          </>
-                        )}
-                        {node.reviewStatus === 'stable' && (
-                          <>
-                            <circle r={6.5} className="ng-glyph-shape" />
-                            <path d="M -2.8 0.3 L -0.7 2.4 L 3.1 -2" className="ng-glyph-check" />
-                          </>
-                        )}
-                        {node.isDueToday && node.reviewStatus !== 'due' && (
-                          <g className="ng-glyph-due-pip" transform="translate(-14, 0)">
-                            <circle r={5.5} className="ng-glyph-due-bg" />
-                            <path d="M 0 -2.6 L 0 0 L 2.1 1.3" className="ng-glyph-clock" />
-                          </g>
-                        )}
-                      </g>
-                    ) : (
-                      <circle
-                        className="ng-node-mastery-dot"
-                        data-mastery={node.masteryState}
-                        cx={w / 2 - 11}
-                        cy={-h / 2 + 16}
-                        r={4}
-                      />
-                    )}
+                    <g className={`ng-review-glyph is-${node.reviewStatus}`} transform={`translate(${w / 2 - 15}, ${-h / 2 + 16})`}>
+                      {node.reviewStatus === 'weak' && (
+                        <>
+                          <polygon points="0,-7.5 7.5,0 0,7.5 -7.5,0" className="ng-glyph-shape" />
+                          <text className="ng-glyph-mark" textAnchor="middle" dy="3.2">!</text>
+                        </>
+                      )}
+                      {node.reviewStatus === 'unverified' && (
+                        <>
+                          <circle r={7} className="ng-glyph-shape" />
+                          <text className="ng-glyph-mark" textAnchor="middle" dy="3.2">?</text>
+                        </>
+                      )}
+                      {node.reviewStatus === 'due' && (
+                        <>
+                          <circle r={7} className="ng-glyph-shape" />
+                          <path d="M 0 -3.5 L 0 0 L 2.8 1.8" className="ng-glyph-clock" />
+                        </>
+                      )}
+                      {node.reviewStatus === 'stable' && (
+                        <>
+                          <circle r={6.5} className="ng-glyph-shape" />
+                          <path d="M -2.8 0.3 L -0.7 2.4 L 3.1 -2" className="ng-glyph-check" />
+                        </>
+                      )}
+                      {node.isDueToday && node.reviewStatus !== 'due' && (
+                        <g className="ng-glyph-due-pip" transform="translate(-14, 0)">
+                          <circle r={5.5} className="ng-glyph-due-bg" />
+                          <path d="M 0 -2.6 L 0 0 L 2.1 1.3" className="ng-glyph-clock" />
+                        </g>
+                      )}
+                    </g>
                     {/* Readable 2-line title (up to ~24 chars instead of 11-char cutoff) */}
                     {(() => {
                       const [line1, line2] = splitNodeTitleLines(node.title, 13);
@@ -1424,6 +1446,7 @@ export default function NoteGraphView({
               })}
             </g>
           </svg>
+          </div>
 
           {/* Lightweight Hover Summary Preview Card */}
           {showHoverCard && hoveredNode && (
@@ -1566,7 +1589,7 @@ export default function NoteGraphView({
                     <button
                       type="button"
                       className="ng-neighbor-jump"
-                      onClick={() => onSelectNote(neighbor.id)}
+                      onClick={() => centerOnNode(neighbor.id)}
                     >
                       <strong>{`${noteNumber(neighbor.number)} ${neighbor.title}`}</strong>
                       <small>{formatNeighborSubtitle(edge, t)}</small>
@@ -1577,17 +1600,14 @@ export default function NoteGraphView({
             </div>
           )}
           <div className="ng-preview-actions">
-            {onPracticeCluster && (
+            {onPracticeCluster && selectedKeys.length > 0 && (
               <button
                 type="button"
                 className="is-cluster-practice"
-                onClick={() => {
-                  const topicKeys = collectClusterPracticeTopicKeys(graph, selectedNode.id, { activeClusterKey, clusterBy });
-                  if (topicKeys.length) onPracticeCluster(topicKeys);
-                }}
+                onClick={() => onPracticeCluster(selectedKeys)}
               >
                 <Target size={13} aria-hidden="true" />
-                {t('只练这个知识簇')}
+                {t('只练此星团')}
               </button>
             )}
             {selectedSourceHref && (
@@ -1604,8 +1624,7 @@ export default function NoteGraphView({
             )}
             {onCreateEdge && graph.nodes.length >= 2 && (
               <button type="button" onClick={() => openConnectPanel(selectedNode.id)}>
-                <Link2 size={13} aria-hidden="true" />
-                {t('关联笔记')}
+                {t('+ 关联到…')}
               </button>
             )}
           </div>

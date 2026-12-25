@@ -16,6 +16,7 @@ import {
   NOTE_GRAPH_RELATION_LABELS,
   type PersistedEdgeRelation,
   type PersistedNoteEdge,
+  type MemoryTopicEdge,
   type ScopedTopicCard,
 } from '../lib/note-graph';
 import {
@@ -36,7 +37,7 @@ import {completeNoteReload, completeNoteSave, editNoteEntry, savedNoteEntry, typ
 const loadNoteGraph = () => import('./NoteGraphView');
 const NoteGraphView = lazy(loadNoteGraph);
 const NoteLocalGraphDrawer = lazy(() => loadNoteGraph().then((m) => ({ default: m.NoteLocalGraphDrawer })));
-import NotebookEditor, { type NotebookEditorMode } from './NotebookEditor';
+import NotebookEditor, { NotebookDivider, switchNotebookMode, type NotebookEditorMode } from './NotebookEditor';
 import AmbientDustCanvas from './AmbientDustCanvas';
 import PointerSpotlight from './PointerSpotlight';
 import { SpringLayoutGroup, SpringPill } from './SpringPill';
@@ -162,12 +163,17 @@ export default function Notebook({
   const [loaded, setLoaded] = useState(false), [loading, setLoading] = useState(false), [loadError, setLoadError] = useState('');
   const loadingRef = useRef(false), mounted = useRef(true);
   const [project, setProject] = useState(view.project ?? ''), [threadId, setThreadId] = useState(view.threadId ?? ''), [query, setQuery] = useState('');
-  const [activeId, setActiveId] = useState(view.noteId ?? ''), [mobileEditing, setMobileEditing] = useState(!!view.noteId);
+  const [activeId, selectNoteId] = useState(view.noteId ?? ''), [mobileEditing, setMobileEditing] = useState(!!view.noteId);
   const [surfaceMode, setSurfaceModeState] = useState<NotebookSurfaceMode>(view.mode ?? 'document');
   const setSurfaceMode = useCallback((next: NotebookSurfaceMode) => {
     setSurfaceModeState(next);
     onModeChange?.(next);
   }, [onModeChange]);
+  const [wikiHistory, setWikiHistory] = useState<string[]>([]);
+  const setActiveId = useCallback((id: string) => {
+    setWikiHistory([]);
+    selectNoteId(id);
+  }, []);
   const [editorMode, setEditorMode] = useState<NotebookEditorMode>('edit');
   const changeEditorMode = useCallback((next: NotebookEditorMode) => {
     setEditorMode(next);
@@ -200,7 +206,7 @@ export default function Notebook({
     setProject(nextState.project);
     setThreadId(nextState.threadId);
     setQuery(nextState.query);
-    setActiveId(nextState.activeId);
+    if (activeId !== nextState.activeId) setActiveId(nextState.activeId);
     setMobileEditing(nextState.mobileEditing);
     setSurfaceModeState(nextState.surfaceMode);
   }
@@ -221,6 +227,7 @@ export default function Notebook({
   const [sourcesOpen, setSourcesOpen] = useState(true);
 
   // Knowledge network persisted edges + AI enrich state
+  const [memoryTopicEdges, setMemoryTopicEdges] = useState<MemoryTopicEdge[]>([]);
   const [persistedEdges, setPersistedEdges] = useState<PersistedNoteEdge[]>([]);
   const [enriching, setEnriching] = useState(false);
   const [enrichError, setEnrichError] = useState('');
@@ -261,13 +268,15 @@ export default function Notebook({
 
   const loadGraphEdges = useCallback(async () => {
     try {
-      const data = await noteRequest<{persistedEdges?: PersistedNoteEdge[]}>('/graph?edgesOnly=1');
+      const data = await noteRequest<{persistedEdges: PersistedNoteEdge[]; memoryTopicEdges: MemoryTopicEdge[]}>('/graph?edgesOnly=1');
       if (mounted.current && Array.isArray(data.persistedEdges)) {
         setPersistedEdges(data.persistedEdges);
+        setMemoryTopicEdges(data.memoryTopicEdges);
       }
     } catch (error) {
       // Pre-0010 DB (503 schema_migration_required) gracefully keeps deterministic Layer A graph alive.
       if (error instanceof NoteApiError && error.code === 'schema_migration_required') return;
+      if (mounted.current) setOperationError((error as Error).message);
     }
   }, []);
 
@@ -356,7 +365,7 @@ export default function Notebook({
     setThreadId(previous => !previous || note.sources.some(source => source.threadId === previous) ? previous : '');
     setOperationError('');
     window.dispatchEvent(new Event('pagewise:credits-changed'));
-  }, [changeStore]);
+  }, [changeStore, setActiveId]);
   // An append lands on the server against the note's saved text. A local draft
   // typed meanwhile is kept, marked for merge, and can never overwrite it.
   const acceptAppended = useCallback((note: StudyNote) => {
@@ -441,17 +450,19 @@ export default function Notebook({
 
   // Live deterministic + persisted knowledge network for local backlinks & full/split canvas
   const fullGraph = useMemo(
-    () => buildNoteGraph(notes, { topics: scopedTopicCards, persistedEdges, insights, docCourseById }),
-    [notes, scopedTopicCards, persistedEdges, insights, docCourseById],
+    () => buildNoteGraph(notes, { topics: scopedTopicCards, persistedEdges, memoryTopicEdges, insights, docCourseById }),
+    [notes, scopedTopicCards, persistedEdges, memoryTopicEdges, insights, docCourseById],
   );
 
   const quickInsertNotes = useMemo(
     () => notes
       .filter(item => item.id !== note?.id)
-      .sort((a, b) => b.updatedAt - a.updatedAt)
-      .map(item => ({ id: item.id, number: item.number, title: item.title })),
+      .sort((a, b) => b.updatedAt - a.updatedAt),
     [notes, note?.id],
   );
+
+  const previousWikiId = wikiHistory.findLast(id => store[id] && id !== note?.id);
+  const previousWikiNote = previousWikiId && store[previousWikiId].note;
 
   function edit(change: Partial<StudyNote>) {
     if (!note) return;
@@ -813,6 +824,13 @@ export default function Notebook({
         {full && surfaceMode === 'document' && <button ref={backToList} type="button" className="nl-back-list" onClick={() => {
           focusAfterSwitch.current = 'list'; setMobileEditing(false);
         }}><ChevronLeft size={17}/>{t("笔记列表")}</button>}
+        {previousWikiNote && <button className="nl-wiki-back" type="button"
+          title={t('返回笔记')} onClick={() => {
+            setWikiHistory(history => history.slice(0, history.lastIndexOf(previousWikiNote.id)));
+            selectNoteId(previousWikiNote.id);
+          }}>
+          <ChevronLeft size={14}/><span>{noteNumber(previousWikiNote.number)} {previousWikiNote.title}</span>
+        </button>}
         <NoteNumberField key={`${note.id}:${note.number}`} number={note.number} onSave={number => edit({number})}/>
         {note.origin === 'auto_refined' && <span className="nl-origin-pill is-header">{t("精炼笔记")}</span>}
         <button type="button" className="nl-delete" aria-label={t("删除这条笔记")} disabled={entry.status === 'saving'}
@@ -820,12 +838,16 @@ export default function Notebook({
       </div>
       <input className="nl-note-title" aria-label={t("笔记标题")} placeholder={t("未命名笔记")} maxLength={120} readOnly={reloading} value={note.title} onChange={event => edit({title: event.target.value})}/>
       <NotebookEditor key={note.id} body={note.body} title={note.title} number={note.number}
-        status={entry.error ?? saveLabels[entry.status]} blocked={entry.status === 'conflict'}
+        saving={entry.status === 'saving'} status={entry.error ?? saveLabels[entry.status]} blocked={entry.status === 'conflict'}
         editorMode={editorMode} onEditorModeChange={changeEditorMode}
         allowSplit={full && surfaceMode === 'document'}
         quickInsertNotes={quickInsertNotes}
-        onOpenWikiLink={id => { setActiveId(id); setMobileEditing(true); }}
-        onChange={body => edit({body})} onRetry={() => {void save(note.id);}} onReload={() => {void reloadSaved();}} reloading={reloading}/>
+        onOpenWikiLink={id => {
+          setWikiHistory(history => [...history, note.id]);
+          selectNoteId(id);
+          setMobileEditing(true);
+        }}
+        onChange={body => edit({body})} onReload={() => {void reloadSaved();}} reloading={reloading}/>
       {entry.status === 'error' && <button type="button" className="nl-retry-save" onClick={() => {void save(note.id);}}>{t("重试保存")}</button>}
       <div className="nl-meta-footer">
         <div className="nl-tags-row" aria-label={t("笔记标签")}>
@@ -911,15 +933,15 @@ export default function Notebook({
         <div className="nl-header-nav">
           <SpringLayoutGroup id={viewSwitchGroupId}>
             <div className="nl-view-switch" role="group" aria-label={t("笔记本视图模式")}>
-              <button type="button" aria-pressed={surfaceMode === 'document'} onClick={() => setSurfaceMode('document')}>
+              <button type="button" aria-pressed={surfaceMode === 'document'} onClick={() => switchNotebookMode(() => setSurfaceMode('document'))}>
                 {surfaceMode === 'document' && <SpringPill layoutId={`${viewSwitchGroupId}-pill`} className="nl-view-pill" />}
                 <FileText size={14} aria-hidden="true"/><span>{t("文档")}</span>
               </button>
-              <button type="button" aria-pressed={surfaceMode === 'graph'} onMouseEnter={() => { void loadNoteGraph(); }} onClick={() => setSurfaceMode('graph')}>
+              <button type="button" aria-pressed={surfaceMode === 'graph'} onMouseEnter={() => { void loadNoteGraph(); }} onClick={() => switchNotebookMode(() => setSurfaceMode('graph'))}>
                 {surfaceMode === 'graph' && <SpringPill layoutId={`${viewSwitchGroupId}-pill`} className="nl-view-pill" />}
                 <Network size={14} aria-hidden="true"/><span>{t("知识网络")}</span>
               </button>
-              <button type="button" className="nl-split-btn" aria-pressed={surfaceMode === 'split'} onMouseEnter={() => { void loadNoteGraph(); }} onClick={() => setSurfaceMode('split')}>
+              <button type="button" className="nl-split-btn" aria-pressed={surfaceMode === 'split'} onMouseEnter={() => { void loadNoteGraph(); }} onClick={() => switchNotebookMode(() => setSurfaceMode('split'))}>
                 {surfaceMode === 'split' && <SpringPill layoutId={`${viewSwitchGroupId}-pill`} className="nl-view-pill" />}
                 <Columns2 size={14} aria-hidden="true"/><span>{t("分屏")}</span>
               </button>
@@ -950,6 +972,7 @@ export default function Notebook({
           <NoteGraphView
             notes={notes}
             persistedEdges={persistedEdges}
+            memoryTopicEdges={memoryTopicEdges}
             topicCards={scopedTopicCards}
             insights={insights}
             docCourseById={docCourseById}
@@ -977,6 +1000,7 @@ export default function Notebook({
               <NoteGraphView
                 notes={notes}
                 persistedEdges={persistedEdges}
+                memoryTopicEdges={memoryTopicEdges}
                 topicCards={scopedTopicCards}
                 insights={insights}
                 docCourseById={docCourseById}
@@ -999,6 +1023,7 @@ export default function Notebook({
               />
             </Suspense>
           </div>
+          <NotebookDivider/>
           <div className="nl-split-editor">
             {renderNoteDocument()}
           </div>

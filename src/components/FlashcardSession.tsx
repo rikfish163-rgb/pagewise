@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { m, useReducedMotion } from 'motion/react';
 import {
   AlertCircle,
@@ -23,7 +23,8 @@ import {
   computeDailyReviewStats,
   dequeuePendingReviewEvents,
   emptyFlashcardStore,
-  filterFlashcardQueue,
+  buildFlashcardSessionQueue,
+  flashcardSessionLimit,
   flashcardMasteryTarget,
   flashcardStorageKey,
   indexFlashcardTopics,
@@ -50,7 +51,7 @@ import type { FlashcardSessionV4Props, TopicMasteryDelta } from '../lib/v4-memor
 import { bandLabels } from '../lib/learning-memory';
 import type { StudyNote } from '../lib/notebook-model';
 import type { ReviewDocument } from '../lib/review-model';
-import { isEditableEventTarget } from '../lib/shortcuts-model';
+import { isEditableEventTarget, isSingleKeyShortcutsDisabled, subscribeSingleKeyShortcuts } from '../lib/shortcuts-model';
 import { SPRING_GENTLE, resolveMotionTransition } from '../lib/motion-tokens';
 import { extractCleanTopic, isQuickAskTemplate, type StudyDoc } from '../lib/workspace-model';
 import { stripPracticeWrapper } from '../lib/practice-draft';
@@ -62,6 +63,7 @@ import './flashcards.css';
 
 export type FlashcardSessionProps = {
   accountKey?: string;
+  disableSingleKeyShortcuts?: boolean;
   docs: readonly StudyDoc[];
   reviewDocs: readonly ReviewDocument[];
   notes: readonly StudyNote[];
@@ -136,7 +138,13 @@ function cardConceptLabel(card: StudyFlashcard): string {
   return extractCleanTopic(card.front, card.anchorExcerpt, card.back, card.page);
 }
 
-export default function FlashcardSession({
+export default function FlashcardSession(props: FlashcardSessionProps) {
+  const { accountKey, project, cardLimit, budgetLimit, budgetMinutes, topicKeys } = props;
+  const scope = JSON.stringify([accountKey, project, cardLimit, budgetLimit, budgetMinutes, topicKeys]);
+  return <Session key={scope} {...props} />;
+}
+
+function Session({
   accountKey = '',
   docs,
   reviewDocs,
@@ -146,6 +154,11 @@ export default function FlashcardSession({
   active = true,
   project = null,
   budgetLimit = null,
+  budgetMinutes,
+  cardLimit,
+  topicKeys,
+  onSessionComplete,
+  disableSingleKeyShortcuts,
   onMasteryDelta,
   onViewSource,
   onFeedbackError,
@@ -160,12 +173,18 @@ export default function FlashcardSession({
   const [store, setStore] = useState<FlashcardStoreState>(() => emptyFlashcardStore());
   const [hydrated, setHydrated] = useState(false);
   const [filter, setFilter] = useState<FlashcardFilter>('due');
-  const [ratingMode, setRatingMode] = useState<FlashcardRatingMode>('4-tier');
+  const [ratingMode, setRatingMode] = useState<FlashcardRatingMode>('2-tier');
   const [revealedId, setRevealedId] = useState<string | null>(null);
   const [hintId, setHintId] = useState<string | null>(null);
   const [sessionDoneIds, setSessionDoneIds] = useState<string[]>([]);
   const [requeueIds, setRequeueIds] = useState<string[]>([]);
   const [challengeIds, setChallengeIds] = useState<string[]>([]);
+  const [frozenStepIds, setFrozenStepIds] = useState<readonly string[] | null>(null);
+  const completed = useRef(false);
+  const advanceRef = useRef<HTMLButtonElement>(null);
+  const swipe = useRef<{ x: number; y: number } | null>(null);
+  const storedDisabled = useSyncExternalStore(subscribeSingleKeyShortcuts, isSingleKeyShortcutsDisabled, () => false);
+  const shortcutsDisabled = disableSingleKeyShortcuts || storedDisabled;
   const [budgetExpanded, setBudgetExpanded] = useState(false);
 
   // In-place correction queue (accumulates all again/hard cards in this session — fixes UX P1-05)
@@ -309,8 +328,8 @@ export default function FlashcardSession({
 
   const sessionStore = useMemo(() => migrateLegacyFlashcardSchedules(store, legacyIds), [store, legacyIds]);
   const allCards = useMemo(
-    () => buildFlashcards({ reviewDocs, notes, topicIndex, store: sessionStore, project, locale, now: clock }),
-    [reviewDocs, notes, topicIndex, sessionStore, project, locale, clock],
+    () => buildFlashcards({ reviewDocs, notes, topicIndex, topicKeys, store: sessionStore, project, locale, now: clock }),
+    [reviewDocs, notes, topicIndex, topicKeys, sessionStore, project, locale, clock],
   );
 
   const dailyStats = useMemo(
@@ -318,54 +337,28 @@ export default function FlashcardSession({
     [allCards, sessionStore, clock],
   );
 
-  // Never silently override `due` to `all` when dueCount === 0 (fixes UX P1-04).
-  const activeBudget = filter === 'due' && !budgetExpanded && typeof budgetLimit === 'number' && budgetLimit > 0
-    ? Math.floor(budgetLimit)
+  const activeBudget = filter === 'due' && !budgetExpanded && !challengeIds.length
+    ? flashcardSessionLimit({ cardLimit, budgetLimit, budgetMinutes })
     : null;
+  const session = useMemo(() => buildFlashcardSessionQueue(
+    allCards, filter, activeBudget, challengeIds.length ? challengeIds : frozenStepIds, sessionDoneIds, requeueIds,
+  ), [allCards, filter, activeBudget, challengeIds, frozenStepIds, sessionDoneIds, requeueIds]);
+  const { queue, budgetOverflowCount } = session;
+  // Wait for local schedule hydration and the first available cards (catalog may load later).
+  if (active && hydrated && activeBudget !== null && !frozenStepIds && session.frozenStepIds?.length) {
+    setFrozenStepIds(session.frozenStepIds);
+  }
 
-  const { queue, budgetOverflowCount } = useMemo(() => {
-    const doneSet = new Set(sessionDoneIds);
-    const byId = new Map(allCards.map(card => [card.id, card]));
-
-    if (challengeIds.length > 0) {
-      const challengeRemaining = challengeIds
-        .filter(id => !doneSet.has(id))
-        .map(id => byId.get(id))
-        .filter((card): card is StudyFlashcard => Boolean(card));
-      const existing = new Set(challengeRemaining.map(c => c.id));
-      const tail = requeueIds
-        .filter(id => !existing.has(id))
-        .map(id => byId.get(id))
-        .filter((card): card is StudyFlashcard => Boolean(card));
-      return { queue: [...challengeRemaining, ...tail], budgetOverflowCount: 0 };
-    }
-
-    const base = filterFlashcardQueue(allCards, filter);
-    const remainingAll = base.filter(card => !doneSet.has(card.id));
-
-    let scopedRemaining = remainingAll;
-    let overflow = 0;
-    if (activeBudget !== null) {
-      const doneFromDue = base.filter(card => doneSet.has(card.id)).length;
-      const slotsLeft = Math.max(0, activeBudget - doneFromDue);
-      scopedRemaining = remainingAll.slice(0, slotsLeft);
-      overflow = Math.max(0, remainingAll.length - scopedRemaining.length);
-    }
-
-    if (!requeueIds.length) return { queue: scopedRemaining, budgetOverflowCount: overflow };
-    const existing = new Set(scopedRemaining.map(card => card.id));
-    const tail: StudyFlashcard[] = [];
-    for (const id of requeueIds) {
-      if (existing.has(id)) continue;
-      const card = byId.get(id);
-      if (card) tail.push(card);
-    }
-    return { queue: [...scopedRemaining, ...tail], budgetOverflowCount: overflow };
-  }, [allCards, filter, sessionDoneIds, requeueIds, challengeIds, activeBudget]);
-
-  const currentCard = queue[0] ?? null;
-  const revealed = currentCard?.id === revealedId;
+  const activeCorrection = pendingCorrections.find(item => item.id === activeCorrectionId);
+  const currentCard = activeCorrection ?? queue[0] ?? null;
+  const revealed = !activeCorrection && currentCard?.id === revealedId;
   const disabled = !hydrated || ratingPending;
+  useEffect(() => {
+    if (!active || disabled || currentCard || !sessionDoneIds.length || completed.current) return;
+    completed.current = true;
+    onSessionComplete?.();
+  }, [active, disabled, currentCard, sessionDoneIds, onSessionComplete]);
+
   const activeGrades = ratingMode === '2-tier' ? twoTierGrades : fourTierGrades;
 
   const syncMastery = useCallback(async ({ course, topicKey }: MasteryTarget) => {
@@ -476,6 +469,7 @@ export default function FlashcardSession({
 
       pendingFocusRef.current = 'next';
       if (rating === 'again' || rating === 'hard') {
+        setActiveCorrectionId(id);
         setPendingCorrections(prev => [currentCard, ...prev.filter(item => item.id !== currentCard.id)]);
       }
       setCorrectionError('');
@@ -485,18 +479,20 @@ export default function FlashcardSession({
       setRevealedId(null);
       setHintId(null);
       setSessionDoneIds(prev => prev.includes(id) ? prev : [...prev, id]);
-      setRequeueIds(prev => rating === 'again'
+      setRequeueIds(prev => rating === 'again' && !sessionDoneIds.includes(id)
         ? [...prev.filter(queued => queued !== id), id]
         : prev.filter(queued => queued !== id));
     } finally {
       ratingInFlight.current = false;
       setRatingPending(false);
     }
-  }, [accountKey, active, currentCard, disabled, emitMasteryDelta, legacyIds, store, syncMastery]);
+  }, [accountKey, active, currentCard, disabled, emitMasteryDelta, legacyIds, store, syncMastery, sessionDoneIds]);
 
   const resetSession = useCallback((nextFilter?: FlashcardFilter) => {
     pendingFocusRef.current = null;
     if (nextFilter) setFilter(nextFilter);
+    completed.current = false;
+    setFrozenStepIds(null);
     setChallengeIds([]);
     setBudgetExpanded(false);
     setSessionDoneIds([]);
@@ -513,6 +509,7 @@ export default function FlashcardSession({
     const picks = selectChallengeCards(allCards, 3);
     if (!picks.length) return;
     pendingFocusRef.current = 'next';
+    completed.current = false;
     setChallengeIds(picks.map(c => c.id));
     setSessionDoneIds([]);
     setRequeueIds([]);
@@ -524,7 +521,7 @@ export default function FlashcardSession({
   useEffect(() => subscribeClientClock(() => resetSession('due')), [resetSession]);
 
   useEffect(() => {
-    if (!active) return;
+    if (!active || frozenStepIds || challengeIds.length) return;
     const nextDue = Math.min(...allCards.filter(card => !card.due).map(card => card.schedule.nextReviewAt));
     if (!Number.isFinite(nextDue)) return;
     const timer = setTimeout(() => {
@@ -534,7 +531,7 @@ export default function FlashcardSession({
       setSessionDoneIds(ids => ids.filter(id => !due.has(id)));
     }, Math.min(86400000, Math.max(0, nextDue - getClientLogicalNow())));
     return () => clearTimeout(timer);
-  }, [active, allCards]);
+  }, [active, allCards, frozenStepIds, challengeIds]);
 
   useEffect(() => {
     if (!active) {
@@ -544,7 +541,9 @@ export default function FlashcardSession({
     if (disabled) return;
     const target = pendingFocusRef.current;
     if (!target) return;
-    if (target === 'rate' && revealed) {
+    if (activeCorrection) {
+      advanceRef.current?.focus();
+    } else if (target === 'rate' && revealed) {
       pendingFocusRef.current = null;
       firstRateBtnRef.current?.focus();
     } else if (target === 'next' && !revealed) {
@@ -552,45 +551,38 @@ export default function FlashcardSession({
       if (currentCard) revealBtnRef.current?.focus();
       else summaryActionRef.current?.focus();
     }
-  }, [active, disabled, revealed, currentCard]);
+  }, [active, disabled, revealed, currentCard, activeCorrection]);
 
   useEffect(() => {
     const activeBtn = filterGroupRef.current?.querySelector<HTMLButtonElement>('.fc-filter-btn[aria-pressed="true"]');
     activeBtn?.scrollIntoView?.({ inline: 'nearest', block: 'nearest', behavior: reduced ? 'auto' : 'smooth' });
   }, [filter, reduced]);
 
-  // Keyboard shortcuts: Space to flip (never hijacking focused interactive buttons), 1-4 / 1-2 to rate
+  // Match the global shortcut legend even when only two grades are visible.
   useEffect(() => {
-    if (!active || disabled || !currentCard) return;
+    if (!active || disabled || !currentCard || shortcutsDisabled) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
-      if (document.querySelector('dialog[open], [aria-modal="true"]')) return;
-      if (isEditableEventTarget(event.target)) return;
-      if (event.code === 'Space' && !revealed) {
+      if (event.defaultPrevented || event.repeat || event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (document.querySelector('dialog[open], [aria-modal="true"]') || isEditableEventTarget(event.target)) return;
+      if (activeCorrection || !revealed) {
+        if (event.code !== 'Space' && !(activeCorrection && event.key === 'Enter')) return;
         if (shouldIgnoreFlashcardSpaceKey(event.target)) return;
         event.preventDefault();
-        revealCurrentCard();
+        if (activeCorrection) setActiveCorrectionId(null);
+        else revealCurrentCard();
         return;
       }
-      if (!revealed || event.repeat) return;
-      if (ratingMode === '2-tier') {
-        if (event.key === '1') { event.preventDefault(); void rateCard('again'); }
-        else if (event.key === '2') { event.preventDefault(); void rateCard('good'); }
-      } else {
-        if (event.key === '1') { event.preventDefault(); void rateCard('again'); }
-        else if (event.key === '2') { event.preventDefault(); void rateCard('hard'); }
-        else if (event.key === '3') { event.preventDefault(); void rateCard('good'); }
-        else if (event.key === '4') { event.preventDefault(); void rateCard('easy'); }
+      const grade = fourTierGrades[Number(event.key) - 1];
+      if (grade) {
+        event.preventDefault();
+        void rateCard(grade[0]);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [active, disabled, currentCard, revealed, ratingMode, revealCurrentCard, rateCard]);
+  }, [active, disabled, currentCard, revealed, activeCorrection, shortcutsDisabled, revealCurrentCard, rateCard]);
 
   const retryCount = queue.filter(card => requeueIds.includes(card.id) && !card.due).length;
-  const activeCorrection = activeCorrectionId
-    ? pendingCorrections.find(item => item.id === activeCorrectionId) ?? null
-    : null;
   const activeCorrectionDoc = activeCorrection?.docId
     ? docs.find(doc => doc.id === activeCorrection.docId)
     : undefined;
@@ -746,25 +738,37 @@ export default function FlashcardSession({
           </div>
         </SpringLayoutGroup>
         <div className="fc-toolbar-right">
-          <div className="fc-mode-toggle" role="group" aria-label={t('评分模式切换')}>
-            <button
-              type="button"
-              className="fc-mode-btn"
-              aria-pressed={ratingMode === '4-tier'}
-              onClick={() => toggleRatingMode('4-tier')}
-            >
-              {t('四档评分')}
-            </button>
-            <button
-              type="button"
-              className="fc-mode-btn"
-              aria-pressed={ratingMode === '2-tier'}
-              onClick={() => toggleRatingMode('2-tier')}
-            >
-              <Zap size={12} aria-hidden="true" />
-              {t('两档极速')}
-            </button>
-          </div>
+          <details className="fc-mode-menu" onKeyDown={event => {
+            if (event.key === 'Escape') {
+              event.currentTarget.open = false;
+              event.currentTarget.querySelector('summary')?.focus();
+            }
+          }}>
+            <summary aria-label={t('评分模式切换')}>⋯</summary>
+            <div className="fc-mode-toggle" onClick={event => {
+              const menu = event.currentTarget.closest('details')!;
+              menu.open = false;
+              menu.querySelector('summary')?.focus();
+            }} role="group" aria-label={t('评分模式切换')}>
+              <button
+                type="button"
+                className="fc-mode-btn"
+                aria-pressed={ratingMode === '4-tier'}
+                onClick={() => toggleRatingMode('4-tier')}
+              >
+                {t('四档评分')}
+              </button>
+              <button
+                type="button"
+                className="fc-mode-btn"
+                aria-pressed={ratingMode === '2-tier'}
+                onClick={() => toggleRatingMode('2-tier')}
+              >
+                <Zap size={12} aria-hidden="true" />
+                {t('两档极速')}
+              </button>
+            </div>
+          </details>
           {challengeIds.length > 0 ? (
             <span className="fc-queue-counter fc-challenge-pill">
               {t('额外挑战 · 剩余 {0} 题', { 0: queue.length })}
@@ -782,8 +786,226 @@ export default function FlashcardSession({
         </div>
       </div>
 
+      {!currentCard ? (
+        <div className="fc-summary" role="status">
+          <span className="fc-summary-icon" aria-hidden="true"><CheckCircle2 size={24} /></span>
+          <h3>
+            {isBudgetComplete
+              ? t('今日推荐预算已完成（{0} 题）', { 0: activeBudget })
+              : isDueZeroComplete
+                ? t('今天的复习已完成')
+                : t('本轮主动回忆已完成')}
+          </h3>
+          <p>
+            {Object.values(sessionStats).some(Boolean)
+              ? fourTierGrades.map(([grade, zh, en]) => (locale === 'en' ? en : zh) + ' ' + sessionStats[grade]).join(' · ')
+              : isDueZeroComplete
+                ? t('今日待复习已全部清零，无需再刷全量题库。')
+                : t('当前筛选下暂无待复习卡片，可以切换「全部卡片」自由巩固。')}
+          </p>
+          <div className="fc-summary-actions">
+            {isBudgetComplete && (
+              <button
+                ref={summaryActionRef}
+                type="button"
+                className="fc-link-btn is-primary"
+                disabled={ratingPending}
+                onClick={() => { setFrozenStepIds(null); setBudgetExpanded(true); completed.current = false; }}
+              >
+                <Sparkles size={14} aria-hidden="true" />
+                {t('继续剩余 {0} 题', { 0: budgetOverflowCount })}
+              </button>
+            )}
+            {allCards.length > 0 && (
+              <button
+                ref={!isBudgetComplete ? summaryActionRef : undefined}
+                type="button"
+                className="fc-link-btn is-primary"
+                disabled={ratingPending}
+                onClick={startBonusChallenge}
+              >
+                <Sparkles size={14} aria-hidden="true" />
+                {t('再挑战 3 题')}
+              </button>
+            )}
+            {dailyStats.weakCount > 0 && (
+              <button type="button" className="fc-link-btn" disabled={ratingPending} onClick={() => resetSession('weak')}>
+                <Flame size={14} aria-hidden="true" />
+                {t('专攻薄弱卡片')}
+              </button>
+            )}
+            <button type="button" className="fc-link-btn" disabled={ratingPending} onClick={() => resetSession('all')}>
+              <RotateCcw size={14} aria-hidden="true" />
+              {t('复习全部卡片')}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <m.article
+          key={currentCard.id}
+          className="fc-card"
+          aria-live="polite"
+          initial={reduced || !hydrated ? false : { opacity: 0, y: 10, scale: 0.985 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          transition={cardTransition}
+        >
+          <div className="fc-card-head">
+            <div className="fc-card-badges">
+              <span className="fc-badge" data-source={currentCard.source}>{currentCard.badge}</span>
+              {currentCard.schedule.reps === 0 ? (
+                <span className="fc-badge fc-anchor">{t('首次学习')}</span>
+              ) : (
+                <>
+                  <span className="fc-badge fc-anchor">{currentCard.milestoneBadge}</span>
+                  {Math.round(currentCard.forgettingRisk * 100) > 0 && (
+                    <span className="fc-badge fc-risk">{t('遗忘风险')} {Math.round(currentCard.forgettingRisk * 100)}%</span>
+                  )}
+                </>
+              )}
+              {currentCard.hasLapseHistory && (
+                <span className="fc-badge fc-lapse-evidence">{t('曾遗忘 {0} 次', { 0: currentCard.schedule.lapses })}</span>
+              )}
+              {currentCard.band && (
+                <span className="fc-badge">{t(bandLabels[currentCard.band])}</span>
+              )}
+              {currentCard.project && <span className="fc-badge">{currentCard.project}</span>}
+            </div>
+            {currentDoc && currentCard.page && onViewSource && (
+              <button
+                type="button"
+                className="fc-source-chip"
+                onClick={() => visit(currentCard, currentDoc)}
+              >
+                <BookOpen size={12} aria-hidden="true" />
+                {currentCard.docTitle ? `${currentCard.docTitle} · ` : ''}{t('第 {0} 页', { 0: currentCard.page })}
+              </button>
+            )}
+          </div>
+
+          <div className="fc-perspective"
+            onPointerDown={event => {
+              if (disabled || activeCorrection || !event.isPrimary || event.button !== 0 || (event.target as Element).closest('button, a')) return;
+              swipe.current = { x: event.clientX, y: event.clientY };
+              event.currentTarget.setPointerCapture(event.pointerId);
+            }}
+            onPointerMove={event => {
+              if (!swipe.current || !event.isPrimary) return;
+              event.currentTarget.classList.toggle('is-dragging', Math.abs(event.clientX - swipe.current.x) > 8);
+            }}
+            onLostPointerCapture={event => {
+              swipe.current = null;
+              event.currentTarget.classList.remove('is-dragging');
+            }}
+            onPointerUp={event => {
+              if (!swipe.current || !event.isPrimary) return;
+              const dx = event.clientX - swipe.current.x;
+              if (Math.abs(dx) < Math.max(64, Math.abs(event.clientY - swipe.current.y) * 2)) return;
+              if (!revealed) revealCurrentCard();
+              else void rateCard(dx > 0 ? 'good' : 'again');
+            }}
+          >
+            <div className="fc-flip" data-revealed={revealed}>
+              <div className="fc-face-front" inert={revealed} aria-hidden={revealed}>
+                <span className="fc-prompt-label">{t('先在脑中回想答案')}</span>
+                {currentCard.image && (
+                  <figure className="fc-front-figure">
+                    <img
+                      className="fc-front-image"
+                      src={currentCard.image}
+                      alt={cardConceptLabel(currentCard)}
+                      loading="lazy"
+                    />
+                  </figure>
+                )}
+                {/\$|\\\(|\\\[|\*\*/.test(currentCard.front) ? (
+                  <div className="fc-question fc-question-md">
+                    <MarkdownAnswer content={currentCard.front} />
+                  </div>
+                ) : (
+                  <h3 className="fc-question">{currentCard.front}</h3>
+                )}
+                {currentCard.anchorExcerpt && (
+                  <blockquote className="fc-front-excerpt">
+                    <MarkdownAnswer content={currentCard.anchorExcerpt} />
+                  </blockquote>
+                )}
+                {currentCard.hint && !revealed && !activeCorrection && (
+                  currentCard.id === hintId
+                    ? <div className="fc-hint-box">{currentCard.hint}</div>
+                    : (
+                      <button type="button" className="fc-hint-toggle" onClick={() => setHintId(currentCard.id)}>
+                        <Lightbulb size={13} aria-hidden="true" />
+                        {t('显示提示')}
+                      </button>
+                    )
+                )}
+                {!activeCorrection && (
+                  <div className="fc-reveal-bar">
+                    {!shortcutsDisabled && <span className="fc-queue-counter fc-kbd-hint">{t('按 Space 翻面查看讲解')}</span>}
+                    <button ref={revealBtnRef} type="button" className="fc-reveal-btn" disabled={disabled} onClick={revealCurrentCard}>
+                      <Eye size={16} aria-hidden="true" />
+                      {t('翻面查看答案')}
+                      {!shortcutsDisabled && <kbd className="fc-kbd">Space</kbd>}
+                    </button>
+                  </div>
+                )}
+              </div>
+              <div className="fc-face-back" inert={!revealed} aria-hidden={!revealed}>
+                <span className="fc-prompt-label">{t('参考讲解与笔记')}</span>
+                <div className="fc-answer-body">
+                  <MarkdownAnswer content={currentCard.back} />
+                </div>
+
+                <div className="fc-back-links">
+                  {currentCard.noteId && onOpenNote && (
+                    <button type="button" className="fc-link-btn" onClick={() => onOpenNote(currentCard.noteId!)}>
+                      <NotebookPen size={13} aria-hidden="true" />
+                      {t('打开笔记')}
+                    </button>
+                  )}
+                  {currentDoc && currentCard.threadId && onPractice && (
+                    <button
+                      type="button"
+                      className="fc-link-btn"
+                      onClick={() => onPractice(currentDoc, currentCard.threadId!, {
+                        page: currentCard.page ?? 1,
+                        question: cardConceptLabel(currentCard),
+                      })}
+                    >
+                      <MessageSquareText size={13} aria-hidden="true" />
+                      {t('追问 AI 深化')}
+                    </button>
+                  )}
+                </div>
+
+                <div
+                  className={`fc-rate-bar${ratingMode === '2-tier' ? ' is-two-tier' : ''}`}
+                  role="group"
+                  aria-label={t('自评掌握程度')}
+                >
+                  {activeGrades.map(([grade, zh, en], index) => (
+                    <button
+                      key={grade}
+                      ref={index === 0 ? firstRateBtnRef : undefined}
+                      type="button"
+                      className="fc-rate-btn"
+                      aria-keyshortcuts={shortcutsDisabled ? undefined : String(fourTierGrades.findIndex(([key]) => key === grade) + 1)}
+                      data-rating={grade}
+                      disabled={disabled}
+                      onClick={() => void rateCard(grade)}
+                    >
+                      <strong>{ratingMode === '4-tier' && !shortcutsDisabled && <kbd className="fc-kbd">{index + 1}</kbd>}{locale === 'en' ? en : zh}</strong>
+                      <small>{previewNextIntervalLabel(currentCard.schedule, currentCard.id, grade, locale, clock)}</small>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        </m.article>
+      )}
       {pendingCorrections.length > 0 && (
-        <div className="fc-correction-strip" role="region" aria-label={t('原地轻量订正')}>
+        <div className="fc-remediation" role="region" aria-label={t('原地轻量订正')}>
           <div className="fc-correction-head">
             <span className="fc-correction-count">
               <AlertCircle size={14} aria-hidden="true" />
@@ -860,6 +1082,9 @@ export default function FlashcardSession({
               {correctionError && <small className="fc-drawer-error" role="alert">{t(correctionError)}</small>}
 
               <div className="fc-drawer-actions">
+                <button type="button" ref={advanceRef} className="fc-link-btn is-primary" onClick={() => setActiveCorrectionId(null)}>
+                  {t('继续')}
+                </button>
                 {activeCorrectionDoc && activeCorrection.page && onViewSource && (
                   <button
                     type="button"
@@ -905,207 +1130,6 @@ export default function FlashcardSession({
         </div>
       )}
 
-      {!currentCard ? (
-        <div className="fc-summary" role="status">
-          <span className="fc-summary-icon" aria-hidden="true"><CheckCircle2 size={24} /></span>
-          <h3>
-            {isBudgetComplete
-              ? t('今日推荐预算已完成（{0} 题）', { 0: activeBudget })
-              : isDueZeroComplete
-                ? t('今天的复习已完成')
-                : t('本轮主动回忆已完成')}
-          </h3>
-          <p>
-            {Object.values(sessionStats).some(Boolean)
-              ? fourTierGrades.map(([grade, zh, en]) => (locale === 'en' ? en : zh) + ' ' + sessionStats[grade]).join(' · ')
-              : isDueZeroComplete
-                ? t('今日待复习已全部清零，无需再刷全量题库。')
-                : t('当前筛选下暂无待复习卡片，可以切换「全部卡片」自由巩固。')}
-          </p>
-          <div className="fc-summary-actions">
-            {isBudgetComplete && (
-              <button
-                ref={summaryActionRef}
-                type="button"
-                className="fc-link-btn is-primary"
-                disabled={ratingPending}
-                onClick={() => setBudgetExpanded(true)}
-              >
-                <Sparkles size={14} aria-hidden="true" />
-                {t('继续剩余 {0} 题', { 0: budgetOverflowCount })}
-              </button>
-            )}
-            {allCards.length > 0 && (
-              <button
-                ref={!isBudgetComplete ? summaryActionRef : undefined}
-                type="button"
-                className="fc-link-btn is-primary"
-                disabled={ratingPending}
-                onClick={startBonusChallenge}
-              >
-                <Sparkles size={14} aria-hidden="true" />
-                {t('再挑战 3 题')}
-              </button>
-            )}
-            {dailyStats.weakCount > 0 && (
-              <button type="button" className="fc-link-btn" disabled={ratingPending} onClick={() => resetSession('weak')}>
-                <Flame size={14} aria-hidden="true" />
-                {t('专攻薄弱卡片')}
-              </button>
-            )}
-            <button type="button" className="fc-link-btn" disabled={ratingPending} onClick={() => resetSession('all')}>
-              <RotateCcw size={14} aria-hidden="true" />
-              {t('复习全部卡片')}
-            </button>
-          </div>
-        </div>
-      ) : (
-        <m.article
-          key={currentCard.id}
-          className="fc-card"
-          aria-live="polite"
-          initial={reduced || !hydrated ? false : { opacity: 0, y: 10, scale: 0.985 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          transition={cardTransition}
-        >
-          <div className="fc-card-head">
-            <div className="fc-card-badges">
-              <span className="fc-badge" data-source={currentCard.source}>{currentCard.badge}</span>
-              {currentCard.schedule.reps === 0 ? (
-                <span className="fc-badge fc-anchor">{t('首次学习')}</span>
-              ) : (
-                <>
-                  <span className="fc-badge fc-anchor">{currentCard.milestoneBadge}</span>
-                  {Math.round(currentCard.forgettingRisk * 100) > 0 && (
-                    <span className="fc-badge fc-risk">{t('遗忘风险')} {Math.round(currentCard.forgettingRisk * 100)}%</span>
-                  )}
-                </>
-              )}
-              {currentCard.hasLapseHistory && (
-                <span className="fc-badge fc-lapse-evidence">{t('曾遗忘 {0} 次', { 0: currentCard.schedule.lapses })}</span>
-              )}
-              {currentCard.band && (
-                <span className="fc-badge">{t(bandLabels[currentCard.band])}</span>
-              )}
-              {currentCard.project && <span className="fc-badge">{currentCard.project}</span>}
-            </div>
-            {currentDoc && currentCard.page && onViewSource && (
-              <button
-                type="button"
-                className="fc-source-chip"
-                onClick={() => visit(currentCard, currentDoc)}
-              >
-                <BookOpen size={12} aria-hidden="true" />
-                {currentCard.docTitle ? `${currentCard.docTitle} · ` : ''}{t('第 {0} 页', { 0: currentCard.page })}
-              </button>
-            )}
-          </div>
-
-          <div className="fc-face-front">
-            <span className="fc-prompt-label">{t('先在脑中回想答案')}</span>
-            {currentCard.image && (
-              <figure className="fc-front-figure">
-                <img
-                  className="fc-front-image"
-                  src={currentCard.image}
-                  alt={cardConceptLabel(currentCard)}
-                  loading="lazy"
-                />
-              </figure>
-            )}
-            {/\$|\\\(|\\\[|\*\*/.test(currentCard.front) ? (
-              <div className="fc-question fc-question-md">
-                <MarkdownAnswer content={currentCard.front} />
-              </div>
-            ) : (
-              <h3 className="fc-question">{currentCard.front}</h3>
-            )}
-            {currentCard.anchorExcerpt && (
-              <blockquote className="fc-front-excerpt">
-                <MarkdownAnswer content={currentCard.anchorExcerpt} />
-              </blockquote>
-            )}
-            {currentCard.hint && !revealed && (
-              currentCard.id === hintId
-                ? <div className="fc-hint-box">{currentCard.hint}</div>
-                : (
-                  <button type="button" className="fc-hint-toggle" onClick={() => setHintId(currentCard.id)}>
-                    <Lightbulb size={13} aria-hidden="true" />
-                    {t('显示提示')}
-                  </button>
-                )
-            )}
-          </div>
-
-          {!revealed ? (
-            <div className="fc-reveal-bar">
-              <span className="fc-queue-counter fc-kbd-hint">{t('按 Space 翻面查看讲解')}</span>
-              <button ref={revealBtnRef} type="button" className="fc-reveal-btn" disabled={disabled} onClick={revealCurrentCard}>
-                <Eye size={16} aria-hidden="true" />
-                {t('翻面查看答案')}
-                <kbd className="fc-kbd">Space</kbd>
-              </button>
-            </div>
-          ) : (
-            <m.div
-              key={`${currentCard.id}-back`}
-              className="fc-face-back"
-              initial={reduced ? false : { opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={cardTransition}
-            >
-              <span className="fc-prompt-label">{t('参考讲解与笔记')}</span>
-              <div className="fc-answer-body">
-                <MarkdownAnswer content={currentCard.back} />
-              </div>
-
-              <div className="fc-back-links">
-                {currentCard.noteId && onOpenNote && (
-                  <button type="button" className="fc-link-btn" onClick={() => onOpenNote(currentCard.noteId!)}>
-                    <NotebookPen size={13} aria-hidden="true" />
-                    {t('打开笔记')}
-                  </button>
-                )}
-                {currentDoc && currentCard.threadId && onPractice && (
-                  <button
-                    type="button"
-                    className="fc-link-btn"
-                    onClick={() => onPractice(currentDoc, currentCard.threadId!, {
-                      page: currentCard.page ?? 1,
-                      question: cardConceptLabel(currentCard),
-                    })}
-                  >
-                    <MessageSquareText size={13} aria-hidden="true" />
-                    {t('追问 AI 深化')}
-                  </button>
-                )}
-              </div>
-
-              <div
-                className={`fc-rate-bar${ratingMode === '2-tier' ? ' is-two-tier' : ''}`}
-                role="group"
-                aria-label={t('自评掌握程度')}
-              >
-                {activeGrades.map(([grade, zh, en], index) => (
-                  <button
-                    key={grade}
-                    ref={index === 0 ? firstRateBtnRef : undefined}
-                    type="button"
-                    className="fc-rate-btn"
-                    aria-keyshortcuts={String(index + 1)}
-                    data-rating={grade}
-                    disabled={disabled}
-                    onClick={() => void rateCard(grade)}
-                  >
-                    <strong><kbd className="fc-kbd">{index + 1}</kbd>{locale === 'en' ? en : zh}</strong>
-                    <small>{previewNextIntervalLabel(currentCard.schedule, currentCard.id, grade, locale, clock)}</small>
-                  </button>
-                ))}
-              </div>
-            </m.div>
-          )}
-        </m.article>
-      )}
     </section>
   );
 }

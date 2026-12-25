@@ -5,6 +5,7 @@ import {
   NOTE_EDGE_RELATIONS,
   NOTE_GRAPH_RELATION_LABELS,
   parseGraphEnrichOutput,
+  type MemoryTopicEdge,
   type PersistedEdgeRelation,
   type PersistedNoteEdge,
 } from '../lib/note-graph.ts';
@@ -22,6 +23,7 @@ import { PersonalError, type PersonalProfile } from './personal-api.ts';
 import { ProjectMemory } from './project-memory.ts';
 import { holdForOperation, openSiteOperation, siteReceipt, UnpricedSiteUsage, type SiteOperation } from './site-billing.ts';
 import { readNotes } from './study-notes.ts';
+import { getLogicalNow } from './dev-clock.ts';
 import type { TutorAnswer, TutorInput } from './tutor.ts';
 
 export type NoteIntelligenceContext = {
@@ -124,6 +126,24 @@ async function listPersistedEdges(db: D1Database, owner: string): Promise<Persis
     'SELECT * FROM study_note_edges WHERE owner=? ORDER BY weight DESC, updated_at DESC, id ASC',
   ).bind(owner).all<EdgeRow>();
   return results.map(mapEdgeRow);
+}
+
+async function listMemoryTopicEdges(db: D1Database, owner: string, project: string): Promise<MemoryTopicEdge[]> {
+  const now = await getLogicalNow(db, owner);
+  try {
+    const { results } = await db.prepare(
+      `SELECT course, from_topic_key AS fromTopicKey, to_topic_key AS toTopicKey, relation, weight, confidence
+       FROM memory_topic_edges
+       WHERE owner = ? AND (valid_to IS NULL OR valid_to > ?)
+         AND relation IN ('prerequisite', 'contrast', 'resolves')${project ? ' AND course = ?' : ''}
+       ORDER BY course, from_topic_key, to_topic_key, relation`,
+    ).bind(owner, now, ...(project ? [project] : [])).all<MemoryTopicEdge>();
+    return results;
+  } catch (error) {
+    // Older deployments without the memory migration still support channels 1–4.
+    if (isSchemaMissing(error)) return [];
+    throw error;
+  }
 }
 
 async function loadOwnerTopics(db: D1Database, owner: string, projects: readonly string[]): Promise<Array<TopicCard & { course: string }>> {
@@ -691,20 +711,19 @@ export async function handleNoteIntelligence(
     // GET /api/study/notes/graph?project=...&edgesOnly=1
     if (path.length === 2 && request.method === 'GET') {
       const searchParams = new URL(request.url).searchParams;
-      if (searchParams.get('edgesOnly') === '1') {
-        const persistedEdges = await listPersistedEdges(ctx.db, ctx.owner);
-        return reply({ persistedEdges });
-      }
       const project = searchParams.get('project')?.trim() ?? '';
-      const [notes, persistedEdges] = await Promise.all([
-        readNotes(ctx.db, ctx.owner),
+      const edgesOnly = searchParams.get('edgesOnly') === '1';
+      const [notes, persistedEdges, memoryTopicEdges] = await Promise.all([
+        edgesOnly ? [] : readNotes(ctx.db, ctx.owner),
         listPersistedEdges(ctx.db, ctx.owner),
+        listMemoryTopicEdges(ctx.db, ctx.owner, project),
       ]);
+      if (edgesOnly) return reply({ persistedEdges, memoryTopicEdges });
       const projects = project
         ? [project]
         : [...new Set(notes.flatMap(n => n.sources.map(s => s.project)))];
       const topicCards = await loadOwnerTopics(ctx.db, ctx.owner, projects);
-      const graph = buildNoteGraph(notes, { topics: topicCards, persistedEdges, project: project || undefined });
+      const graph = buildNoteGraph(notes, { topics: topicCards, persistedEdges, memoryTopicEdges, project: project || undefined });
       const nodeSet = new Set(graph.nodes.map(n => n.id));
       const scopedPersisted = persistedEdges.filter(e => nodeSet.has(e.sourceNoteId) && nodeSet.has(e.targetNoteId));
       return reply({

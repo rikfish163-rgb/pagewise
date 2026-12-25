@@ -203,6 +203,7 @@
   outline: none;
 }
 .nl-split-pane {
+  contain: layout paint;
   display: flex;
   flex: 1;
   min-width: 0;
@@ -210,12 +211,11 @@
   overflow: hidden;
 }
 .nl-split-graph {
-  flex: 0 0 52%;
+  flex: 0 0 clamp(320px, calc(var(--nb-left, 50%) - 6px), 100% - 332px);
   min-width: 320px;
   min-height: 0;
   overflow: hidden;
   display: flex;
-  border-right: 1px solid var(--line-strong);
 }
 .nl-split-editor {
   flex: 1;
@@ -277,6 +277,7 @@
 .notebook-library :is(input, textarea)::placeholder, .nl-dialog-input::placeholder { color: var(--muted); opacity: 1; }
 .nl-search input { min-height: 36px; font: 13px/1.45 var(--font-sans); }
 @media (max-width: 960px) {
+  .nl-split-pane > .nb-divider { display: none; }
   .nl-split-pane {
     flex-direction: column;
     overflow: hidden;
@@ -409,9 +410,8 @@
 .nl-source-link small { width: 100%; color: var(--muted); font-size: 12px; }
 .nl-source-remove { flex: none; min-width: 28px; height: 30px; color: var(--muted); }
 .nl-document > .nb { padding: 0; flex: 1 0 350px; min-height: 350px; }
-.nl-document .nb-header { min-height: 38px; }
 .nl-document .nb-editor { min-height: 280px;  }
-.nl-document :is(.nb-header, .nb-status, .nb-typography, .nb-format, .nb-layout, .nb-conflict, .nb-import-error, .nl-retry-save) { flex-shrink: 0; }
+.nl-document :is(.nb-status, .nb-typography, .nb-format, .nb-layout, .nb-conflict, .nb-import-error, .nl-retry-save) { flex-shrink: 0; }
 .notebook-library .nb select, .notebook-library .nb-number, .notebook-library .nb-custom {
   border-color: var(--line-strong, var(--line)); background-color: var(--paper);
 }
@@ -635,3 +635,6 @@
   color: var(--accent-foreground);
   border-color: transparent;
 }
+
+.nl-wiki-back { display: inline-flex; align-items: center; max-width: 40%; min-width: 0; color: var(--ink-secondary); }
+.nl-wiki-back span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }

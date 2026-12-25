@@ -1,6 +1,6 @@
 import { stageLabels, type ModelTask, type TopicCard } from './learning-memory.ts';
 import { noteExcerpt, noteNumber, type StudyNote } from './notebook-model.ts';
-import type { MemoryInsightsResponse, PageHighlightBadge, TodayReviewItem } from './v4-memory-contract.ts';
+import type { MemoryEdgeRelation, MemoryInsightsResponse, PageHighlightBadge, TodayReviewItem } from './v4-memory-contract.ts';
 
 export const NOTE_EDGE_RELATIONS = [
   'prerequisite',
@@ -125,6 +125,7 @@ export type NoteGraphNode = {
   knowledgeKind: NoteKnowledgeKind;
   matchedTopics: string[];
   matchedTopicKeys: string[];
+  reviewUrgency?: number;
   reviewReason?: string;
   reviewMasteryPct?: number;
   reviewRetrievabilityPct?: number;
@@ -152,7 +153,17 @@ export type NoteGraph = {
 
 export type NoteGraphLayoutPoint = { id: string; x: number; y: number };
 
+export type MemoryTopicEdge = {
+  course: string;
+  fromTopicKey: string;
+  toTopicKey: string;
+  relation: Extract<MemoryEdgeRelation, 'prerequisite' | 'contrast' | 'resolves'>;
+  weight: number;
+  confidence: number;
+};
+
 export type BuildNoteGraphOptions = {
+  memoryTopicEdges?: readonly MemoryTopicEdge[];
   topics?: readonly ScopedTopicCard[];
   topicCards?: readonly ScopedTopicCard[];
   persistedEdges?: readonly PersistedNoteEdge[];
@@ -561,7 +572,7 @@ function inferCardCourses(
   threadCourseMap: ReadonlyMap<string, string>,
 ): Set<string> {
   const courses = new Set<string>();
-  if (card.course?.trim()) courses.add(card.course.trim());
+  if (card.course?.trim()) return new Set([card.course.trim()]);
   for (const ev of card.evidence) {
     if (ev.documentId) {
       const c = docCourseMap.get(ev.documentId);
@@ -578,8 +589,6 @@ function inferCardCourses(
 function matchTopicsForNote(
   note: StudyNote,
   topics: readonly ScopedTopicCard[],
-  docCourseMap: ReadonlyMap<string, string>,
-  threadCourseMap: ReadonlyMap<string, string>,
 ): ScopedTopicCard[] {
   if (!topics.length) return [];
   const noteCourses = new Set(note.sources.map(s => s.project.trim()).filter(Boolean));
@@ -595,11 +604,8 @@ function matchTopicsForNote(
     );
     const topicClean = card.topic.trim().toLocaleLowerCase();
     // Strict cross-course isolation (UX P1-09): text-only matching must never bleed across courses.
-    const cardCourses = inferCardCourses(card, docCourseMap, threadCourseMap);
-    const courseCompatible = noteCourses.size === 0
-      || cardCourses.size === 0
-      || [...cardCourses].some(c => noteCourses.has(c));
-    const viaText = !viaThread && !viaDocPage && courseCompatible && topicClean.length >= 2 && searchable.includes(topicClean);
+    if (card.course && noteCourses.size && !noteCourses.has(card.course)) continue;
+    const viaText = !viaThread && !viaDocPage && topicClean.length >= 2 && searchable.includes(topicClean);
     if (viaThread || viaDocPage || viaText) matched.push(card);
   }
   return matched;
@@ -624,6 +630,7 @@ type NoteReviewOverlay = {
   weaknessLevel: 'none' | 'shaky' | 'weak';
   matchedTopicKeys: string[];
   matchedTopicNames: string[];
+  reviewUrgency?: number;
   reviewReason?: string;
   reviewMasteryPct?: number;
   reviewRetrievabilityPct?: number;
@@ -634,6 +641,7 @@ function computeNoteReviewOverlay(
   note: StudyNote,
   matchedTopics: readonly ScopedTopicCard[],
   baseWeakness: 'none' | 'shaky' | 'weak',
+  bindTopic: (course: string, key: string) => void,
   insights?: MemoryInsightsResponse | null,
 ): NoteReviewOverlay {
   const topicKeys = new Set<string>(matchedTopics.map(c => c.key).filter(Boolean));
@@ -645,7 +653,9 @@ function computeNoteReviewOverlay(
   const matchesItem = (item: TodayReviewItem): boolean => {
     const courseOk = noteCourses.size === 0 || !item.course || noteCourses.has(item.course);
     if (!courseOk) return false;
-    if (topicKeys.has(item.topicKey)) return true;
+    if (topicKeys.has(item.topicKey) && matchedTopics.some(card =>
+      card.key === item.topicKey && (card.course === item.course || (!card.course && noteCourses.size === 1)),
+    )) return true;
     const dl = parseDeepLinkDocPage(item.actions?.sourceDeepLink);
     if (dl.docId && dl.page !== undefined && noteDocPages.has(`${dl.docId}:${dl.page}`)) return true;
     const clean = item.topic.trim().toLocaleLowerCase();
@@ -664,17 +674,19 @@ function computeNoteReviewOverlay(
       if (matchesItem(item)) matchedExtra.push(item);
     }
     for (const badge of insights.pageHighlights ?? []) {
-      if (noteDocPages.has(`${badge.docId}:${badge.page}`)) {
+      if ((!noteCourses.size || noteCourses.has(badge.course)) && noteDocPages.has(`${badge.docId}:${badge.page}`)) {
         matchedBadges.push(badge);
       }
     }
   }
 
   for (const item of [...matchedToday, ...matchedExtra]) {
+    bindTopic(item.course, item.topicKey);
     if (item.topicKey) topicKeys.add(item.topicKey);
     if (item.topic) topicNames.add(item.topic);
   }
   for (const badge of matchedBadges) {
+    bindTopic(badge.course, badge.topicKey);
     if (badge.topicKey) topicKeys.add(badge.topicKey);
     if (badge.topic) topicNames.add(badge.topic);
   }
@@ -722,6 +734,7 @@ function computeNoteReviewOverlay(
 
   return {
     reviewStatus,
+    reviewUrgency: topInsight?.urgencyScore,
     isDueToday: hasDueToday,
     weaknessLevel,
     matchedTopicKeys: [...topicKeys],
@@ -733,56 +746,33 @@ function computeNoteReviewOverlay(
   };
 }
 
+export function indexClusterPracticeKeys(nodes: readonly NoteGraphNode[], dimension: NoteClusterDimension) {
+  const buckets = new Map<string, Set<string>>();
+  for (const node of nodes) {
+    const key = nodeClusterKey(node, dimension);
+    const keys = buckets.get(key) ?? new Set<string>();
+    for (const topic of node.matchedTopicKeys) {
+      if (topic.trim()) keys.add(topic.trim());
+    }
+    buckets.set(key, keys);
+  }
+  return new Map([...buckets].map(([key, keys]) => [key, [...keys]]));
+}
+
 export function collectClusterPracticeTopicKeys(
   graph: NoteGraph,
   focusNoteId: string,
   options?: { activeClusterKey?: string | null; clusterBy?: NoteClusterDimension },
 ): string[] {
-  const nodeMap = new Map(graph.nodes.map(n => [n.id, n]));
-  const focusNode = nodeMap.get(focusNoteId);
-  if (!focusNode) return [];
-
-  const clusterNodes: NoteGraphNode[] = [focusNode];
-  const seenNodeIds = new Set<string>([focusNode.id]);
-
-  // Include 1-hop connected neighbors
-  for (const edge of graph.edges) {
-    if (edge.sourceNoteId === focusNode.id && !seenNodeIds.has(edge.targetNoteId)) {
-      const neighbor = nodeMap.get(edge.targetNoteId);
-      if (neighbor) { seenNodeIds.add(neighbor.id); clusterNodes.push(neighbor); }
-    } else if (edge.targetNoteId === focusNode.id && !seenNodeIds.has(edge.sourceNoteId)) {
-      const neighbor = nodeMap.get(edge.sourceNoteId);
-      if (neighbor) { seenNodeIds.add(neighbor.id); clusterNodes.push(neighbor); }
-    }
+  const focus = graph.nodes.find(node => node.id === focusNoteId);
+  if (!focus) return [];
+  if (options?.clusterBy) {
+    const key = options.activeClusterKey ?? nodeClusterKey(focus, options.clusterBy);
+    return indexClusterPracticeKeys(graph.nodes, options.clusterBy).get(key) ?? [];
   }
-
-  // If currently isolated to a semantic cluster, include all nodes in that cluster
-  if (options?.activeClusterKey && options?.clusterBy) {
-    for (const node of graph.nodes) {
-      if (!seenNodeIds.has(node.id) && nodeClusterKey(node, options.clusterBy) === options.activeClusterKey) {
-        seenNodeIds.add(node.id);
-        clusterNodes.push(node);
-      }
-    }
-  }
-
-  const keys = new Set<string>();
-  for (const node of clusterNodes) {
-    for (const key of node.matchedTopicKeys) {
-      if (key.trim()) keys.add(key.trim());
-    }
-  }
-  if (!keys.size) {
-    for (const node of clusterNodes) {
-      for (const topic of node.matchedTopics) {
-        if (topic.trim()) keys.add(topic.trim());
-      }
-    }
-  }
-  if (!keys.size && focusNode.title.trim()) {
-    keys.add(focusNode.title.trim());
-  }
-  return [...keys];
+  // A local graph has no cluster dimension. Its scope is the one-hop neighborhood.
+  const local = extractFocusSubgraph(graph, focusNoteId, 1);
+  return [...new Set(local.nodes.flatMap(node => node.matchedTopicKeys).map(key => key.trim()).filter(Boolean))];
 }
 
 type EdgeAccumulator = NoteGraphEdge & {
@@ -1018,26 +1008,45 @@ export function buildNoteGraph(
     }
   }
 
+  // Resolve provenance once per topic, before matching notes or building any channel.
+  const scopedTopics = topics.flatMap(card => {
+    const courses = inferCardCourses(card, docCourseMap, threadCourseMap);
+    if (courses.size > 1) return [];
+    const [course] = courses;
+    return [course ? { ...card, course } : card];
+  });
+
+  // Keep course provenance until after projection. A multi-course note's flat
+  // matchedTopicKeys cannot tell us which course contributed a given key.
+  const bindings = new Map<string, Set<string>>();
   const matchedTopicsByNote = new Map<string, ScopedTopicCard[]>();
   const reviewOverlayByNote = new Map<string, NoteReviewOverlay>();
   for (const note of filteredNotes) {
-    const cards = matchTopicsForNote(note, topics, docCourseMap, threadCourseMap);
+    const scoped = project ? { ...note, sources: note.sources.filter(s => s.project === project) } : note;
+    const cards = matchTopicsForNote(scoped, scopedTopics);
+    const bindTopic = (course: string, key: string) => {
+      if (!options.memoryTopicEdges?.length || !course || !key || !scoped.sources.some(s => s.project === course)) return;
+      const id = `${course}\0${key}`;
+      const members = bindings.get(id) ?? new Set<string>();
+      members.add(note.id);
+      bindings.set(id, members);
+    };
     matchedTopicsByNote.set(note.id, cards);
     let level: 'none' | 'shaky' | 'weak' = 'none';
     for (const card of cards) {
+      if (card.course) bindTopic(card.course, card.key);
       const sev = topicWeaknessSeverity(card);
-      if (sev === 'weak') { level = 'weak'; break; }
-      if (sev === 'shaky') level = 'shaky';
+      if (sev === 'weak') level = 'weak';
+      if (sev === 'shaky' && level === 'none') level = 'shaky';
     }
-    reviewOverlayByNote.set(note.id, computeNoteReviewOverlay(note, cards, level, options.insights));
+    reviewOverlayByNote.set(note.id, computeNoteReviewOverlay(scoped, cards, level, bindTopic, options.insights));
   }
 
   if (topics.length > 0) {
     const notesByTopic = new Map<string, { card: ScopedTopicCard; noteIds: string[] }>();
     for (const note of filteredNotes) {
       for (const card of matchedTopicsByNote.get(note.id) ?? []) {
-        const cardCourse = card.course?.trim() || [...inferCardCourses(card, docCourseMap, threadCourseMap)][0] || '';
-        const topicBucketKey = cardCourse ? `${cardCourse}\0${card.key}` : card.key;
+        const topicBucketKey = card.course ? `${card.course}\0${card.key}` : card.key;
         const bucket = notesByTopic.get(topicBucketKey) ?? { card, noteIds: [] };
         bucket.noteIds.push(note.id);
         notesByTopic.set(topicBucketKey, bucket);
@@ -1188,6 +1197,33 @@ export function buildNoteGraph(
     }
   }
 
+  // Layer A, channel 5. Keep persisted links independently editable when
+  // the same pair also has a directed memory relation.
+  for (const edge of options.memoryTopicEdges ?? []) {
+    const { course, fromTopicKey, toTopicKey } = edge;
+    const from = bindings.get(`${course}\0${fromTopicKey}`);
+    const to = bindings.get(`${course}\0${toTopicKey}`);
+    if (!from || !to || fromTopicKey === toTopicKey) continue;
+    const relation = edge.relation === 'resolves' ? 'resolves_weakness' : edge.relation;
+    const label = NOTE_GRAPH_RELATION_LABELS[relation];
+    for (const sourceNoteId of from) {
+      for (const targetNoteId of to) {
+        if (sourceNoteId === targetNoteId) continue;
+        const evidence = [`${course} · ${label} · ${fromTopicKey} → ${toTopicKey}`];
+        const existing = edgesByPair.get(pairKey(sourceNoteId, targetNoteId));
+        if (existing && existing.origin !== 'auto') {
+          existing.evidence = prioritizeEvidence(existing.evidence, evidence);
+          continue;
+        }
+        mergeEdge(edgesByPair, {
+          id: `auto:memory:${relation}:${sourceNoteId}:${targetNoteId}`,
+          sourceNoteId, targetNoteId, relation, label, evidence, origin: 'auto',
+          weight: Math.max(1, Math.round(100 * edge.weight * edge.confidence)),
+        });
+      }
+    }
+  }
+
   // Limit weak edges to neighbors in page order, after stronger relations have claimed their pairs.
   const weakDegree = new Map<string, number>();
   for (const { name, pageByNote } of documents.values()) {
@@ -1267,6 +1303,7 @@ export function buildNoteGraph(
       weaknessLevel,
       masteryState: classifyNoteMasteryState(matchedTopics, weaknessLevel),
       reviewStatus: overlay.reviewStatus,
+      reviewUrgency: overlay.reviewUrgency,
       ...(overlay.isDueToday ? { isDueToday: true } : {}),
       knowledgeKind: classifyNoteKnowledgeKind(note, matchedTopics, weaknessLevel),
       matchedTopics: overlay.matchedTopicNames,

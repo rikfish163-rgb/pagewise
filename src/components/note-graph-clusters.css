@@ -113,6 +113,11 @@
   stroke: color-mix(in srgb, var(--cluster-tone) 58%, var(--paper));
 }
 
+.ng-cluster-header:is(:focus-visible,:hover) .ng-cluster-pill-bg {
+  stroke: var(--ink);
+  stroke-width: 2px;
+}
+.ng-cluster-practice .ng-cluster-pill-bg { fill: var(--elevated); }
 .ng-cluster-header {
   cursor: pointer;
 }
@@ -145,14 +150,6 @@
   font: 600 12px/1.25 var(--font-sans);
   pointer-events: none;
 }
-
-.ng-node-mastery-dot {
-  pointer-events: none;
-}
-.ng-node-mastery-dot[data-mastery="weak"] { fill: var(--error, #c2410c); }
-.ng-node-mastery-dot[data-mastery="learning"] { fill: var(--info, #295c8f); }
-.ng-node-mastery-dot[data-mastery="mastered"] { fill: var(--success, #246854); }
-.ng-node-mastery-dot[data-mastery="untracked"] { fill: var(--muted); }
 
 /* Interactive Legend Popover */
 .ng-legend-wrap {
@@ -205,7 +202,7 @@
 }
 .ng-legend-line.is-explicit { background: var(--accent-ink); }
 .ng-legend-line.is-topic { background: var(--info, #295c8f); }
-.ng-legend-line.is-weak { background: var(--error, #c2410c); }
+.ng-legend-line.is-weak { background: var(--lumen-warm-ink); }
 .ng-legend-line.is-ai {
   background: repeating-linear-gradient(90deg, var(--accent-ink) 0 4px, transparent 4px 7px);
 }
@@ -265,25 +262,24 @@
 
 /* ==================== Review View: Non-Color-Only Node Shapes, Icons, Hover Card & Cluster Practice ==================== */
 .ng-node-card.is-review-weak {
-  stroke: var(--error, #c2410c);
+  stroke: var(--lumen-warm-ink);
   stroke-width: 2px;
-  fill: color-mix(in srgb, var(--error, #c2410c) 5%, var(--paper));
+  fill: color-mix(in srgb, var(--lumen-warm-ink) 5%, var(--paper));
 }
 .ng-node-card.is-review-unverified {
-  stroke: var(--info, #295c8f);
+  stroke: var(--lumen-cool-ink);
   stroke-width: 1.5px;
   stroke-dasharray: 5 3;
 }
 .ng-node-card.is-review-due {
-  stroke: var(--warning, #b45309);
+  stroke: var(--lumen-cool-ink);
   stroke-width: 1.75px;
 }
 .ng-node-card.is-review-stable {
-  stroke: color-mix(in srgb, var(--ink) 18%, var(--paper));
+  stroke: var(--ink-secondary);
   stroke-width: 1px;
 }
 .ng-edge-group.is-review-path:not(.is-dimmed) .ng-edge-path {
-  stroke: color-mix(in srgb, var(--warning, #b45309) 76%, var(--error, #c2410c));
   stroke-width: 1.85px;
 }
 
@@ -291,49 +287,49 @@
   pointer-events: none;
 }
 .ng-review-glyph.is-weak .ng-glyph-shape {
-  fill: var(--error, #c2410c);
+  fill: var(--lumen-warm-ink);
   stroke: var(--paper);
   stroke-width: 1.2px;
 }
 .ng-review-glyph.is-weak .ng-glyph-mark {
-  fill: #fff;
+  fill: var(--paper);
   font: 700 10px/1 var(--font-sans);
 }
 .ng-review-glyph.is-unverified .ng-glyph-shape {
   fill: var(--paper);
-  stroke: var(--info, #295c8f);
+  stroke: var(--lumen-cool-ink);
   stroke-width: 1.5px;
   stroke-dasharray: 2.5 1.8;
 }
 .ng-review-glyph.is-unverified .ng-glyph-mark {
-  fill: var(--info, #295c8f);
+  fill: var(--lumen-cool-ink);
   font: 700 10px/1 var(--font-sans);
 }
 .ng-review-glyph.is-due .ng-glyph-shape {
-  fill: color-mix(in srgb, var(--warning, #b45309) 14%, var(--paper));
-  stroke: var(--warning, #b45309);
+  fill: color-mix(in srgb, var(--lumen-cool-ink) 14%, var(--paper));
+  stroke: var(--lumen-cool-ink);
   stroke-width: 1.5px;
 }
 .ng-review-glyph .ng-glyph-clock {
   fill: none;
-  stroke: var(--warning, #b45309);
+  stroke: var(--lumen-cool-ink);
   stroke-width: 1.5px;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 .ng-review-glyph .ng-glyph-due-bg {
   fill: var(--paper);
-  stroke: var(--warning, #b45309);
+  stroke: var(--lumen-cool-ink);
   stroke-width: 1.3px;
 }
 .ng-review-glyph.is-stable .ng-glyph-shape {
-  fill: color-mix(in srgb, var(--success, #246854) 10%, var(--paper));
-  stroke: color-mix(in srgb, var(--success, #246854) 55%, var(--line));
+  fill: color-mix(in srgb, var(--ink-secondary) 10%, var(--paper));
+  stroke: color-mix(in srgb, var(--ink-secondary) 55%, var(--line));
   stroke-width: 1.2px;
 }
 .ng-review-glyph .ng-glyph-check {
   fill: none;
-  stroke: var(--success, #246854);
+  stroke: var(--ink-secondary);
   stroke-width: 1.5px;
   stroke-linecap: round;
   stroke-linejoin: round;
@@ -351,20 +347,20 @@
   flex-shrink: 0;
 }
 .ng-review-badge[data-review-status="weak"] {
-  background: color-mix(in srgb, var(--error, #c2410c) 14%, var(--paper));
-  color: var(--error, #c2410c);
-  border: 1px solid color-mix(in srgb, var(--error, #c2410c) 35%, transparent);
+  background: color-mix(in srgb, var(--lumen-warm-ink) 14%, var(--paper));
+  color: var(--lumen-warm-ink);
+  border: 1px solid color-mix(in srgb, var(--lumen-warm-ink) 35%, transparent);
 }
 .ng-review-badge[data-review-status="unverified"] {
-  background: color-mix(in srgb, var(--info, #295c8f) 11%, var(--paper));
-  color: var(--info, #295c8f);
-  border: 1px dashed color-mix(in srgb, var(--info, #295c8f) 48%, transparent);
+  background: color-mix(in srgb, var(--lumen-cool-ink) 11%, var(--paper));
+  color: var(--lumen-cool-ink);
+  border: 1px dashed color-mix(in srgb, var(--lumen-cool-ink) 48%, transparent);
 }
 .ng-review-badge[data-review-status="due"],
 .ng-due-pill {
-  background: color-mix(in srgb, var(--warning, #b45309) 14%, var(--paper));
-  color: var(--warning, #b45309);
-  border: 1px solid color-mix(in srgb, var(--warning, #b45309) 34%, transparent);
+  background: color-mix(in srgb, var(--lumen-cool-ink) 14%, var(--paper));
+  color: var(--lumen-cool-ink);
+  border: 1px solid color-mix(in srgb, var(--lumen-cool-ink) 34%, transparent);
 }
 .ng-review-badge[data-review-status="stable"] {
   background: var(--wash);
@@ -382,12 +378,12 @@
   color: var(--ink-secondary);
 }
 .ng-review-insight[data-review-status="weak"] {
-  border-color: color-mix(in srgb, var(--error, #c2410c) 32%, var(--line));
-  background: color-mix(in srgb, var(--error, #c2410c) 6%, var(--paper));
+  border-color: color-mix(in srgb, var(--lumen-warm-ink) 32%, var(--line));
+  background: color-mix(in srgb, var(--lumen-warm-ink) 6%, var(--paper));
 }
 .ng-review-insight[data-review-status="due"] {
-  border-color: color-mix(in srgb, var(--warning, #b45309) 32%, var(--line));
-  background: color-mix(in srgb, var(--warning, #b45309) 6%, var(--paper));
+  border-color: color-mix(in srgb, var(--lumen-cool-ink) 32%, var(--line));
+  background: color-mix(in srgb, var(--lumen-cool-ink) 6%, var(--paper));
 }
 .ng-review-insight p {
   margin: 0;
@@ -510,22 +506,22 @@
   flex-shrink: 0;
 }
 .ng-legend-review-icon.is-weak {
-  background: color-mix(in srgb, var(--error, #c2410c) 14%, var(--paper));
-  color: var(--error, #c2410c);
-  border: 1.5px solid var(--error, #c2410c);
+  background: color-mix(in srgb, var(--lumen-warm-ink) 14%, var(--paper));
+  color: var(--lumen-warm-ink);
+  border: 1.5px solid var(--lumen-warm-ink);
 }
 .ng-legend-review-icon.is-unverified {
   background: var(--paper);
-  color: var(--info, #295c8f);
-  border: 1.5px dashed var(--info, #295c8f);
+  color: var(--lumen-cool-ink);
+  border: 1.5px dashed var(--lumen-cool-ink);
 }
 .ng-legend-review-icon.is-due {
-  background: color-mix(in srgb, var(--warning, #b45309) 14%, var(--paper));
-  color: var(--warning, #b45309);
-  border: 1.5px solid var(--warning, #b45309);
+  background: color-mix(in srgb, var(--lumen-cool-ink) 14%, var(--paper));
+  color: var(--lumen-cool-ink);
+  border: 1.5px solid var(--lumen-cool-ink);
 }
 .ng-legend-review-icon.is-stable {
   background: var(--wash);
-  color: var(--success, #246854);
+  color: var(--ink-secondary);
   border: 1px solid var(--line-strong);
 }

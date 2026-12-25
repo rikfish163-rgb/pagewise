@@ -32,4 +32,5 @@ export const enW2: Readonly<Record<string, string>> = {
   "掌握度跃迁": "Mastery updated",
   "待同步 {0} 条": "{0} pending sync",
   "当前离线，已暂存本地并将在联网后补传。": "Offline — saved locally and queued to sync when reconnected.",
+  "继续": "Continue",
 };
