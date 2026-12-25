@@ -251,6 +251,9 @@ export async function handleCourseSkills(
     const course = input.course;
     const current = await loadSkill(ctx, course);
     if (current?.skillId === input.skillId) return json({ state: current });
+    if (current && input.autoRecommended === true) {
+      return json({ state: current, skippedAutoBind: true });
+    }
     const state = createCourseSkillState(
       course,
       input.skillId as CourseSkillId,

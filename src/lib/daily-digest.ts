@@ -262,6 +262,35 @@ export function digestSections(d: StudyDigest) {
   ] as const;
 }
 
+export type DigestReflectionKey =
+  | 'conquered'
+  | 'steady'
+  | 'light'
+  | 'quiet';
+
+export function buildDigestReflection(d: StudyDigest): {
+  kind: DigestReflectionKey;
+  pages: number;
+  minutes: number;
+  conquered: number;
+  notes: number;
+  flashcards: number;
+} {
+  const conquered = d.conqueredWeakSpots.length;
+  const notes = d.newTraceableNotes.length;
+  const flashcards = d.reviewedFlashcardsCount;
+  const pages = d.pagesReadCount;
+  const minutes = d.validFocusMinutes;
+  const kind: DigestReflectionKey = conquered > 0
+    ? 'conquered'
+    : (minutes >= 15 || pages >= 3 || flashcards >= 3)
+      ? 'steady'
+      : (minutes > 0 || pages > 0 || notes > 0 || flashcards > 0)
+        ? 'light'
+        : 'quiet';
+  return { kind, pages, minutes, conquered, notes, flashcards };
+}
+
 export function digestMarkdown(d:StudyDigest) {
   const plain = (value:string) => value.replace(/\s+/g,' ').replace(/[\\`*_\[\]<>|]/g,'\\$&');
   const lines = [

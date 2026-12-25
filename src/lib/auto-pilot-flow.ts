@@ -88,6 +88,7 @@ export type BuildAutoPilotFlowPlanInput = {
 const FALLBACK_OUTLINE_TITLE_PATTERNS: readonly RegExp[] = [
   /^第\s*\d+(?:\s*[-–—~至到]\s*\d+)?\s*页$/i,
   /^pages?\s*\d+(?:\s*(?:[-–—~]|to)\s*\d+)?$/i,
+  /^slides?\s*\d+(?:\s*(?:[-–—~]|to)\s*\d+)?$/i,
   /^pp?\.?\s*\d+(?:\s*[-–—~]\s*\d+)?$/i,
   /^\d+(?:\s*[-–—~]\s*\d+)?$/,
 ];

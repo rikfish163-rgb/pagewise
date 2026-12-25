@@ -264,6 +264,95 @@ export async function upsertConceptEdge(
   }
 }
 
+export type CourseTopicEdge = {
+  fromTopicKey: string;
+  toTopicKey: string;
+  relation: MemoryEdgeRelation;
+  weight: number;
+  confidence: number;
+};
+
+const DEFAULT_GRAPH_RELATIONS: readonly MemoryEdgeRelation[] = ['prerequisite', 'contrast', 'resolves'];
+
+/**
+ * Lists active directed concept edges strictly scoped to `(owner, course)` at zero LLM cost.
+ * Consumed by NoteGraphView / memory insights to render course-isolated knowledge relations.
+ */
+export async function listCourseTopicEdges(
+  db: D1Database,
+  owner: string,
+  course: string,
+  options?: { relations?: readonly MemoryEdgeRelation[]; now?: number },
+): Promise<CourseTopicEdge[]> {
+  const cleanCourse = course.trim();
+  if (!owner || !cleanCourse) return [];
+  const now = options?.now ?? Date.now();
+  const allowed = new Set(options?.relations?.length ? options.relations : DEFAULT_GRAPH_RELATIONS);
+  try {
+    const res = await db
+      .prepare(
+        `SELECT from_topic_key, to_topic_key, relation, weight, confidence
+         FROM memory_topic_edges
+         WHERE owner = ? AND course = ? AND (valid_to IS NULL OR valid_to > ?)
+         ORDER BY weight DESC, confidence DESC, from_topic_key ASC, to_topic_key ASC`,
+      )
+      .bind(owner, cleanCourse, now)
+      .all<EdgeRow>();
+    return res.results
+      .filter((row) => allowed.has(row.relation))
+      .map((row) => ({
+        fromTopicKey: row.from_topic_key,
+        toTopicKey: row.to_topic_key,
+        relation: row.relation,
+        weight: row.weight,
+        confidence: row.confidence,
+      }));
+  } catch (error) {
+    if (isMissingSchemaError(error)) return [];
+    throw error;
+  }
+}
+
+/**
+ * Records a cold-start self-assessment probe result with zero BKT capability inflation:
+ * - `knewIt === true`: logs `neutral` (K unchanged, raises coverage confidence only)
+ * - `knewIt === false`: logs `friction` (K unchanged, raises diagnostic attention)
+ */
+export async function recordColdProbeResult(
+  db: D1Database,
+  owner: string,
+  params: {
+    course: string;
+    topicKey?: string;
+    topic?: string;
+    docId?: string;
+    page?: number;
+    knewIt: boolean;
+    dedupeKey: string;
+    occurredAt?: number;
+  },
+  now?: number,
+): Promise<TopicMasteryDelta | null> {
+  return recordMemorySignal(
+    db,
+    owner,
+    {
+      course: params.course,
+      topicKey: params.topicKey,
+      topic: params.topic,
+      docId: params.docId,
+      page: params.page,
+      sourceKind: 'drill',
+      outcome: params.knewIt ? 'neutral' : 'friction',
+      weight: 0,
+      dedupeKey: params.dedupeKey,
+      payload: { probeSelf: true, knewIt: params.knewIt },
+      occurredAt: params.occurredAt,
+    },
+    now,
+  );
+}
+
 /**
  * Records an idempotent learning signal into `memory_signal_events` and incrementally
  * updates `memory_topic_state` using pure-TS BKT (K, C) + official ts-fsrs@5.4.2 (R, due).
@@ -280,7 +369,14 @@ export async function recordMemorySignal(
   if (!owner || !course || !dedupeKey) return null;
   const occurredAt = input.occurredAt ?? now ?? (await getLogicalNow(db, owner));
   const topicKey = await resolveTopicKey(db, owner, course, input);
-  const weight = typeof input.weight === 'number' && Number.isFinite(input.weight) ? input.weight : 1.0;
+  const isColdProbeSelf = input.payload?.probeSelf === true;
+  // Cold-start self-assessment never inflates or penalizes BKT capability K directly.
+  const effectiveOutcome = isColdProbeSelf
+    ? (input.outcome === 'positive' || input.outcome === 'neutral' ? 'neutral' : 'friction')
+    : input.outcome;
+  const weight = isColdProbeSelf
+    ? 0
+    : (typeof input.weight === 'number' && Number.isFinite(input.weight) ? input.weight : 1.0);
 
   let inserted = false;
   try {
@@ -301,7 +397,7 @@ export async function recordMemorySignal(
         input.threadId ?? null,
         input.turnId ?? null,
         input.sourceKind,
-        input.outcome,
+        effectiveOutcome,
         input.errorType ?? null,
         weight,
         dedupeKey,
@@ -432,12 +528,12 @@ export async function recordMemorySignal(
   } else {
     const updatedBkt = updateBktState(
       { pKnown: prevBkt, confidence: prevConf },
-      { sourceKind: input.sourceKind, outcome: input.outcome, weight },
+      { sourceKind: input.sourceKind, outcome: effectiveOutcome, weight },
     );
     nextBkt = updatedBkt.pKnown;
     nextConf = updatedBkt.confidence;
 
-    const fsrsGrade = outcomeToFsrsGrade(input.outcome, input.sourceKind);
+    const fsrsGrade = isColdProbeSelf ? null : outcomeToFsrsGrade(effectiveOutcome, input.sourceKind);
     if (fsrsGrade !== null) {
       nextFsrsCard = advanceTopicFsrsCard(prevFsrsCard, fsrsGrade, occurredAt);
       lastReviewedAt = occurredAt;
@@ -445,7 +541,7 @@ export async function recordMemorySignal(
     }
 
     // D3: Newer negative evidence strictly after `mastered_at` breaks manual mastery shield!
-    if (input.outcome === 'negative' && manuallyMastered) {
+    if (effectiveOutcome === 'negative' && manuallyMastered) {
       const mAt = masteryRow?.mastered_at;
       if (mAt == null || occurredAt > mAt) {
         masteryBroken = true;
@@ -461,7 +557,7 @@ export async function recordMemorySignal(
       }
     }
 
-    if (input.outcome === 'negative') {
+    if (effectiveOutcome === 'negative') {
       gapCount += 1;
       lastGapAt = Math.max(lastGapAt ?? 0, occurredAt);
       const bump = input.sourceKind === 'exam' || input.sourceKind === 'drill' ? 30
@@ -471,17 +567,17 @@ export async function recordMemorySignal(
       resolvedAt = null;
       dismissedAt = null;
       nextReviewAt = Math.min(nextReviewAt, occurredAt + DAY_MS);
-    } else if (input.outcome === 'positive') {
+    } else if (effectiveOutcome === 'positive') {
       progressCount += 1;
       lastProgressAt = Math.max(lastProgressAt ?? 0, occurredAt);
       weaknessScore = clampPercent(Math.max(0, prevWeakness * 0.62 - 10));
       if (weaknessScore <= 10 && nextBkt >= 0.8) {
         resolvedAt = occurredAt;
       }
-    } else if (input.outcome === 'partial') {
+    } else if (effectiveOutcome === 'partial') {
       practiceCount += 1;
       weaknessScore = clampPercent(Math.max(prevWeakness * 0.9, (1 - nextBkt) * 55));
-    } else if (input.outcome === 'friction') {
+    } else if (effectiveOutcome === 'friction') {
       practiceCount += 1;
       weaknessScore = Math.max(prevWeakness, 14);
     } else {
@@ -491,7 +587,7 @@ export async function recordMemorySignal(
     if (manuallyMastered && !masteryBroken) {
       masteryScore = 95;
       weaknessScore = Math.min(weaknessScore, 10);
-    } else if (progressCount === 0 && input.outcome !== 'positive') {
+    } else if (progressCount === 0 && effectiveOutcome !== 'positive') {
       masteryScore = Math.min(55, clampPercent(nextBkt * 100));
     } else {
       masteryScore = Math.min(92, clampPercent(nextBkt * 100));

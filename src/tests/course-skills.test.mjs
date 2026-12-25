@@ -122,3 +122,70 @@ test('W3 template preview and all mountable course instructions fit the contract
     assert.match(exportSkillAsMarkdown(state),/token_budget: 420/);
   }
 });
+
+test('Codex Bug #5: autoRecommended POST never overwrites existing course skill or wipes accumulated rules', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { applyMigrations } = await import('./sqlite-migrations.mjs');
+  const { handleCourseSkills } = await import('../server/course-skills-service.ts');
+
+  const sql = new DatabaseSync(':memory:');
+  applyMigrations(sql);
+  const db = {
+    prepare(query) {
+      const statement = sql.prepare(query);
+      return {
+        bind: (...args) => ({
+          first: async () => statement.get(...args) ?? null,
+          all: async () => ({ results: statement.all(...args) }),
+          run: async () => ({ meta: statement.run(...args) }),
+        }),
+      };
+    },
+  };
+  const ctx = { db, owner: 'alice' };
+  const post = (subpath, body) =>
+    handleCourseSkills(
+      new Request(`https://pw.test/api/study/${subpath}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }),
+      subpath.split('/'),
+      ctx,
+    );
+
+  // 1. User binds stem_first_principles and accumulates a mistake rule
+  const bindRes = await post('skills', { course: '信号与系统', skillId: 'stem_first_principles' });
+  assert.equal(bindRes.status, 201);
+  const fbRes = await post('skills/feedback', {
+    course: '信号与系统',
+    signal: 'mistake_recorded',
+    pattern: '忽略奈奎斯特采样边界条件',
+  });
+  assert.equal(fbRes.status, 200);
+  const { state: before } = await fbRes.json();
+  assert.equal(before.rules.length, 1);
+
+  // 2. Subsequent PDF upload triggers autoRecommended: true with a DIFFERENT skillId -> must skip & keep rules intact!
+  const autoRes = await post('skills', {
+    course: '信号与系统',
+    skillId: 'research_paper_reading',
+    autoRecommended: true,
+  });
+  assert.equal(autoRes.status, 200);
+  const autoBody = await autoRes.json();
+  assert.equal(autoBody.skippedAutoBind, true);
+  assert.equal(autoBody.state.skillId, 'stem_first_principles');
+  assert.equal(autoBody.state.rules.length, 1);
+  assert.equal(autoBody.state.rules[0].pattern, '忽略奈奎斯特采样边界条件');
+
+  // 3. Explicit manual switch (autoRecommended omitted/false) still works as expected
+  const manualRes = await post('skills', {
+    course: '信号与系统',
+    skillId: 'exam_cram_distiller',
+  });
+  assert.equal(manualRes.status, 200);
+  const manualBody = await manualRes.json();
+  assert.equal(manualBody.state.skillId, 'exam_cram_distiller');
+  sql.close();
+});

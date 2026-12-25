@@ -10,7 +10,7 @@ import {
   updateBktState,
   type BktState,
 } from './memory-bkt.ts';
-import type { MemoryBand } from './v4-memory-contract.ts';
+import type { MemoryBand, MemoryFeedbackRequest } from './v4-memory-contract.ts';
 import { Rating, type Card } from 'ts-fsrs';
 
 export type MemoryKind = 'gap' | 'practice' | 'progress';
@@ -648,4 +648,86 @@ export function memoryPromptData(cards: TopicCard[]) {
         }),
     })),
   }));
+}
+
+export const MEMORY_PREFERENCE_KEY = 'pagewise:automatic-memory';
+export const BYOK_AUTO_CONSENT_KEY = 'pagewise:byok-auto-consent:v1';
+export const PENDING_FEEDBACK_KEY = 'pagewise:pending-memory-feedback:v1';
+
+/**
+ * Resolves whether automatic background memory indexing is consented:
+ * - Site credits (`freeQuestion === false`): strictly session-scoped (`siteAutomatic`), never persisted.
+ * - Personal BYOK (`freeQuestion === true`): requires explicit 1-time user consent (`byokAutoConsent`) AND `personalAutomatic`.
+ */
+export function hasAutomaticMemoryConsent(params: {
+  freeQuestion: boolean;
+  siteAutomatic: boolean;
+  personalAutomatic: boolean;
+  byokAutoConsent: boolean;
+}): boolean {
+  return params.freeQuestion
+    ? params.byokAutoConsent && params.personalAutomatic
+    : params.siteAutomatic;
+}
+
+export function readStoredByokAutoConsent(storage?: Pick<Storage, 'getItem'> | null): {
+  byokAutoConsent: boolean;
+  personalAutomatic: boolean;
+} {
+  if (!storage) return { byokAutoConsent: false, personalAutomatic: false };
+  try {
+    const explicit = storage.getItem(BYOK_AUTO_CONSENT_KEY);
+    const legacy = storage.getItem(MEMORY_PREFERENCE_KEY);
+    const granted = explicit === 'granted' || legacy === 'on';
+    const personalAutomatic = granted && legacy !== 'off';
+    return { byokAutoConsent: granted, personalAutomatic };
+  } catch {
+    return { byokAutoConsent: false, personalAutomatic: false };
+  }
+}
+
+export function feedbackDedupeKey(req: MemoryFeedbackRequest): string {
+  return `${req.course}::${req.topicKey}::${req.action}`;
+}
+
+export function readPendingFeedback(storage?: Pick<Storage, 'getItem'> | null): MemoryFeedbackRequest[] {
+  if (!storage) return [];
+  try {
+    const raw = storage.getItem(PENDING_FEEDBACK_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is MemoryFeedbackRequest =>
+        Boolean(item) &&
+        typeof item === 'object' &&
+        typeof (item as MemoryFeedbackRequest).course === 'string' &&
+        typeof (item as MemoryFeedbackRequest).topicKey === 'string' &&
+        typeof (item as MemoryFeedbackRequest).action === 'string',
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function writePendingFeedback(
+  items: readonly MemoryFeedbackRequest[],
+  storage?: Pick<Storage, 'setItem' | 'removeItem'> | null,
+): void {
+  if (!storage) return;
+  try {
+    if (items.length === 0) storage.removeItem(PENDING_FEEDBACK_KEY);
+    else storage.setItem(PENDING_FEEDBACK_KEY, JSON.stringify(items.slice(-24)));
+  } catch { /* Ignore storage quota / privacy errors. */ }
+}
+
+export function enqueuePendingFeedback(
+  req: MemoryFeedbackRequest,
+  storage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null,
+): MemoryFeedbackRequest[] {
+  const existing = readPendingFeedback(storage);
+  const key = feedbackDedupeKey(req);
+  const next = [...existing.filter((item) => feedbackDedupeKey(item) !== key), req];
+  writePendingFeedback(next, storage);
+  return next;
 }

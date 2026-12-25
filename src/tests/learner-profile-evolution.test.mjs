@@ -213,3 +213,64 @@ test('W3 neutral defaults, live preview and saved profile export stay independen
   assert.match(markdown,/rigor=90/);assert.doesNotMatch(markdown,/alice|interactionCount/);
   assert.ok(estimateContractTokens(markdown.split('---\n').at(-1))<=480);
 });
+
+test('v5 Invariant: 4-slot style override preserves crossCourseBlindSpots, customPreference, and errorTypeCounts 100% intact', async () => {
+  const ctx = setup();
+  let p = createLearnerProfileState('alice', 100);
+  p = distillLearnerProfile(
+    p,
+    [
+      { kind: 'followup_why', course: '信号与系统', topic: '傅里叶变换边界', errorType: 'boundary' },
+      { kind: 'followup_why', course: '微积分', topic: '分部积分界限', errorType: 'boundary' },
+      { kind: 'followup_intuition', course: '线性代数', topic: '奇异值几何意义', errorType: 'concept' },
+    ],
+    150,
+  );
+  p = applyLearnerProfileOverride(
+    p,
+    { customPreference: '推导先给反例，再给公式证明' },
+    200,
+  );
+  const beforeBlindSpots = [...p.slots.crossCourseBlindSpots];
+  const beforeCustom = p.slots.customPreference;
+  const beforeErrorCounts = { ...p.slots.errorTypeCounts };
+
+  // Apply only the 4 style preference slots via pure function
+  const afterPure = applyLearnerProfileOverride(
+    p,
+    {
+      rigorPreference: 88,
+      proofVsIntuitionWeight: 72,
+      socraticTolerance: 35,
+      stepGranularity: 'micro_steps',
+    },
+    300,
+  );
+  assert.deepEqual(afterPure.slots.crossCourseBlindSpots, beforeBlindSpots);
+  assert.equal(afterPure.slots.customPreference, beforeCustom);
+  assert.deepEqual(afterPure.slots.errorTypeCounts, beforeErrorCounts);
+  assert.equal(afterPure.slots.rigorPreference, 88);
+  assert.equal(afterPure.slots.stepGranularity, 'micro_steps');
+
+  // Verify HTTP PATCH route preserves them too
+  await handleLearnerProfile(
+    request('profile', { slots: { crossCourseBlindSpots: beforeBlindSpots, customPreference: beforeCustom } }, 'PATCH'),
+    'profile',
+    ctx,
+  );
+  const patchRes = await handleLearnerProfile(
+    request(
+      'profile',
+      { slots: { rigorPreference: 82, proofVsIntuitionWeight: 64, socraticTolerance: 40, stepGranularity: 'compact' } },
+      'PATCH',
+    ),
+    'profile',
+    ctx,
+  );
+  assert.equal(patchRes.status, 200);
+  const { profile } = await patchRes.json();
+  assert.deepEqual(profile.slots.crossCourseBlindSpots, beforeBlindSpots);
+  assert.equal(profile.slots.customPreference, beforeCustom);
+  assert.equal(profile.slots.rigorPreference, 82);
+  assert.equal(profile.slots.stepGranularity, 'compact');
+});
