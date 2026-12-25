@@ -2,13 +2,40 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { chargeLimit, type CreditAccount } from './useStudyCredits';
-import type { ProjectMemoryView, TopicCard } from '../lib/learning-memory';
+import {
+  BYOK_AUTO_CONSENT_KEY,
+  MEMORY_PREFERENCE_KEY,
+  PENDING_FEEDBACK_KEY,
+  enqueuePendingFeedback,
+  feedbackDedupeKey,
+  hasAutomaticMemoryConsent,
+  readPendingFeedback,
+  readStoredByokAutoConsent,
+  writePendingFeedback,
+  type ProjectMemoryView,
+  type TopicCard,
+} from '../lib/learning-memory';
 import type { MemoryFeedbackRequest } from '../lib/v4-memory-contract';
 
-const MEMORY_PREFERENCE_KEY = 'pagewise:automatic-memory';
+export {
+  BYOK_AUTO_CONSENT_KEY,
+  PENDING_FEEDBACK_KEY,
+  enqueuePendingFeedback,
+  hasAutomaticMemoryConsent,
+  readPendingFeedback,
+  readStoredByokAutoConsent,
+  writePendingFeedback,
+};
+
 export const MEMORY_BACKOFF_MS = [1200, 4000, 12000] as const;
 const MEMORY_MAX_CONSECUTIVE_FAILURES = 3;
 const MEMORY_BUSY_RETRY_MS = 10_000;
+
+function isLikelyNetworkError(error: unknown): boolean {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
+  if (!(error instanceof Error)) return false;
+  return error.name === 'TypeError' || /network|failed to fetch|offline|load failed/i.test(error.message);
+}
 
 class MemoryQuoteChangedError extends Error {
   constructor(message = '报价已变更，请核对最新上限后重试。') {
@@ -74,8 +101,10 @@ export type UseProjectMemoryOptions = {
 export type UseProjectMemoryResult = {
   automatic: boolean;
   personalAutomatic: boolean;
+  byokAutoConsent: boolean;
   siteAutomatic: boolean;
   toggleAutomatic: () => void;
+  grantByokAutoConsent: () => void;
   revision: number;
   views: Record<string, ProjectMemoryView>;
   runs: Record<string, MemoryRun>;
@@ -127,12 +156,20 @@ export function useProjectMemory(options: UseProjectMemoryOptions): UseProjectMe
     refreshQuote,
   } = options;
 
-  const [personalAutomatic, setPersonalAutomatic] = useState(true);
+  // Both Site (session-only) and BYOK (1-time persisted consent) start false until explicitly consented.
+  const [byokAutoConsent, setByokAutoConsent] = useState(false);
+  const [personalAutomatic, setPersonalAutomatic] = useState(false);
   // Site model automatic consent is strictly session-scoped (never loaded from localStorage).
   const [siteAutomatic, setSiteAutomatic] = useState(false);
-  const personalAutomaticRef = useRef(true);
+  const byokAutoConsentRef = useRef(false);
+  const personalAutomaticRef = useRef(false);
   const siteAutomaticRef = useRef(false);
-  const automatic = freeQuestion ? personalAutomatic : siteAutomatic;
+  const automatic = hasAutomaticMemoryConsent({
+    freeQuestion,
+    siteAutomatic,
+    personalAutomatic,
+    byokAutoConsent,
+  });
   const automaticRef = useRef(automatic);
   automaticRef.current = automatic;
 
@@ -142,6 +179,7 @@ export function useProjectMemory(options: UseProjectMemoryOptions): UseProjectMe
 
   const inFlight = useRef(new Set<string>());
   const inFlightLoads = useRef(new Map<string, Promise<ProjectMemoryView>>());
+  const inFlightFeedback = useRef(new Map<string, Promise<void>>());
   const failedIndexes = useRef(new Map<string, FailedIndexAttempt>());
   const failureCounts = useRef(new Map<string, number>());
   const drainTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
@@ -178,10 +216,11 @@ export function useProjectMemory(options: UseProjectMemoryOptions): UseProjectMe
   useEffect(() => {
     mounted.current = true;
     const timers = drainTimers.current;
-    try {
-      personalAutomaticRef.current = localStorage.getItem(MEMORY_PREFERENCE_KEY) !== 'off';
-    } catch { /* Keep default session preference when storage is unavailable. */ }
-    setPersonalAutomatic(personalAutomaticRef.current);
+    const stored = readStoredByokAutoConsent(typeof localStorage !== 'undefined' ? localStorage : null);
+    byokAutoConsentRef.current = stored.byokAutoConsent;
+    personalAutomaticRef.current = stored.personalAutomatic;
+    setByokAutoConsent(stored.byokAutoConsent);
+    setPersonalAutomatic(stored.personalAutomatic);
     return () => {
       mounted.current = false;
       for (const timer of timers.values()) clearTimeout(timer);
@@ -285,7 +324,12 @@ export function useProjectMemory(options: UseProjectMemoryOptions): UseProjectMe
 
     // For background auto-drain, enforce live consent and document visibility.
     if (isAuto) {
-      const hasConsent = cfg.freeQuestion ? personalAutomaticRef.current : siteAutomaticRef.current;
+      const hasConsent = hasAutomaticMemoryConsent({
+        freeQuestion: cfg.freeQuestion,
+        siteAutomatic: siteAutomaticRef.current,
+        personalAutomatic: personalAutomaticRef.current,
+        byokAutoConsent: byokAutoConsentRef.current,
+      });
       if (!hasConsent) {
         pendingDrain.current.delete(course);
         return;
@@ -385,7 +429,12 @@ export function useProjectMemory(options: UseProjectMemoryOptions): UseProjectMe
     if (!mounted.current || currentModel.current !== signature) return;
 
     // Refresh cached memory view and decide whether to continue background draining.
-    const latestAuto = latestConfig.current.freeQuestion ? personalAutomaticRef.current : siteAutomaticRef.current;
+    const latestAuto = hasAutomaticMemoryConsent({
+      freeQuestion: latestConfig.current.freeQuestion,
+      siteAutomatic: siteAutomaticRef.current,
+      personalAutomatic: personalAutomaticRef.current,
+      byokAutoConsent: byokAutoConsentRef.current,
+    });
 
     if (shouldContinueDrain) {
       try {
@@ -429,7 +478,12 @@ export function useProjectMemory(options: UseProjectMemoryOptions): UseProjectMe
     if (!course) return;
     setRevision(n => n + 1);
     const cfg = latestConfig.current;
-    const hasConsent = cfg.freeQuestion ? personalAutomaticRef.current : siteAutomaticRef.current;
+    const hasConsent = hasAutomaticMemoryConsent({
+      freeQuestion: cfg.freeQuestion,
+      siteAutomatic: siteAutomaticRef.current,
+      personalAutomatic: personalAutomaticRef.current,
+      byokAutoConsent: byokAutoConsentRef.current,
+    });
     if (!hasConsent || !cfg.memoryReady) return;
     if (!cfg.freeQuestion && (limit ?? cfg.memoryLimit) <= 0) return;
 
@@ -450,11 +504,71 @@ export function useProjectMemory(options: UseProjectMemoryOptions): UseProjectMe
     if (mounted.current) setRevision(n => n + 1);
   }, [load]);
 
-  const submitFeedback = useCallback(async (req: MemoryFeedbackRequest) => {
-    await studyRequest('/memory/feedback', postJson(req));
-    if (req.course) await load(req.course).catch(() => null);
-    if (mounted.current) setRevision(n => n + 1);
+  const flushPendingFeedback = useCallback(async () => {
+    if (typeof localStorage === 'undefined') return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    const pending = readPendingFeedback(localStorage);
+    if (!pending.length) return;
+    const remaining: MemoryFeedbackRequest[] = [];
+    const refreshedCourses = new Set<string>();
+    for (const item of pending) {
+      try {
+        await studyRequest('/memory/feedback', postJson(item));
+        if (item.course) refreshedCourses.add(item.course);
+      } catch (error) {
+        if (isLikelyNetworkError(error)) remaining.push(item);
+      }
+    }
+    writePendingFeedback(remaining, localStorage);
+    for (const c of refreshedCourses) {
+      await load(c).catch(() => null);
+    }
+    if (refreshedCourses.size > 0 && mounted.current) setRevision(n => n + 1);
   }, [load]);
+
+  const submitFeedback = useCallback(async (req: MemoryFeedbackRequest) => {
+    const key = feedbackDedupeKey(req);
+    const existing = inFlightFeedback.current.get(key);
+    if (existing) return existing;
+    const promise = (async () => {
+      try {
+        await studyRequest('/memory/feedback', postJson(req));
+        if (req.course) await load(req.course).catch(() => null);
+        if (mounted.current) setRevision(n => n + 1);
+      } catch (error) {
+        if (isLikelyNetworkError(error)) {
+          enqueuePendingFeedback(req, typeof localStorage !== 'undefined' ? localStorage : null);
+          return;
+        }
+        throw error;
+      }
+    })().finally(() => {
+      if (inFlightFeedback.current.get(key) === promise) {
+        inFlightFeedback.current.delete(key);
+      }
+    });
+    inFlightFeedback.current.set(key, promise);
+    return promise;
+  }, [load]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    void flushPendingFeedback();
+    const onOnline = () => { void flushPendingFeedback(); };
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, [flushPendingFeedback]);
+
+  const grantByokAutoConsent = useCallback(() => {
+    byokAutoConsentRef.current = true;
+    personalAutomaticRef.current = true;
+    try {
+      localStorage.setItem(BYOK_AUTO_CONSENT_KEY, 'granted');
+      localStorage.setItem(MEMORY_PREFERENCE_KEY, 'on');
+    } catch { /* Current session still updates. */ }
+    setByokAutoConsent(true);
+    setPersonalAutomatic(true);
+  }, []);
 
   const toggleAutomatic = useCallback(() => {
     if (!latestConfig.current.freeQuestion) {
@@ -466,12 +580,20 @@ export function useProjectMemory(options: UseProjectMemoryOptions): UseProjectMe
       }
       return;
     }
-    personalAutomaticRef.current = !personalAutomaticRef.current;
+    const nextEnabled = !(byokAutoConsentRef.current && personalAutomaticRef.current);
+    if (nextEnabled) {
+      byokAutoConsentRef.current = true;
+      personalAutomaticRef.current = true;
+    } else {
+      personalAutomaticRef.current = false;
+    }
     try {
-      localStorage.setItem(MEMORY_PREFERENCE_KEY, personalAutomaticRef.current ? 'on' : 'off');
+      if (nextEnabled) localStorage.setItem(BYOK_AUTO_CONSENT_KEY, 'granted');
+      localStorage.setItem(MEMORY_PREFERENCE_KEY, nextEnabled ? 'on' : 'off');
     } catch { /* Current session still updates. */ }
+    setByokAutoConsent(byokAutoConsentRef.current);
     setPersonalAutomatic(personalAutomaticRef.current);
-    if (!personalAutomaticRef.current) {
+    if (!nextEnabled) {
       clearAllTimers();
       pendingDrain.current.clear();
     }
@@ -520,8 +642,10 @@ export function useProjectMemory(options: UseProjectMemoryOptions): UseProjectMe
   return {
     automatic,
     personalAutomatic,
+    byokAutoConsent,
     siteAutomatic,
     toggleAutomatic,
+    grantByokAutoConsent,
     revision,
     views,
     runs,

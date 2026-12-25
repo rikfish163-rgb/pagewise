@@ -43,8 +43,12 @@ import {
 } from './learning-credits.ts';
 import {
   cleanupStaleMemorySnapshots,
+  listCourseTopicEdges,
   recordMemorySignal,
+  type CourseTopicEdge,
 } from './memory-signals.ts';
+
+export { listCourseTopicEdges, type CourseTopicEdge };
 import type { PersonalProfile } from './personal-api.ts';
 import { ProjectMemory } from './project-memory.ts';
 import {
@@ -512,8 +516,21 @@ async function computeMemoryInsights(
       : (diag?.masteryScore ?? clampPercent(state?.mastery_score ?? pKnown * 100));
     const gapCount = Math.max(diag?.gapCount ?? 0, state?.gap_count ?? 0);
     const progressCount = Math.max(diag?.progressCount ?? 0, state?.progress_count ?? 0);
-    const frictionCount = (signalCounts.highlight ?? 0) + (signalCounts.dwell ?? 0) +
-      topicSignals.filter(s => s.outcome === 'friction').length;
+    // Read-time highlight friction dedupe by distinct (doc_id, page):
+    // 5 coral highlights on the same page count as 1 page friction, and invalidating all 5 drops friction to 0.
+    const highlightFrictionPages = new Set<string>();
+    let otherFrictionCount = 0;
+    for (let idx = 0; idx < topicSignals.length; idx += 1) {
+      const sig = topicSignals[idx];
+      if (sig.outcome !== 'friction') continue;
+      if (sig.source_kind === 'highlight') {
+        const key = sig.doc_id ? `${sig.doc_id}:${sig.page ?? 0}` : `highlight:${idx}`;
+        highlightFrictionPages.add(key);
+      } else {
+        otherFrictionCount += 1;
+      }
+    }
+    const frictionCount = highlightFrictionPages.size + otherFrictionCount;
 
     const manuallyMastered = card?.stage === 'mastered' || (state?.resolved_at != null && weaknessScore <= 10 && masteryPct >= 90);
     const band: MemoryBand = hasNonQaSignals || !diag?.memoryBand
@@ -727,9 +744,13 @@ async function computeMemoryInsights(
   );
 
   // Today queue strictly holds top 3 genuinely due/urgent items; overflow goes to extraRecommended.
+  // Single-course deep focus (?course=) retains expanded extraRecommended depth (up to 12) for Auto-Pilot flows.
   // allCaughtUp requires real study history (active topics OR review logs) AND nothing due today.
   const todayQueue = dueItems.slice(0, 3);
-  const extraRecommended = [...dueItems.slice(3, 8), ...extraItems.slice(0, 4)].slice(0, 6);
+  const extraLimit = courseFilter ? 12 : 6;
+  const extraRecommended = courseFilter
+    ? [...dueItems.slice(3, 15), ...extraItems.slice(0, 6)].slice(0, extraLimit)
+    : [...dueItems.slice(3, 8), ...extraItems.slice(0, 4)].slice(0, extraLimit);
   const dueTodayCount = dueItems.length + dueFlashcardsCount;
   const hasStudyHistory = activeTopics.length > 0 || reviewedFlashcardsCount > 0;
   const allCaughtUp = hasStudyHistory && dueItems.length === 0 && dueFlashcardsCount === 0;

@@ -1,25 +1,45 @@
+/* Minimal Focus Sanctuary Capsule & Ambient Glow
+ * Guardrails:
+ *  - Zero literal backdrop-filter (uses .pw-glass-2 from app/globals.css)
+ *  - Infinite animation strictly uses whitelisted `focus-orb-breathe`
+ *  - Never puts filter/backdrop-filter/mix-blend-mode on .reader-page
+ *  - All stroke/border/outline tokens strictly use --lumen-*-ink
+ *  - Only reads var(--masthead-h, 48px), never assigns it
+ */
+
+@keyframes focus-orb-breathe {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.62;
+  }
+}
+
 .focus-capsule {
   position: fixed;
   z-index: 75;
-  left: 16px;
-  right: auto;
-  bottom: calc(12px + env(safe-area-inset-bottom));
-  top: auto;
+  top: calc(var(--masthead-h, 48px) + 8px + env(safe-area-inset-top));
+  right: 16px;
+  left: auto;
+  bottom: auto;
   max-width: calc(100vw - 32px);
   display: flex;
   flex-direction: column;
   width: max-content;
   box-sizing: border-box;
-  gap: 3px;
-  padding: 5px 8px;
-  border-radius: 22px;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 999px;
   border: 1px solid var(--line-strong);
-  background: var(--paper);
   color: var(--ink);
-  font: 500 12px var(--font-sans);
+  font: 500 12.5px var(--font-sans);
   box-shadow: var(--shadow-2);
   white-space: nowrap;
+  transition: border-color 320ms ease, box-shadow 320ms ease;
 }
+
 .focus-capsule[data-dock="bottom-left"] {
   left: 16px;
   right: auto;
@@ -27,6 +47,7 @@
   top: auto;
   transform: none;
 }
+
 .focus-capsule[data-dock="bottom-center"] {
   left: 50%;
   right: auto;
@@ -35,157 +56,466 @@
   transform: translateX(-50%);
   width: max-content;
 }
+
 .focus-capsule[data-dock="top-left"] {
-  top: calc(var(--masthead-h, 48px) + 6px + env(safe-area-inset-top));
+  top: calc(var(--masthead-h, 48px) + 8px + env(safe-area-inset-top));
   left: 16px;
   right: auto;
   bottom: auto;
   transform: none;
 }
+
 .focus-capsule[data-dock="top-right"] {
-  top: calc(var(--masthead-h, 48px) + 6px + env(safe-area-inset-top));
+  top: calc(var(--masthead-h, 48px) + 8px + env(safe-area-inset-top));
   right: 16px;
   left: auto;
   bottom: auto;
   transform: none;
 }
+
 @media (min-width: 960px) {
   .workspace:has(> .desk:not([hidden])) .focus-capsule[data-dock="bottom-center"] {
     left: calc((100vw - 360px) / 2);
   }
 }
+
 @media (min-width: 1170px) {
   .workspace:has(> .desk[data-folded="false"]:not([hidden])) .focus-capsule[data-dock="bottom-left"] {
     left: 224px;
   }
 }
-.focus-controls {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.focus-controls > * { flex: none; }
-.focus-controls > :first-child { margin-inline-start: auto; }
-.focus-controls > :last-child { margin-inline-end: auto; }
-.focus-context {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  padding: 0 5px;
-  font-size: 11px;
-  color: var(--muted);
-}
-.focus-context > :first-child { overflow: hidden; text-overflow: ellipsis; max-width: 240px; }
-.focus-badge { flex: none; color: var(--accent-ink); background: var(--accent-soft); padding: 2px 7px; border-radius: 12px; }
-.focus-capsule[data-state="paused"] .focus-badge { color: var(--warning); }
-.workspace:has(> .focus-capsule) { --focus-height: 84px; }
 
-/* Top docks reserve a clean strip above workspace content so they never cover tabs, heading, or reader toolbar. */
+/* Reserve clean clearance when docked */
+.workspace:has(> .focus-capsule) {
+  --focus-height: 58px;
+}
+
 .workspace:has(> .focus-capsule:is([data-dock="top-left"], [data-dock="top-right"])) > :is(.desk, .home-surface) {
   margin-top: var(--focus-height);
   height: calc(100dvh - var(--masthead-h, 48px) - var(--focus-height));
 }
+
 .workspace:has(> .focus-capsule:is([data-dock="top-left"], [data-dock="top-right"])) .desk > :is(.library.is-open, .margin-panel.is-open) {
   top: calc(var(--masthead-h, 48px) + var(--focus-height));
   max-height: calc(100dvh - var(--masthead-h, 48px) - var(--focus-height));
 }
 
-/* Bottom docks reserve safe clearance inside the reader column so pagination/hint stay clickable. */
 .workspace:has(> .focus-capsule:not([data-dock="top-left"], [data-dock="top-right"])) {
   --focus-bottom-clearance: calc(var(--focus-height) + env(safe-area-inset-bottom));
 }
+
 .workspace:has(> .focus-capsule:not([data-dock="top-left"], [data-dock="top-right"])) .desk > .reader-column {
   padding-bottom: var(--focus-bottom-clearance, 56px);
 }
 
-.focus-capsule strong { font: 650 16px var(--font-sans); font-variant-numeric: tabular-nums; margin: 0 5px; }
-.focus-capsule button, .focus-capsule select {
-  display: inline-flex; align-items: center; justify-content: center;
-  min-height: 32px; min-width: 30px; padding: 0 6px; border-radius: 16px;
-  background-color: var(--paper); color: inherit; gap: 4px; font: inherit; border: 0;
+/* Lumen Color Constitution mapping for Focus states */
+.focus-capsule[data-state="active"] {
+  border-color: color-mix(in srgb, var(--lumen-cool-ink, #3e6fc2) 42%, var(--line-strong));
 }
-.focus-capsule .focus-grip { min-width: 26px; padding: 0; touch-action: none; cursor: grab; color: var(--muted); }
-.focus-capsule .focus-grip:active { cursor: grabbing; }
-.focus-capsule button:hover, .focus-capsule select { background-color: var(--wash); }
-.focus-capsule .focus-start, .focus-capsule .focus-start:hover { padding-inline: 11px; background: var(--ink); color: var(--paper); }
-.focus-pulse { width: 7px; height: 7px; background: var(--muted); border-radius: 50%; }
-.focus-pulse[data-active=true] { background: #e0533c; }
-.focus-tomato-ring {
-  position: relative;
+
+.focus-capsule[data-state="drift"],
+.focus-capsule[data-state="paused"],
+.focus-capsule[data-state="rest"] {
+  border-color: color-mix(in srgb, var(--lumen-moon-ink, #7d8792) 48%, var(--line-strong));
+}
+
+.focus-capsule.is-aurora-complete {
+  border-color: color-mix(in srgb, var(--lumen-aurora-ink, #2c8766) 60%, var(--line-strong));
+  box-shadow:
+    0 0 0 4px color-mix(in srgb, var(--lumen-aurora, #71bd9d) 24%, transparent),
+    var(--shadow-2);
+}
+
+.focus-lumen-wrap {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
   flex: none;
-  margin-inline-end: 2px;
 }
-.focus-ring-svg {
-  position: absolute;
-  inset: 0;
-  transform: rotate(-90deg);
+
+.focus-lumen-wrap .lumen-ring__arc {
+  transition: stroke 1200ms ease, stroke-dashoffset 420ms cubic-bezier(0.22, 1, 0.36, 1);
 }
-.focus-ring-track {
-  fill: none;
-  stroke: color-mix(in srgb, var(--line-strong) 75%, transparent);
-  stroke-width: 2.25;
+
+.focus-lumen-wrap[data-state="active"] .lumen-ring {
+  --lumen-ring-stroke: var(--lumen-cool-ink, #3e6fc2);
 }
-.focus-ring-progress {
-  fill: none;
-  stroke: #e0533c;
-  stroke-width: 2.5;
-  stroke-linecap: round;
-  transition: stroke-dashoffset 0.85s cubic-bezier(0.22, 1, 0.36, 1), stroke 220ms ease;
+
+.focus-lumen-wrap[data-state="idle"] .lumen-ring,
+.focus-lumen-wrap[data-state="drift"] .lumen-ring,
+.focus-lumen-wrap[data-state="paused"] .lumen-ring,
+.focus-lumen-wrap[data-state="rest"] .lumen-ring {
+  --lumen-ring-stroke: var(--lumen-moon-ink, #7d8792);
 }
-.focus-tomato-ring[data-state="rest"] .focus-ring-progress {
-  stroke: #4f9e59;
+
+.focus-capsule.is-aurora-complete .focus-lumen-wrap .lumen-ring {
+  --lumen-ring-stroke: var(--lumen-aurora-ink, #2c8766);
 }
-.focus-tomato-ring[data-state="paused"] .focus-ring-progress {
-  stroke: var(--muted);
+
+@media (prefers-reduced-motion: no-preference) {
+  .focus-lumen-wrap[data-state="active"] .lumen-ring__svg {
+    animation: focus-orb-breathe 4.8s ease-in-out infinite;
+  }
+  .focus-lumen-wrap[data-state="drift"] .lumen-ring__svg {
+    animation: focus-orb-breathe 8s ease-in-out infinite;
+  }
+  .focus-lumen-wrap[data-state="rest"] .lumen-ring__svg {
+    animation: focus-orb-breathe 6s ease-in-out infinite;
+  }
 }
-.focus-capsule[data-state="active"] {
-  border-color: color-mix(in srgb, #e0533c 42%, var(--line-strong));
-  box-shadow: 0 6px 20px color-mix(in srgb, #e0533c 14%, transparent), var(--shadow-2);
+
+.focus-tomato-glyph {
+  display: block;
+  color: var(--ink-secondary);
 }
-.pw-tomato-icon {
-  display: inline-block;
+
+.focus-controls {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.focus-controls > * {
   flex: none;
-  transform-origin: center 62%;
 }
-.pw-tomato-calyx {
-  transform-origin: 12px 7px;
+
+.focus-capsule strong {
+  font: 640 15px var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
 }
-.focus-tomato-ring[data-state="active"]::after {
-  content: "";
+
+.focus-phase-label {
+  font-size: 12px;
+  color: var(--ink-secondary);
+  margin-inline-start: 2px;
+}
+
+.focus-capsule button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 34px;
+  min-width: 34px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background-color: transparent;
+  color: inherit;
+  gap: 4px;
+  font: inherit;
+  border: 0;
+  cursor: pointer;
+}
+
+.focus-capsule button:hover {
+  background-color: var(--wash);
+}
+
+.focus-capsule button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.focus-capsule .focus-grip {
+  min-width: 24px;
+  padding: 0;
+  touch-action: none;
+  cursor: grab;
+  color: var(--muted);
+}
+
+.focus-capsule .focus-grip:active {
+  cursor: grabbing;
+}
+
+.focus-timer-trigger {
+  padding-inline: 6px;
+}
+
+.focus-caret {
+  color: var(--muted);
+}
+
+.focus-capsule .focus-start,
+.focus-capsule .focus-start:hover {
+  padding-inline: 12px;
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.focus-capsule .focus-digest-link {
+  color: var(--lumen-aurora-ink, #2c8766);
+  background: color-mix(in srgb, var(--lumen-aurora, #71bd9d) 14%, transparent);
+  padding-inline: 9px;
+  font-size: 12px;
+}
+
+/* Soft drift gentle bar */
+.focus-drift-bar {
   position: absolute;
-  inset: -2px;
-  border-radius: 50%;
-  border: 1.5px solid color-mix(in srgb, #e0533c 38%, transparent);
-  pointer-events: none;
+  top: calc(100% + 6px);
+  right: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: var(--paper);
+  border: 1px solid color-mix(in srgb, var(--lumen-moon-ink, #7d8792) 45%, var(--line));
+  box-shadow: var(--shadow-2);
+  font-size: 12px;
+  color: var(--ink-secondary);
 }
-.focus-toast, .focus-toast button { white-space: normal; overflow-wrap: anywhere; }
+
+.focus-capsule[data-dock="top-left"] .focus-drift-bar,
+.focus-capsule[data-dock="bottom-left"] .focus-drift-bar {
+  left: 0;
+  right: auto;
+}
+
+.focus-capsule[data-dock="bottom-left"] .focus-drift-bar,
+.focus-capsule[data-dock="bottom-center"] .focus-drift-bar {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
+
+.focus-capsule .focus-keepalive-btn {
+  min-height: 28px;
+  padding: 2px 10px;
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 12px;
+}
+
+.focus-capsule .focus-keepalive-btn:hover {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+
+/* Configuration Popover (.pw-glass-2) */
+.focus-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 256px;
+  padding: 12px;
+  border-radius: 14px;
+  border: 1px solid var(--line-strong);
+  box-shadow: var(--shadow-2);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  white-space: normal;
+  z-index: 80;
+}
+
+.focus-capsule[data-dock="top-left"] .focus-popover {
+  left: 0;
+  right: auto;
+}
+
+.focus-capsule[data-dock="bottom-left"] .focus-popover {
+  top: auto;
+  bottom: calc(100% + 8px);
+  left: 0;
+  right: auto;
+}
+
+.focus-capsule[data-dock="bottom-center"] .focus-popover {
+  top: auto;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+}
+
+.focus-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.focus-popover-title {
+  font-weight: 620;
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.focus-capsule .focus-info-btn {
+  min-height: 28px;
+  min-width: 28px;
+  padding: 0;
+  color: var(--muted);
+}
+
+.focus-policy-note {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--ink-secondary);
+}
+
+.focus-segmented {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.focus-segmented button {
+  min-height: 30px;
+  border-radius: 7px;
+  font-size: 12px;
+  color: var(--ink-secondary);
+}
+
+.focus-segmented button[aria-pressed="true"] {
+  background: var(--paper);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: var(--shadow-1, 0 1px 2px rgba(0, 0, 0, 0.06));
+}
+
+.focus-presets {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.focus-presets button {
+  min-height: 30px;
+  padding: 0 4px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  font-size: 12px;
+  color: var(--ink-secondary);
+}
+
+.focus-presets button[aria-pressed="true"] {
+  border-color: var(--lumen-cool-ink, #3e6fc2);
+  color: var(--lumen-cool-ink, #3e6fc2);
+  background: color-mix(in srgb, var(--lumen-cool, #5685d4) 12%, var(--paper));
+  font-weight: 600;
+}
+
+.focus-today-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.focus-today-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.focus-today-row strong {
+  font-size: 12.5px;
+  color: var(--ink);
+}
+
+.focus-today-track {
+  height: 5px;
+  border-radius: 999px;
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.focus-today-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--lumen-cool-ink, #3e6fc2);
+  transition: width 320ms ease;
+}
+
+.focus-capsule .focus-popover-cta {
+  width: 100%;
+  min-height: 36px;
+  border-radius: 10px;
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 12.5px;
+  font-weight: 580;
+}
+
+.focus-capsule .focus-popover-cta:hover {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+
+/* Status Toast */
+.focus-toast,
+.focus-toast button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .focus-toast {
-  position: absolute; left: 0; right: auto; bottom: calc(100% + 6px);
-  padding: 7px 12px; width: max-content; max-width: min(260px, calc(100vw - 32px));
-  background: var(--paper); color: var(--ink); border: 1px solid var(--line); border-radius: 10px;
+  position: absolute;
+  left: 0;
+  right: auto;
+  bottom: calc(100% + 6px);
+  padding: 7px 12px;
+  width: max-content;
+  max-width: min(260px, calc(100vw - 32px));
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 12px;
+  box-shadow: var(--shadow-2);
 }
+
 .focus-capsule[data-dock="bottom-center"] .focus-toast {
   left: 50%;
   transform: translateX(-50%);
 }
+
 .focus-capsule[data-dock="top-left"] .focus-toast {
   top: calc(100% + 6px);
   bottom: auto;
 }
+
 .focus-capsule[data-dock="top-right"] .focus-toast {
   top: calc(100% + 6px);
   bottom: auto;
   left: auto;
   right: 0;
 }
+
+/* Ambient Sanctuary Glow on .desk background layer ONLY (never covering .reader-page) */
+.workspace.is-immersive-focus .desk {
+  background-image: radial-gradient(
+    ellipse 72% 48% at 50% 0%,
+    color-mix(in srgb, var(--lumen-cool, #5685d4) 9%, transparent) 0%,
+    transparent 74%
+  );
+}
+
+[data-background="dark"] .workspace.is-immersive-focus .desk {
+  background-image: radial-gradient(
+    ellipse 72% 48% at 50% 0%,
+    color-mix(in srgb, var(--lumen-cool, #5685d4) 13%, transparent) 0%,
+    transparent 74%
+  );
+}
+
+:is([data-background="white"], [data-background="black"]) .workspace.is-immersive-focus .desk {
+  background-image: none;
+}
+
 @media (max-width: 900px) {
   .focus-capsule[data-dock="bottom-left"],
   .focus-capsule[data-dock="bottom-center"] {
@@ -201,23 +531,32 @@
     left: 50%;
     transform: translateX(-50%);
   }
-  .workspace:has(> .focus-capsule) { --focus-height: 98px; }
-  .focus-capsule :is(button,select), .focus-capsule .focus-grip { min-height: 44px; min-width: 44px; }
-  .focus-exit-label { display: none; }
+  .workspace:has(> .focus-capsule) {
+    --focus-height: 66px;
+  }
+  .focus-capsule button,
+  .focus-capsule .focus-grip {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .focus-exit-label {
+    display: none;
+  }
   .workspace:has(> .focus-capsule:not([data-dock="top-left"], [data-dock="top-right"])) .desk > .margin-panel.is-open {
     padding-bottom: var(--focus-bottom-clearance, 56px);
   }
 }
+
 @media (max-width: 640px) {
   .focus-capsule {
-    padding: 4px 6px;
+    padding: 3px 6px;
+  }
+  .focus-controls {
     gap: 2px;
   }
-  .focus-controls { gap: 2px; }
-  .focus-tomato-ring { display: none; }
-  .focus-capsule button { padding-inline: 5px; }
-  .focus-capsule select { padding-inline: 4px 16px; background-position: right 6px center; }
-  .focus-capsule strong { margin-inline: 3px; font-size: 14px; }
+  .focus-capsule strong {
+    font-size: 14px;
+  }
   .focus-capsule[data-dock="top-left"] {
     left: 8px;
     max-width: calc(100vw - 16px);
@@ -226,8 +565,4 @@
     right: 8px;
     max-width: calc(100vw - 16px);
   }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .focus-pulse[data-active=true] { animation: focus-beat 700ms ease-out; }
-  @keyframes focus-beat { from { box-shadow: 0 0 0 5px color-mix(in srgb, var(--success) 30%, transparent); } }
 }

@@ -11,7 +11,7 @@ const docId = z.string().min(1).max(512);
 const startSchema = z.object({
   course: course.default(''), docId: docId.optional(), page,
   mode: z.enum(['pomodoro','countup']).default('pomodoro'),
-  targetMinutes: z.union([z.literal(25), z.literal(45), z.literal(50)]).optional(),
+  targetMinutes: z.union([z.literal(15), z.literal(25), z.literal(45), z.literal(50)]).optional(),
   afkThresholdMs: z.int().positive().max(90000).optional(),
 });
 const command = z.object({ sessionId:z.string().min(1), activity:z.enum(focusActivities).optional(), page, docId:docId.nullish(), course:course.optional() });
