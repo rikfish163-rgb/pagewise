@@ -84,7 +84,6 @@ export const enW4: Readonly<Record<string, string>> = {
   "新课摸底": "Quick probe",
   "查看原页": "View source page",
   "回看原页": "Revisit page",
-  "常见误区": "Common pitfall",
   "翻面查看解析": "Flip to check",
   "还没稳": "Still shaky",
   "拿下了": "Got it",
@@ -112,8 +111,6 @@ export const enW4: Readonly<Record<string, string>> = {
   "本课薄弱总览": "Course overview",
   "为什么这样判断？": "Why was this flagged?",
   "{0} 轮新问答可深度归纳": "{0} new rounds ready for deep synthesis",
-  "手动整理": "Synthesize",
-  "记忆保鲜度 {0}%": "Retention {0}%",
   "记忆范围": "Memory scope",
   "返回学习首页": "Back to Study Home",
 };

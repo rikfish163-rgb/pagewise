@@ -70,10 +70,8 @@ export const enW5: Readonly<Record<string, string>> = {
   '氛围彩蛋 · 首页飘叶': 'Ambient easter egg · Falling leaves',
   '返回心流 · 第 {0}/{1} 步': 'Back to flow · Step {0}/{1}',
   '继续心流': 'Resume flow',
-  '退出心流': 'Exit flow',
   '全部待复习清单': 'Full review queue',
   '冲刺刷完全部（{0} 项）': 'Sprint all ({0} items)',
-  '今日心流已完成': 'Today’s flow complete',
   '当前范围暂无待练步骤': 'No pending steps in this scope',
   '页边输入框已有未发送草稿，已为你保留并聚焦。': 'Existing unsent draft preserved and focused in the margin composer.',
   '新建草稿填入': 'Fill in new draft',
@@ -84,5 +82,4 @@ export const enW5: Readonly<Record<string, string>> = {
   '第 {0}/{1} 页': 'p.{0}/{1}',
   '搜索 ⌘K': 'Search ⌘K',
   '本课复习状态': 'Course review status',
-  '离线模式 · 本地闪卡可用': 'Offline mode · Local flashcards available',
 };

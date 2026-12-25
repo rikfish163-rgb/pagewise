@@ -912,8 +912,9 @@ export default function MarginPanel({
       </div>
 
       <div className="note-panel-slot" ref={setNotePanelHost} hidden={tab !== 'note'} />
+      <AnimatePresence initial={false} mode="wait">
       {tab === 'note' ? null : (
-        <m.div key={tab} className="margin-panel-stage" initial={reducedMotion ? false : { opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={resolveMotionTransition(SPRING_GENTLE, reducedMotion)}>
+        <m.div key={tab} className="margin-panel-stage" initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={resolveMotionTransition(SPRING_GENTLE, reducedMotion)}>
           {tab === 'memory' ? (
             <Suspense fallback={<p className="nl-loading" role="status">{t("正在载入项目记忆…")}</p>}>
               <ProjectMemory key={memoryProps.course} {...memoryProps} />
@@ -1472,6 +1473,7 @@ export default function MarginPanel({
           )}
         </m.div>
       )}
+      </AnimatePresence>
     </aside>
   </>;
 }
