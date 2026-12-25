@@ -1,3 +1,5 @@
+import { STEP_ESTIMATED_SECONDS } from './auto-pilot-flow.ts';
+import type { FlashcardSessionV4Props } from './v4-memory-contract.ts';
 import { getClientLogicalNow } from './dev-clock.ts';
 import {
   atReviewTime,
@@ -939,6 +941,7 @@ export function buildFlashcards({
   reviewDocs,
   notes,
   topicIndex = indexFlashcardTopics([]),
+  topicKeys,
   store,
   project = null,
   locale = 'zh-CN',
@@ -947,6 +950,7 @@ export function buildFlashcards({
   reviewDocs: readonly ReviewDocument[];
   notes: readonly StudyNote[];
   topicIndex?: ReturnType<typeof indexFlashcardTopics>;
+  topicKeys?: readonly string[];
   store: FlashcardStoreState;
   project?: string | null;
   locale?: Locale;
@@ -1159,13 +1163,56 @@ export function buildFlashcards({
     }
   }
 
-  cards.sort((a, b) =>
+  // An explicitly empty cluster is empty. Unbound note and ambiguous QA cards
+  // cannot be attributed to a cluster by their display text.
+  const keys = topicKeys && new Set(topicKeys.map(key => key.trim()).filter(Boolean));
+  const scoped = keys ? cards.filter(card => card.topicKey && keys.has(card.topicKey)) : cards;
+  scoped.sort((a, b) =>
     (Number(b.due) - Number(a.due))
     || (b.priority - a.priority)
     || (a.schedule.nextReviewAt - b.schedule.nextReviewAt)
     || a.id.localeCompare(b.id));
 
-  return cards;
+  return scoped;
+}
+
+export function flashcardSessionLimit({
+  budgetMinutes, cardLimit, budgetLimit,
+}: Pick<FlashcardSessionV4Props, 'budgetMinutes' | 'cardLimit' | 'budgetLimit'>): number | null {
+  // The published v4 budgetLimit counts cards. Only budgetMinutes denotes time.
+  const cap = cardLimit ?? (budgetLimit && budgetLimit > 0 ? budgetLimit : null);
+  const minutes = budgetMinutes === 'all' ? undefined : budgetMinutes;
+  if (minutes === undefined && cap === null) return null;
+  return Math.max(0, Math.floor(Math.min(
+    cap ?? Infinity,
+    minutes === undefined ? Infinity : minutes * 60 / STEP_ESTIMATED_SECONDS.retain_card,
+  )));
+}
+
+export function buildFlashcardSessionQueue(
+  cards: readonly StudyFlashcard[],
+  filter: FlashcardFilter,
+  limit: number | null,
+  frozenStepIds: readonly string[] | null,
+  doneIds: readonly string[],
+  retryIds: readonly string[],
+) {
+  const base = filterFlashcardQueue(cards, filter);
+  const members = frozenStepIds ?? (limit === null ? null : base.slice(0, limit).map(card => card.id));
+  const done = new Set(doneIds);
+  const byId = new Map(cards.map(card => [card.id, card]));
+  const allowed = members && new Set(members);
+  // Resolve the original order against live schedules, never against the shrinking due list.
+  const remaining = members ?? base.map(card => card.id);
+  const ids = remaining.filter(id => !done.has(id));
+  for (const id of retryIds) {
+    if (done.has(id) && (!allowed || allowed.has(id))) ids.push(id);
+  }
+  return {
+    frozenStepIds: members,
+    queue: ids.flatMap(id => byId.get(id) ?? []),
+    budgetOverflowCount: allowed ? base.filter(card => !allowed.has(card.id) && !done.has(card.id)).length : 0,
+  };
 }
 
 export function filterFlashcardQueue(

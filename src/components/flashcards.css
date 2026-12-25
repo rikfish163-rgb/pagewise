@@ -179,11 +179,7 @@
   display: flex;
   flex-direction: column;
   gap: 20px;
-  padding: clamp(20px, 4vw, 36px);
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  background: var(--paper);
-  box-shadow: var(--shadow-2);
+  --fc-inset: clamp(20px, 4vw, 36px);
   min-height: 320px;
 }
 
@@ -241,13 +237,38 @@
   color: var(--ink);
 }
 
+.fc-perspective {
+  perspective: 1400px;
+  touch-action: pan-y pinch-zoom;
+  border-radius: 12px;
+}
+.fc-perspective.is-dragging {
+  box-shadow: 0 0 0 8px color-mix(in srgb, var(--ink) 8%, transparent);
+}
+.fc-flip {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  transform-style: preserve-3d;
+  transition: transform var(--dur-slow, 420ms) cubic-bezier(.22,.61,.36,1);
+}
+.fc-flip[data-revealed="true"], .fc-face-back { transform: rotateY(180deg); }
+.fc-face-front, .fc-face-back {
+  grid-area: 1 / 1;
+  min-width: 0;
+  backface-visibility: hidden;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: var(--shadow-2);
+  padding: var(--fc-inset);
+  min-height: 280px;
+}
+.fc-flip > [inert] { pointer-events: none; }
 .fc-face-front {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 12px 0;
   justify-content: center;
-  min-height: 140px;
 }
 .fc-prompt-label {
   font: 600 11px/1.2 var(--font-sans);
@@ -383,8 +404,7 @@
   display: flex;
   flex-direction: column;
   gap: 14px;
-  padding-top: 14px;
-  border-top: 1px solid var(--line);
+  justify-content: center;
 }
 .fc-answer-body {
   padding: 8px 0 18px;
@@ -461,13 +481,13 @@
   overflow-wrap: anywhere;
 }
 .fc-shell button.fc-rate-btn[data-rating="again"] {
-  --fc-rating-tone: var(--error);
+  --fc-rating-tone: var(--lumen-warm-ink);
 }
 .fc-shell button.fc-rate-btn[data-rating="hard"] {
-  --fc-rating-tone: var(--warning);
+  --fc-rating-tone: var(--ink-secondary);
 }
 .fc-shell button.fc-rate-btn[data-rating="good"] {
-  --fc-rating-tone: var(--success);
+  --fc-rating-tone: var(--lumen-cool-ink);
 }
 
 .fc-summary {
@@ -522,7 +542,7 @@
 
 @media (max-width: 640px) {
   .fc-card {
-    padding: 18px 16px;
+    --fc-inset: 16px;
   }
   .fc-question {
     font-size: 18px;
@@ -563,6 +583,10 @@
   border-block-end: 3px solid var(--fc-rating-tone);
   background: color-mix(in srgb, var(--fc-rating-tone) 12%, var(--paper));
 }
+.fc-shell button.fc-rate-btn[data-rating="again"] {
+  border: 1px solid var(--lumen-warm-ink);
+  background: var(--paper);
+}
 .fc-shell button.fc-rate-btn:active:not(:disabled) {
   box-shadow: inset 0 2px 5px color-mix(in srgb, var(--fc-rating-tone) 30%, transparent);
 }
@@ -570,22 +594,6 @@
   .fc-rate-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
-.fc-correction {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px 12px;
-  padding: 8px 12px;
-  font-size: 13px;
-  color: var(--ink-secondary);
-  border-inline-start: 2px solid var(--accent);
-  background-color: var(--accent-soft);
-  border-radius: 4px 10px 10px 4px;
-}
-.fc-correction > span { flex: 1 1 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fc-correction button { white-space: normal; }
-
-/* V4: toolbar rating mode toggle, mastery delta, in-place correction drawer, 2-tier fast rating */
 .fc-offline-note {
   font: 500 12.5px/1.3 var(--font-sans);
   color: var(--warning, #b45309);
@@ -634,7 +642,23 @@
   padding-bottom: 6px;
 }
 
+.fc-mode-menu { position: relative; }
+.fc-mode-menu summary {
+  display: grid;
+  place-items: center;
+  list-style: none;
+  cursor: pointer;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--surface);
+}
 .fc-mode-toggle {
+  position: absolute;
+  inset: 100% auto auto 0;
+  z-index: 3;
+  width: max-content;
+  box-shadow: var(--shadow-2);
   display: inline-flex;
   align-items: center;
   padding: 2px;
@@ -697,15 +721,14 @@
   color: var(--muted);
 }
 
-.fc-correction-strip {
+.fc-remediation {
   display: flex;
   flex-direction: column;
   gap: 10px;
   padding: 10px 14px;
-  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--line));
-  border-inline-start: 3px solid var(--accent);
+  border: 1px solid color-mix(in srgb, var(--lumen-warm-ink) 36%, var(--line));
   border-radius: 12px;
-  background: var(--surface);
+  background: var(--paper);
 }
 .fc-correction-head {
   display: flex;
@@ -824,4 +847,11 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fc-flip, .fc-flip[data-revealed="true"], .fc-face-back { transform: none; transition: none; }
+  /* Override the universal reduced-motion reset only for the two paper faces. */
+  .fc-flip > div { transition: opacity 120ms linear !important; }
+  .fc-flip > [inert] { opacity: 0; }
 }

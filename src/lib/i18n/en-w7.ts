@@ -35,4 +35,7 @@ export const enW7: Readonly<Record<string, string>> = {
   '稳定 · 常规节点': 'Stable · calm card',
   '读取已保存版本期间检测到新输入，已保留你的最新编辑；可导出草稿后再次确认替换。': 'New edits were detected while reloading the saved version. Your latest draft was preserved; export it before confirming replacement.',
   '来源资料与所选课程不一致，请重新选择来源。': 'The selected source document does not belong to the chosen course. Please re-select the source.',
+  '调整分屏宽度': 'Resize split view',
+  '只练此星团': 'Practice this cluster',
+  '+ 关联到…': '+ Link to…',
 };

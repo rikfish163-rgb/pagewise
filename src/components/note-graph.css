@@ -1,6 +1,6 @@
 /* Pagewise knowledge graph and synthesis controls. */
 
-/* Neutral dot grid */
+/* Static nebula. High-contrast backgrounds retain only object-level status. */
 .ng-shell {
   position: relative;
   display: flex;
@@ -11,11 +11,26 @@
   background-color: var(--surface);
   color: var(--ink);
   overflow: hidden;
-  background-image: radial-gradient(color-mix(in srgb, var(--ink) 14%, transparent) .75px, transparent .75px);
-  background-size: 20px 20px;
+  background-image:
+    radial-gradient(ellipse at 18% 25%, color-mix(in srgb, var(--lumen-warm) 16%, transparent), transparent 56%),
+    radial-gradient(ellipse at 85% 75%, color-mix(in srgb, var(--lumen-cool) 12%, transparent), transparent 60%);
   font-family: var(--font-sans);
   font-variant-numeric: tabular-nums lining-nums;
 }
+
+:root[data-theme="dark"] .ng-shell {
+  background-image: radial-gradient(ellipse at 73% 64%, color-mix(in srgb, var(--lumen-cool) 14%, transparent), transparent 70%);
+}
+:root:is([data-background="white"], [data-background="black"]) .ng-shell { background-image: none; }
+.ng-review-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font: 12px var(--font-code);
+  color: var(--ink-secondary);
+}
+.ng-camera { position: absolute; inset: 0; }
+.ng-camera .ng-svg { overflow: visible; }
 
 /* Floating controls leave the canvas available for navigation. */
 .ng-hud-top {
@@ -256,7 +271,7 @@
   stroke-width: 1.5px;
 }
 .ng-edge-path.is-weakness {
-  stroke: var(--warning);
+  stroke: var(--lumen-warm-ink);
   stroke-width: 1.75px;
 }
 .ng-edge-path.is-ai {
@@ -271,12 +286,14 @@
 .ng-edge-group.is-dimmed .ng-edge-path {
   stroke-width: 1px;
 }
-.ng-edge-group.is-highlighted .ng-edge-path {
-  stroke: var(--accent-ink);
+.ng-edge-group:is(.is-highlighted,:hover,:focus-visible) .ng-edge-path {
+  stroke: url(#ng-edge-accent);
   stroke-width: 2px;
   opacity: 1;
   filter: none;
 }
+.ng-edge-group:is(.is-highlighted,:hover,:focus-visible) .ng-edge-path.is-topic { stroke: url(#ng-edge-topic); }
+.ng-edge-group:is(.is-highlighted,:hover,:focus-visible) .ng-edge-path.is-weakness { stroke: url(#ng-edge-weak); }
 .ng-edge-mid-dot {
   fill: var(--accent-ink);
   pointer-events: none;
@@ -311,7 +328,7 @@
   stroke: var(--info);
 }
 .ng-mini-edge.is-weakness {
-  stroke: var(--warning);
+  stroke: var(--lumen-warm-ink);
 }
 .ng-mini-edge.is-concept {
   stroke: var(--muted);
@@ -347,24 +364,21 @@
   fill: var(--accent-ink);
   pointer-events: none;
 }
-.ng-node-jewel.is-weak {
-  fill: var(--error);
-}
-.ng-node-jewel.is-shaky {
-  fill: var(--warning);
-}
 .ng-node-halo {
   fill: none;
-  stroke-width: 2.2px;
+  stroke-width: 2.5px;
   pointer-events: none;
 }
-.ng-node-halo.is-weak {
-  animation: none;
-  stroke: color-mix(in srgb, var(--error) 32%, transparent);
+.ng-node-halo.is-weak { stroke: var(--lumen-warm-ink); }
+.ng-node-halo.is-due { stroke: var(--lumen-cool-ink); }
+@keyframes ng-beacon {
+  0%, 100% { opacity: .6; }
+  50% { opacity: 1; }
 }
-.ng-node-halo.is-shaky {
-  animation: none;
-  stroke: color-mix(in srgb, var(--warning) 32%, transparent);
+.ng-node-halo.ng-beacon { animation: ng-beacon 4.8s ease-in-out infinite; }
+.ng-shell.is-compact .ng-beacon, .nl-split-pane .ng-beacon { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) {
+  .ng-node-halo.ng-beacon { animation: none; opacity: .8; }
 }
 .ng-node:hover .ng-node-card,
 .ng-node:focus-visible .ng-node-card {
@@ -391,13 +405,6 @@
   fill: var(--muted);
   font: 500 11.5px/1 var(--font-sans);
 }
-.ng-node-weak-dot {
-  fill: var(--error);
-}
-.ng-node-weak-dot.is-shaky {
-  fill: var(--warning);
-}
-
 /* Floating Edge Evidence Tooltip Pill */
 .ng-edge-pill {
   position: absolute;
@@ -410,11 +417,8 @@
   border: 1px solid var(--line-strong, var(--line));
   border-radius: 14px;
   font-size: 12.5px;
-  background: var(--glass-1-bg);
-  border-color: var(--line-strong);
-  -webkit-backdrop-filter: var(--glass-1-filter);
-  backdrop-filter: var(--glass-1-filter);
-  box-shadow: inset 0 1px 0 var(--edge-highlight, transparent), var(--shadow-2);
+  background: var(--paper);
+  box-shadow: var(--shadow-3);
 }
 .ng-edge-pill-head {
   display: flex;
@@ -538,13 +542,13 @@
   white-space: nowrap;
   padding: 2px 8px;
   border-radius: 99px;
-  background: color-mix(in srgb, var(--error) 12%, var(--paper));
+  background: color-mix(in srgb, var(--lumen-warm-ink) 12%, var(--paper));
   color: var(--ink-secondary);
   font-size: 11px;
   font-weight: 550;
 }
 .ng-weak-badge.is-shaky {
-  background: color-mix(in srgb, var(--warning) 14%, var(--paper));
+  background: color-mix(in srgb, var(--lumen-cool-ink) 14%, var(--paper));
   color: var(--ink-secondary);
 }
 .ng-preview-summary {
@@ -1164,7 +1168,7 @@
 }
 /* De-emphasize structure without reducing text contrast. */
 
-.ng-node.is-dimmed:not(:hover):not(:focus-visible):not(.is-selected) .ng-node-card { fill: var(--surface); stroke: var(--line); filter: none; }
+.ng-node.is-dimmed:not(:hover):not(:focus-visible):not(.is-selected) .ng-node-card { fill: var(--surface); filter: none; }
 
 .ng-node.is-dimmed:not(:hover):not(:focus-visible):not(.is-selected) :is(.ng-node-title, .ng-node-num) { fill: var(--ink-secondary); }
 
@@ -1172,7 +1176,7 @@
 
 .ng-node:focus-visible .ng-node-card { stroke: var(--ring, var(--accent)); stroke-width: 3px; }
 
-.ng-edge-group:focus-visible .ng-edge-path, .ng-edge-group:hover .ng-edge-path { stroke: var(--accent-ink); stroke-width: 2px; opacity: 1; }
+
 
 .ng-shell :is(button, select, input, summary):focus-visible, .ng-local-drawer :is(button, summary):focus-visible { outline: 2px solid var(--ring, var(--accent)); outline-offset: 2px; }
 
