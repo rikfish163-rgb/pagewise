@@ -21,7 +21,7 @@ export default function PersonalModelPicker({ profile, model, choose, image }: {
 
   return (
     <div className="personal-picker">
-      <ComposerModelPicker label={t('本次提问使用的自带模型')} value={model} onChange={choose} describedBy={hintId}
+      <ComposerModelPicker label={t('本次提问使用的自带模型')} value={model} lowCredits={false} onChange={choose} describedBy={hintId}
         options={models.map(id => ({
           value: id,
           label: id,

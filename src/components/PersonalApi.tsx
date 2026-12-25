@@ -149,15 +149,19 @@ export function SiteDefaultPanel({
         <>
           <p>{t('无需填写密钥。在提问区选择模型、思考强度与速度。')}</p>
           <strong>{t('思考强度与输出预算')}</strong>
-          <dl className="personal-efforts">
-            {REASONING_EFFORTS.map(effort => (
-              <div key={effort}>
-                <dt>{t(REASONING_LABELS[effort])}</dt>
-                <dd>{Number((ANSWER_BUDGETS[effort].tokens / ANSWER_BUDGETS.low.tokens).toFixed(2))}×</dd>
-              </div>
-            ))}
-          </dl>
-          <p>{t('倍率按低档的 {n} token 输出上限计算，含思考与正文。可选档位因模型而异。积分按实际用量和费率结算，没有固定扣分倍率。', {n: creditNumber.format(ANSWER_BUDGETS.low.tokens)})}</p>
+          <p>{t('需要更细的推导时，可以调高思考强度。回答可能更长，积分按实际用量和费率结算。')}</p>
+          <details className="personal-ratios">
+            <summary>{t('倍率明细')} <span aria-hidden="true">?</span></summary>
+            <dl className="personal-efforts">
+              {REASONING_EFFORTS.map(effort => (
+                <div key={effort}>
+                  <dt>{t(REASONING_LABELS[effort])}</dt>
+                  <dd>{Number((ANSWER_BUDGETS[effort].tokens / ANSWER_BUDGETS.low.tokens).toFixed(2))}×</dd>
+                </div>
+              ))}
+            </dl>
+            <p>{t('倍率按低档的 {n} token 输出上限计算，含思考与正文。可选档位因模型而异。积分按实际用量和费率结算，没有固定扣分倍率。', {n: creditNumber.format(ANSWER_BUDGETS.low.tokens)})}</p>
+          </details>
           <div className="personal-site-actions">
             <button type="button" className="personal-primary" onClick={onUseSiteDefault}>
               {t('使用站点默认')}
@@ -394,6 +398,7 @@ export function PersonalApiEditor({
   const controller = useRef<AbortController | null>(null);
   const revealRequest = useRef<AbortController | null>(null);
   const running = useRef(false);
+  const connection = useRef<HTMLDetailsElement>(null);
   const baseInput = useRef<HTMLInputElement>(null);
   const keyInput = useRef<HTMLInputElement>(null);
   const manualInput = useRef<HTMLInputElement>(null);
@@ -530,6 +535,7 @@ export function PersonalApiEditor({
     if (problem) {
       setFieldError(problem);
       setError(problem.message);
+      if (problem.field === 'base' && connection.current) connection.current.open = true;
       const target = problem.field === 'base' ? baseInput.current : keyInput.current;
       target?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
       target?.focus();
@@ -1065,96 +1071,126 @@ export function PersonalApiEditor({
                       </div>
                     </div>
 
-                    <div className="personal-row">
-                      <label htmlFor="personal-base">Base URL</label>
-                      <div>
-                        {selectableVariants.length > 1 && (
-                          selectableVariants.length > 6 ? (
-                            <div className="preset-variants-select">
-                              <select
-                                aria-label={t('切换套餐与线路')}
-                                value={activeVariant?.id ?? ''}
-                                onChange={(event) => {
-                                  const picked = selectableVariants.find((variant) => variant.id === event.target.value);
-                                  if (picked) applyVariant(picked);
-                                }}
-                              >
-                                {selectableVariants.map((variant) => (
-                                  <option key={variant.id} value={variant.id}>
-                                    {t(variant.label)}
-                                  </option>
-                                ))}
-                              </select>
-                            </div>
-                          ) : (
-                            <div className="preset-variants" role="group" aria-label={t('切换套餐与线路')}>
-                              {selectableVariants.map((variant) => (
-                                <button
-                                  key={variant.id}
-                                  type="button"
-                                  aria-pressed={activeVariant?.id === variant.id}
-                                  onClick={() => applyVariant(variant)}
-                                >
-                                  {t(variant.label)}
-                                </button>
-                              ))}
-                            </div>
-                          )
-                        )}
-                        <input
-                          ref={baseInput}
-                          id="personal-base"
-                          type="url"
-                          autoComplete="url"
-                          value={base}
-                          aria-invalid={fieldError?.field === 'base' || undefined}
-                          aria-describedby={fieldError?.field === 'base' ? 'personal-base-error' : undefined}
-                          placeholder="https://api.example.com/v1"
-                          onChange={(event) => {
-                            clearReveal();
-                            if (base.trim() && base.trim().replace(/\/+$/, '') !== event.target.value.trim().replace(/\/+$/, '')) {
-                              setKey('');
-                            }
-                            setBase(event.target.value);
-                            if (fieldError?.field === 'base') {
-                              setFieldError(null);
-                              setError('');
-                            }
-                            invalidate();
-                          }}
-                        />
-                        {fieldError?.field === 'base' && (
-                          <p id="personal-base-error" className="personal-field-error" role="alert">
-                            {t(fieldError.message)}
-                            {fieldError.hint ? ` ${t(fieldError.hint)}` : ''}
-                          </p>
-                        )}
-                        {presetNote && <p className="personal-hint">{t(presetNote)}</p>}
-                      </div>
-                    </div>
-
-                    <div className="personal-row">
-                      <span className="personal-label" id="personal-protocol-label">
-                        {t('接口协议')}
-                      </span>
-                      <div>
-                        <div className="personal-protocol" role="group" aria-labelledby="personal-protocol-label">
-                          {protocols.map((item) => (
+                    {selectableVariants.length > 1 && (
+                      selectableVariants.length > 6 ? (
+                        <div className="preset-variants-select">
+                          <select
+                            aria-label={t('切换套餐与线路')}
+                            value={activeVariant?.id ?? ''}
+                            onChange={(event) => {
+                              const picked = selectableVariants.find((variant) => variant.id === event.target.value);
+                              if (picked) applyVariant(picked);
+                            }}
+                          >
+                            {selectableVariants.map((variant) => (
+                              <option key={variant.id} value={variant.id}>
+                                {t(variant.label)}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      ) : (
+                        <div className="preset-variants" role="group" aria-label={t('切换套餐与线路')}>
+                          {selectableVariants.map((variant) => (
                             <button
+                              key={variant.id}
                               type="button"
-                              key={item.id}
-                              aria-pressed={protocol === item.id}
-                              onClick={() => {
-                                setProtocol(item.id);
-                                invalidate();
-                              }}
+                              aria-pressed={activeVariant?.id === variant.id}
+                              onClick={() => applyVariant(variant)}
                             >
-                              {t(item.label)}
+                              {t(variant.label)}
                             </button>
                           ))}
                         </div>
+                      )
+                    )}
+                    <details className="personal-connection" ref={connection} key={presetId}
+                      open={!activePreset || activePreset.id === 'custom'}>
+                      <summary>{t('自定义连接参数')}</summary>
+                      <div className="personal-row">
+                        <label htmlFor="personal-base">Base URL</label>
+                        <div>
+                          <input
+                            ref={baseInput}
+                            id="personal-base"
+                            type="url"
+                            autoComplete="url"
+                            value={base}
+                            aria-invalid={fieldError?.field === 'base' || undefined}
+                            aria-describedby={fieldError?.field === 'base' ? 'personal-base-error' : undefined}
+                            placeholder="https://api.example.com/v1"
+                            onChange={(event) => {
+                              clearReveal();
+                              if (base.trim() && base.trim().replace(/\/+$/, '') !== event.target.value.trim().replace(/\/+$/, '')) {
+                                setKey('');
+                              }
+                              setBase(event.target.value);
+                              if (fieldError?.field === 'base') {
+                                setFieldError(null);
+                                setError('');
+                              }
+                              invalidate();
+                            }}
+                          />
+                          {fieldError?.field === 'base' && (
+                            <p id="personal-base-error" className="personal-field-error" role="alert">
+                              {t(fieldError.message)}
+                              {fieldError.hint ? ` ${t(fieldError.hint)}` : ''}
+                            </p>
+                          )}
+                          {presetNote && <p className="personal-hint">{t(presetNote)}</p>}
+                        </div>
                       </div>
-                    </div>
+
+                      <div className="personal-row">
+                        <span className="personal-label" id="personal-protocol-label">
+                          {t('接口协议')}
+                        </span>
+                        <div>
+                          <div className="personal-protocol" role="group" aria-labelledby="personal-protocol-label">
+                            {protocols.map((item) => (
+                              <button
+                                type="button"
+                                key={item.id}
+                                aria-pressed={protocol === item.id}
+                                onClick={() => {
+                                  setProtocol(item.id);
+                                  invalidate();
+                                }}
+                              >
+                                {t(item.label)}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="personal-row">
+                        <span className="personal-label" id="personal-auth-style-label">
+                          {t('认证头')}
+                        </span>
+                        <div>
+                          <div className="personal-protocol" role="group" aria-labelledby="personal-auth-style-label">
+                            {authStyles.map((item) => (
+                              <button
+                                key={item.id}
+                                type="button"
+                                disabled={editorBusy}
+                                aria-pressed={authStyle === item.id}
+                                onClick={() => {
+                                  setAuthStyle(item.id);
+                                  invalidate();
+                                }}
+                              >
+                                {t(item.label)}
+                              </button>
+                            ))}
+                          </div>
+                          <p className="personal-hint">
+                            {t('部分 Anthropic 兼容 Coding / Token 套餐要求 Bearer Token，按服务商文档选择即可。')}
+                          </p>
+                        </div>
+                      </div>
+                    </details>
                   </>
                 )}
 
@@ -1300,7 +1336,7 @@ export function PersonalApiEditor({
 
               {!!busy && (
                 <div className="personal-progress" role="status">
-                  <span />
+                  <span className="pw-light-rail" aria-hidden="true" />
                   {t(busy)}
                   {busy.startsWith('正在逐个') && (
                     <>
@@ -1345,6 +1381,7 @@ export function PersonalApiEditor({
                       <div className="pw-vault-actions">
                         <button type="button" onClick={() => void saveRouting()}>{t('保存备用设置')}</button>
                         <button type="button" onClick={() => void run('正在测速…', async signal => {
+                          setHealth(undefined);
                           setHealth(await request<GatewayHealthResult>('/stream-check', 'POST', {
                             profileId, revision: saved.revision, model,
                           }, signal));
@@ -1354,38 +1391,11 @@ export function PersonalApiEditor({
                         {locale === 'en' ? 'Backup and speed settings saved.' : '已保存备用线路设置。'}
                       </p>}
                       <small>{t('测速会向已保存的模型发送 1 次短请求，可能计费。')}</small>
-                      {health && <output>{health.model} · {health.statusCode ?? '—'} · {t('首字响应')} {health.ttftMs ?? '—'} ms · {t('总耗时')} {health.totalMs} ms · {t(health.message)}</output>}
+                      {health && <LatencyPill sample={health} />}
                     </fieldset>
                   )}
                   {showApiFields && (
                     <>
-                      <div className="personal-row">
-                        <span className="personal-label" id="personal-auth-style-label">
-                          {t('认证头')}
-                        </span>
-                        <div>
-                          <div className="personal-protocol" role="group" aria-labelledby="personal-auth-style-label">
-                            {authStyles.map((item) => (
-                              <button
-                                key={item.id}
-                                type="button"
-                                disabled={editorBusy}
-                                aria-pressed={authStyle === item.id}
-                                onClick={() => {
-                                  setAuthStyle(item.id);
-                                  invalidate();
-                                }}
-                              >
-                                {t(item.label)}
-                              </button>
-                            ))}
-                          </div>
-                          <p className="personal-hint">
-                            {t('部分 Anthropic 兼容 Coding / Token 套餐要求 Bearer Token，按服务商文档选择即可。')}
-                          </p>
-                        </div>
-                      </div>
-
                       <div className="personal-row">
                         <span className="personal-label">{t('检测')}</span>
                         <div>
@@ -1798,7 +1808,7 @@ export default function PersonalApi({
 
       <dialog
         ref={dialog}
-        className="personal-dialog"
+        className={`personal-dialog${showCredits ? ' is-recessed' : ''}`}
         aria-labelledby="personal-title"
         onCancel={(event) => {
           if (busy) event.preventDefault();
@@ -1846,6 +1856,8 @@ export default function PersonalApi({
             event.currentTarget.querySelector<HTMLButtonElement>(`#personal-tab-${next}`)?.focus();
           }}
         >
+          <span className="personal-tab-thumb" aria-hidden="true"
+            style={{ transform: `translateX(${tabs.findIndex(item => item.id === tab) * 100}%)` }} />
           {tabs.map((item) => (
             <button
               key={item.id}
@@ -1918,6 +1930,7 @@ export default function PersonalApi({
                       </button>
                     </div>
                     <div className="personal-routes">
+                      {testing && <span className="pw-light-rail" aria-hidden="true" />}
                       <div className="pw-vault-actions">
                         <button type="button" className="vault-activate-btn" disabled={busy && !testing}
                           onClick={() => testing ? speedRequest.current?.abort() : void measureRoutes()}>
@@ -1959,11 +1972,9 @@ export default function PersonalApi({
                                   <span>·</span>
                                   <span>{item.accountLabel || hostOf(item.base)}</span>
                                 </div>
-                                <output className="personal-sample">
-                                  {!sample ? t(testing ? '正在测速…' : '未测速') : typeof sample === 'string' ? t(sample)
-                                    : sample.ok ? t('在线 · 首字 TTFT {first} ms · 总耗时 {total} ms', {first:sample.ttftMs, total:sample.totalMs})
-                                    : t(sample.message)}
-                                </output>
+                                {sample ? <LatencyPill sample={sample} /> : (
+                                  <output className="personal-sample">{t(testing ? '正在测速…' : '未测速')}</output>
+                                )}
                               </div>
                             </div>
                             <div className="vault-card-actions">
@@ -2119,6 +2130,25 @@ export default function PersonalApi({
 
 type BackupProfile = PublicStoredProfile & { key: string };
 
+export function LatencyPill({ sample }: { sample: GatewayHealthResult | string }) {
+  const { t, locale } = useLocale();
+  const en = locale === 'en';
+  if (typeof sample === 'string' || !sample.ok) {
+    return <output className="personal-latency is-error">
+      {en ? 'Failed' : '失败'} · {t(typeof sample === 'string' ? sample : sample.message)}
+    </output>;
+  }
+  const first = sample.ttftMs;
+  const slow = first === null || first >= 1000;
+  const label = first === null ? t('总耗时') : slow ? (en ? 'Slow' : '较慢') : (en ? 'Fast' : '快');
+  return (
+    <output className={`personal-latency ${slow ? 'is-warning' : 'is-success'}`}>
+      {label} · {first ?? sample.totalMs}ms
+      <span className="sr-only">{sample.model} · {t('总耗时')} {sample.totalMs}ms · {t(sample.message)}</span>
+    </output>
+  );
+}
+
 export function VaultSync({ profiles, disabled, onBusyChange, onActivate }: {
   onActivate: (data: VaultResponse) => void;
   profiles: PublicStoredProfile[];
@@ -2135,6 +2165,17 @@ export function VaultSync({ profiles, disabled, onBusyChange, onActivate }: {
   const [visible, setVisible] = useState<number>();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const feedback = passphraseFeedback(phrase);
+  const strength = !phrase ? 0 : !feedback.canUpload ? 1 : feedback.strength === '弱' ? 2 : feedback.strength === '中等' ? 3 : 4;
+  useEffect(() => {
+    if (!showPhrase) return;
+    const timer = window.setTimeout(() => setShowPhrase(false), 12_000);
+    return () => window.clearTimeout(timer);
+  }, [showPhrase]);
+  useEffect(() => {
+    if (visible === undefined) return;
+    const timer = window.setTimeout(() => setVisible(undefined), 12_000);
+    return () => window.clearTimeout(timer);
+  }, [visible]);
   const url = '/api/study/vault-e2ee';
   useEffect(() => {
     const abort = new AbortController();
@@ -2255,12 +2296,17 @@ export function VaultSync({ profiles, disabled, onBusyChange, onActivate }: {
           checking:'正在检查云端备份…', present:'已有云端备份', absent:'暂无云端备份', unknown:'云端状态未确认',
         }[cloud])}</span>
       </div>
-      <div className="personal-data-flow">
-        <strong>{t('浏览器端备份')}</strong>
-        <p>{t('浏览器从服务端取回已保存的 API Key，用口令在本机进行 AES-256-GCM 加密，只上传备份密文。口令不会上传，遗失后无法找回。')}</p>
-        <strong>{t('服务端代理调用')}</strong>
-        <p>{t('日常调用时，服务端解密另存的凭据并代你请求模型。锁定或删除备份不会停用线路。OAuth 凭据不参与备份。')}</p>
-      </div>
+      <p>{t('换设备时，用同一句口令就能打开备份。请记好口令，忘记后无法找回。')}</p>
+      <small className="personal-trust">{t('本地加密后同步，服务器无法查看明文 (AES-256-GCM)')}</small>
+      <details className="personal-boundaries">
+        <summary>{t('备份和日常提问有什么区别？')}</summary>
+        <div className="personal-data-flow">
+          <strong>{t('浏览器端备份')}</strong>
+          <p>{t('浏览器取回你保存的密钥，在这台设备上加密后再上传备份。口令只留在本机。')}</p>
+          <strong>{t('服务端代理调用')}</strong>
+          <p>{t('日常提问时，服务器会解密另存的密钥来联系模型。锁定或删除备份后，模型仍可使用。OAuth 凭据不参与备份。')}</p>
+        </div>
+      </details>
       <label htmlFor="personal-phrase">{t('同步口令')}</label>
       <div className="personal-phrase">
         <input id="personal-phrase" type={showPhrase ? 'text' : 'password'} autoComplete={cloud === 'absent' ? 'new-password' : 'current-password'}
@@ -2269,6 +2315,9 @@ export function VaultSync({ profiles, disabled, onBusyChange, onActivate }: {
           onChange={e => { lock(); setPhrase(e.target.value); }} />
         <button type="button" disabled={disabled} aria-label={t(showPhrase ? '隐藏口令' : '显示口令')}
           onClick={() => setShowPhrase(!showPhrase)}><Eye visible={showPhrase} /></button>
+      </div>
+      <div className="personal-strength-bars" aria-hidden="true" data-strength={strength}>
+        {[1, 2, 3, 4].map(level => <span key={level} className={level <= strength ? 'is-filled' : undefined} />)}
       </div>
       <small id="personal-strength" role="status">
         {t('{n} 个字符', {n:feedback.length})}

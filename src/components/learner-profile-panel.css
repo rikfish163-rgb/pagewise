@@ -36,7 +36,7 @@
   color: var(--ink-secondary);
   margin: 0;
 }
-.pw-profile :is(button, select, textarea, input:not([type='range'])) {
+.pw-profile :is(button, select, textarea) {
   box-sizing: border-box;
   min-width: 0;
   min-height: 36px;
@@ -84,21 +84,6 @@
   margin: 0;
   padding: 0;
   min-width: 0;
-}
-.pw-profile output {
-  float: right;
-  font-variant-numeric: tabular-nums;
-}
-.pw-profile input[type='range'] {
-  width: 100%;
-  margin: 0;
-  accent-color: var(--accent);
-  cursor: pointer;
-}
-.pw-profile button.save {
-  background: var(--primary-fill);
-  color: var(--accent-foreground);
-  border-color: var(--accent);
 }
 .pw-profile button:disabled {
   background: var(--wash);
@@ -149,14 +134,36 @@
   border-radius: 999px;
   font-size: 11.5px;
   font-weight: 600;
-  color: var(--accent-ink, #9a5418);
+  color: var(--accent-ink);
   background: color-mix(in srgb, var(--accent) 14%, var(--paper));
   border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
 }
 
-.pw-profile .profile-dirty {
-  padding: 3px 9px;
+.profile-styles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  background: var(--wash);
+  border-radius: 11px;
+  padding: 3px;
+}
+.pw-profile .profile-styles button {
+  background: transparent;
+  border-color: transparent;
+  color: var(--ink-secondary);
+  transition: background var(--dur-fast), color var(--dur-fast);
+}
+.pw-profile .profile-styles [aria-pressed="true"] {
+  background: var(--elevated);
+  box-shadow: var(--shadow-1);
   color: var(--ink);
-  background-color: color-mix(in srgb, #e2a343 24%, var(--paper));
-  border-radius: 8px;
+  font-weight: 600;
+}
+.pw-profile .profile-reset { color: var(--ink-secondary); background: var(--paper); }
+.pw-profile [role="alert"] { color: var(--error); }
+@media (max-width: 480px) {
+  .pw-profile .profile-select-row { grid-template-columns: minmax(0, 1fr); }
+  .pw-profile .profile-styles button { min-height: 44px; padding-inline: 3px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pw-profile *, .pw-profile *::before, .pw-profile *::after { transition: none; animation: none; }
 }

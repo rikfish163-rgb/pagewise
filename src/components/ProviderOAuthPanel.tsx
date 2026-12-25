@@ -271,6 +271,7 @@ function OAuthPanel({ preset, isConnectedOAuth, disabled, onBusyChange, onConnec
 
   return (
     <section className="provider-oauth-card" aria-labelledby={id}>
+      {pending && <span className="pw-light-rail" aria-hidden="true" />}
       <div className="provider-oauth-copy">
         <strong id={id}>
           <KeyRound size={14} aria-hidden="true" />

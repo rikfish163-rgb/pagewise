@@ -185,7 +185,7 @@ function Binding({ course, documentNames, sampleText, chapterHeading }: Props) {
   }
 
   const feedbackActions = (ruleId?: string) => (
-    <div>
+    <div className="skill-feedback">
       {[
         ['helpful', en ? 'Helpful' : '有帮助'],
         ['unhelpful', en ? 'Not helpful' : '没帮助'],
@@ -201,6 +201,7 @@ function Binding({ course, documentNames, sampleText, chapterHeading }: Props) {
   const activeCategory = state ? mapSkillToPrimaryCategory(state.skillId as CourseSkillId) : null;
   const recCategory = rec ? mapSkillToPrimaryCategory(rec.skillId) : null;
   const showRecommendation = Boolean(rec && recCategory && rec.confidence >= 50);
+  const displayed = activeCategory ?? (showRecommendation ? recCategory : null);
   const usagePct = state ? Math.min(100, Math.round((state.tokenCount / state.tokenBudget) * 100)) : 0;
 
   return (
@@ -208,39 +209,27 @@ function Binding({ course, documentNames, sampleText, chapterHeading }: Props) {
       <header>
         <strong>{en ? 'Course tutoring style' : '本课辅导方式'}</strong>
         <small>{course}</small>
-        {state && <a className="skill-download" href={endpoint + '/export' + query} download="SKILL.md">
-          {t('导出 SKILL.md')}
-        </a>}
       </header>
 
-      {!state && !busy && <TemplatePreview />}
-
-      {showRecommendation && rec && recCategory && (
-        <aside>
-          <small>
-            {en ? `Recommended · ${rec.confidence}% match` : `智能匹配 · ${rec.confidence}%`}
-          </small>
-          <strong>{en ? metaOf(recCategory).en : metaOf(recCategory).zh}</strong>
-          <p>{en ? 'Matched from your course materials and discussions.' : rec.rationale}</p>
-          <button
-            type="button"
-            className="mount"
-            disabled={busy || activeCategory === recCategory}
-            onClick={() => update({ skillId: recCategory, autoRecommended: true })}
-          >
-            {activeCategory === recCategory
-              ? en
-                ? 'In use'
-                : '正在使用'
-              : en
-                ? 'Use recommended'
-                : '使用推荐方式'}
-          </button>
-        </aside>
+      {busy && !state ? <small role="status">{en ? 'Loading…' : '加载中…'}</small> : (
+        <div className="skill-badge" role="status">
+          <small>{state
+            ? state.autoRecommended ? (en ? 'Auto-matched' : '自动匹配') : (en ? 'Your choice' : '手动选择')
+            : displayed ? (en ? 'Suggested' : '匹配建议') : (en ? 'Default' : '默认')}</small>
+          <strong>{displayed ? (en ? metaOf(displayed).en : metaOf(displayed).zh)
+            : (en ? 'General tutoring' : '通用辅导')}</strong>
+        </div>
       )}
 
-      <div className="skill-mode-picker">
-        <span className="skill-mode-label">{en ? 'Discipline category' : '选择学科大类与辅导方式'}</span>
+      <details className="skill-mode-picker">
+        <summary>{en ? 'Change discipline' : '手动切换学科'}</summary>
+        {!state && !busy && <TemplatePreview />}
+        {showRecommendation && rec && recCategory && recCategory !== activeCategory && (
+          <p>{en ? `Suggested for these materials: ${metaOf(recCategory).en}` : rec.rationale}</p>
+        )}
+        {!!state?.rules.length && (
+          <p>{en ? 'Switching disciplines clears saved mistake reminders.' : '切换学科会清空当前的易错提醒。'}</p>
+        )}
         <div className="skill-mode-grid" role="group" aria-label={en ? 'Discipline category' : '选择学科大类与辅导方式'}>
           {PRIMARY_COURSE_SKILL_IDS.map((id) => {
             const active = activeCategory === id;
@@ -251,7 +240,7 @@ function Binding({ course, documentNames, sampleText, chapterHeading }: Props) {
                 type="button"
                 className={`skill-mode-btn${active ? ' is-active' : ''}`}
                 aria-pressed={active}
-                disabled={busy}
+                disabled={busy || active || !hasCourse}
                 onClick={() => update({ skillId: id })}
               >
                 <strong>{en ? meta.en : meta.zh}</strong>
@@ -260,7 +249,7 @@ function Binding({ course, documentNames, sampleText, chapterHeading }: Props) {
             );
           })}
         </div>
-      </div>
+      </details>
 
       {state && (
         <>
@@ -342,6 +331,9 @@ function Binding({ course, documentNames, sampleText, chapterHeading }: Props) {
             </div>
             <footer>
               {en ? 'Export config: ' : '导出配置：'}
+              <a className="skill-download" href={endpoint + '/export' + query} download="SKILL.md">
+                {t('导出 SKILL.md')}
+              </a>{' · '}
               <a href={endpoint + '/export' + query + '&format=json'} download>
                 JSON
               </a>

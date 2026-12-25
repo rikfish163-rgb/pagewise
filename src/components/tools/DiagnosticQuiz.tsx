@@ -46,9 +46,9 @@ export function DiagnosticQuiz({ course, en, invoke }: {
       setBusy(false);
     }
   }
-  return <fieldset className="pw-quiz" disabled={busy}>
+  return <fieldset className="pw-quiz" aria-busy={busy}>
     <div>
-      <button type="button" className="primary" disabled={!course} onClick={() => void submit()}>
+      <button type="button" className="primary" disabled={busy || !course} onClick={() => void submit()}>
         {en ? 'Weak spots · 3-question quiz' : '薄弱点 3 题自测'}
       </button>
       <small>{!course ? (en ? 'Choose a course first.' : '请先选择课程。') : en
@@ -65,12 +65,12 @@ export function DiagnosticQuiz({ course, en, invoke }: {
         <MarkdownAnswer content={q.prompt}/>
         <small>{q.rubric.map(r => r.step + ' (' + r.points + ')').join(' · ')}</small>
         <textarea aria-label={(en ? 'Answer ' : '作答 ') + (index + 1)} maxLength={8000}
-          value={answers[q.id] ?? ''} readOnly={!!result}
+          value={answers[q.id] ?? ''} readOnly={busy || !!result}
           onChange={event => setAnswers({...answers, [q.id]: event.target.value})}/>
         {result ? <section aria-live="polite">
           <strong>{result.score} / 100</strong>
           {result.steps.map(s => <p key={s.step}>{s.step} · {s.earned}/{s.points} · {s.expected} {s.diagnosis}</p>)}
-        </section> : <button type="button" disabled={!answers[q.id]?.trim()} onClick={() => void submit(q)}>
+        </section> : <button type="button" disabled={busy || !answers[q.id]?.trim()} onClick={() => void submit(q)}>
           {en ? 'Grade answer' : '提交判分'}
         </button>}
       </article>;

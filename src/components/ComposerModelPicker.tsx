@@ -7,7 +7,7 @@ import './composer-model-picker.css';
 
 type ModelOption = { value: string; label: string; description?: string };
 
-export default function ComposerModelPicker({ label, value, options, onChange, placeholder, note, describedBy, disabled }: {
+export default function ComposerModelPicker({ label, value, options, onChange, placeholder, note, describedBy, disabled, lowCredits }: {
   label: string;
   value: string | null;
   options: ModelOption[];
@@ -16,6 +16,7 @@ export default function ComposerModelPicker({ label, value, options, onChange, p
   note?: string;
   describedBy?: string;
   disabled?: boolean;
+  lowCredits?: boolean;
 }) {
   const [panel, setPanel] = useState<HTMLElement | null>(null);
   // Keep the options inside the discussion dialog's accessible tree on narrow screens.
@@ -29,6 +30,7 @@ export default function ComposerModelPicker({ label, value, options, onChange, p
       onValueChange={id => { if (id !== null) onChange(id); }}>
       <Select.Trigger ref={locatePanel} type="button" className="composer-model-trigger" aria-label={label}
         aria-describedby={describedBy} title={[selected?.label, selected?.description].filter(Boolean).join(' · ') || placeholder}>
+        <span className="composer-credit-dot" data-low={lowCredits} aria-hidden="true" />
         <Select.Value className="composer-model-value" placeholder={placeholder} />
         {note && <span className="composer-model-note">{note}</span>}
         <ChevronDown size={13} aria-hidden="true" />

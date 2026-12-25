@@ -230,9 +230,17 @@ export function SmartExamTool({
   };
 
   const deleteSavedExam = async (id: string) => {
-    await fetch(`/api/study/tools/exams/${encodeURIComponent(id)}`, { method: 'DELETE' });
-    if (activeExam?.id === id) setActiveExam(null);
-    void refreshHistory();
+    setBusy(true);
+    try {
+      const response = await fetch(`/api/study/tools/exams/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      if (!response.ok) throw new Error(en ? 'Could not delete the exam.' : '删除试卷失败。');
+      if (activeExam?.id === id) setActiveExam(null);
+      setHistory(items => items.filter(item => item.id !== id));
+    } catch (error) {
+      setStatus(String(error));
+    } finally {
+      setBusy(false);
+    }
   };
 
   const downloadPdf = async (mode: 'blank' | 'solution') => {
@@ -464,12 +472,13 @@ export function SmartExamTool({
           <div className="pw-history-list">
             {history.slice(0, 6).map((item) => (
               <div key={item.id} className={`pw-history-chip ${activeExam?.id === item.id ? 'is-active' : ''}`}>
-                <button type="button" onClick={() => void loadSavedExam(item.id)}>
+                <button type="button" disabled={busy} onClick={() => void loadSavedExam(item.id)}>
                   <strong>{item.title}</strong>
                   <small>{item.questionCount} {en ? 'questions' : '题'} · {item.totalPoints} {en ? 'pts' : '分'}</small>
                 </button>
                 <button
                   type="button"
+                  disabled={busy}
                   aria-label={en ? 'Delete exam' : '删除试卷'}
                   onClick={() => void deleteSavedExam(item.id)}
                 >

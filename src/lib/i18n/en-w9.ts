@@ -49,4 +49,11 @@ export const enW9: Readonly<Record<string, string>> = {
   '服务端尚未配置凭据加密密钥，无法保存凭据。': 'The server needs an encryption key before it can store credentials.',
   '此模型不支持图片输入。': 'This model does not support image input.',
   '未收到完整的讲解，请重试。': 'The explanation was incomplete. Try again.',
+  '需要更细的推导时，可以调高思考强度。回答可能更长，积分按实际用量和费率结算。': 'Increase reasoning effort for more detailed steps. Longer answers may cost more, based on actual usage and rates.',
+  '倍率明细': 'Budget multipliers',
+  '自定义连接参数': 'Customize connection settings',
+  '换设备时，用同一句口令就能打开备份。请记好口令，忘记后无法找回。': 'Use the same passphrase to open your backup on another device. Keep it safe. A lost passphrase cannot be recovered.',
+  '备份和日常提问有什么区别？': 'How do backups and model requests differ?',
+  '浏览器取回你保存的密钥，在这台设备上加密后再上传备份。口令只留在本机。': 'Your browser retrieves your saved keys and encrypts them on this device before uploading the backup. Your passphrase stays on this device.',
+  '日常提问时，服务器会解密另存的密钥来联系模型。锁定或删除备份后，模型仍可使用。OAuth 凭据不参与备份。': 'For each question, the server decrypts separately stored keys to contact the model. Locking or deleting a backup keeps models available. OAuth credentials are excluded from backups.',
 };

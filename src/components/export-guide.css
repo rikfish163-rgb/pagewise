@@ -161,8 +161,7 @@
 }
 .eg-btn.is-primary {
   background: var(--primary-fill);
-  color: light-dark(#fff, #09090b);
-  --primary-fill: light-dark(#18181b, #fafafa);
+  color: var(--accent-foreground);
   border: 1px solid transparent;
   border-radius: 10px;
   min-height: 38px;
@@ -170,7 +169,7 @@
 }
 .eg-btn.is-primary:hover:not(:disabled) {
   background: color-mix(in srgb, var(--primary-fill) 90%, var(--paper));
-  color: light-dark(#fff, #09090b);
+  color: var(--accent-foreground);
   border-color: transparent;
 }
 
@@ -181,7 +180,7 @@
   .eg-header, .eg-body, .eg-actions { padding-inline: 16px; }
 }
 
-.eg-toggle-item:has(input:checked) { background: var(--elevated); box-shadow: 0 1px 2px rgb(0 0 0 / .12), 0 0 0 1px var(--line); }
+.eg-toggle-item:has(input:checked) { background: var(--elevated); box-shadow: var(--shadow-1), 0 0 0 1px var(--line); }
 .eg-toggle-item:has(input:focus-visible) { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
 
 @media (pointer: coarse) {
