@@ -749,7 +749,7 @@ export default function ProjectMemory(props: ProjectMemoryProps) {
                   <span>{t(props.priceLabel)} {props.site && t(props.automaticPriceLabel)}</span>
                   {typeof run?.creditsCharged === 'number' && (
                     <span className="memory-last-charge">
-                      {t('上次整理扣 {0} 分', { 0: creditNumber.format(run.creditsCharged) })}
+                      {t('上次深度整理使用 {0} 积分', { 0: creditNumber.format(run.creditsCharged) })}
                     </span>
                   )}
                 </div>
@@ -770,7 +770,7 @@ export default function ProjectMemory(props: ProjectMemoryProps) {
           <>
             <span role="alert">
               {t(run.error)}
-              {retryCap !== undefined && ` ${t('重试沿用上限 {0} 分。', { 0: creditNumber.format(retryCap) })}`}
+              {retryCap !== undefined && ` ${t('重试不会重复计费。')}`}
             </span>
             <button
               type="button"

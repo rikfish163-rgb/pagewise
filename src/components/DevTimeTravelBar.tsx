@@ -10,8 +10,38 @@ import './dev-time-travel.css';
 
 export type DevTimeTravelBarProps = { onClockChanged?: (state: DevClockState) => void };
 
+export function shouldShowDevTimeTravel(
+  envFlag?: string,
+  search = '',
+  storageValue?: string | null,
+): boolean {
+  if (envFlag === '1') return true;
+  if (storageValue === '1') return true;
+  if (search) {
+    try {
+      const params = new URLSearchParams(search);
+      if (params.get('devClock') === '1' || params.get('devclock') === '1') return true;
+    } catch { /* Ignore malformed search string. */ }
+  }
+  return false;
+}
+
 export default function DevTimeTravelBar(props: DevTimeTravelBarProps) {
-  if (process.env.NODE_ENV === 'production') return null;
+  const [enabled, setEnabled] = useState(false);
+
+  useEffect(() => {
+    if (process.env.NODE_ENV === 'production') return;
+    let stored: string | null = null;
+    try {
+      stored = window.localStorage.getItem('pagewise:dev-clock');
+    } catch { /* Storage disabled. */ }
+    if (shouldShowDevTimeTravel(process.env.NEXT_PUBLIC_DEV_TIME_TRAVEL, window.location.search, stored)) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- Client-only dev opt-in prevents SSR hydration mismatch.
+      setEnabled(true);
+    }
+  }, []);
+
+  if (process.env.NODE_ENV === 'production' || !enabled) return null;
   return <ClockDock {...props} />;
 }
 

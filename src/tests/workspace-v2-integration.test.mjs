@@ -252,15 +252,17 @@ test('StudyHome surfaces Weakness Quick-Banner, Knowledge Network shortcut, and 
   assert.match(zhHtml, /奈奎斯特采样与混叠/);
   assert.match(zhHtml, /把采样频率下限误记为 1 倍最高频率/);
   assert.match(zhHtml, /针对性巩固/);
-  assert.match(zhHtml, /知识网络/);
 
   const enHtml = render(React.createElement(StudyHome, baseProps), 'en', { font: 'sans', accent: 'amber', background: 'linen', surface: 'frosted', motion: 'off' });
   assert.match(enHtml, /Weakness diagnosis/);
   assert.match(enHtml, /Drill weakness/);
-  assert.match(enHtml, /Knowledge Network/);
-  // StudyHome viewbar must not duplicate the Knowledge Network button (sidebar already has it once)
-  assert.equal((zhHtml.match(/知识网络/g) ?? []).length, 1);
-  assert.equal((enHtml.match(/Knowledge Network/g) ?? []).length, 1);
+  // StudyHome must never duplicate Knowledge Network buttons (top masthead owns Notes & Graph)
+  assert.ok((zhHtml.match(/知识网络/g) ?? []).length <= 1);
+  assert.ok((enHtml.match(/Knowledge Network/g) ?? []).length <= 1);
+  const wsZhHtml = render(React.createElement(Workspace, { accountKey: 'nav-single-entry' }), 'zh-CN');
+  assert.match(wsZhHtml, /笔记与星图/);
+  const wsEnHtml = render(React.createElement(Workspace, { accountKey: 'nav-single-entry' }), 'en');
+  assert.match(wsEnHtml, /Notes &amp; Graph/);
 });
 
 test('Stage 2E helpers: compact credit cap, highlight ask prompt, duplicate detection, and sample doc reuse', () => {

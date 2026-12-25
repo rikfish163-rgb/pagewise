@@ -38,7 +38,7 @@ function isLikelyNetworkError(error: unknown): boolean {
 }
 
 class MemoryQuoteChangedError extends Error {
-  constructor(message = '报价已变更，请核对最新上限后重试。') {
+  constructor(message = '额度估算已更新，请重新发送。') {
     super(message);
     this.name = 'MemoryQuoteChangedError';
   }
@@ -126,7 +126,7 @@ async function studyRequest<T>(url: string, init?: RequestInit): Promise<T> {
   };
   if (res.status === 401) throw new Error('请先登录，以保存讲义和讨论。');
   if (res.status === 409 && data.code === 'quote_changed') {
-    throw new MemoryQuoteChangedError('报价已变更，请核对最新上限后重试。');
+    throw new MemoryQuoteChangedError('额度估算已更新，请重新发送。');
   }
   if (!res.ok) {
     throw new Error(typeof data.error === 'string' ? data.error : data.error?.message || data.message || '操作失败，请重试。');
