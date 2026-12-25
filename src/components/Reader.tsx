@@ -109,7 +109,19 @@ export type Props = ReaderV4Props & {
   onOpenHighlightThread?: (threadId: string) => void;
   onOpenHighlightNote?: (noteId: string) => void;
 };
-type JumpRequest = { page: number; rect?: NormalizedRect; highlightId?: string; sequence: number };
+type JumpRequest = { page: number; rect?: NormalizedRect; highlightId?: string; spotlight?: boolean; sequence: number };
+
+export function shouldRenderJumpSpotlight(
+  request: Pick<JumpRequest, 'rect' | 'highlightId' | 'spotlight'> | null | undefined,
+): boolean {
+  if (!request) return false;
+  if (request.rect) {
+    const [x, y, width, height] = request.rect;
+    const isFullSheet = x <= 0.01 && y <= 0.01 && width >= 0.98 && height >= 0.98;
+    return !isFullSheet;
+  }
+  return Boolean(request.highlightId || request.spotlight);
+}
 type PdfDocument = import('pdfjs-dist').PDFDocumentProxy;
 type Deck = { pres: Awaited<ReturnType<typeof import('@office-kit/pptx').loadPresentation>>; slides: ReturnType<typeof import('@office-kit/pptx').getSlides> };
 
@@ -622,13 +634,19 @@ export default function Reader({
     ? mergedHighlights.find(item => item.id === focusHighlightId)
     : undefined;
 
-  const requestJump = useCallback((requested: number, rect?: NormalizedRect, highlightId?: string) => {
+  const requestJump = useCallback((requested: number, rect?: NormalizedRect, highlightId?: string, spotlight = false) => {
     stopRestoring();
     const targetPage = syncReaderPage(requested, count, page, onPage);
     if (highlightId) setShowHighlights(true);
     if (textMode) setTextReading(false);
     reported.current = targetPage;
-    setJumpRequest({ page: targetPage, rect, highlightId, sequence: ++jumpSequence.current });
+    setJumpRequest({
+      page: targetPage,
+      rect,
+      highlightId,
+      spotlight: Boolean(spotlight || rect || highlightId),
+      sequence: ++jumpSequence.current,
+    });
     if (!navigation.temporary) saveProgress(documentId, { page: targetPage, anchorPage: targetPage, fraction: 0 });
   }, [count, page, documentId, navigation.temporary, onPage, textMode]);
 
@@ -641,11 +659,10 @@ export default function Reader({
       dismissCropFeedback();
       setMode('crop');
       closeTools();
-      scroll.current?.focus({ preventScroll: true });
     },
     jumpTo(targetPage: number) {
       if (textMode) goToPage(targetPage);
-      else requestJump(targetPage);
+      else requestJump(targetPage, undefined, undefined, false);
     },
   }));
 
@@ -708,7 +725,13 @@ export default function Reader({
     if (!pendingRestore.current && (newHighlight || jump)) {
       navigationSeen.current = navigation.revision;
       layoutSeen.current = layout;
-      requestJump(target?.page ?? page, target ? highlightBounds(target.rects) ?? rect : rect, target?.id);
+      const targetRect = target ? highlightBounds(target.rects) ?? rect : rect;
+      requestJump(
+        target?.page ?? page,
+        targetRect,
+        target?.id,
+        Boolean(navigation.spotlight || targetRect || target?.id),
+      );
       return;
     }
     const position = explicit && navigation.resume && scrollDriven ? readProgress(documentId) : null;
@@ -743,7 +766,7 @@ export default function Reader({
     if (!navigation.temporary && (!position || position.page !== resolvedPage || position.anchorPage !== anchorPage)) {
       saveProgress(documentId, { page: resolvedPage, anchorPage, fraction: position?.fraction ?? 0 });
     }
-  },[count,current,page,scrollDriven,documentId,navigation.revision,navigation.resume,navigation.temporary,layout,textMode,onPage,startRestoring,focusedHighlight,focusPage,focusRect,requestJump]);
+  },[count,current,page,scrollDriven,documentId,navigation.revision,navigation.resume,navigation.temporary,navigation.spotlight,layout,textMode,onPage,startRestoring,focusedHighlight,focusPage,focusRect,requestJump]);
 
   useEffect(()=>{
     function flush(){if(scrollFrame.current){cancelAnimationFrame(scrollFrame.current);scrollFrame.current=0;readScroll();}}
@@ -834,7 +857,7 @@ export default function Reader({
     if (action && selectionAction) {
       setPanelCollapsed(false);
       onSelect(selectionAction.source, action);
-    } else scroll.current?.focus({preventScroll:true});
+    }
   }
 
   async function createTextAnnotation(overrideColor?: HighlightColor, openInspector = true) {
@@ -2010,12 +2033,14 @@ function ReaderThumbnails({ pdf, deck, count, current, onChoose }: {
 }
 
 function JumpSpotlight({ request, onEnd }: { request: JumpRequest; onEnd: (sequence: number) => void }) {
+  const showRing = shouldRenderJumpSpotlight(request);
   const [x, y, width, height] = request.rect ?? [0, 0, 1, 1];
   useEffect(() => {
     // A static cue needs the same lifetime even when animation events are disabled.
     const timer = window.setTimeout(() => onEnd(request.sequence), 2200);
     return () => window.clearTimeout(timer);
   }, [request.sequence, onEnd]);
+  if (!showRing) return null;
   return <div className="pw-jump-spotlight-ring" aria-hidden="true"
     style={{ left: `${x * 100}%`, top: `${y * 100}%`, width: `${width * 100}%`, height: `${height * 100}%` }} />;
 }

@@ -50,22 +50,23 @@
   align-items: center;
   justify-content: center;
   gap: 4px;
-  height: 30px;
+  height: 28px;
   min-height: 0;
   padding: 0 7px;
-  border: 1px solid var(--pw-hairline, var(--control-line));
+  border: 1px solid transparent;
   border-radius: 7px;
-  background: var(--pw-control-rest, var(--elevated));
-  box-shadow: var(--pw-raised, var(--shadow-1));
+  background: transparent;
+  box-shadow: none;
   color: var(--ink-secondary);
   font: inherit;
   list-style: none;
   white-space: nowrap;
-  transition: background-color 150ms var(--ease-state), color 150ms var(--ease-state), transform 150ms var(--ease-state);
+  transition: background-color 150ms var(--ease-state), border-color 150ms var(--ease-state), color 150ms var(--ease-state), transform 150ms var(--ease-state);
 }
 .reader-toolbar summary::-webkit-details-marker { display: none; }
 .document-reader .reader-toolbar :where(button:not(.reader-thumb-cell, .hl-dot), summary):hover:where(:not(:disabled)) {
-  background: var(--pw-control-hover, var(--wash));
+  background: var(--wash);
+  border-color: var(--line);
   color: var(--ink);
 }
 .document-reader .reader-toolbar :is(button:not(:where(.reader-thumb-cell, .hl-dot)), summary):active:not(:disabled) {
@@ -994,7 +995,7 @@
 
 .reader-scroll .reader-page + .reader-page { margin-top: 20px; }
 .reader-scroll .reader-page > canvas[hidden] { display: none; }
-.reader-scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.reader-scroll:focus-visible { outline: 1.5px solid color-mix(in srgb, var(--lumen-cool-ink) 38%, transparent); outline-offset: -2px; }
 
 @media (max-width: 767px) {
   .reader-hint-pointer { display: none; }

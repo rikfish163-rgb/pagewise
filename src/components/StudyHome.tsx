@@ -2,7 +2,7 @@
 
 import { useLocale } from './LocaleProvider';
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { AlertTriangle, BookOpen, ChevronDown, ChevronRight, CircleCheck, Clock, Download, FileText, Flag, FolderOpen, GitBranch, History, Layers, MessageSquareText, MoreHorizontal, Network, NotebookPen, PencilLine, Plus, Search, Sparkles, Target, X } from 'lucide-react';
+import { AlertTriangle, ArrowRight, BookOpen, ChevronDown, ChevronRight, CircleCheck, Clock, Download, FileText, Flag, FolderOpen, GitBranch, History, Layers, MessageSquareText, MoreHorizontal, Network, NotebookPen, PencilLine, Plus, Sparkles, Target, X } from 'lucide-react';
 import type { Discussion, StudyDoc } from '../lib/workspace-model';
 import type { StudyNote } from '../lib/notebook-model';
 import { noteExcerpt, noteNumber } from '../lib/notebook-model';
@@ -33,13 +33,13 @@ const warmReaderDoc = (doc: StudyDoc) => {
   void import('./ReaderBoundary');
   if (doc.id !== 'sample') prefetchDocumentBytes(`/api/study/docs/${doc.id}/file`);
 };
-import { m, useReducedMotion } from 'motion/react';
+import { AnimatePresence, m, useReducedMotion } from 'motion/react';
 import MarkdownAnswer from './MarkdownAnswer';
 import FlashcardSession from './FlashcardSession';
 import MotionProvider from './MotionProvider';
 import PointerSpotlight from './PointerSpotlight';
 import { SpringLayoutGroup, SpringPill } from './SpringPill';
-import { SPRING_GENTLE, resolveMotionTransition } from '../lib/motion-tokens';
+import { SPRING_GENTLE, SPRING_SNAPPY, resolveMotionTransition } from '../lib/motion-tokens';
 import { buildFlashcards, indexFlashcardTopics, loadFlashcardStore, mergeRemoteSchedules, migrateLegacyFlashcardSchedules, type CourseTopicCard } from '../lib/flashcards-model';
 import { getClientLogicalNow } from '../lib/dev-clock';
 import type { HybridCardSchedule } from '../lib/v3-contract';
@@ -459,13 +459,14 @@ export function StudyResumeCard({ doc, page, showCourse, onWarm, onOpen }: Study
         onFocus={onWarm}
         onClick={onOpen}
       >
-        {t('继续阅读')}
+        <span>{t('继续阅读')}</span>
+        <ArrowRight size={14} className="sh-resume-arrow" aria-hidden="true" />
       </button>
     </section>
   );
 }
 
-function StudyHomeContent({ accountKey = '', onFeedbackError, onOpenCommandPalette, onProjectChange, clockOffset, docs, savedProjects = [], onCreateProject, onManageProject, onMoveDoc, onPinDoc, onRemoveDoc, active, backgroundPaused, threads = [], notes = [], onOpenDoc, onViewSource = onOpenDoc, onOpenNote, onPractice, onDrillWeakness, onMarkTopicMastered, loadMemory, memoryViews, onImport, onSample, onOpenMemory, onOpenNotebook, onOpenNetwork, onExportGuide, surfaceRequest, loading = false, error, insights, onMemoryFeedback, onStartTodayReview, onLaunchFlow, focusActive = false, onOpenDigest, onOpenReviewList, budgetLimit, onMasteryDelta }: StudyHomeProps) {
+function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, clockOffset, docs, savedProjects = [], onCreateProject, onManageProject, onMoveDoc, onPinDoc, onRemoveDoc, active, backgroundPaused, threads = [], notes = [], onOpenDoc, onViewSource = onOpenDoc, onOpenNote, onPractice, onDrillWeakness, onMarkTopicMastered, loadMemory, memoryViews, onImport, onSample, onOpenMemory, onOpenNotebook, onOpenNetwork, onExportGuide, surfaceRequest, loading = false, error, insights, onMemoryFeedback, onStartTodayReview, onLaunchFlow, focusActive = false, onOpenDigest, onOpenReviewList, budgetLimit, onMasteryDelta }: StudyHomeProps) {
   const { t, locale } = useLocale();
   const { resolved } = useTheme();
   const reduced = Boolean(useReducedMotion());
@@ -1125,6 +1126,7 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onOpenCommandPalet
               </div>
 
               <ol className="sh-today-list">
+                <AnimatePresence initial={false} mode="popLayout">
                 {todayPlan.items.slice(0, 3).map(item => {
                   const itemKey = `${item.course}::${item.topicKey}`;
                   const evidenceOpen = expandedEvidenceKeys.has(itemKey);
@@ -1135,7 +1137,17 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onOpenCommandPalet
                       ? 'cool-dashed'
                       : 'cool';
                   return (
-                    <li key={itemKey} className="sh-today-item" data-band={item.band} data-kind={item.taskKind}>
+                    <m.li
+                      key={itemKey}
+                      layout="position"
+                      initial={{ opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -4 }}
+                      transition={resolveMotionTransition(SPRING_SNAPPY, reduced)}
+                      className="sh-today-item"
+                      data-band={item.band}
+                      data-kind={item.taskKind}
+                    >
                       <span className="sh-item-dot" data-tone={dotTone} aria-hidden="true" />
                       <div className="sh-today-item-body">
                         <div className="sh-today-item-top">
@@ -1239,9 +1251,10 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onOpenCommandPalet
                           </div>
                         )}
                       </div>
-                    </li>
+                    </m.li>
                   );
                 })}
+                </AnimatePresence>
               </ol>
 
               <div className="sh-today-footer">
@@ -1539,7 +1552,7 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onOpenCommandPalet
             </details>}
           </div>)}
         </nav>
-        {(onOpenNotebook || onOpenNetwork) && (
+        {!onLaunchFlow && !onOpenReviewList && (onOpenNotebook || onOpenNetwork) && (
           <div className="sh-sidebar-utilities">
             {onOpenNotebook && <button type="button" className="sh-nav-item is-subtle" onClick={()=>{closeProjects();onOpenNotebook();}}><NotebookPen size={16}/><span>{t("笔记本")}</span></button>}
             {onOpenNetwork && <button type="button" className="sh-nav-item is-subtle" onClick={()=>{closeProjects();onOpenNetwork(activeProject??undefined);}}><Network size={16} aria-hidden="true"/><span>{t("知识网络")}</span></button>}
@@ -1699,21 +1712,6 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onOpenCommandPalet
     <div className="sh-main">
       <header className="sh-header"><h1>{activeProject === null ? t("学习首页") : activeProject || t("未分类项目")}</h1><div className="sh-header-actions">
         <button ref={projectTrigger} type="button" className="sh-project-switch" aria-label={t("选择学习项目")} aria-controls="home-projects" aria-haspopup="dialog" aria-expanded={mobileProjects} onClick={openProjects}><FolderOpen size={16}/>{t("项目")}</button>
-        <button
-          type="button"
-          className="sh-search-trigger"
-          aria-label={t("搜索资料库")}
-          aria-haspopup="dialog"
-          onClick={() => {
-            if (onOpenCommandPalette) {
-              onOpenCommandPalette();
-            } else if (typeof window !== 'undefined') {
-              window.dispatchEvent(new CustomEvent(OPEN_COMMAND_PALETTE_EVENT));
-            }
-          }}
-        >
-          <Search size={17}/><span>{t("搜索")}</span><kbd className="sh-search-shortcut" aria-hidden="true">⌘K</kbd>
-        </button>
         {visible.length > 0 && (
           <button type="button" ref={importButton} className="sh-ghost-import" onClick={()=>onImport(activeProject??undefined)}>
             <Plus size={16} aria-hidden="true"/>{t("导入资料")}
@@ -1797,12 +1795,12 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onOpenCommandPalet
             </div>
           </div>
           <div className="sh-material-list sh-material-grid">
-          {(activeProject === null ? recentDocs : sortedVisible).map(doc => {
+          {(activeProject === null ? recentDocs : sortedVisible).map((doc, docIndex) => {
             const isSampleCover = doc.name.includes('采样与混叠');
             const docPage = checkpoints.get(doc.id);
             const hasGap = docGapSet.has(doc.id);
             const progressRatio = docPage ? Math.min(1, Math.max(0.08, docPage / 24)) : 0;
-            return <div className="sh-material-row" key={doc.id}>
+            return <div className="sh-material-row" key={doc.id} data-stagger={docIndex < 6 ? docIndex : undefined}>
             <PointerSpotlight />
             {hasGap && (
               <button

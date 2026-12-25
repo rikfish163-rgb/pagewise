@@ -1093,7 +1093,7 @@ export default function MarginPanel({
 
                 {!currentPending && stoppedAsk && (
                   <div className="thread-stopped" role="status">
-                    <span className="thread-stopped-label">{stoppedAsk.sentPaid ? t("已停止等待 · 点击重新生成将复用本次请求编号，不会重复扣费") : t("已停止本次生成")}</span>
+                    <span className="thread-stopped-label">{stoppedAsk.sentPaid ? t("已暂停生成 · 重新生成不会重复计费") : t("已停止本次生成")}</span>
                     <div className="thread-stopped-actions">
                       <button type="button" className="thread-action-pill is-primary" disabled={needsDraftImages || !!materialPlanError || !ready || creditBlocked} onClick={() => { void onAsk(stoppedAsk.question, { replaceFromIndex: stoppedAsk.baseIndex, retryCitations: stoppedAsk.citations, reuseRequestId: stoppedAsk.requestId }); }}>
                         <RotateCcw size={12.5} aria-hidden="true" />{t("重新生成")}
@@ -1227,7 +1227,7 @@ export default function MarginPanel({
                       )}
                       {insufficientCredits && (
                         <>
-                          <strong>{t("新提问的可用积分不足。保存学习笔记可获得积分，或改用个人 API，站内扣分为 0。")}</strong>
+                          <strong>{t("学习额度不足 · 整理学习笔记可领取额度，或切换个人 API 继续使用")}</strong>
                           <button type="button" onClick={() => onOpenMarginNotes(undefined, false)}>{t("写笔记赚积分")}</button>
                           <button type="button" onClick={onOpenModelSource}>{t("切换模型来源")}</button>
                         </>

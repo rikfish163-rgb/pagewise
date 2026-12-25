@@ -286,7 +286,7 @@
   align-items: center;
   gap: 8px;
 }
-.study-home :is(.sh-primary, .sh-resume-button) {
+.study-home .sh-primary {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -308,12 +308,52 @@
   --accent-foreground: light-dark(#fff, #09090b);
   --accent-hover: color-mix(in srgb, var(--primary-fill) 90%, var(--paper));
 }
-.study-home :is(.sh-primary, .sh-resume-button):hover:not(:disabled) {
+.study-home .sh-primary:hover:not(:disabled) {
   color: var(--accent-foreground);
   background: var(--accent-hover);
   border-color: transparent;
 }
-.study-home :is(.sh-primary, .sh-resume-button):active:not(:disabled) {
+.study-home .sh-primary:active:not(:disabled) {
+  transform: scale(.97);
+}
+/* Secondary warm-paper outlined CTA for Continue Reading (single solid primary CTA per screen) */
+.study-home .sh-resume-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--pw-hairline, var(--control-line));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--elevated) 88%, var(--paper));
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow: var(--bevel-pill, inset 0 1px 0 var(--edge-highlight)), var(--shadow-1);
+  transition:
+    background-color var(--dur-fast, 160ms) var(--ease-state),
+    border-color var(--dur-fast, 160ms) var(--ease-state),
+    box-shadow var(--dur-fast, 160ms) var(--ease-state),
+    transform var(--dur-fast, 160ms) var(--ease-out);
+}
+.study-home .sh-resume-button .sh-resume-arrow {
+  color: var(--muted);
+  transition: transform var(--dur-fast, 160ms) var(--ease-out), color var(--dur-fast, 160ms) var(--ease-state);
+}
+.study-home .sh-resume-button:hover:not(:disabled) {
+  border-color: var(--line-strong);
+  background: var(--paper);
+  box-shadow: var(--bevel-pill, inset 0 1px 0 var(--edge-highlight)), var(--shadow-2);
+  transform: translateY(-1.5px);
+}
+.study-home .sh-resume-button:hover:not(:disabled) .sh-resume-arrow {
+  color: var(--ink);
+  transform: translateX(3px);
+}
+.study-home .sh-resume-button:active:not(:disabled) {
   transform: scale(.97);
 }
 .study-home .sh-search-trigger {
@@ -2292,6 +2332,24 @@
   padding-top: 2px;
 }
 
+.study-home .sh-ring-dock .lumen-ring {
+  transition: transform var(--dur-fast, 160ms) var(--ease-out), box-shadow var(--dur-base, 240ms) var(--ease-out);
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .study-home .sh-ring-dock .lumen-ring:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 22px -10px color-mix(in srgb, var(--lumen-cool) 38%, transparent);
+  }
+  .study-home .sh-ring-dock .lumen-ring:hover .lumen-ring__label {
+    transform: scale(1.04);
+  }
+}
+
+.study-home .sh-ring-dock .lumen-ring__label {
+  transition: transform var(--dur-fast, 160ms) var(--ease-out);
+}
+
 .study-home .sh-ring-dock .sh-views {
   display: inline-flex;
   align-items: center;
@@ -2497,9 +2555,32 @@
   flex-direction: column;
   border: 1px solid var(--line);
   border-radius: 14px;
-  background: var(--paper);
+  background: linear-gradient(180deg, var(--elevated) 0%, color-mix(in srgb, var(--surface) 44%, var(--paper)) 100%);
+  box-shadow: var(--bevel-card, inset 0 1px 0 var(--edge-highlight)), var(--shadow-1);
   overflow: hidden;
   transition: transform var(--dur-fast, 160ms) ease, border-color var(--dur-fast, 160ms) ease, box-shadow var(--dur-fast, 160ms) ease;
+}
+
+.study-home .sh-material-grid .sh-material-row[data-stagger] {
+  animation: sh-card-arrive 260ms var(--ease-out) both;
+}
+.study-home .sh-material-grid .sh-material-row[data-stagger="1"] { animation-delay: 40ms; }
+.study-home .sh-material-grid .sh-material-row[data-stagger="2"] { animation-delay: 80ms; }
+.study-home .sh-material-grid .sh-material-row[data-stagger="3"] { animation-delay: 120ms; }
+.study-home .sh-material-grid .sh-material-row[data-stagger="4"] { animation-delay: 160ms; }
+.study-home .sh-material-grid .sh-material-row[data-stagger="5"] { animation-delay: 200ms; }
+
+@keyframes sh-card-arrive {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .study-home .sh-material-grid .sh-material-row[data-stagger] { animation: none; }
+  .study-home .sh-resume-button:hover:not(:disabled),
+  .study-home .sh-resume-button:hover:not(:disabled) .sh-resume-arrow,
+  .study-home .sh-ring-dock .lumen-ring:hover,
+  .study-home .sh-ring-dock .lumen-ring:hover .lumen-ring__label { transform: none; }
 }
 
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
