@@ -28,8 +28,10 @@ export type FormulaResult = {
   scope?: string;
   domainNote?: string;
   matrixWarning?: MatrixCounterexample;
-  tested: number;
-  skipped: number;
+  tested?: number;
+  skipped?: number;
+  cases?: { n: number; x: number }[];
+  method?: string;
   variables?: string[];
   counterexample?: { point: Record<string, number>; left: number; right: number };
   sampling?: FormulaSamplePoint[];
@@ -63,6 +65,12 @@ export function FormulaCard({ result, en }: { result: FormulaResult; en: boolean
   const domainNote = en
     ? 'Checked with real scalar sampling only; for matrices or operators, multiplication is generally non-commutative (AB ≠ BA).'
     : (result.domainNote || '仅按实数标量数值抽样；若符号代表矩阵或算符，乘法一般不满足交换律 (AB ≠ BA)。');
+  const record = (result.sampling ?? []).map((row, i) => {
+    const fields = Object.entries(row).map(([key, value]) => key === 'point'
+      ? Object.entries(row.point!).map(([name, n]) => name + '=' + n).join(', ')
+      : key + '=' + value);
+    return (i + 1) + '. ' + fields.join(' · ');
+  });
   return (
     <article className="formula-card" aria-live="polite">
       <header>
@@ -162,7 +170,12 @@ export function FormulaCard({ result, en }: { result: FormulaResult; en: boolean
       {result.issues?.map(issue => <p key={issue}>{issue}</p>)}
       <details>
         <summary>{en ? 'Show full check details' : '查看详细验算记录'}</summary>
-        <pre>{JSON.stringify(result, null, 2)}</pre>
+        <pre>{[
+          verdictLabel, result.method, result.scope, result.tested !== undefined && domainNote,
+          ...(result.cases ?? []).map(({ n, x }) => `n=${n} · x=${x}`),
+          result.tested !== undefined && (en ? 'Checked / skipped' : '已检样本 / 跳过') + ' · ' + result.tested + ' / ' + result.skipped,
+          ...record, ...(result.issues ?? []),
+        ].filter(Boolean).join('\n')}</pre>
       </details>
     </article>
   );

@@ -12,7 +12,7 @@
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
-.pw-skills :is(header, form, div) {
+.pw-skills :is(header, form, .skill-feedback, .skill-badge) {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -104,25 +104,31 @@
   background: var(--primary-fill);
   color: var(--accent-foreground);
 }
-.pw-skills .skill-mode-picker {
-  display: grid;
-  gap: 7px;
+.pw-skills .skill-badge {
+  width: fit-content;
+  max-width: 100%;
+  padding: 5px 12px;
+  border-radius: 16px;
+  background: var(--wash);
+  border: 1px solid var(--line);
 }
-.pw-skills .skill-mode-label {
-  font-size: 12px;
-  font-weight: 600;
+.pw-skills .skill-mode-picker > summary {
   color: var(--ink-secondary);
+  padding-block: 6px;
 }
+.pw-skills .skill-mode-picker > p { margin-top: 6px; }
 .pw-skills .skill-mode-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
   gap: 6px;
 }
 .pw-skills .skill-mode-btn {
   display: grid;
   gap: 2px;
   text-align: left;
-  min-height: 0;
+  min-height: 44px;
+  transition: background-color var(--dur-fast), border-color var(--dur-fast);
   padding: 8px 10px;
   font-size: 12.5px;
   line-height: 1.35;
@@ -140,6 +146,7 @@
   color: var(--ink-muted, var(--ink-secondary));
 }
 .pw-skills .skill-mode-btn.is-active {
+  opacity: 1;
   border-color: var(--accent);
   background: color-mix(in srgb, var(--accent) 12%, var(--paper));
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 26%, transparent);
@@ -164,4 +171,13 @@
   min-height: 36px;
   font-weight: 600;
   color: var(--accent-ink, var(--ink));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pw-skills, .pw-skills *, .pw-skills *::before, .pw-skills *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+  .pw-skills button:active:enabled { transform: none; }
 }

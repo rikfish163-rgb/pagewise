@@ -114,6 +114,55 @@ function ExpenseUsage({ entry }: { entry: LedgerEntry }) {
 }
 const studyDay = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' });
 
+export function LedgerRow({ entry, timestamp, onClose }: {
+  entry: LedgerEntry; timestamp: Intl.DateTimeFormat; onClose: () => void;
+}) {
+  const { t } = useLocale();
+  const [expanded, setExpanded] = useState(false);
+  const usageId = useId();
+  const detail = entry.detail;
+  const modelExpense = entry.kind === 'site_answer' || entry.kind === 'site_memory';
+  const spent = entry.credits < 0 || modelExpense;
+  const href = spent ? discussionLink(detail) : null;
+  const title = modelExpense
+    ? [entry.kind === 'site_memory' || detail?.operation === 'index' ? t('记忆整理') : t('回答'),
+        detail?.documentName || detail?.course || detail?.question].filter(Boolean).join(' · ')
+    : detail?.question || t(entry.label);
+
+  return (
+    <li>
+      <div className="study-account__entry">
+        <div className="study-account__entry-heading">
+          <strong title={title}>{href ? <a href={href} onClick={onClose}>{title}</a> : title}</strong>
+          <span className={spent ? 'study-account__debit' : 'study-account__credit'}>
+            <span className="study-account__sr">{spent ? t('支出') : t('获得')}</span>
+            {spent ? (entry.credits ? '−' : '') : '+'}{creditNumber.format(Math.abs(entry.credits))}<small>{t(' 分')}</small>
+          </span>
+          {modelExpense && (
+            <button className="study-account__receipt" type="button" aria-expanded={expanded} aria-controls={usageId}
+              onClick={() => setExpanded(!expanded)}>
+              {t('查看用量')}<span className="study-account__sr"> · {title}</span>
+            </button>
+          )}
+        </div>
+        <div id={usageId} hidden={modelExpense && !expanded}>
+          {modelExpense && detail?.question && <p>{detail.question}</p>}
+          {(detail?.course || detail?.documentName) && (
+            <p className="study-account__context">{[detail.course, detail.documentName].filter(Boolean).join(' / ')}</p>
+          )}
+          <p className="study-account__entry-meta">
+            <time dateTime={new Date(entry.createdAt).toISOString()}>{timestamp.format(entry.createdAt)}</time>
+            {detail?.model && <span>{detail.model}</span>}
+            {studyDay.format(entry.createdAt) !== entry.studyDate && <span>{t('计分日 {0}', { 0: entry.studyDate })}</span>}
+          </p>
+          {detail?.reason && <p className="study-account__context">{t("调整原因 · {0}", { 0: detail.reason })}</p>}
+          {modelExpense && <ExpenseUsage entry={entry} />}
+        </div>
+      </div>
+    </li>
+  );
+}
+
 export default function StudyAccount({ onClose, showAdmin = false }: {
   onClose: () => void; showAdmin?: boolean;
 }) {
@@ -208,7 +257,10 @@ export default function StudyAccount({ onClose, showAdmin = false }: {
           {account.availableBalance < account.balance && <p className="study-account__note">{t("可用 {0} 分，处理中暂占 {1} 分。", { 0: creditNumber.format(account.availableBalance), 1: creditNumber.format(account.balance - account.availableBalance) })}</p>}
           <div className="study-account__rewards">
             <div className="study-account__today"><span>{t("今日奖励 ")}<strong>{creditNumber.format(account.today.earned)} / {creditNumber.format(account.today.dailyLimit)}</strong>{t(" 分")}</span><time dateTime={account.today.date}>{account.today.date}</time></div>
-            <progress aria-label={t("每日奖励进度")} value={account.today.earned} max={account.today.dailyLimit}/>
+            <div className="study-account__meter" role="progressbar" aria-label={t("每日奖励进度")}
+              aria-valuenow={account.today.earned} aria-valuemax={account.today.dailyLimit}>
+              <span style={{ width: `${100 * account.today.earned / account.today.dailyLimit}%` }} />
+            </div>
             <p>{t("每日奖励按北京时间 00:00 刷新")}</p>
             <p>{hasPricing(account.pricing)
               ? t("站点按用量扣分，回答每次最多 {answer} 分，记忆整理每批最多 {memory} 分。", {
@@ -219,21 +271,9 @@ export default function StudyAccount({ onClose, showAdmin = false }: {
         </section>
         <section className="study-account__ledger" aria-labelledby={ledgerId}>
           <div className="study-account__section-heading"><h3 id={ledgerId} ref={ledgerHeading} tabIndex={-1}>{t("收支明细")}</h3><span>{t("按时间倒序（本地时间）")}</span></div>
-          {account.ledger.length ? <ol key={cursors[cursors.length - 1] || 'latest'}>{account.ledger.map(entry => {
-            const spent = entry.credits < 0 || entry.kind === 'site_answer' || entry.kind === 'site_memory';
-            const detail = entry.detail;
-            const modelExpense=entry.kind==='site_answer'||entry.kind==='site_memory';
-            const href = spent ? discussionLink(detail) : null;
-            return <li key={entry.id}>
-              <div className="study-account__entry">
-                <div className="study-account__entry-heading"><strong>{href ? <a href={href} onClick={onClose}>{detail?.question || t(entry.label)}</a> : detail?.question || t(entry.label)}</strong><span className={spent ? 'study-account__debit' : 'study-account__credit'}><span className="study-account__sr">{spent ? t("支出") : t("获得")}</span>{spent ? (entry.credits ? '−' : '') : '+'}{creditNumber.format(Math.abs(entry.credits))}<small>{t(" 分")}</small></span></div>
-                {(detail?.course || detail?.documentName) && <p className="study-account__context">{[detail.course, detail.documentName].filter(Boolean).join(' / ')}</p>}
-                <p className="study-account__entry-meta"><time dateTime={new Date(entry.createdAt).toISOString()}>{timestamp.format(entry.createdAt)}</time>{detail?.model && <span>{detail.model}</span>}{studyDay.format(entry.createdAt) !== entry.studyDate && <span>{t("计分日 {0}", { 0: entry.studyDate })}</span>}</p>
-                {detail?.reason && <p className="study-account__context">{t("调整原因 · {0}", { 0: detail.reason })}</p>}
-                {modelExpense && <ExpenseUsage entry={entry}/>}
-              </div>
-            </li>;
-          })}</ol> : <div className="study-account__empty"><p>{cursors.length > 1 ? t("这一页没有记录") : t("还没有收支记录")}</p><p>{cursors.length > 1 ? t("返回上一页，或刷新至最新记录。") : t("完成问答或修改并保存非空笔记后，可在这里查看学习奖励。")}</p></div>}
+          {account.ledger.length ? <ol key={cursors[cursors.length - 1] || 'latest'}>
+            {account.ledger.map(entry => <LedgerRow key={entry.id} entry={entry} timestamp={timestamp} onClose={onClose} />)}
+          </ol> : <div className="study-account__empty"><p>{cursors.length > 1 ? t("这一页没有记录") : t("还没有收支记录")}</p><p>{cursors.length > 1 ? t("返回上一页，或刷新至最新记录。") : t("完成问答或修改并保存非空笔记后，可在这里查看学习奖励。")}</p></div>}
           <nav className="study-account__pagination" aria-label={t("收支明细分页")}>
             <button type="button" disabled={loading || cursors.length === 1} onClick={() => void load(cursors.slice(0, -1), true)}>{t("上一页")}</button>
             <span>{t("第 {0} 页", { 0: cursors.length })}</span>

@@ -68,8 +68,9 @@
 
 /* Segmented Pill Tabs (Raycast style) */
 .personal-tabs {
-  display: flex;
-  gap: 2px;
+  display: grid;
+  position: relative;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   margin: 0 24px;
   padding: 3px;
   border: 0;
@@ -83,15 +84,15 @@
   display: none;
 }
 .personal-tabs > button {
-  flex: 1 1 auto;
-  padding: 6px 12px;
+  min-width: 0;
+  padding: 6px 8px;
   border: 0;
   border-radius: 7px;
   position: relative;
   color: var(--ink-secondary);
   font-size: 13.5px;
   font-weight: 500;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   transition: background-color var(--dur-hover) var(--ease-state), border-color var(--dur-hover) var(--ease-state), color var(--dur-hover) var(--ease-state), box-shadow var(--dur-hover) var(--ease-state);
   min-height: 36px;
 }
@@ -100,13 +101,18 @@
   background: color-mix(in srgb, var(--paper) 45%, transparent);
 }
 .personal-tabs > button[aria-selected="true"] {
-  background: var(--elevated);
   color: var(--ink);
   font-weight: 600;
-  box-shadow: 0 1px 2px rgb(0 0 0 / .12), 0 0 0 1px var(--line);
 }
-.personal-tabs > button[aria-selected="true"]::after {
-  content: none;
+.personal-tab-thumb {
+  position: absolute;
+  inset: 3px auto 3px 3px;
+  width: calc((100% - 6px) / 3);
+  border-radius: 7px;
+  background: var(--elevated);
+  box-shadow: var(--shadow-1), 0 0 0 1px var(--line);
+  pointer-events: none;
+  transition: transform var(--dur-base) var(--ease-out);
 }
 
 .personal-content {
@@ -331,7 +337,6 @@
 .vault-add-btn:hover:not(:disabled) {
   border-color: var(--accent);
   color: var(--accent-ink);
-  transform: none;
 }
 .vault-cards {
   display: grid;
@@ -353,7 +358,6 @@
 .vault-card:hover {
   border-color: var(--line-strong);
   box-shadow: var(--bevel-pill), var(--shadow-1);
-  transform: none;
   background: var(--elevated);
 }
 .vault-card.is-editing {
@@ -1494,13 +1498,13 @@
   margin: 12px 0 16px 98px;
   min-height: 27px;
 }
-.personal-progress > span {
-  width: 8px;
-  height: 8px;
-  background: var(--accent);
-  border-radius: 50%;
-  flex-shrink: 0;
+.personal-dialog .pw-light-rail {
+  display: block;
+  height: 2px;
+  width: 100%;
+  flex: 0 0 100%;
 }
+.personal-progress { flex-wrap: wrap; }
 .personal-progress button {
   margin-left: auto;
   text-decoration: underline;
@@ -1538,19 +1542,17 @@
   border-radius: 10px;
   border: 1px solid transparent;
   background: var(--primary-fill);
-  color: light-dark(#fff, #09090b);
+  color: var(--accent-foreground);
   font-size: 13.5px;
   font-weight: 600;
   box-shadow: var(--bevel-button);
   transition: background-color 150ms var(--ease-state), transform 150ms var(--ease-state);
-  --primary-fill: light-dark(#18181b, #fafafa);
 }
 .personal-dialog .personal-primary:hover:not(:disabled) {
   filter: none;
-  transform: none;
   background: color-mix(in srgb, var(--primary-fill) 90%, var(--paper));
   border-color: transparent;
-  color: light-dark(#fff, #09090b);
+  color: var(--accent-foreground);
 }
 .personal-remove {
   margin-right: auto;
@@ -1637,17 +1639,12 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .personal-dialog,
   .personal-dialog *,
   .personal-dialog *::before,
   .personal-dialog *::after {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
-  }
-  .preset-tile:hover:not(:disabled),
-  .vault-card:hover,
-  .vault-add-btn:hover:not(:disabled),
-  .personal-primary:hover:not(:disabled) {
-    transform: none !important;
   }
 }
 
@@ -1856,7 +1853,7 @@
     overflow-x: hidden;
   }
   .preset-picker-body, .preset-grid, .personal-row { grid-template-columns: minmax(0, 1fr); }
-  .preset-nav, .preset-tile-head, .preset-selected-actions, .personal-tabs { flex-wrap: wrap; }
+  .preset-nav, .preset-tile-head, .preset-selected-actions { flex-wrap: wrap; }
   .preset-tile-name { flex: 1 1 auto; }
   .preset-tile-name, .preset-tile-domain, .preset-selected-copy span, .preset-selected-copy strong {
     white-space: normal;
@@ -1917,3 +1914,42 @@
   .personal-site-default { padding: 16px; }
   .personal-efforts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .personal-dialog[open] {
+    transition: transform var(--dur-base) var(--ease-out), opacity var(--dur-fast) var(--ease-out);
+  }
+  @starting-style {
+    .personal-dialog[open] { opacity: 0; transform: translateY(10px) scale(.985); }
+  }
+  .personal-dialog.is-recessed { transform: scale(.975); }
+  .personal-dialog button:active:enabled { transform: scale(0.97); }
+}
+.personal-dialog :is(.personal-ratios, .personal-connection, .personal-boundaries) > summary {
+  cursor: pointer;
+  width: fit-content;
+  padding-block: 8px;
+  color: var(--ink-secondary);
+  font-weight: 500;
+}
+.personal-ratios, .personal-connection { margin-bottom: 16px; }
+.personal-connection[open] summary { margin-bottom: 8px; }
+.personal-dialog .personal-trust { color: var(--ink-secondary); font: 12px/1.6 var(--font-code); }
+.personal-strength-bars { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
+.personal-strength-bars > span { height: 4px; border-radius: 2px; background: var(--line); }
+.personal-strength-bars .is-filled { background: var(--warning); }
+.personal-strength-bars[data-strength="4"] .is-filled { background: var(--success); }
+.personal-latency {
+  display: inline-block;
+  width: fit-content;
+  max-width: 100%;
+  padding: 2px 8px;
+  margin-block-start: 4px;
+  border-radius: 999px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  background: color-mix(in srgb, currentColor 9%, var(--paper));
+}
+.personal-dialog .personal-latency.is-success { color: var(--success); }
+.personal-dialog .personal-latency.is-warning { color: var(--warning); }
+.personal-dialog .personal-latency.is-error { color: var(--error); border-radius: 8px; }

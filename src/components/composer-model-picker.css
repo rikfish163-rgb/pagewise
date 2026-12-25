@@ -25,6 +25,18 @@
 .composer-model-trigger > svg,
 .composer-model-note { flex: none; color: var(--muted); }
 .composer-model-note { font-size: 12px; }
+.composer-model-trigger > svg { transition: transform var(--dur-fast) var(--ease-out); }
+.composer-credit-dot {
+  display: none;
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--warning);
+}
+/* The workspace renders the insufficient-balance notice only for site requests. */
+.composer:has(.question-price > strong) .composer-credit-dot:not([data-low]),
+.composer-credit-dot[data-low="true"] { display: inline-block; }
 .composer-model-trigger[aria-expanded="true"] > svg { transform: rotate(180deg); }
 .composer-model-trigger:is(:hover:not(:disabled), [aria-expanded="true"]) { background: var(--wash); color: var(--ink); }
 .composer-model-trigger:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
@@ -32,6 +44,8 @@
 
 .composer-model-positioner { z-index: 50; }
 .composer-model-list {
+  transform-origin: var(--transform-origin);
+  transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
   box-sizing: border-box;
   inline-size: min(18rem, var(--available-width));
   max-block-size: min(18rem, var(--available-height));
@@ -49,6 +63,10 @@
   scrollbar-color: var(--control-line) transparent;
 }
 
+.composer-model-list:is([data-starting-style], [data-ending-style]) {
+  opacity: 0;
+  transform: translateY(4px) scale(.985);
+}
 .composer-model-option {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 15px;
@@ -73,5 +91,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .composer-model-trigger { transition: none; }
+  .composer-model-trigger, .composer-model-trigger > svg, .composer-model-list { transition: none; }
+  .composer-model-list:is([data-starting-style], [data-ending-style]) { transform: none; }
 }

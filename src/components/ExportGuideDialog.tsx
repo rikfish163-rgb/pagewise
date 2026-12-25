@@ -2,6 +2,7 @@
 
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { Check, Copy, Download, FileText, Printer, X } from 'lucide-react';
+import { triggerBlobDownload } from '../lib/blob-download';
 import type { StudyHighlight } from '../lib/highlights-model';
 import type { ProjectMemoryView, TopicCard } from '../lib/learning-memory';
 import type { StudyNote } from '../lib/notebook-model';
@@ -217,14 +218,7 @@ function ExportGuideContent({
   function downloadMarkdown() {
     if (!hasContent || !exported) return;
     const blob = new Blob([exported.markdown], { type: 'text/markdown;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = exported.filename;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    triggerBlobDownload(blob, exported.filename, blob.type);
   }
 
   function printStudyGuide() {

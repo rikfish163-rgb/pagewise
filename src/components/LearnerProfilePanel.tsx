@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   dominantLearnerErrors,
   learnerStylePreview,
@@ -19,7 +19,7 @@ const EN_ERROR_LABELS: Record<LearnerErrorCategory, string> = {
   recall: 'Formula/definition recall',
 };
 
-async function profile(method = 'GET', slots?: Partial<LearnerCognitiveSlots>): Promise<LearnerProfileState> {
+async function profile(method = 'GET', slots?: Changes): Promise<LearnerProfileState> {
   const response = await fetch('/api/study/profile', {
     method,
     body: slots ? JSON.stringify({ slots }) : undefined,
@@ -30,12 +30,33 @@ async function profile(method = 'GET', slots?: Partial<LearnerCognitiveSlots>): 
   return data.profile;
 }
 
+type Style = Pick<LearnerCognitiveSlots,
+  'rigorPreference' | 'proofVsIntuitionWeight' | 'socraticTolerance' | 'stepGranularity'>;
+type Changes = Partial<Style & Pick<LearnerCognitiveSlots, 'customPreference' | 'noteFormattingStyle'>>;
+export const tutoringStyles = [
+  { zh: '直觉', en: 'Intuitive', slots: {
+    rigorPreference: 30, proofVsIntuitionWeight: 85, socraticTolerance: 30, stepGranularity: 'balanced',
+  } },
+  { zh: '严谨', en: 'Rigorous', slots: {
+    rigorPreference: 90, proofVsIntuitionWeight: 25, socraticTolerance: 35, stepGranularity: 'micro_steps',
+  } },
+  { zh: '引导', en: 'Guided', slots: {
+    rigorPreference: 55, proofVsIntuitionWeight: 55, socraticTolerance: 85, stepGranularity: 'micro_steps',
+  } },
+] as const satisfies readonly { zh: string; en: string; slots: Style }[];
+
 export function LearnerProfilePanel() {
   const { locale, t } = useLocale();
   const en = locale === 'en';
   const [current, setCurrent] = useState<LearnerProfileState>();
-  const [draft, setDraft] = useState<LearnerCognitiveSlots>();
-  const [busy, setBusy] = useState(false);
+  const [draft, setDraft] = useState<Changes>({});
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [resetting, setResetting] = useState(false);
+  const pending = useRef<Changes>({});
+  const timer = useRef<number | undefined>(undefined);
+  const writing = useRef(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -52,53 +73,88 @@ export function LearnerProfilePanel() {
     };
   }, []);
 
-  const slots = draft ?? current?.slots;
-  const dirty = !!draft && JSON.stringify(current?.slots) !== JSON.stringify(draft);
+  const slots = current && { ...current.slots, ...draft };
+  const selected = slots && (slots.socraticTolerance >= 65 ? '引导'
+    : slots.rigorPreference >= 68 ? '严谨' : slots.proofVsIntuitionWeight >= 68 ? '直觉' : undefined);
 
-  async function save(method: string) {
-    setBusy(true);
+  // Only queue user edits. A later response must never replace typing that followed its request.
+  const flush = useCallback(async function flush() {
+    window.clearTimeout(timer.current);
+    timer.current = undefined;
+    if (writing.current || !Object.keys(pending.current).length) return;
+    const changes = pending.current;
+    pending.current = {};
+    writing.current = true;
+    setSaving(true);
     setError('');
     try {
-      const changes: Partial<LearnerCognitiveSlots> | undefined =
-        method === 'PATCH' && draft && current
-          ? Object.fromEntries(
-              Object.entries(draft).filter(
-                ([key, value]) =>
-                  JSON.stringify(value) !== JSON.stringify(current.slots[key as keyof LearnerCognitiveSlots]),
-              ),
-            )
-          : undefined;
-      if (method === 'PATCH' && draft && current) {
-        if (!draft.customPreference && current.slots.customPreference) {
-          changes!.customPreference = '';
-        }
-        if (!draft.tutoringPresetId && current.slots.tutoringPresetId) {
-          changes!.tutoringPresetId = '';
-        }
-      }
-      const next = await profile(method, method === 'PATCH' ? changes : undefined);
+      const next = await profile('PATCH', changes);
       setCurrent(next);
-      setDraft(undefined);
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('pagewise:profile-updated', { detail: next }));
-      }
+      setDraft(pending.current);
+      setSaved(true);
+      window.dispatchEvent(new CustomEvent('pagewise:profile-updated', { detail: next }));
+    } catch (e) {
+      const newerEdits = Object.keys(pending.current).length > 0;
+      pending.current = { ...changes, ...pending.current };
+      setError(String(e));
+      if (!newerEdits) return;
+    } finally {
+      writing.current = false;
+      setSaving(false);
+    }
+    if (timer.current === undefined && Object.keys(pending.current).length) void flush();
+  }, []);
+
+  function edit(change: Changes) {
+    setError('');
+    setSaved(false);
+    setConfirmReset(false);
+    pending.current = { ...pending.current, ...change };
+    setDraft(previous => ({ ...previous, ...change }));
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(flush, 600);
+  }
+
+  useEffect(() => () => {
+    if (timer.current !== undefined) {
+      void flush();
+    }
+  }, [flush]);
+
+  useEffect(() => {
+    if (!confirmReset) return;
+    const timeout = window.setTimeout(() => setConfirmReset(false), 3000);
+    return () => window.clearTimeout(timeout);
+  }, [confirmReset]);
+
+  async function reset() {
+    if (!confirmReset) {
+      setConfirmReset(true);
+      return;
+    }
+    setConfirmReset(false);
+    setResetting(true);
+    setSaved(false);
+    setError('');
+    window.clearTimeout(timer.current);
+    timer.current = undefined;
+    try {
+      const next = await profile('DELETE');
+      pending.current = {};
+      setDraft({});
+      setCurrent(next);
+      window.dispatchEvent(new CustomEvent('pagewise:profile-updated', { detail: next }));
     } catch (e) {
       setError(String(e));
     } finally {
-      setBusy(false);
+      setResetting(false);
     }
   }
-
-  const labels = {
-    rigorPreference: en ? 'Depth & rigor' : '推导严谨度',
-    proofVsIntuitionWeight: en ? 'Intuition & examples first' : '偏重直觉与举例',
-    socraticTolerance: en ? 'Guiding questions' : '启发式反问',
-  };
   const usagePct = current ? Math.min(100, Math.round((current.tokenCount / current.tokenBudget) * 100)) : 0;
   const dominantErrors = dominantLearnerErrors(current?.slots.errorTypeCounts, 3);
 
   return (
-    <section className="pw-profile" aria-busy={busy}>
+    <section className="pw-profile" aria-busy={resetting}>
       <header>
         <strong>{en ? 'My study habits' : '我的学习习惯'}</strong>
         {current && (
@@ -112,16 +168,25 @@ export function LearnerProfilePanel() {
                 : '随学习过程持续进化'}
           </small>
         )}
-        {dirty && (
-          <strong className="profile-dirty" role="status">
-            {en ? 'Unsaved changes' : '有未保存的改动'}
-          </strong>
-        )}
+        <small role="status">
+          {resetting ? (en ? 'Resetting…' : '正在重置…')
+            : saving ? (en ? 'Saving…' : '保存中…')
+            : !error && Object.keys(draft).length ? (en ? 'Will save automatically' : '将自动保存')
+            : saved && !error ? (en ? 'Saved' : '已保存') : null}
+        </small>
       </header>
 
       {current && slots && (
         <>
-          <fieldset disabled={busy}>
+          <fieldset disabled={resetting}>
+            <div className="profile-styles" role="group" aria-label={en ? 'Tutoring style' : '讲解风格'}>
+              {tutoringStyles.map(style => (
+                <button key={style.zh} type="button" aria-pressed={selected === style.zh}
+                  onClick={() => edit(style.slots)}>
+                  {en ? style.en : style.zh}
+                </button>
+              ))}
+            </div>
             <label className="profile-custom-field">
               <span>
                 {en ? 'Custom tutoring preference' : '自定义辅导方式喜好'}
@@ -136,7 +201,7 @@ export function LearnerProfilePanel() {
                     ? 'e.g. Start with physical intuition, show every derivation step without skipping, end with one exam-style check.'
                     : '例如：先讲物理直觉再做数学证明，公式一步不跳，标明边界条件，最后给一道考研难度变式题。'
                 }
-                onChange={(e) => setDraft({ ...slots, customPreference: e.target.value })}
+                onChange={(e) => edit({ customPreference: e.target.value })}
               />
             </label>
 
@@ -146,8 +211,7 @@ export function LearnerProfilePanel() {
                 <select
                   value={slots.stepGranularity}
                   onChange={(e) =>
-                    setDraft({
-                      ...slots,
+                    edit({
                       stepGranularity: e.target.value as LearnerCognitiveSlots['stepGranularity'],
                     })
                   }
@@ -162,8 +226,7 @@ export function LearnerProfilePanel() {
                 <select
                   value={slots.noteFormattingStyle}
                   onChange={(e) =>
-                    setDraft({
-                      ...slots,
+                    edit({
                       noteFormattingStyle: e.target.value as LearnerCognitiveSlots['noteFormattingStyle'],
                     })
                   }
@@ -177,54 +240,11 @@ export function LearnerProfilePanel() {
               </label>
             </div>
 
-            {(Object.keys(labels) as (keyof typeof labels)[]).map((key) => (
-              <label key={key}>
-                <span>
-                  {labels[key]} <output>{slots[key]}</output>
-                </span>
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  value={slots[key]}
-                  onChange={(e) => setDraft({ ...slots, [key]: e.target.valueAsNumber })}
-                />
-              </label>
-            ))}
-
             <aside className="profile-preview" aria-live="polite" aria-atomic="true">
               <strong>{t('讲解风格预览')}</strong>
               <p>{learnerStylePreview(slots).map(item => t(item)).join(' · ')}</p>
             </aside>
-            <div className="profile-actions">
-              <button type="button" className="save" disabled={!dirty} onClick={() => save('PATCH')}>
-                {en ? 'Save preferences' : '保存偏好'}
-              </button>
-              <button type="button" disabled={dirty} onClick={() => save('GET')}>
-                {en ? 'Refresh' : '刷新'}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (
-                    window.confirm(
-                      en
-                        ? 'Reset your study habits and clear recorded history?'
-                        : '确定恢复默认学习习惯并清空记录吗？',
-                    )
-                  ) {
-                    void save('DELETE');
-                  }
-                }}
-              >
-                {en ? 'Reset' : '重置'}
-              </button>
-            </div>
           </fieldset>
-
-          <a href="/api/study/profile/export" download="SKILL.md">
-            {t('导出已保存的学习习惯为 SKILL.md')}
-          </a>
 
           {dominantErrors.length > 0 && (
             <aside className="profile-fingerprint">
@@ -259,7 +279,11 @@ export function LearnerProfilePanel() {
             </ul>
           </details>
           <details>
-            <summary>{en ? 'Advanced profile details' : '偏好容量与同步状态'}</summary>
+            <summary>{en ? 'Developer exports' : '开发者导出'}</summary>
+            <div className="profile-actions">
+              <a href="/api/study/profile/export" download="SKILL.md">{t('导出已保存的学习习惯为 SKILL.md')}</a>
+              <a href="/api/study/profile" download="profile.json">JSON</a>
+            </div>
             <label>
               {en
                 ? `Profile capacity ${usagePct}% · Update #${current.version}`
@@ -267,9 +291,16 @@ export function LearnerProfilePanel() {
               <meter min={0} max={current.tokenBudget} value={current.tokenCount} />
             </label>
           </details>
+          <div className="profile-actions">
+            <button type="button" disabled={saving || resetting} onClick={reset} className="profile-reset">
+              {confirmReset ? (en ? 'Confirm reset and clear history' : '确认重置并清空记录') : (en ? 'Reset' : '重置')}
+            </button>
+            {confirmReset && <small role="status">{en ? 'Press again within 3 seconds.' : '3 秒内再次点击确认。'}</small>}
+          </div>
         </>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert">{error} {Object.keys(draft).length > 0 &&
+        <button type="button" onClick={flush}>{en ? 'Retry' : '重试'}</button>}</p>}
     </section>
   );
 }

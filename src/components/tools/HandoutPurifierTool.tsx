@@ -72,7 +72,7 @@ export function HandoutPurifierTool({
 
   const postTool = useToolRequest();
   const [busy, setBusy] = useState(false);
-  const [progress, setProgress] = useState('');
+  const [progress, setProgress] = useState<{ current: number; total: number }>();
   const [status, setStatus] = useState('');
   const [copiedTex, setCopiedTex] = useState(false);
 
@@ -128,7 +128,7 @@ export function HandoutPurifierTool({
       return;
     }
     setBusy(true);
-    setProgress('');
+    setProgress(undefined);
     setStatus(en ? 'Purifying PDF locally in browser…' : '正在浏览器本地执行去水印与打印净化…');
     try {
       const { bytes, name } = await loadSourceBytes();
@@ -136,7 +136,7 @@ export function HandoutPurifierTool({
       const result = await purifyPdfLocally(
         bytes,
         { ...options, pageNumbers },
-        (cur, total) => setProgress(`${cur} / ${total}`),
+        (cur, total) => setProgress({ current: cur, total }),
       );
       const base = name.replace(/\.pdf$/i, '');
       const suffix = options.layout === '1up' ? '净化版' : `净化_${options.layout}`;
@@ -150,7 +150,7 @@ export function HandoutPurifierTool({
       setStatus(err instanceof Error ? err.message : 'PDF 净化导出失败。');
     } finally {
       setBusy(false);
-      setProgress('');
+      setProgress(undefined);
     }
   };
 
@@ -284,6 +284,7 @@ export function HandoutPurifierTool({
           <label>
             <span>{en ? 'Course PDF:' : '选择已上传讲义：'}</span>
             <select
+              disabled={busy}
               value={localFile ? '' : selectedDocId}
               onChange={(e) => {
                 setLocalFile(null);
@@ -303,6 +304,7 @@ export function HandoutPurifierTool({
           <Upload size={14} />
           <span>{localFile ? localFile.name : en ? 'Or pick local PDF' : '或选取本地 PDF'}</span>
           <input
+            disabled={busy}
             type="file"
             accept="application/pdf,.pdf"
             className="sr-only"
@@ -412,25 +414,18 @@ export function HandoutPurifierTool({
             <button type="button" className="primary" disabled={busy || !sourceName} onClick={() => void handleLocalExport()}>
               <Download size={14} />
               {busy
-                ? (progress ? `${en ? 'Processing' : '处理中'} ${progress}` : en ? 'Processing…' : '净化中…')
+                ? (progress ? `${en ? 'Processing' : '处理中'} ${progress.current} / ${progress.total}` : en ? 'Processing…' : '净化中…')
                 : en ? 'Export Purified PDF' : '一键去水印并导出净化 PDF'}
             </button>
           </div>
 
-          {preview && (
-            <div className="pw-preview-compare">
-              <div>
-                <span className="pw-col-label">{en ? `Original · P.${preview.pageNumber}` : `原件 · 第 ${preview.pageNumber} 页`}</span>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={preview.originalDataUrl} alt="原页预览" />
-              </div>
-              <div>
-                <span className="pw-col-label">{en ? `Purified · P.${preview.pageNumber}` : `净化后 · 第 ${preview.pageNumber} 页`}</span>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={preview.purifiedDataUrl} alt="净化后预览" />
-              </div>
+          {progress && (
+            <div className="pw-purify-progress" role="progressbar" aria-label={en ? 'Pages processed' : '已处理页数'}
+              aria-valuenow={progress.current} aria-valuemax={progress.total}>
+              <span style={{ transform: `scaleX(${progress.current / progress.total})` }} />
             </div>
           )}
+          {preview && <PageComparison preview={preview} en={en} />}
         </>
       ) : (
         <>
@@ -560,5 +555,27 @@ export function HandoutPurifierTool({
 
       {status && <output className="pw-tool-status" aria-live="polite">{status}</output>}
     </div>
+  );
+}
+
+export function PageComparison({ preview, en }: { preview: PagePreviewPair; en: boolean }) {
+  const [split, setSplit] = useState(50);
+  const before = en ? 'Original' : '原件';
+  const after = en ? 'Purified' : '净化后';
+  return (
+    <figure className="pw-preview-compare">
+      <figcaption>{before} · {en ? 'Page' : '页码'} {preview.pageNumber} · {after}</figcaption>
+      <div className="pw-curtain">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={preview.purifiedDataUrl} alt={after} />
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={preview.originalDataUrl} alt={before} style={{ clipPath: `inset(0 ${100 - split}% 0 0)` }} />
+        <span className="pw-curtain-handle" aria-hidden="true" style={{ left: split + '%' }}>↔</span>
+        <input type="range" min={0} max={100} value={split}
+          aria-label={en ? 'Compare before and after cleanup' : '对比净化前后'}
+          aria-valuetext={`${before} ${split}% · ${after} ${100 - split}%`}
+          onChange={event => setSplit(event.target.valueAsNumber)} />
+      </div>
+    </figure>
   );
 }
