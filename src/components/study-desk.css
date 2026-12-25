@@ -518,6 +518,10 @@
   height: 24px;
   flex-shrink: 0;
 }
+.workspace .pw-thinking .pw-leaf-logo,
+.workspace .pw-thinking .pw-leaf-logo * {
+  animation: none !important;
+}
 .workspace .pw-thinking-halo {
   display: none;
 }
@@ -529,31 +533,12 @@
   letter-spacing: -0.02em;
 }
 .workspace .pw-thinking-activity {
-  position: relative;
   display: inline-block;
-  width: 2px;
-  height: 14px;
+  width: 1px;
+  height: 11px;
   border-radius: 999px;
-  overflow: hidden;
-  background: color-mix(in srgb, var(--lumen-cool-ink) 18%, transparent);
+  background: var(--line-strong);
   flex-shrink: 0;
-}
-.workspace .pw-thinking-activity > i {
-  display: none;
-}
-.workspace .pw-thinking-activity > i:first-child {
-  position: absolute;
-  inset: 0;
-  display: block;
-  width: 2px;
-  height: 46%;
-  border-radius: 999px;
-  background: var(--lumen-cool-ink);
-  --pw-rail-from-x: 0%;
-  --pw-rail-to-x: 0%;
-  --pw-rail-from-y: -110%;
-  --pw-rail-to-y: 230%;
-  animation: pw-light-rail 1.25s var(--ease-out) infinite;
 }
 .workspace .pw-thinking-phase {
   min-width: 0;
@@ -660,7 +645,6 @@
 .workspace .thread-action-pill:disabled { opacity: 0.45; cursor: not-allowed; }
 
 @media (prefers-reduced-motion: reduce) {
-  .workspace .pw-thinking-activity > i:first-child,
   .workspace .pw-thinking-rail::after {
     animation: none !important;
     transform: none !important;

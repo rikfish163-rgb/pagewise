@@ -1,8 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { AnimatePresence, m, useReducedMotion } from 'motion/react';
-import { resolveMotionTransition, SPRING_GENTLE } from '../lib/motion-tokens';
+import { AnimatePresence, m } from 'motion/react';
+import { SPRING_GENTLE } from '../lib/motion-tokens';
 import { useLocale } from './LocaleProvider';
 import PagewiseLogo from './PagewiseLogo';
 
@@ -19,7 +19,6 @@ type PagewiseThinkingProps = {
 
 export default function PagewiseThinking({ modelLabel, onStop }: PagewiseThinkingProps) {
   const { t } = useLocale();
-  const reducedMotion = Boolean(useReducedMotion());
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
 
   useEffect(() => {
@@ -38,10 +37,10 @@ export default function PagewiseThinking({ modelLabel, onStop }: PagewiseThinkin
       className="pw-thinking"
       role="status"
       aria-live="polite"
-      initial={reducedMotion ? false : { opacity: 0, y: 6 }}
+      initial={false}
       animate={{ opacity: 1, y: 0 }}
-      exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
-      transition={resolveMotionTransition(SPRING_GENTLE, reducedMotion)}
+      exit={{ opacity: 0, y: -4 }}
+      transition={SPRING_GENTLE}
     >
       <span className="pw-thinking-rail" aria-hidden="true" />
       <div className="pw-thinking-head">
@@ -50,19 +49,15 @@ export default function PagewiseThinking({ modelLabel, onStop }: PagewiseThinkin
           <PagewiseLogo size={19} animated />
         </span>
         <span className="pw-thinking-brand">Pagewise</span>
-        <span className="pw-thinking-activity" aria-hidden="true">
-          <i />
-          <i />
-          <i />
-        </span>
+        <span className="pw-thinking-activity" aria-hidden="true" />
         <AnimatePresence mode="wait" initial={false}>
           <m.span
             key={phaseIndex}
             className="pw-thinking-phase"
-            initial={reducedMotion ? false : { opacity: 0, y: 3 }}
+            initial={{ opacity: 0, y: 3 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -3 }}
-            transition={{ duration: reducedMotion ? 0 : 0.22, ease: [0.22, 1, 0.36, 1] }}
+            exit={{ opacity: 0, y: -3 }}
+            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
           >
             {phaseLabel}
           </m.span>

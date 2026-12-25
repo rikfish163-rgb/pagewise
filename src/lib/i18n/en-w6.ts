@@ -55,4 +55,6 @@ export const enW6: Readonly<Record<string, string>> = {
   '先讲清物理直觉与图像，再补公式': 'Lead with intuition and mental models, then formalize',
   '逐步推导定理条件、边界与证明细节': 'Derive step by step with full conditions and edge cases',
   '先抛关键小问，带你一步步自己推出答案': 'Guide with focused Socratic prompts before revealing',
+  '已暂停生成 · 重新生成不会重复计费': 'Paused · Regenerating will not charge again',
+  '学习额度不足 · 整理学习笔记可领取额度，或切换个人 API 继续使用': 'Low study balance · Save study notes to earn balance, or switch to your own API key.',
 };
