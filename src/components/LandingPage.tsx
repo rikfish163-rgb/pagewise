@@ -21,7 +21,7 @@ import Link from 'next/link';
 import { useEffect, useId, useRef, useState } from 'react';
 import { SPRING_GENTLE, SPRING_SNAPPY, resolveMotionTransition } from '../lib/motion-tokens';
 import AmbientDustCanvas from './AmbientDustCanvas';
-import './language-switcher.css';
+import LanguageSwitcher from './LanguageSwitcher';
 import { useLocale } from './LocaleProvider';
 import LumenRing from './LumenRing';
 import MotionProvider from './MotionProvider';
@@ -122,7 +122,7 @@ function ScrollProgressHairline({ visible }: { visible: boolean }) {
 }
 
 function LandingPageContent() {
-  const { locale, setLocale, t } = useLocale();
+  const { locale, t } = useLocale();
   const copy = (zh: string, en: string) => (locale === 'en' ? en : zh);
   const reduced = Boolean(useReducedMotion());
   const [scrolled, setScrolled] = useState(false);
@@ -260,26 +260,7 @@ function LandingPageContent() {
             <a className={`${styles.navLink} ${styles.sectionLink}`} href="#preview">{copy('工作区', 'Workspace')}</a>
             <a className={`${styles.navLink} ${styles.sectionLink}`} href="#workflow">{copy('使用流程', 'Workflow')}</a>
             <a className={`${styles.navLink} ${styles.sectionLink}`} href="#features">{copy('产品能力', 'Features')}</a>
-            <div className="language-switcher" data-compact="true" role="group" aria-label={t('界面语言')}>
-              <button
-                type="button"
-                lang="zh-CN"
-                title={t('切换到中文')}
-                aria-pressed={locale === 'zh-CN'}
-                onClick={() => setLocale('zh-CN')}
-              >
-                中文
-              </button>
-              <button
-                type="button"
-                lang="en"
-                title={t('切换到英文')}
-                aria-pressed={locale === 'en'}
-                onClick={() => setLocale('en')}
-              >
-                EN
-              </button>
-            </div>
+            <LanguageSwitcher compact />
             <a className={styles.navLink} href="/login">{t('登录')}</a>
             <a className={styles.navCta} href="/login?mode=register">{copy('注册', 'Sign up')}</a>
           </nav>
