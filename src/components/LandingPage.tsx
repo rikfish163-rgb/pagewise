@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  ArrowRight,
   ArrowUp,
   CheckCircle2,
   FileText,
@@ -13,14 +14,16 @@ import {
   NotebookPen,
   RotateCw,
   ScanLine,
+  Sparkles,
 } from 'lucide-react';
-import { m, useReducedMotion, useScroll, useSpring } from 'motion/react';
+import { AnimatePresence, m, useReducedMotion, useScroll, useSpring } from 'motion/react';
 import Link from 'next/link';
 import { useEffect, useId, useRef, useState } from 'react';
-import { INSTANT_TRANSITION, SPRING_GENTLE, resolveMotionTransition } from '../lib/motion-tokens';
+import { SPRING_GENTLE, SPRING_SNAPPY, resolveMotionTransition } from '../lib/motion-tokens';
 import AmbientDustCanvas from './AmbientDustCanvas';
 import './language-switcher.css';
 import { useLocale } from './LocaleProvider';
+import LumenRing from './LumenRing';
 import MotionProvider from './MotionProvider';
 import PagewiseLogo from './PagewiseLogo';
 import PointerSpotlight from './PointerSpotlight';
@@ -133,17 +136,43 @@ function LandingPageContent() {
   const [flashcardRating, setFlashcardRating] = useState<'forgot' | 'recalled' | null>(null);
   const lensGroupId = useId();
   const heroRef = useRef<HTMLElement>(null);
+  const theaterRef = useRef<HTMLButtonElement>(null);
   const activeScenario = LANDING_DEMO_SCENARIOS.find(item => item.id === activePromptId) ?? LANDING_DEMO_SCENARIOS[0];
   const activeRegion = activeScenario.region;
   const gallerySpring = resolveMotionTransition(SPRING_GENTLE, reduced);
-  const sectionLiftProps = reduced
-    ? { initial: false as const, animate: { y: 0 }, transition: INSTANT_TRANSITION }
-    : {
-        initial: { y: 12 },
-        whileInView: { y: 0 },
-        viewport: { once: true, amount: 0.15 },
-        transition: SPRING_GENTLE,
-      };
+  const answerSpring = resolveMotionTransition(SPRING_SNAPPY, reduced);
+  const sectionLiftProps = {
+    initial: false as const,
+    whileInView: { y: 0 },
+    viewport: { once: true, amount: 0.15 },
+    transition: gallerySpring,
+  };
+
+  const handleTheaterMove = (event: React.PointerEvent<HTMLButtonElement>) => {
+    if (!allowMotion || reduced || event.pointerType !== 'mouse') return;
+    const node = theaterRef.current;
+    if (!node) return;
+    const rect = node.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const nx = (event.clientX - rect.left) / rect.width - 0.5;
+    const ny = (event.clientY - rect.top) / rect.height - 0.5;
+    node.style.setProperty('--tilt-x', `${(-ny * 5).toFixed(2)}deg`);
+    node.style.setProperty('--tilt-y', `${(nx * 5).toFixed(2)}deg`);
+  };
+
+  const handleTheaterLeave = () => {
+    const node = theaterRef.current;
+    if (!node) return;
+    node.style.setProperty('--tilt-x', '0deg');
+    node.style.setProperty('--tilt-y', '0deg');
+  };
+
+  const scrollToPreview = () => {
+    const target = document.getElementById('preview');
+    if (target) {
+      target.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
+    }
+  };
 
   useEffect(() => {
     const media = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -290,10 +319,15 @@ function LandingPageContent() {
               <span className={styles.heroHazeCool} />
               <span className={styles.heroHazeAurora} />
             </div>
+            <div className={styles.heroOpticalGrid} />
           </div>
 
           <div className={styles.heroInner}>
             <div className={styles.heroCopy}>
+              <span className={styles.heroEyebrow}>
+                <Sparkles size={13} aria-hidden="true" />
+                <span>{copy('微光书斋 · 原文旁追问与无感记忆', 'Luminous Atelier · Margin thinking & effortless recall')}</span>
+              </span>
               <h1 id="landing-title">
                 <span>{copy('深入阅读。', 'Read closely.')}</span>
                 <span>{copy('在页边思考。', 'Think in the margins.')}</span>
@@ -302,10 +336,79 @@ function LandingPageContent() {
                 {copy('把讲义放进来，在原文旁追问，遗忘节奏与复习排期交给系统全接管。', 'Drop in your course materials, ask beside the source, and let Pagewise take over memory and review.')}
               </p>
               <div className={styles.actions}>
-                <a className={styles.primaryBtn} href="/login?mode=register">{copy('开始阅读', 'Start reading')}</a>
+                <a className={styles.primaryBtn} href="/login?mode=register">
+                  <span>{copy('开始阅读', 'Start reading')}</span>
+                  <ArrowRight size={15} className={styles.ctaArrow} aria-hidden="true" />
+                </a>
                 <a className={styles.secondaryBtn} href="/login">{copy('打开工作区', 'Open workspace')}</a>
               </div>
             </div>
+
+            <button
+              ref={theaterRef}
+              type="button"
+              className={styles.heroLiveStage}
+              data-hero-stage="live-theater"
+              aria-label={copy('预览页边工作区并滚动至 30 秒互动体验', 'Preview Pagewise workspace and jump to interactive demo')}
+              onClick={scrollToPreview}
+              onPointerMove={handleTheaterMove}
+              onPointerLeave={handleTheaterLeave}
+            >
+              <div className={styles.heroTheaterWindow}>
+                <div className={styles.heroTheaterBar}>
+                  <span className={styles.heroTheaterDoc}>
+                    <FileText size={12} aria-hidden="true" />
+                    <span>{copy('采样与混叠 · 第 04 讲.pdf', 'Sampling & aliasing · Lecture 04.pdf')}</span>
+                  </span>
+                  <span className={styles.heroTheaterLivePill}>P.01</span>
+                </div>
+                <div className={styles.heroTheaterBody}>
+                  <div className={styles.heroMiniPaper}>
+                    <div className={styles.heroMiniPaperMeta}>
+                      <span>{copy('信号与系统', 'Signals')}</span>
+                      <span>04</span>
+                    </div>
+                    <div className={styles.heroMiniFormulaRow}>
+                      <span className={styles.heroHighlightSweep}>
+                        f<sub>s</sub> &gt; 2f<sub>max</sub>
+                      </span>
+                    </div>
+                    <svg className={styles.heroMiniWave} viewBox="0 0 180 46" fill="none" aria-hidden="true">
+                      <path d="M8 24 H172" stroke="#dce4f0" strokeWidth="1" />
+                      <path d="M10 24 Q 32 4, 54 24 T 98 24 T 142 24 T 170 18" stroke="#141416" strokeWidth="1.5" strokeLinecap="round" />
+                      {[20, 42, 64, 86, 108, 130, 152].map(x => (
+                        <circle key={x} cx={x} cy={24 - Math.sin((x - 10) * Math.PI / 44) * 14} r="2.2" fill="#1c54b2" />
+                      ))}
+                    </svg>
+                  </div>
+                  <div className={styles.heroMiniMargin}>
+                    <span className={`pw-light-rail ${styles.heroMiniRail}`} aria-hidden="true" />
+                    <div className={styles.heroMiniMarginText}>
+                      <span className={styles.heroMiniMarginTag}>
+                        <PagewiseLogo size={13} />
+                        <span>Pagewise</span>
+                      </span>
+                      <p>{copy('采样频率须严格高于最高频率两倍，频谱副本才不会混叠。', 'Sample strictly above 2fmax so spectral copies never overlap.')}</p>
+                      <span className={styles.heroMiniSourceChip}>{copy('溯源 · 第 1 页', 'Source · P.01')}</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className={`${styles.heroReviewBadge} pw-glass-2`}>
+                <LumenRing
+                  size={36}
+                  state="due_retain"
+                  progress={0.74}
+                  label="3m"
+                  ariaLabel={copy('今日心流 3 分钟', '3-minute flow')}
+                />
+                <div className={styles.heroReviewMeta}>
+                  <strong>{copy('3 天后自动复测', 'Auto-retest in 3d')}</strong>
+                  <span>{copy('点击体验 30 秒互动工作区', 'Try 30s interactive preview')}</span>
+                </div>
+              </div>
+            </button>
           </div>
         </section>
 
@@ -469,12 +572,28 @@ function LandingPageContent() {
                       <p className={styles.previewQuestion}>
                         {submittedCustomQuestion || copy(activeScenario.questionZh, activeScenario.questionEn)}
                       </p>
-                      <div className={styles.explanation} aria-live="polite">
-                        <span className={styles.answerLabel}><PagewiseLogo size={16} />Pagewise</span>
-                        <p>
-                          <strong>{copy(activeScenario.leadZh, activeScenario.leadEn)}</strong>{' '}
-                          {copy(activeScenario.detailZh, activeScenario.detailEn)}
-                        </p>
+                      <div className={styles.explanationWrap} aria-live="polite">
+                        <AnimatePresence initial={false} mode="wait">
+                          <m.div
+                            key={submittedCustomQuestion ? `custom-${activeScenario.id}-${submittedCustomQuestion}` : activeScenario.id}
+                            className={styles.explanation}
+                            initial={reduced ? { opacity: 1 } : { opacity: 0, y: 6 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            exit={reduced ? { opacity: 0 } : { opacity: 0, y: -4 }}
+                            transition={answerSpring}
+                          >
+                            <div className={styles.explanationHeader}>
+                              <span className={styles.answerLabel}><PagewiseLogo size={16} />Pagewise</span>
+                              <span className={styles.explanationSourceChip}>
+                                [P.01] · {copy(activeScenario.sourceZh, activeScenario.sourceEn)}
+                              </span>
+                            </div>
+                            <p>
+                              <strong>{copy(activeScenario.leadZh, activeScenario.leadEn)}</strong>{' '}
+                              {copy(activeScenario.detailZh, activeScenario.detailEn)}
+                            </p>
+                          </m.div>
+                        </AnimatePresence>
                       </div>
 
                       <div className={styles.demoFlashcard} data-flipped={flashcardFlipped ? 'true' : 'false'}>
@@ -526,11 +645,28 @@ function LandingPageContent() {
                                   </button>
                                 </div>
                                 {flashcardRating && (
-                                  <p className={styles.demoRatingNote} role="status">
-                                    {flashcardRating === 'forgot'
-                                      ? copy('已自动排入 10 分钟后复测（仅演示，不写入账号）。', 'Auto-scheduled for a 10-minute retry (demo only).')
-                                      : copy('已记为掌握，真实账号将在 3 天后无感自动复测。', 'Marked mastered; real accounts auto-retest in 3 days.')}
-                                  </p>
+                                  <div
+                                    className={styles.demoRatingNote}
+                                    data-rating={flashcardRating}
+                                    role="status"
+                                  >
+                                    <div className={styles.demoScheduleTrack} aria-hidden="true">
+                                      <span className={styles.demoScheduleNode}>{copy('今日', 'Today')}</span>
+                                      <span className={styles.demoScheduleLine}>
+                                        <span className={styles.demoScheduleBeam} />
+                                      </span>
+                                      <span className={styles.demoScheduleTarget}>
+                                        {flashcardRating === 'forgot'
+                                          ? copy('10 分钟后复测', '10m retry')
+                                          : copy('3 天后自动复测', '3d auto-retest')}
+                                      </span>
+                                    </div>
+                                    <p>
+                                      {flashcardRating === 'forgot'
+                                        ? copy('已自动排入 10 分钟后复测（仅演示，不写入账号）。', 'Auto-scheduled for a 10-minute retry (demo only).')
+                                        : copy('已记为掌握，真实账号将在 3 天后无感自动复测。', 'Marked mastered; real accounts auto-retest in 3 days.')}
+                                    </p>
+                                  </div>
                                 )}
                               </div>
                             </div>
@@ -625,7 +761,9 @@ function LandingPageContent() {
                 <article className={styles.featureCard} key={title}>
                   <PointerSpotlight />
                   <div className={styles.featureTitleRow}>
-                    <Icon size={16} strokeWidth={1.75} aria-hidden="true" className={styles.inlineIcon} />
+                    <span className={styles.featureIconPedestal} aria-hidden="true">
+                      <Icon size={16} strokeWidth={1.75} className={styles.inlineIcon} />
+                    </span>
                     <h3>{title}</h3>
                   </div>
                   <p>{text}</p>

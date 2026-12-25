@@ -1,11 +1,13 @@
 'use client';
 
-import { BookOpen, CircleUserRound, LockKeyhole, X } from 'lucide-react';
+import { BookOpen, CircleUserRound, LockKeyhole, Network, Sparkles, X } from 'lucide-react';
+import { AnimatePresence, m, useReducedMotion } from 'motion/react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { SiteAccount } from '../app/site-account';
 import { getAgreementDocument, type AgreementKind } from '../lib/legal-agreements';
+import { SPRING_GENTLE, SPRING_SNAPPY, resolveMotionTransition } from '../lib/motion-tokens';
 import type { PasswordFormMode } from '../lib/password-form';
 import styles from '../app/login/login.module.css';
 import AmbientDustCanvas from './AmbientDustCanvas';
@@ -13,7 +15,11 @@ import EmailLoginForm from './EmailLoginForm';
 import EmailPasswordForm from './EmailPasswordForm';
 import LanguageSwitcher from './LanguageSwitcher';
 import { useLocale } from './LocaleProvider';
+import LumenRing from './LumenRing';
+import MotionProvider from './MotionProvider';
 import PagewiseLogo from './PagewiseLogo';
+import PointerSpotlight from './PointerSpotlight';
+import { SpringLayoutGroup, SpringPill } from './SpringPill';
 
 const loginMethods = [
   { method: 'google', label: 'Google', logo: '/auth/google.png' },
@@ -24,6 +30,14 @@ const loginMethods = [
 ] as const;
 
 type LoginMethodId = (typeof loginMethods)[number]['method'];
+
+const SHOWCASE_SCENES = [
+  { id: 'margin', label: '划词即解', caption: '选中任意公式，页边即时解惑并锚定原页' },
+  { id: 'memory', label: '遗忘全接管', caption: '系统按遗忘曲线静默排期，无需手动建卡' },
+  { id: 'graph', label: '星图自连', caption: '跨页概念与先修脉络自动织成知识星图' },
+] as const;
+
+type ShowcaseSceneIndex = 0 | 1 | 2;
 
 function ProviderIcon({ method, logo }: { method: LoginMethodId; logo: string | null }) {
   if (logo) {
@@ -53,6 +67,162 @@ function ProviderIcon({ method, logo }: { method: LoginMethodId; logo: string | 
     <svg className={styles.providerLogo} data-provider={method} viewBox="0 0 24 24" width={16} height={16} aria-hidden="true" fill="currentColor">
       <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
     </svg>
+  );
+}
+
+function LiveAtelierShowcase({ allowMotion, reduced }: { allowMotion: boolean; reduced: boolean }) {
+  const { t } = useLocale();
+  const showcaseTabsId = useId();
+  const [sceneIndex, setSceneIndex] = useState<ShowcaseSceneIndex>(0);
+  const [paused, setPaused] = useState(false);
+
+  useEffect(() => {
+    if (!allowMotion || reduced || paused) return;
+    const timer = window.setInterval(() => {
+      setSceneIndex(prev => ((prev + 1) % SHOWCASE_SCENES.length) as ShowcaseSceneIndex);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [allowMotion, reduced, paused]);
+
+  const activeScene = SHOWCASE_SCENES[sceneIndex];
+  const cardTransition = resolveMotionTransition(SPRING_GENTLE, reduced);
+
+  return (
+    <div
+      className={styles.atelierShowcase}
+      data-showcase="live-atelier"
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+      onFocusCapture={() => setPaused(true)}
+      onBlurCapture={() => setPaused(false)}
+    >
+      <div className={styles.showcaseStage}>
+        <AnimatePresence initial={false} mode="wait">
+          <m.div
+            key={activeScene.id}
+            className={`${styles.showcaseCard} pw-glass-2`}
+            data-scene={activeScene.id}
+            initial={reduced ? { opacity: 1 } : { opacity: 0, y: 10, scale: 0.985 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={reduced ? { opacity: 0 } : { opacity: 0, y: -8, scale: 0.985 }}
+            transition={cardTransition}
+          >
+            {sceneIndex === 0 && (
+              <div className={styles.showcaseMarginScene}>
+                <div className={styles.showcasePaperSlab}>
+                  <span className={styles.showcasePaperLabel}>Nyquist</span>
+                  <span className={styles.showcaseFormula}>
+                    <span className={styles.showcaseHighlightSweep}>
+                      f<sub>s</sub> &gt; 2f<sub>max</sub>
+                    </span>
+                  </span>
+                  <span className={styles.showcasePageChip}>P.14</span>
+                </div>
+                <div className={styles.showcaseMarginAnswer}>
+                  <span className={`pw-light-rail ${styles.showcaseLightRail}`} aria-hidden="true" />
+                  <div className={styles.showcaseAnswerBody}>
+                    <span className={styles.showcaseAnswerMeta}>
+                      <Sparkles size={12} aria-hidden="true" />
+                      <span>Pagewise</span>
+                    </span>
+                    <p>{t('采样频率需严格大于最高频率两倍，否则频谱发生折叠混叠。')}</p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {sceneIndex === 1 && (
+              <div className={styles.showcaseMemoryScene}>
+                <div className={styles.showcaseRingWrap}>
+                  <LumenRing
+                    size={88}
+                    state="due_retain"
+                    progress={0.78}
+                    label="3m"
+                    sublabel={t('今日心流')}
+                    ariaLabel={t('今日心流')}
+                  />
+                </div>
+                <div className={styles.showcaseMemoryInfo}>
+                  <span className={styles.showcaseSchedulePill}>
+                    <span className={styles.showcaseAuroraDot} aria-hidden="true" />
+                    <span>{t('今日巩固完成 → 3 天后自动复测')}</span>
+                  </span>
+                  <p className={styles.showcaseMemorySub}>{t('系统按遗忘曲线静默排期，无需手动建卡')}</p>
+                </div>
+              </div>
+            )}
+
+            {sceneIndex === 2 && (
+              <div className={styles.showcaseGraphScene}>
+                <div className={styles.showcaseGraphHead}>
+                  <Network size={13} aria-hidden="true" />
+                  <span>{t('星图自连')}</span>
+                </div>
+                <svg
+                  className={styles.showcaseGraphSvg}
+                  viewBox="0 0 280 104"
+                  fill="none"
+                  role="img"
+                  aria-label={t('跨页概念与先修脉络自动织成知识星图')}
+                >
+                  <path
+                    d="M42 74 C 84 68, 102 36, 140 34"
+                    className={styles.showcaseFilamentCool}
+                    strokeWidth="1.75"
+                    strokeLinecap="round"
+                  />
+                  <path
+                    d="M140 34 C 178 32, 196 64, 238 56"
+                    className={styles.showcaseFilamentAurora}
+                    strokeWidth="1.75"
+                    strokeLinecap="round"
+                  />
+                  <g className={styles.showcaseStarNode}>
+                    <circle cx="42" cy="74" r="10" className={styles.showcaseStarHaloCool} />
+                    <circle cx="42" cy="74" r="4.5" className={styles.showcaseStarCoreCool} />
+                    <text x="42" y="96" textAnchor="middle">{t('傅里叶级数')}</text>
+                  </g>
+                  <g className={styles.showcaseStarNode}>
+                    <circle cx="140" cy="34" r="11" className={styles.showcaseStarHaloWarm} />
+                    <circle cx="140" cy="34" r="5" className={styles.showcaseStarCoreWarm} />
+                    <text x="140" y="16" textAnchor="middle">{t('周期频谱搬移')}</text>
+                  </g>
+                  <g className={styles.showcaseStarNode}>
+                    <circle cx="238" cy="56" r="10" className={styles.showcaseStarHaloAurora} />
+                    <circle cx="238" cy="56" r="4.5" className={styles.showcaseStarCoreAurora} />
+                    <text x="238" y="80" textAnchor="middle">{t('奈奎斯特准则')}</text>
+                  </g>
+                </svg>
+              </div>
+            )}
+
+            <p className={styles.showcaseSceneCaption}>{t(activeScene.caption)}</p>
+          </m.div>
+        </AnimatePresence>
+      </div>
+
+      <SpringLayoutGroup id={showcaseTabsId}>
+        <div className={styles.showcaseTabs} role="tablist" aria-label={t('产品功能预演')}>
+          {SHOWCASE_SCENES.map((scene, idx) => {
+            const active = idx === sceneIndex;
+            return (
+              <button
+                key={scene.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                className={styles.showcaseTab}
+                onClick={() => setSceneIndex(idx as ShowcaseSceneIndex)}
+              >
+                {active && <SpringPill layoutId={`${showcaseTabsId}-pill`} className={styles.showcaseTabPill} />}
+                <span className={styles.showcaseTabLabel}>{t(scene.label)}</span>
+              </button>
+            );
+          })}
+        </div>
+      </SpringLayoutGroup>
+    </div>
   );
 }
 
@@ -144,7 +314,7 @@ function DevLogin({
   </details>;
 }
 
-export default function LoginScreen({ account, ready, localPreview = false, mode, emailChallenge, emailLink, returnTo, readerPath, returnQuery, message, linked }: {
+type LoginScreenProps = {
   account: Pick<SiteAccount, 'displayName' | 'email' | 'source'> | null;
   ready: { google: boolean; github: boolean; microsoft: boolean; linuxdo: boolean; x: boolean; email: boolean; emailTurnstileSiteKey: string | null };
   localPreview?: boolean;
@@ -156,9 +326,13 @@ export default function LoginScreen({ account, ready, localPreview = false, mode
   returnQuery: string;
   message?: string;
   linked: boolean;
-}) {
+};
+
+function LoginScreenContent({ account, ready, localPreview = false, mode, emailChallenge, emailLink, returnTo, readerPath, returnQuery, message, linked }: LoginScreenProps) {
   const { locale, t } = useLocale();
+  const reduced = Boolean(useReducedMotion());
   const agreementId = useId();
+  const authNavId = useId();
   const agreementCheckboxRef = useRef<HTMLInputElement>(null);
   const agreementCloseRef = useRef<HTMLButtonElement>(null);
   const agreementTriggerRef = useRef<HTMLElement | null>(null);
@@ -231,13 +405,17 @@ export default function LoginScreen({ account, ready, localPreview = false, mode
       : activeMode === 'reset' ? '验证邮箱后，为你的账号设置新密码。' : '登录后，继续你的阅读与笔记。';
   const activeMethods = loginMethods.filter(({ method }) => ready[method]);
   const canLinkMore = ready.email || activeMethods.length > 0;
+  const modeSpring = resolveMotionTransition(SPRING_SNAPPY, reduced);
   const providers = activeMethods.length > 0 ? (
     <div className={styles.methods} data-linking={Boolean(account)} data-count={activeMethods.length}>
       {activeMethods.map(({ method, label, logo }) => account ? (
         <form key={method} method="post" action={`/api/auth/login?intent=link&method=${method}`}>
           {returnTo && <input type="hidden" name="return_to" value={returnTo} />}
           <button className={styles.method} type="submit">
-            <ProviderIcon method={method} logo={logo} />{label}
+            <PointerSpotlight />
+            <span className={styles.methodContent}>
+              <ProviderIcon method={method} logo={logo} />{label}
+            </span>
           </button>
         </form>
       ) : (
@@ -246,15 +424,20 @@ export default function LoginScreen({ account, ready, localPreview = false, mode
           onClick={event => {
             if (!ensureAgreed()) event.preventDefault();
           }}>
-          <ProviderIcon method={method} logo={logo} />{t(label)}
+          <PointerSpotlight />
+          <span className={styles.methodContent}>
+            <ProviderIcon method={method} logo={logo} />{t(label)}
+          </span>
         </a>
       ))}
     </div>
   ) : null;
 
+  const formViewKey = account ? 'account' : devAuthOnly ? `dev-${activeMode}` : emailChallenge ? 'challenge' : activeMode;
+
   return (
     <div className={styles.shell}>
-      <aside className={styles.atelierPane} aria-hidden="true">
+      <aside className={styles.atelierPane} aria-label={t('产品功能预演')}>
         {/* eslint-disable-next-line @next/next/no-img-element -- Pre-sized architectural gallery still */}
         <img
           className={styles.atelierStill}
@@ -262,6 +445,7 @@ export default function LoginScreen({ account, ready, localPreview = false, mode
           width={1080}
           height={1920}
           alt=""
+          aria-hidden="true"
           fetchPriority="high"
         />
         {allowMotion && (
@@ -274,16 +458,26 @@ export default function LoginScreen({ account, ready, localPreview = false, mode
             muted
             playsInline
             preload="metadata"
+            aria-hidden="true"
             onCanPlay={() => setVideoReady(true)}
             onError={() => setVideoReady(false)}
           />
         )}
-        <div className={styles.atelierScrim} />
+        <div className={styles.atelierHaze} aria-hidden="true">
+          <span className={styles.atelierHazeWarm} />
+          <span className={styles.atelierHazeCool} />
+          <span className={styles.atelierHazeAurora} />
+        </div>
+        <div className={styles.atelierGrid} aria-hidden="true" />
+        <div className={styles.atelierScrim} aria-hidden="true" />
         <div className={styles.atelierOverlay}>
           <div className={styles.atelierWordmark}>
             <span className={styles.brandMark}><PagewiseLogo size={18} /></span>
             <span>{t('页边')}{locale === 'zh-CN' && <span className={styles.brandEnglish}>Pagewise</span>}</span>
           </div>
+
+          <LiveAtelierShowcase allowMotion={allowMotion} reduced={reduced} />
+
           <div className={styles.atelierCaption}>
             <p className={styles.atelierLead}>
               {locale === 'en' ? 'Read closely. Think in the margins.' : '深入阅读，在页边思考。'}
@@ -327,22 +521,26 @@ export default function LoginScreen({ account, ready, localPreview = false, mode
               {!account && !emailChallenge && (activeMode === 'reset' ? (
                 <a className={styles.backToLogin} href={authPath('login')}>{t('返回登录')}</a>
               ) : (
-                <nav className={styles.authNavigation} aria-label={t('登录与注册')}>
-                  <a
-                    href={authPath('login')}
-                    aria-current={activeMode === 'login' ? 'page' : undefined}
-                    onClick={devAuthOnly ? (event) => { event.preventDefault(); switchDevMode('login'); } : undefined}
-                  >
-                    {t('登录')}
-                  </a>
-                  <a
-                    href={authPath('register')}
-                    aria-current={activeMode === 'register' ? 'page' : undefined}
-                    onClick={devAuthOnly ? (event) => { event.preventDefault(); switchDevMode('register'); } : undefined}
-                  >
-                    {t('注册')}
-                  </a>
-                </nav>
+                <SpringLayoutGroup id={authNavId}>
+                  <nav className={styles.authNavigation} aria-label={t('登录与注册')}>
+                    <a
+                      href={authPath('login')}
+                      aria-current={activeMode === 'login' ? 'page' : undefined}
+                      onClick={devAuthOnly ? (event) => { event.preventDefault(); switchDevMode('login'); } : undefined}
+                    >
+                      {activeMode === 'login' && <SpringPill layoutId={`${authNavId}-pill`} className={styles.authNavPill} />}
+                      <span className={styles.authNavLabel}>{t('登录')}</span>
+                    </a>
+                    <a
+                      href={authPath('register')}
+                      aria-current={activeMode === 'register' ? 'page' : undefined}
+                      onClick={devAuthOnly ? (event) => { event.preventDefault(); switchDevMode('register'); } : undefined}
+                    >
+                      {activeMode === 'register' && <SpringPill layoutId={`${authNavId}-pill`} className={styles.authNavPill} />}
+                      <span className={styles.authNavLabel}>{t('注册')}</span>
+                    </a>
+                  </nav>
+                </SpringLayoutGroup>
               ))}
               {process.env.NODE_ENV !== 'production' && localPreview && !account && (
                 <DevLogin
@@ -357,22 +555,32 @@ export default function LoginScreen({ account, ready, localPreview = false, mode
                 role={linked || message === '验证码已发送，请查看邮箱。' || message === '密码已重设，请使用新密码登录。' ? 'status' : 'alert'}>
                 {t(message)}
               </p>}
-              {account ? (<>
-                  <div className={styles.identity}>
-                    <CircleUserRound size={24} aria-hidden="true" />
-                    <div>
-                      <h2>{account.displayName || account.email || t('页边账号')}</h2>
-                      {account.email && account.email !== account.displayName && <p>{account.email}</p>}
-                    </div>
-                  </div>
-                  <a className={styles.primary} href={readerPath}>{t('继续阅读')}</a>
-              </>) : devAuthOnly ? null : emailChallenge ? (
-                <EmailLoginForm ready={ready.email} siteKey={ready.emailTurnstileSiteKey}
-                  challenge={!emailLink && emailChallenge} returnTo={returnTo} beforeSubmit={ensureAgreed} />
-              ) : (
-                <EmailPasswordForm key={activeMode} mode={activeMode} ready={ready.email} siteKey={ready.emailTurnstileSiteKey}
-                  returnTo={returnTo} hasAlternativeMethods={activeMethods.length > 0} beforeSubmit={ensureAgreed} />
-              )}
+              <AnimatePresence initial={false} mode="wait">
+                <m.div
+                  key={formViewKey}
+                  initial={reduced ? { opacity: 1 } : { opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={reduced ? { opacity: 0 } : { opacity: 0, y: -4 }}
+                  transition={modeSpring}
+                >
+                  {account ? (<>
+                      <div className={styles.identity}>
+                        <CircleUserRound size={24} aria-hidden="true" />
+                        <div>
+                          <h2>{account.displayName || account.email || t('页边账号')}</h2>
+                          {account.email && account.email !== account.displayName && <p>{account.email}</p>}
+                        </div>
+                      </div>
+                      <a className={styles.primary} href={readerPath}>{t('继续阅读')}</a>
+                  </>) : devAuthOnly ? null : emailChallenge ? (
+                    <EmailLoginForm ready={ready.email} siteKey={ready.emailTurnstileSiteKey}
+                      challenge={!emailLink && emailChallenge} returnTo={returnTo} beforeSubmit={ensureAgreed} />
+                  ) : (
+                    <EmailPasswordForm key={activeMode} mode={activeMode} ready={ready.email} siteKey={ready.emailTurnstileSiteKey}
+                      returnTo={returnTo} hasAlternativeMethods={activeMethods.length > 0} beforeSubmit={ensureAgreed} />
+                  )}
+                </m.div>
+              </AnimatePresence>
               {!account && activeMode !== 'reset' && providers && <>
                 <div className={styles.divider}><span>{t('或使用以下方式继续')}</span></div>
                 {providers}
@@ -430,86 +638,105 @@ export default function LoginScreen({ account, ready, localPreview = false, mode
           <p>{t('你的资料、笔记和讨论仅限你的账号访问。')}</p>
         </footer>
       </div>
-      {openAgreement && (() => {
-        const doc = getAgreementDocument(openAgreement, locale);
-        return (
-          <div
-            className={styles.agreementBackdrop}
-            role="presentation"
-            onClick={event => {
-              if (event.target === event.currentTarget) closeAgreementDialog();
-            }}
-          >
-            <section
-              className={styles.agreementDialog}
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby={`${agreementId}-dialog-title`}
+      <AnimatePresence initial={false}>
+        {openAgreement && (() => {
+          const doc = getAgreementDocument(openAgreement, locale);
+          return (
+            <m.div
+              key="agreement-backdrop"
+              className={styles.agreementBackdrop}
+              role="presentation"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={modeSpring}
+              onClick={event => {
+                if (event.target === event.currentTarget) closeAgreementDialog();
+              }}
             >
-              <header className={styles.agreementDialogHeader}>
-                <div className={styles.agreementTabs} role="tablist" aria-label={t('服务协议与隐私政策')}>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={openAgreement === 'terms'}
-                    className={styles.agreementTab}
-                    onClick={() => setOpenAgreement('terms')}
-                  >
-                    {t('用户服务协议')}
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={openAgreement === 'privacy'}
-                    className={styles.agreementTab}
-                    onClick={() => setOpenAgreement('privacy')}
-                  >
-                    {t('隐私政策')}
-                  </button>
-                </div>
-                <button
-                  ref={agreementCloseRef}
-                  type="button"
-                  className={styles.agreementClose}
-                  aria-label={t('关闭')}
-                  onClick={closeAgreementDialog}
-                >
-                  <X size={18} aria-hidden="true" />
-                </button>
-              </header>
-              <div className={styles.agreementDialogBody}>
-                <h2 id={`${agreementId}-dialog-title`}>{doc.title}</h2>
-                <p className={styles.agreementMeta}>{doc.updatedAt}</p>
-                <p className={styles.agreementLead}>{doc.lead}</p>
-                {doc.sections.map(section => (
-                  <div key={section.heading} className={styles.agreementSection}>
-                    <h3>{section.heading}</h3>
-                    {section.paragraphs.map((paragraph, index) => (
-                      <p key={index}>{paragraph}</p>
-                    ))}
+              <m.section
+                className={styles.agreementDialog}
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby={`${agreementId}-dialog-title`}
+                initial={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: 10 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.97, y: 8 }}
+                transition={modeSpring}
+              >
+                <header className={styles.agreementDialogHeader}>
+                  <div className={styles.agreementTabs} role="tablist" aria-label={t('服务协议与隐私政策')}>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={openAgreement === 'terms'}
+                      className={styles.agreementTab}
+                      onClick={() => setOpenAgreement('terms')}
+                    >
+                      {t('用户服务协议')}
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={openAgreement === 'privacy'}
+                      className={styles.agreementTab}
+                      onClick={() => setOpenAgreement('privacy')}
+                    >
+                      {t('隐私政策')}
+                    </button>
                   </div>
-                ))}
-              </div>
-              <footer className={styles.agreementDialogFooter}>
-                <button type="button" className={styles.agreementSecondaryBtn} onClick={closeAgreementDialog}>
-                  {t('关闭')}
-                </button>
-                <button
-                  type="button"
-                  className={styles.agreementPrimaryBtn}
-                  onClick={() => {
-                    setAgreed(true);
-                    setAgreementError('');
-                    closeAgreementDialog();
-                  }}
-                >
-                  {t('阅读并同意')}
-                </button>
-              </footer>
-            </section>
-          </div>
-        );
-      })()}
+                  <button
+                    ref={agreementCloseRef}
+                    type="button"
+                    className={styles.agreementClose}
+                    aria-label={t('关闭')}
+                    onClick={closeAgreementDialog}
+                  >
+                    <X size={18} aria-hidden="true" />
+                  </button>
+                </header>
+                <div className={styles.agreementDialogBody}>
+                  <h2 id={`${agreementId}-dialog-title`}>{doc.title}</h2>
+                  <p className={styles.agreementMeta}>{doc.updatedAt}</p>
+                  <p className={styles.agreementLead}>{doc.lead}</p>
+                  {doc.sections.map(section => (
+                    <div key={section.heading} className={styles.agreementSection}>
+                      <h3>{section.heading}</h3>
+                      {section.paragraphs.map((paragraph, index) => (
+                        <p key={index}>{paragraph}</p>
+                      ))}
+                    </div>
+                  ))}
+                </div>
+                <footer className={styles.agreementDialogFooter}>
+                  <button type="button" className={styles.agreementSecondaryBtn} onClick={closeAgreementDialog}>
+                    {t('关闭')}
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.agreementPrimaryBtn}
+                    onClick={() => {
+                      setAgreed(true);
+                      setAgreementError('');
+                      closeAgreementDialog();
+                    }}
+                  >
+                    {t('阅读并同意')}
+                  </button>
+                </footer>
+              </m.section>
+            </m.div>
+          );
+        })()}
+      </AnimatePresence>
     </div>
+  );
+}
+
+export default function LoginScreen(props: LoginScreenProps) {
+  return (
+    <MotionProvider>
+      <LoginScreenContent {...props} />
+    </MotionProvider>
   );
 }
