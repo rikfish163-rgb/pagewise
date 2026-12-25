@@ -26,6 +26,7 @@ export default function EmailPasswordForm({ mode, ready, siteKey, returnTo, hasA
   const requestRef = useRef<AbortController | null>(null);
   const operationRef = useRef<{ values: string; id: string } | null>(null);
   const [email, setEmail] = useState('');
+  const [passwordValue, setPasswordValue] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [humanToken, setHumanToken] = useState('');
   const [humanResetKey, setHumanResetKey] = useState(0);
@@ -175,6 +176,18 @@ export default function EmailPasswordForm({ mode, ready, siteKey, returnTo, hasA
   const fieldMessage = (field: PasswordFormField) => fieldError?.field === field ? t(fieldError.message) : '';
   const submitLabel = mode === 'login' ? '登录' : mode === 'register' ? '创建账号' : '保存新密码';
   const pendingLabel = mode === 'login' ? '正在登录…' : mode === 'register' ? '正在创建账号…' : '正在保存…';
+  const passwordStrength = (() => {
+    if (mode === 'login' || passwordValue.length === 0) return 0;
+    let score = 0;
+    if (passwordValue.length >= 8) score += 1;
+    if (passwordValue.length >= 12) score += 1;
+    if (/[a-z]/.test(passwordValue) && /[A-Z]/.test(passwordValue)) score += 1;
+    else if (/\d/.test(passwordValue) && /[a-zA-Z]/.test(passwordValue)) score += 1;
+    if (/[^a-zA-Z0-9]/.test(passwordValue)) score += 1;
+    return Math.max(1, Math.min(4, score));
+  })();
+  const strengthLabels = ['', '较弱', '一般', '良好', '很强'] as const;
+  const strengthLabel = strengthLabels[passwordStrength];
 
   return (
     <form ref={formRef} className={styles.passwordForm} noValidate method="post" action="/api/auth/password"
@@ -215,13 +228,42 @@ export default function EmailPasswordForm({ mode, ready, siteKey, returnTo, hasA
             autoComplete={mode === 'login' ? 'current-password' : 'new-password'} maxLength={256} required
             placeholder={t(mode === 'login' ? '输入你的密码' : '设置至少 8 位密码')} aria-label={t(mode === 'reset' ? '新密码' : '密码')} disabled={!ready} readOnly={busy}
             aria-invalid={fieldError?.field === 'password'} aria-describedby={`${id}-password-help ${id}-password-error`}
-            onChange={() => clearFieldError('password')} />
+            onChange={event => {
+              setPasswordValue(event.target.value);
+              clearFieldError('password');
+            }} />
           <button className={styles.passwordToggle} type="button" disabled={busy || !ready}
             aria-label={t(showPassword ? '隐藏密码' : '显示密码')} aria-pressed={showPassword}
             aria-controls={`${id}-password`} onClick={() => setShowPassword(value => !value)}>
             {showPassword ? <EyeOff size={19} aria-hidden="true" /> : <Eye size={19} aria-hidden="true" />}
           </button>
         </div>
+        {mode !== 'login' && (
+          <div
+            className={styles.strengthMeter}
+            data-strength-meter="true"
+            data-level={passwordStrength}
+            role="meter"
+            aria-label={t('密码强度')}
+            aria-valuemin={0}
+            aria-valuemax={4}
+            aria-valuenow={passwordStrength}
+            aria-valuetext={strengthLabel ? t('密码强度：{0}', { 0: t(strengthLabel) }) : undefined}
+          >
+            <div className={styles.strengthBars} aria-hidden="true">
+              {[1, 2, 3, 4].map(step => (
+                <span
+                  key={step}
+                  className={styles.strengthSegment}
+                  data-active={passwordStrength >= step ? 'true' : 'false'}
+                />
+              ))}
+            </div>
+            {strengthLabel && (
+              <span className={styles.strengthText}>{t('密码强度：{0}', { 0: t(strengthLabel) })}</span>
+            )}
+          </div>
+        )}
         <p id={`${id}-password-help`} className={styles.fieldHelp}>
           {mode !== 'login' && t('8–128 个字符，支持空格和符号。')}
         </p>

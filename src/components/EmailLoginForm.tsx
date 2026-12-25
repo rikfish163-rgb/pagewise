@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Script from 'next/script';
-import { Mail } from 'lucide-react';
+import { LoaderCircle, Mail } from 'lucide-react';
 import { turnstileErrorMessage } from '../lib/turnstile-errors';
 import { useLocale } from './LocaleProvider';
 import styles from '../app/login/login.module.css';
@@ -174,6 +174,7 @@ export default function EmailLoginForm({ ready, siteKey, link, challenge, return
           onClick={retryVerification} disabled={submitting}>{t('重新加载人机验证')}</button>}
         <button className={styles.primary} type="submit" disabled={!ready || !widgetReady || !verified || submitting}
           aria-live="polite">
+          {submitting && <LoaderCircle size={15} className={styles.spinner} aria-hidden="true" />}
           {submitting ? t(challenge ? '正在登录…' : '正在发送…')
             : t(challenge ? (link ? '验证并关联' : '验证并登录') : '发送验证码')}
         </button>

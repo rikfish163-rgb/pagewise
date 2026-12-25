@@ -202,6 +202,7 @@ export default function FlowStage({
   onChangeBudget,
   onOpenSource,
   onFeedback,
+  onRateStep,
   onMasteryDelta,
   onComplete,
   onClose,
@@ -293,72 +294,103 @@ export default function FlowStage({
     setRevealedStepId(activeStep.id);
   }, [activeStep]);
 
+  const handlePositiveRating = useCallback(
+    (rating: 'hard' | 'good' | 'easy') => {
+      if (!activeStep) return;
+      const ratedStep = activeStep;
+      setRemediationStepId(null);
+      setRevealedStepId(null);
+      const nextCompleted = stats.completed + 1;
+      setStats(prev => ({
+        repaired:
+          prev.repaired
+          + (ratedStep.kind === 'repair_quiz' || ratedStep.kind === 'prereq_warmup' ? 1 : 0),
+        retained:
+          prev.retained
+          + (ratedStep.kind === 'retain_card' || ratedStep.kind === 'cold_probe' ? 1 : 0),
+        completed: prev.completed + 1,
+        elapsedSec:
+          startedAtRef.current > 0
+            ? Math.max(0, Math.round((Date.now() - startedAtRef.current) / 1000))
+            : prev.elapsedSec,
+      }));
+      setLiveAnnouncement(
+        t('已巩固 {0}/{1}', { 0: Math.min(clampedIndex + 1, totalSteps), 1: totalSteps }),
+      );
+
+      const dedupeKey = `flow:${ratedStep.id}:${rating}:${nextCompleted}`;
+      if (onRateStep) {
+        void onRateStep(ratedStep, rating)
+          .then(realDelta => {
+            if (realDelta) {
+              triggerL2IfEligible(realDelta, dedupeKey);
+            }
+          })
+          .catch(() => {
+            showToast({ tone: 'error', message: t('复习记录同步失败，稍后将自动重试。') });
+          });
+      } else if (ratedStep.topicKey && ratedStep.kind !== 'cold_probe') {
+        // Standalone fallback when no persistence handler is provided.
+        const prevPct = matchedInsight?.masteryPct ?? 55;
+        const gain = rating === 'easy' ? 15 : rating === 'hard' ? 6 : 12;
+        const nextPct = Math.min(100, prevPct + gain);
+        const delta: TopicMasteryDelta = {
+          topicKey: ratedStep.topicKey,
+          course: ratedStep.course,
+          prevMasteryPct: prevPct,
+          masteryPct: nextPct,
+          retrievabilityPct: Math.min(100, (matchedInsight?.retrievabilityPct ?? 65) + 15),
+          band: nextPct >= 85 ? 'mastered' : nextPct >= 65 ? 'solid' : 'shaky',
+          updatedAt: Date.now(),
+        };
+        triggerL2IfEligible(delta, dedupeKey);
+      }
+
+      onAdvance(clampedIndex + 1);
+    },
+    [
+      activeStep,
+      clampedIndex,
+      matchedInsight?.masteryPct,
+      matchedInsight?.retrievabilityPct,
+      onAdvance,
+      onRateStep,
+      stats.completed,
+      t,
+      totalSteps,
+      triggerL2IfEligible,
+    ],
+  );
+
   const handleGotIt = useCallback(() => {
-    if (!activeStep) return;
-    setRemediationStepId(null);
-    setRevealedStepId(null);
-    const nextCompleted = stats.completed + 1;
-    setStats(prev => ({
-      repaired:
-        prev.repaired
-        + (activeStep.kind === 'repair_quiz' || activeStep.kind === 'prereq_warmup' ? 1 : 0),
-      retained:
-        prev.retained
-        + (activeStep.kind === 'retain_card' || activeStep.kind === 'cold_probe' ? 1 : 0),
-      completed: prev.completed + 1,
-      elapsedSec: startedAtRef.current > 0 ? Math.max(0, Math.round((Date.now() - startedAtRef.current) / 1000)) : prev.elapsedSec,
-    }));
-    setLiveAnnouncement(
-      t('已巩固 {0}/{1}', { 0: Math.min(clampedIndex + 1, totalSteps), 1: totalSteps }),
-    );
-
-    // Report mastery delta for real repair/retain steps (never inflate BKT K on cold_probe).
-    if (activeStep.topicKey && activeStep.kind !== 'cold_probe') {
-      const prevPct = matchedInsight?.masteryPct ?? 55;
-      const nextPct = Math.min(100, prevPct + 12);
-      const delta: TopicMasteryDelta = {
-        topicKey: activeStep.topicKey,
-        course: activeStep.course,
-        prevMasteryPct: prevPct,
-        masteryPct: nextPct,
-        retrievabilityPct: Math.min(100, (matchedInsight?.retrievabilityPct ?? 65) + 15),
-        band: nextPct >= 85 ? 'mastered' : nextPct >= 65 ? 'solid' : 'shaky',
-        updatedAt: Date.now(),
-      };
-      triggerL2IfEligible(delta, `flow:${activeStep.id}:${nextCompleted}`);
-    }
-
-    onAdvance(clampedIndex + 1);
-  }, [
-    activeStep,
-    clampedIndex,
-    matchedInsight?.masteryPct,
-    matchedInsight?.retrievabilityPct,
-    onAdvance,
-    stats.completed,
-    t,
-    totalSteps,
-    triggerL2IfEligible,
-  ]);
+    handlePositiveRating('good');
+  }, [handlePositiveRating]);
 
   const handleNotYet = useCallback(() => {
     if (!activeStep) return;
+    const ratedStep = activeStep;
     // Non-punitive: 1px warm-ink outline for 240ms (zero red, zero shake) + inline gentle explanation.
-    setRevealedStepId(activeStep.id);
-    setRemediationStepId(activeStep.id);
-    setWarmEdgeStepId(activeStep.id);
+    setRevealedStepId(ratedStep.id);
+    setRemediationStepId(ratedStep.id);
+    setWarmEdgeStepId(ratedStep.id);
     if (warmTimerRef.current) clearTimeout(warmTimerRef.current);
     warmTimerRef.current = setTimeout(() => {
       setWarmEdgeStepId(null);
       warmTimerRef.current = null;
     }, 240);
 
-    const updated = requeueOnce(localPlan, activeStep.id, retriedIdsRef.current);
+    const updated = requeueOnce(localPlan, ratedStep.id, retriedIdsRef.current);
     if (updated !== localPlan) {
       setPlanOverride({ source: plan, working: updated });
     }
     setLiveAnnouncement(t('没关系，已安排稍后再见一次'));
-  }, [activeStep, localPlan, plan, t]);
+
+    if (onRateStep) {
+      void onRateStep(ratedStep, 'again').catch(() => {
+        showToast({ tone: 'error', message: t('复习记录同步失败，稍后将自动重试。') });
+      });
+    }
+  }, [activeStep, localPlan, onRateStep, plan, t]);
 
   const handleContinueAfterRemediation = useCallback(() => {
     setRemediationStepId(null);
@@ -444,13 +476,20 @@ export default function FlowStage({
         return;
       }
 
-      // 2-tier primary keys (1 = 还没稳, 2 = 拿下了) + hidden 4-tier FSRS power-user keys (3/4 = 拿下了)
+      // Unified 1-4 FSRS keyboard scale (matching FlashcardSession):
+      // 1 = again (还没稳), 2 = hard (吃力), 3 / Enter = good (拿下了), 4 = easy (轻松)
       if (event.key === '1') {
         event.preventDefault();
         handleNotYet();
-      } else if (event.key === '2' || event.key === '3' || event.key === '4' || event.key === 'Enter') {
+      } else if (event.key === '2') {
         event.preventDefault();
-        handleGotIt();
+        handlePositiveRating('hard');
+      } else if (event.key === '3' || event.key === 'Enter') {
+        event.preventDefault();
+        handlePositiveRating('good');
+      } else if (event.key === '4') {
+        event.preventDefault();
+        handlePositiveRating('easy');
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -458,8 +497,8 @@ export default function FlowStage({
   }, [
     activeStep,
     handleContinueAfterRemediation,
-    handleGotIt,
     handleNotYet,
+    handlePositiveRating,
     handleReveal,
     isComplete,
     onClose,
@@ -502,7 +541,7 @@ export default function FlowStage({
       aria-modal="true"
       aria-labelledby={titleId}
       data-complete={isComplete ? 'true' : undefined}
-      initial={reducedMotion ? false : { opacity: 0 }}
+      initial={false}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       transition={resolveMotionTransition(SPRING_SNAPPY, reducedMotion)}
@@ -612,7 +651,7 @@ export default function FlowStage({
           <m.section
             className="fs-ceremony"
             aria-label={t('心流完成总结')}
-            initial={reducedMotion ? false : { opacity: 0, y: 10 }}
+            initial={false}
             animate={{ opacity: 1, y: 0 }}
             transition={ceremonyTransition}
           >
@@ -630,7 +669,7 @@ export default function FlowStage({
 
             <m.div
               className="fs-ceremony-card"
-              initial={reducedMotion ? false : { opacity: 0, y: 8 }}
+              initial={false}
               animate={{ opacity: 1, y: 0 }}
               transition={
                 reducedMotion
@@ -805,7 +844,7 @@ export default function FlowStage({
                         onClick={handleGotIt}
                       >
                         <span>{t('拿下了')}</span>
-                        <kbd aria-hidden="true">2</kbd>
+                        <kbd aria-hidden="true">3</kbd>
                       </button>
                     </div>
                   )}
