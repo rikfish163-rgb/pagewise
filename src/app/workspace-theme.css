@@ -148,20 +148,6 @@
 .workspace .reader-toolbar { overflow: visible; flex-wrap: wrap; }
 .workspace .reader-scroll { background: var(--desk); }
 .workspace .document-reader { position: relative; }
-.workspace .reader-selection-actions {
-  position: absolute;
-  top: 44px;
-  left: 6px;
-  flex-wrap: wrap;
-  width: max-content;
-  max-width: calc(100% - 12px);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--paper);
-  box-shadow: 0 7px 24px rgb(20 20 20 / 15%);
-}
-.workspace .reader-selection-actions>span { flex-basis: 100%; max-width: 340px; }
-.workspace .reader-selection-actions button:hover { color: var(--ink); background: var(--wash); }
 .workspace .new-reply { align-self: center; margin: 6px; padding: 4px 10px; color: var(--accent-ink); background: var(--accent-soft); border-radius: 6px; }
 .workspace .nb-conflict { padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; color: var(--error); }
 .workspace .nb-conflict button { margin: 4px 8px 0 0; text-decoration: underline; text-underline-offset: 3px; }
