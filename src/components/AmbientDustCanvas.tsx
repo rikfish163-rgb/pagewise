@@ -143,7 +143,7 @@ export default function AmbientDustCanvas({
       return true;
     };
 
-    const drawFrame = () => {
+    const drawFrame = (timeSec = 0) => {
       if (cssWidth <= 0 || cssHeight <= 0 || backingWidth <= 0 || backingHeight <= 0) return;
       const scaleX = backingWidth / cssWidth;
       const scaleY = backingHeight / cssHeight;
@@ -151,14 +151,78 @@ export default function AmbientDustCanvas({
       ctx.clearRect(0, 0, cssWidth, cssHeight);
 
       const isDark = document.documentElement.dataset.theme === 'dark';
-      const baseRgb = isDark ? '216, 216, 224' : '46, 46, 54';
+      const palette = isDark
+        ? ['150, 194, 255', '255, 206, 152', '134, 232, 198']
+        : ['58, 108, 204', '186, 118, 52', '42, 148, 112'];
+      const animateDrift = !isStaticMode();
+      const pointer = prevPointer;
+      const rendered: Array<{ x: number; y: number; rgb: string }> = [];
 
       for (let i = 0; i < particles.length; i++) {
         const p = particles[i];
-        ctx.fillStyle = `rgba(${baseRgb}, ${p.alpha.toFixed(3)})`;
+        const phase = p.restX * 0.017 + p.restY * 0.013 + i * 0.71;
+        const driftX = animateDrift ? Math.sin(timeSec * 0.55 + phase) * 7.5 : 0;
+        const driftY = animateDrift ? Math.cos(timeSec * 0.44 + phase * 1.13) * 6.5 : 0;
+        const px = p.x + driftX;
+        const py = p.y + driftY;
+        const rgb = palette[i % palette.length];
+        rendered.push({ x: px, y: py, rgb });
+
+        const twinkle = animateDrift ? 0.76 + 0.24 * Math.sin(timeSec * 1.15 + phase * 1.7) : 1;
+        const alpha = Math.min(0.62, (p.alpha + (isDark ? 0.16 : 0.11)) * twinkle);
+        const radius = p.radius + 0.45;
+
+        // Soft ambient halo
+        ctx.fillStyle = `rgba(${rgb}, ${(alpha * 0.28).toFixed(3)})`;
         ctx.beginPath();
-        ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+        ctx.arc(px, py, radius * 2.9, 0, Math.PI * 2);
         ctx.fill();
+
+        // Crisp luminous core
+        ctx.fillStyle = `rgba(${rgb}, ${alpha.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(px, py, radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Interactive constellation threads around active pointer
+      if (animateDrift && pointer) {
+        const linkRadius = 152;
+        const linkRadiusSq = linkRadius * linkRadius;
+        const nearby: Array<{ x: number; y: number; rgb: string; dist: number }> = [];
+        for (let i = 0; i < rendered.length; i++) {
+          const item = rendered[i];
+          const dx = item.x - pointer.x;
+          const dy = item.y - pointer.y;
+          const distSq = dx * dx + dy * dy;
+          if (distSq <= linkRadiusSq) {
+            const dist = Math.sqrt(distSq);
+            nearby.push({ ...item, dist });
+            const lineAlpha = (1 - dist / linkRadius) * (isDark ? 0.34 : 0.24);
+            ctx.strokeStyle = `rgba(${item.rgb}, ${lineAlpha.toFixed(3)})`;
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(pointer.x, pointer.y);
+            ctx.lineTo(item.x, item.y);
+            ctx.stroke();
+          }
+        }
+        for (let i = 0; i < nearby.length; i++) {
+          for (let j = i + 1; j < nearby.length; j++) {
+            const dx = nearby[i].x - nearby[j].x;
+            const dy = nearby[i].y - nearby[j].y;
+            const dist = Math.hypot(dx, dy);
+            if (dist < 116) {
+              const alpha = (1 - dist / 116) * (isDark ? 0.22 : 0.15);
+              ctx.strokeStyle = `rgba(${nearby[i].rgb}, ${alpha.toFixed(3)})`;
+              ctx.lineWidth = 0.85;
+              ctx.beginPath();
+              ctx.moveTo(nearby[i].x, nearby[i].y);
+              ctx.lineTo(nearby[j].x, nearby[j].y);
+              ctx.stroke();
+            }
+          }
+        }
       }
     };
 
@@ -198,8 +262,10 @@ export default function AmbientDustCanvas({
       }
 
       if (!rafId) {
-        drawFrame();
-        setDustState('idle');
+        lastTime = performance.now();
+        drawFrame(lastTime / 1000);
+        setDustState('active');
+        rafId = window.requestAnimationFrame(tick);
       }
     };
 
@@ -216,7 +282,7 @@ export default function AmbientDustCanvas({
       if (isStaticMode()) {
         prevPointer = null;
         resetParticlesToRest();
-        drawFrame();
+        drawFrame(0);
         setDustState('static');
         return;
       }
@@ -228,16 +294,11 @@ export default function AmbientDustCanvas({
         return;
       }
 
-      const dtSec = Math.max(0, (now - lastTime) / 1000);
+      const dtSec = Math.min(0.05, Math.max(0, (now - lastTime) / 1000));
       lastTime = now;
 
-      const { settled } = stepDustField(particles, dtSec, config);
-      drawFrame();
-
-      if (settled) {
-        setDustState('idle');
-        return;
-      }
+      stepDustField(particles, dtSec, config);
+      drawFrame(now / 1000);
 
       setDustState('active');
       rafId = window.requestAnimationFrame(tick);

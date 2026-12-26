@@ -75,24 +75,54 @@ function LiveAtelierShowcase({ allowMotion, reduced }: { allowMotion: boolean; r
   const showcaseTabsId = useId();
   const [sceneIndex, setSceneIndex] = useState<ShowcaseSceneIndex>(0);
   const [paused, setPaused] = useState(false);
+  const stageRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!allowMotion || reduced || paused) return;
     const timer = window.setInterval(() => {
       setSceneIndex(prev => ((prev + 1) % SHOWCASE_SCENES.length) as ShowcaseSceneIndex);
-    }, 5000);
+    }, 4200);
     return () => window.clearInterval(timer);
   }, [allowMotion, reduced, paused]);
 
+  const handleStageMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!allowMotion || reduced || event.pointerType !== 'mouse') return;
+    const node = stageRef.current;
+    if (!node) return;
+    const rect = node.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const nx = (event.clientX - rect.left) / rect.width;
+    const ny = (event.clientY - rect.top) / rect.height;
+    node.style.setProperty('--tilt-x', `${(-(ny - 0.5) * 11).toFixed(2)}deg`);
+    node.style.setProperty('--tilt-y', `${((nx - 0.5) * 12).toFixed(2)}deg`);
+    node.style.setProperty('--sheen-x', `${(nx * 100).toFixed(1)}%`);
+    node.style.setProperty('--sheen-y', `${(ny * 100).toFixed(1)}%`);
+    node.style.setProperty('--sheen-opacity', '1');
+  };
+
+  const handleStageLeave = () => {
+    const node = stageRef.current;
+    if (!node) return;
+    node.style.setProperty('--tilt-x', '0deg');
+    node.style.setProperty('--tilt-y', '0deg');
+    node.style.setProperty('--sheen-opacity', '0');
+  };
+
   const activeScene = SHOWCASE_SCENES[sceneIndex];
   const cardTransition = resolveMotionTransition(SPRING_GENTLE, reduced);
+  const liveMotion = allowMotion && !reduced;
 
   return (
     <div
+      ref={stageRef}
       className={styles.atelierShowcase}
       data-showcase="live-atelier"
       onMouseEnter={() => setPaused(true)}
-      onMouseLeave={() => setPaused(false)}
+      onMouseLeave={() => {
+        setPaused(false);
+        handleStageLeave();
+      }}
+      onPointerMove={handleStageMove}
       onFocusCapture={() => setPaused(true)}
       onBlurCapture={() => setPaused(false)}
     >
@@ -102,11 +132,12 @@ function LiveAtelierShowcase({ allowMotion, reduced }: { allowMotion: boolean; r
             key={activeScene.id}
             className={`${styles.showcaseCard} pw-glass-2`}
             data-scene={activeScene.id}
-            initial={{ opacity: 0, y: 8, scale: 0.988 }}
+            initial={{ opacity: 0, y: 14, scale: 0.965 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -6, scale: 0.99, transition: { duration: 0.12 } }}
+            exit={{ opacity: 0, y: -10, scale: 0.975, transition: { duration: 0.14 } }}
             transition={cardTransition}
           >
+            <span className={styles.showcaseSheen} aria-hidden="true" />
             {sceneIndex === 0 && (
               <div className={styles.showcaseMarginScene}>
                 <div className={styles.showcasePaperSlab}>
@@ -145,7 +176,12 @@ function LiveAtelierShowcase({ allowMotion, reduced }: { allowMotion: boolean; r
                 </div>
                 <div className={styles.showcaseMemoryInfo}>
                   <span className={styles.showcaseSchedulePill}>
-                    <span className={styles.showcaseAuroraDot} aria-hidden="true" />
+                    <m.span
+                      className={styles.showcaseAuroraDot}
+                      aria-hidden="true"
+                      animate={liveMotion ? { scale: [1, 1.45, 1], opacity: [0.75, 1, 0.75] } : undefined}
+                      transition={liveMotion ? { duration: 2.2, repeat: Infinity, ease: 'easeInOut' } : undefined}
+                    />
                     <span>{t('今日巩固完成 → 3 天后自动复测')}</span>
                   </span>
                   <p className={styles.showcaseMemorySub}>{t('采样定理 · 掌握度 88% · 稳定区')}</p>
@@ -179,17 +215,38 @@ function LiveAtelierShowcase({ allowMotion, reduced }: { allowMotion: boolean; r
                     strokeLinecap="round"
                   />
                   <g className={styles.showcaseStarNode}>
-                    <circle cx="42" cy="74" r="10" className={styles.showcaseStarHaloCool} />
+                    <m.circle
+                      cx="42"
+                      cy="74"
+                      r="10"
+                      className={styles.showcaseStarHaloCool}
+                      animate={liveMotion ? { r: [9, 14, 9], opacity: [0.45, 0.9, 0.45] } : undefined}
+                      transition={liveMotion ? { duration: 2.6, repeat: Infinity, ease: 'easeInOut' } : undefined}
+                    />
                     <circle cx="42" cy="74" r="4.5" className={styles.showcaseStarCoreCool} />
                     <text x="42" y="96" textAnchor="middle">{t('傅里叶级数')}</text>
                   </g>
                   <g className={styles.showcaseStarNode}>
-                    <circle cx="140" cy="34" r="11" className={styles.showcaseStarHaloWarm} />
+                    <m.circle
+                      cx="140"
+                      cy="34"
+                      r="11"
+                      className={styles.showcaseStarHaloWarm}
+                      animate={liveMotion ? { r: [10, 16, 10], opacity: [0.48, 0.95, 0.48] } : undefined}
+                      transition={liveMotion ? { duration: 2.6, delay: 0.45, repeat: Infinity, ease: 'easeInOut' } : undefined}
+                    />
                     <circle cx="140" cy="34" r="5" className={styles.showcaseStarCoreWarm} />
                     <text x="140" y="16" textAnchor="middle">{t('周期频谱搬移')}</text>
                   </g>
                   <g className={styles.showcaseStarNode}>
-                    <circle cx="238" cy="56" r="10" className={styles.showcaseStarHaloAurora} />
+                    <m.circle
+                      cx="238"
+                      cy="56"
+                      r="10"
+                      className={styles.showcaseStarHaloAurora}
+                      animate={liveMotion ? { r: [9, 14, 9], opacity: [0.45, 0.9, 0.45] } : undefined}
+                      transition={liveMotion ? { duration: 2.6, delay: 0.9, repeat: Infinity, ease: 'easeInOut' } : undefined}
+                    />
                     <circle cx="238" cy="56" r="4.5" className={styles.showcaseStarCoreAurora} />
                     <text x="238" y="80" textAnchor="middle">{t('奈奎斯特准则')}</text>
                   </g>
@@ -217,6 +274,16 @@ function LiveAtelierShowcase({ allowMotion, reduced }: { allowMotion: boolean; r
               >
                 {active && <SpringPill layoutId={`${showcaseTabsId}-pill`} className={styles.showcaseTabPill} />}
                 <span className={styles.showcaseTabLabel}>{t(scene.label)}</span>
+                {active && liveMotion && !paused && (
+                  <m.span
+                    key={`progress-${scene.id}-${sceneIndex}`}
+                    className={styles.showcaseTabProgress}
+                    aria-hidden="true"
+                    initial={{ scaleX: 0 }}
+                    animate={{ scaleX: 1 }}
+                    transition={{ duration: 4.2, ease: 'linear' }}
+                  />
+                )}
               </button>
             );
           })}
@@ -352,9 +419,10 @@ function LoginScreenContent({ account, ready, localPreview = false, mode, emailC
   const [allowMotion, setAllowMotion] = useState(false);
   const [videoReady, setVideoReady] = useState(false);
   const devAuthOnly = process.env.NODE_ENV !== 'production' && localPreview && !ready.email;
-  const [devModeOverride, setDevModeOverride] = useState<{ forMode: PasswordFormMode; mode: 'login' | 'register' } | null>(null);
-  const activeMode: PasswordFormMode = devAuthOnly && !account
-    ? (devModeOverride?.forMode === mode ? devModeOverride.mode : (mode === 'register' ? 'register' : 'login'))
+  const [clientModeOverride, setClientModeOverride] = useState<{ forMode: PasswordFormMode; mode: 'login' | 'register' } | null>(null);
+  const canSwitchClientMode = !account && !emailChallenge && mode !== 'reset';
+  const activeMode: PasswordFormMode = canSwitchClientMode
+    ? (clientModeOverride?.forMode === mode ? clientModeOverride.mode : (mode === 'register' ? 'register' : 'login'))
     : mode;
 
   const ensureAgreed = useCallback(() => {
@@ -390,13 +458,19 @@ function LoginScreenContent({ account, ready, localPreview = false, mode, emailC
     });
     return '/login' + (search.size ? `?${search}` : '');
   };
-  const switchDevMode = (nextMode: 'login' | 'register') => {
-    setDevModeOverride({ forMode: mode, mode: nextMode });
+  const switchAuthMode = (nextMode: 'login' | 'register') => {
+    setClientModeOverride({ forMode: mode, mode: nextMode });
     try {
       window.history.replaceState(null, '', authPath(nextMode));
     } catch {
       /* Ignore history errors in restricted environments. */
     }
+  };
+  const handleModeTabClick = (nextMode: 'login' | 'register') => (event: React.MouseEvent<HTMLAnchorElement>) => {
+    if (!canSwitchClientMode) return;
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+    event.preventDefault();
+    switchAuthMode(nextMode);
   };
   const title = account ? '我的账号' : emailChallenge ? '查看你的邮箱'
     : activeMode === 'register' ? '创建页边账号' : activeMode === 'reset' ? '重设登录密码' : '欢迎回到页边';
@@ -526,7 +600,7 @@ function LoginScreenContent({ account, ready, localPreview = false, mode, emailC
                     <a
                       href={authPath('login')}
                       aria-current={activeMode === 'login' ? 'page' : undefined}
-                      onClick={devAuthOnly ? (event) => { event.preventDefault(); switchDevMode('login'); } : undefined}
+                      onClick={handleModeTabClick('login')}
                     >
                       {activeMode === 'login' && <SpringPill layoutId={`${authNavId}-pill`} className={styles.authNavPill} />}
                       <span className={styles.authNavLabel}>{t('登录')}</span>
@@ -534,7 +608,7 @@ function LoginScreenContent({ account, ready, localPreview = false, mode, emailC
                     <a
                       href={authPath('register')}
                       aria-current={activeMode === 'register' ? 'page' : undefined}
-                      onClick={devAuthOnly ? (event) => { event.preventDefault(); switchDevMode('register'); } : undefined}
+                      onClick={handleModeTabClick('register')}
                     >
                       {activeMode === 'register' && <SpringPill layoutId={`${authNavId}-pill`} className={styles.authNavPill} />}
                       <span className={styles.authNavLabel}>{t('注册')}</span>
@@ -547,7 +621,7 @@ function LoginScreenContent({ account, ready, localPreview = false, mode, emailC
                   readerPath={readerPath}
                   expanded={!ready.email}
                   registering={activeMode === 'register'}
-                  onToggleMode={switchDevMode}
+                  onToggleMode={switchAuthMode}
                   beforeSubmit={ensureAgreed}
                 />
               )}

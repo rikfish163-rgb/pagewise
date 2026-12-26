@@ -142,9 +142,9 @@ function LandingPageContent() {
   const gallerySpring = resolveMotionTransition(SPRING_GENTLE, reduced);
   const answerSpring = resolveMotionTransition(SPRING_SNAPPY, reduced);
   const sectionLiftProps = {
-    initial: false as const,
-    whileInView: { y: 0 },
-    viewport: { once: true, amount: 0.15 },
+    initial: { opacity: 0, y: 34, scale: 0.982 },
+    whileInView: { opacity: 1, y: 0, scale: 1 },
+    viewport: { once: true, amount: 0.14 },
     transition: gallerySpring,
   };
 
@@ -154,10 +154,13 @@ function LandingPageContent() {
     if (!node) return;
     const rect = node.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
-    const nx = (event.clientX - rect.left) / rect.width - 0.5;
-    const ny = (event.clientY - rect.top) / rect.height - 0.5;
-    node.style.setProperty('--tilt-x', `${(-ny * 5).toFixed(2)}deg`);
-    node.style.setProperty('--tilt-y', `${(nx * 5).toFixed(2)}deg`);
+    const nx = (event.clientX - rect.left) / rect.width;
+    const ny = (event.clientY - rect.top) / rect.height;
+    node.style.setProperty('--tilt-x', `${(-(ny - 0.5) * 14).toFixed(2)}deg`);
+    node.style.setProperty('--tilt-y', `${((nx - 0.5) * 15).toFixed(2)}deg`);
+    node.style.setProperty('--sheen-x', `${(nx * 100).toFixed(1)}%`);
+    node.style.setProperty('--sheen-y', `${(ny * 100).toFixed(1)}%`);
+    node.style.setProperty('--sheen-opacity', '1');
   };
 
   const handleTheaterLeave = () => {
@@ -165,6 +168,7 @@ function LandingPageContent() {
     if (!node) return;
     node.style.setProperty('--tilt-x', '0deg');
     node.style.setProperty('--tilt-y', '0deg');
+    node.style.setProperty('--sheen-opacity', '0');
   };
 
   const scrollToPreview = () => {
@@ -336,6 +340,7 @@ function LandingPageContent() {
               onPointerLeave={handleTheaterLeave}
             >
               <div className={styles.heroTheaterWindow}>
+                <span className={styles.heroTheaterSheen} aria-hidden="true" />
                 <div className={styles.heroTheaterBar}>
                   <span className={styles.heroTheaterDoc}>
                     <FileText size={12} aria-hidden="true" />
@@ -357,8 +362,16 @@ function LandingPageContent() {
                     <svg className={styles.heroMiniWave} viewBox="0 0 180 46" fill="none" aria-hidden="true">
                       <path d="M8 24 H172" stroke="#dce4f0" strokeWidth="1" />
                       <path d="M10 24 Q 32 4, 54 24 T 98 24 T 142 24 T 170 18" stroke="#141416" strokeWidth="1.5" strokeLinecap="round" />
-                      {[20, 42, 64, 86, 108, 130, 152].map(x => (
-                        <circle key={x} cx={x} cy={Number((24 - Math.sin((x - 10) * Math.PI / 44) * 14).toFixed(2))} r="2.2" fill="#1c54b2" />
+                      {[20, 42, 64, 86, 108, 130, 152].map((x, idx) => (
+                        <m.circle
+                          key={x}
+                          cx={x}
+                          cy={Number((24 - Math.sin((x - 10) * Math.PI / 44) * 14).toFixed(2))}
+                          r="2.2"
+                          fill="#1c54b2"
+                          animate={allowMotion && !reduced ? { r: [2.1, 3.4, 2.1], opacity: [0.7, 1, 0.7] } : undefined}
+                          transition={allowMotion && !reduced ? { duration: 2.4, delay: idx * 0.22, repeat: Infinity, ease: 'easeInOut' } : undefined}
+                        />
                       ))}
                     </svg>
                   </div>
@@ -376,7 +389,11 @@ function LandingPageContent() {
                 </div>
               </div>
 
-              <div className={`${styles.heroReviewBadge} pw-glass-2`}>
+              <m.div
+                className={`${styles.heroReviewBadge} pw-glass-2`}
+                animate={allowMotion && !reduced ? { y: [0, -6, 0] } : undefined}
+                transition={allowMotion && !reduced ? { duration: 4.2, repeat: Infinity, ease: 'easeInOut' } : undefined}
+              >
                 <LumenRing
                   size={36}
                   state="due_retain"
@@ -388,7 +405,7 @@ function LandingPageContent() {
                   <strong>{copy('3 天后自动复测', 'Auto-retest in 3d')}</strong>
                   <span>{copy('点击体验 30 秒互动工作区', 'Try 30s interactive preview')}</span>
                 </div>
-              </div>
+              </m.div>
             </button>
           </div>
         </section>
@@ -717,29 +734,45 @@ function LandingPageContent() {
 
         <div className={styles.structuredBand}>
           <section id="workflow" className={styles.workflow} aria-labelledby="workflow-title">
-            <div className={styles.sectionHeading}>
+            <m.div className={styles.sectionHeading} {...sectionLiftProps}>
               <h2 id="workflow-title">{copy('从读到懂，再到复习。', 'From reading to review.')}</h2>
-            </div>
+            </m.div>
             <ol className={styles.steps} role="list">
-              {steps.map(({ icon: Icon, title, text }) => (
-                <li className={styles.stepCard} key={title}>
+              {steps.map(({ icon: Icon, title, text }, idx) => (
+                <m.li
+                  className={styles.stepCard}
+                  key={title}
+                  initial={{ opacity: 0, y: 26 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={{ once: true, amount: 0.18 }}
+                  transition={{ ...gallerySpring, delay: idx * 0.09 }}
+                  whileHover={allowMotion && !reduced ? { y: -4 } : undefined}
+                >
                   <div className={styles.stepTitleRow}>
                     <Icon size={17} strokeWidth={1.75} aria-hidden="true" className={styles.inlineIcon} />
                     <h3>{title}</h3>
                   </div>
                   <p>{text}</p>
-                </li>
+                </m.li>
               ))}
             </ol>
           </section>
 
           <section id="features" className={styles.featureSection} aria-labelledby="features-title">
-            <div className={styles.sectionHeading}>
+            <m.div className={styles.sectionHeading} {...sectionLiftProps}>
               <h2 id="features-title">{copy('为深入学习而设计。', 'Built for deeper study.')}</h2>
-            </div>
+            </m.div>
             <div className={styles.features}>
-              {features.map(({ icon: Icon, title, text }) => (
-                <article className={styles.featureCard} key={title}>
+              {features.map(({ icon: Icon, title, text }, idx) => (
+                <m.article
+                  className={styles.featureCard}
+                  key={title}
+                  initial={{ opacity: 0, y: 28, scale: 0.975 }}
+                  whileInView={{ opacity: 1, y: 0, scale: 1 }}
+                  viewport={{ once: true, amount: 0.14 }}
+                  transition={{ ...gallerySpring, delay: (idx % 3) * 0.08 }}
+                  whileHover={allowMotion && !reduced ? { y: -5, scale: 1.012 } : undefined}
+                >
                   <PointerSpotlight />
                   <div className={styles.featureTitleRow}>
                     <span className={styles.featureIconPedestal} aria-hidden="true">
@@ -748,7 +781,7 @@ function LandingPageContent() {
                     <h3>{title}</h3>
                   </div>
                   <p>{text}</p>
-                </article>
+                </m.article>
               ))}
             </div>
           </section>
