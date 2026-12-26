@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type MutableRefObject } from 'react';
+import { flushSync } from 'react-dom';
 import {
   AlertTriangle,
   BookOpen,
@@ -83,6 +84,7 @@ export type CommandPaletteEntry = {
 export type CommandPaletteProps = {
   open: boolean;
   onClose: () => void;
+  controllerRef?: MutableRefObject<{toggle: () => void} | null>;
   docs: readonly StudyDoc[];
   sampleDoc?: StudyDoc;
   threads: readonly Discussion[];
@@ -174,7 +176,8 @@ function EntryIcon({ kind, resolvedTheme }: { kind: CommandPaletteEntry['icon'];
 
 export function CommandPalette({
   open,
-  onClose,
+  onClose: onClosed,
+  controllerRef,
   docs,
   sampleDoc = BUILTIN_SAMPLE_DOC,
   threads,
@@ -220,10 +223,56 @@ export function CommandPalette({
   const [activeIndex, setActiveIndex] = useState(0);
   const [keyboardNavSeq, setKeyboardNavSeq] = useState(0);
   const lastScrolledSeqRef = useRef(0);
+  const openerRef = useRef<HTMLElement | null>(null);
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const closingRef = useRef(false);
+  const [closing, setClosing] = useState(false);
+  const [inputMode, setInputMode] = useState<'keyboard' | 'pointer'>('keyboard');
+  const pointerRef = useRef<{x: number; y: number} | null>(null);
+  const onClose = useCallback((mode: 'handoff' | 'cancel' = 'handoff') => {
+    if (closingRef.current && mode === 'cancel') return;
+    if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+    const finish = () => {
+      closeTimerRef.current = null;
+      dialogRef.current?.close();
+      if (mode === 'handoff') flushSync(onClosed);
+      else {
+        onClosed();
+        requestAnimationFrame(() => {
+          const opener = openerRef.current;
+          if (opener?.isConnected && !document.querySelector('dialog[open]')
+            && (document.activeElement === document.body || document.activeElement === opener)) opener.focus();
+        });
+      }
+    };
+    if (mode === 'handoff') {
+      finish();
+      return;
+    }
+    closingRef.current = true;
+    setClosing(true);
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    closeTimerRef.current = setTimeout(finish, reduced ? 0 : 140);
+  }, [onClosed]);
+  useEffect(() => {
+    if (controllerRef) controllerRef.current = {toggle: () => {
+      if (closingRef.current) {
+        if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+        closingRef.current = false;
+        setClosing(false);
+        inputRef.current?.focus();
+      } else onClose('cancel');
+    }};
+    return () => {
+      if (controllerRef) controllerRef.current = null;
+      if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+    };
+  }, [controllerRef, onClose]);
 
   const drag = useBottomSheetDrag({
     snapPoints: DEFAULT_BOTTOM_SHEET_SNAP_POINTS,
-    onClose,
+    onClose: () => onClose('cancel'),
     enabled: open && isMobile,
     sheetRef: dialogRef,
     scrollRef: listRef,
@@ -236,7 +285,10 @@ export function CommandPalette({
       // eslint-disable-next-line react-hooks/set-state-in-effect -- Reset query & cursor each time the modal opens.
       setQuery('');
       setActiveIndex(0);
-      if (!dialog.open) dialog.showModal();
+      if (!dialog.open) {
+        openerRef.current = document.activeElement as HTMLElement | null;
+        dialog.showModal();
+      }
       if (listRef.current) listRef.current.scrollTop = 0;
       const frame = requestAnimationFrame(() => {
         if (listRef.current) listRef.current.scrollTop = 0;
@@ -278,19 +330,17 @@ export function CommandPalette({
     return plan.steps.slice(0, 3);
   }, [insights, flashcards, indexedDocs, reading, activeProject]);
 
-  const entries = useMemo<CommandPaletteEntry[]>(() => {
-    const list: CommandPaletteEntry[] = [];
+  const entries = useMemo<Array<CommandPaletteEntry & { closeMode?: 'handoff' | 'cancel' }>>(() => {
+    const list: Array<CommandPaletteEntry & { closeMode?: 'handoff' | 'cancel' }> = [];
     const trimmed = query.trim();
     const lower = trimmed.toLocaleLowerCase();
 
     const openTool = (tab: AcademicToolTab) => {
-      onClose();
       if (onOpenToolTab) onOpenToolTab(tab);
       else if (onOpenToolbox) onOpenToolbox();
     };
 
     const openWeakness = (item: TodayReviewItem) => {
-      onClose();
       if (onOpenWeakness) onOpenWeakness(item);
       else if (onLaunchFlow) {
         onLaunchFlow({
@@ -303,7 +353,6 @@ export function CommandPalette({
     };
 
     const runFlowStep = (step: AutoPilotFlowStep) => {
-      onClose();
       if (onLaunchFlow) {
         onLaunchFlow({
           course: step.course,
@@ -333,12 +382,13 @@ export function CommandPalette({
           title: t('跳转到第 {0} 页', { 0: targetPage }),
           subtitle: t('当前第 {0} / {1} 页', { 0: currentPage, 1: pageCount }),
           icon: 'action',
-          run: () => { onClose(); onJumpPage(targetPage); },
+          closeMode: 'cancel',
+          run: () => { onJumpPage(targetPage); },
         });
       }
     }
 
-    const baseActions: CommandPaletteEntry[] = [
+    const baseActions: Array<CommandPaletteEntry & { closeMode?: 'handoff' | 'cancel' }> = [
       {
         id: 'act-review',
         group: t('常用命令'),
@@ -347,7 +397,6 @@ export function CommandPalette({
         keywords: 'review flashcard fsrs flow 心流 闪卡 复习 薄弱点',
         icon: 'review',
         run: () => {
-          onClose();
           if (onLaunchFlow) {
             onLaunchFlow({ course: reading ? activeProject : null });
           } else {
@@ -362,7 +411,7 @@ export function CommandPalette({
         subtitle: t('按知识类型与掌握度聚类查看关联'),
         keywords: 'graph network knowledge constellation 星图 知识网络 图谱',
         icon: 'graph',
-        run: () => { onClose(); onOpenNetwork(); },
+        run: () => { onOpenNetwork(); },
       },
       {
         id: 'act-notebook',
@@ -371,7 +420,7 @@ export function CommandPalette({
         subtitle: t('整理与检索所有学习笔记'),
         keywords: 'notebook notes 笔记 笔记本',
         icon: 'note',
-        run: () => { onClose(); onOpenNotebook(); },
+        run: () => { onOpenNotebook(); },
       },
       {
         id: 'act-export',
@@ -380,7 +429,7 @@ export function CommandPalette({
         subtitle: t('导出结构化 Markdown 或打印版复习提纲'),
         keywords: 'export markdown 导出 讲义',
         icon: 'export',
-        run: () => { onClose(); onOpenExport(); },
+        run: () => { onOpenExport(); },
       },
       {
         id: 'act-import',
@@ -389,7 +438,7 @@ export function CommandPalette({
         subtitle: t('上传 PDF 或 PPTX 课程课件'),
         keywords: 'import upload pdf pptx 上传 导入 讲义',
         icon: 'import',
-        run: () => { onClose(); onOpenImport(); },
+        run: () => { onOpenImport(); },
       },
       {
         id: 'act-model-source',
@@ -399,7 +448,6 @@ export function CommandPalette({
         keywords: 'model api provider key byok 模型 来源',
         icon: 'model',
         run: () => {
-          onClose();
           if (onOpenModelSource) onOpenModelSource();
           else if (typeof window !== 'undefined') {
             window.dispatchEvent(new CustomEvent('pagewise:open-model-source'));
@@ -414,7 +462,7 @@ export function CommandPalette({
         keywords: 'shortcuts keyboard 快捷键',
         shortcut: ['?'],
         icon: 'shortcuts',
-        run: () => { onClose(); onOpenShortcuts(); },
+        run: () => { onOpenShortcuts(); },
       },
     ];
 
@@ -426,7 +474,7 @@ export function CommandPalette({
         subtitle: t('开启或收起沉浸专注计时'),
         keywords: 'focus pomodoro timer 专注 结界 番茄钟',
         icon: 'focus',
-        run: () => { onClose(); onOpenFocus(); },
+        run: () => { onOpenFocus(); },
       });
     }
     if (onOpenDigest) {
@@ -437,11 +485,11 @@ export function CommandPalette({
         subtitle: t('查看今日学习与薄弱点日报'),
         keywords: 'digest daily report constellation 日报 星图',
         icon: 'digest',
-        run: () => { onClose(); onOpenDigest(); },
+        run: () => { onOpenDigest(); },
       });
     }
 
-    const toolActions: CommandPaletteEntry[] = (onOpenToolTab || onOpenToolbox) ? [
+    const toolActions: Array<CommandPaletteEntry & { closeMode?: 'handoff' | 'cancel' }> = (onOpenToolTab || onOpenToolbox) ? [
       {
         id: 'act-tool-verify',
         group: t('学术工具'),
@@ -497,11 +545,12 @@ export function CommandPalette({
         keywords: 'crop figure formula screenshot 框选 截图 公式',
         shortcut: ['C'],
         icon: 'action',
-        run: () => { onClose(); onToggleCrop(); },
+        closeMode: 'cancel',
+        run: () => { onToggleCrop(); },
       });
     }
 
-    const appearanceActions: CommandPaletteEntry[] = [
+    const appearanceActions: Array<CommandPaletteEntry & { closeMode?: 'handoff' | 'cancel' }> = [
       {
         id: 'act-theme',
         group: t('外观与语言'),
@@ -509,7 +558,8 @@ export function CommandPalette({
         subtitle: t('护眼阅读主题即时切换'),
         keywords: 'theme dark light toggle mode 主题 浅色 深色 暗色 护眼',
         icon: 'theme',
-        run: () => { onToggleTheme(); onClose(); },
+        closeMode: 'cancel',
+        run: () => { onToggleTheme(); },
       },
       ...(onSetTheme ? [{
         id: 'act-theme-system',
@@ -518,7 +568,8 @@ export function CommandPalette({
         subtitle: t('自动跟随操作系统明暗外观'),
         keywords: 'theme system auto 主题 跟随系统',
         icon: 'system' as const,
-        run: () => { onSetTheme('system'); onClose(); },
+        closeMode: 'cancel' as const,
+        run: () => { onSetTheme('system'); },
       }] : []),
       ...(onSetBackground ? [
         {
@@ -528,7 +579,8 @@ export function CommandPalette({
           subtitle: t('护眼纸感底色，随明暗主题适配'),
           keywords: 'canvas background paper soft 底色 柔和 纸感',
           icon: 'canvas' as const,
-          run: () => { onSetBackground('paper'); onClose(); },
+          closeMode: 'cancel' as const,
+          run: () => { onSetBackground('paper'); },
         },
         {
           id: 'act-bg-white',
@@ -537,7 +589,8 @@ export function CommandPalette({
           subtitle: t('高亮度纯白底色（自动切浅色）'),
           keywords: 'canvas background white pure 底色 纯白',
           icon: 'canvas' as const,
-          run: () => { onSetBackground('white'); onClose(); },
+          closeMode: 'cancel' as const,
+          run: () => { onSetBackground('white'); },
         },
         {
           id: 'act-bg-black',
@@ -546,7 +599,8 @@ export function CommandPalette({
           subtitle: t('OLED 纯黑底色（自动切深色）'),
           keywords: 'canvas background black oled dark 底色 纯黑',
           icon: 'canvas' as const,
-          run: () => { onSetBackground('black'); onClose(); },
+          closeMode: 'cancel' as const,
+          run: () => { onSetBackground('black'); },
         },
       ] : []),
       {
@@ -556,7 +610,8 @@ export function CommandPalette({
         subtitle: locale === 'en' ? t('即时切换界面为简体中文') : t('即时切换界面为英文'),
         keywords: 'language locale english chinese zh en 语言 英文 中文 切换',
         icon: 'language',
-        run: () => { setLocale(locale === 'en' ? 'zh-CN' : 'en'); onClose(); },
+        closeMode: 'cancel',
+        run: () => { setLocale(locale === 'en' ? 'zh-CN' : 'en'); },
       },
     ];
 
@@ -590,7 +645,6 @@ export function CommandPalette({
         locale,
       });
       const openHit = (result: StudySearchResult) => {
-        onClose();
         if (result.kind === 'project') {
           onOpenProject?.(result.title);
           return;
@@ -657,7 +711,7 @@ export function CommandPalette({
           title: discussionTitle(item, locale),
           subtitle: `${docTitle(doc)} · ${t('第 {page} 页', { page: item.page })}`,
           icon: 'question',
-          run: () => { onClose(); onOpenDoc(doc, item.page, item.id); },
+          run: () => { onOpenDoc(doc, item.page, item.id); },
         });
       }
 
@@ -673,7 +727,7 @@ export function CommandPalette({
             ? `${doc.course} · ${t('示例讲义')}`
             : `${doc.course} · ${doc.kind.toUpperCase()}`,
           icon: 'doc',
-          run: () => { onClose(); onOpenDoc(doc); },
+          run: () => { onOpenDoc(doc); },
         });
       }
 
@@ -683,7 +737,7 @@ export function CommandPalette({
     return list;
   }, [
     query, reading, pageCount, onJumpPage, currentPage, resolvedTheme, t, locale, setLocale,
-    indexedDocs, threads, notes, weaknessItems, topAutoPilotSteps, activeProject, onClose,
+    indexedDocs, threads, notes, weaknessItems, topAutoPilotSteps, activeProject,
     onOpenReview, onOpenNetwork, onOpenNotebook, onOpenExport, onOpenImport, onOpenModelSource,
     onToggleTheme, onSetTheme, onSetBackground, onToggleCrop, onOpenShortcuts, onOpenProject,
     onOpenNote, onOpenDoc, onOpenWeakness, onLaunchFlow, onOpenFocus, onOpenToolbox, onOpenToolTab,
@@ -705,7 +759,7 @@ export function CommandPalette({
   }, [open, clampedIndex, keyboardNavSeq]);
 
   const grouped = useMemo(() => {
-    const map = new Map<string, Array<{ entry: CommandPaletteEntry; index: number }>>();
+    const map = new Map<string, Array<{ entry: (typeof entries)[number]; index: number }>>();
     entries.forEach((entry, index) => {
       const bucket = map.get(entry.group) ?? [];
       bucket.push({ entry, index });
@@ -727,8 +781,10 @@ export function CommandPalette({
       className={isMobile ? 'cmd-dialog cmd-dialog--sheet' : 'cmd-dialog pw-glass-3'}
       style={isMobile ? drag.sheetStyle : undefined}
       aria-label={t('全局命令与搜索面板')}
-      onClose={onClose}
-      onClick={e => { if (e.target === e.currentTarget) onClose(); }}
+      data-closing={closing ? 'true' : undefined}
+      data-input-mode={inputMode}
+      onCancel={event => {event.preventDefault(); onClose('cancel');}}
+      onClick={e => { if (e.target === e.currentTarget) onClose('cancel'); }}
     >
       <div className="cmd-sheet">
         {isMobile && (
@@ -762,16 +818,30 @@ export function CommandPalette({
               if (e.nativeEvent.isComposing || e.key === 'Process') return;
               if (e.key === 'ArrowDown') {
                 e.preventDefault();
+                setInputMode('keyboard');
                 setActiveIndex(entries.length ? (clampedIndex + 1) % entries.length : 0);
                 setKeyboardNavSeq(seq => seq + 1);
               } else if (e.key === 'ArrowUp') {
                 e.preventDefault();
+                setInputMode('keyboard');
                 setActiveIndex(entries.length ? (clampedIndex - 1 + entries.length) % entries.length : 0);
+                setKeyboardNavSeq(seq => seq + 1);
+              } else if (e.key === 'Home' || e.key === 'End') {
+                e.preventDefault();
+                setInputMode('keyboard');
+                setActiveIndex(e.key === 'Home' ? 0 : Math.max(0, entries.length - 1));
                 setKeyboardNavSeq(seq => seq + 1);
               } else if (e.key === 'Enter') {
                 if (entries[clampedIndex]) {
                   e.preventDefault();
-                  entries[clampedIndex].run();
+                  const selected = entries[clampedIndex];
+                  if (selected.closeMode === 'cancel') {
+                    selected.run();
+                    onClose('cancel');
+                  } else {
+                    onClose();
+                    selected.run();
+                  }
                 } else if (reading && trimmedQuery && onAskInCurrentDoc) {
                   // Free-form question: prefill margin composer only (never overwrite non-empty draft or auto-send)
                   e.preventDefault();
@@ -780,11 +850,12 @@ export function CommandPalette({
                 }
               } else if (e.key === 'Escape') {
                 e.preventDefault();
-                onClose();
+                e.stopPropagation();
+                onClose('cancel');
               }
             }}
           />
-          <button type="button" className="icon-button" aria-label={t('关闭')} onClick={onClose}>
+          <button type="button" className="icon-button" aria-label={t('关闭')} onClick={() => onClose('cancel')}>
             <X size={16} aria-hidden="true" />
           </button>
         </div>
@@ -799,6 +870,20 @@ export function CommandPalette({
           className="cmd-list"
           role="listbox"
           aria-label={t('匹配结果与命令')}
+          onClick={event => {
+            const btn = (event.target as HTMLElement | null)?.closest<HTMLButtonElement>('button[data-cmd-index]');
+            if (!btn) return;
+            const idx = Number(btn.dataset.cmdIndex);
+            const selected = Number.isInteger(idx) ? entries[idx] : undefined;
+            if (!selected) return;
+            if (selected.closeMode === 'cancel') {
+              selected.run();
+              onClose('cancel');
+            } else {
+              onClose();
+              selected.run();
+            }
+          }}
           {...(isMobile ? drag.bodyProps : undefined)}
         >
           {grouped.length === 0 ? (
@@ -844,12 +929,20 @@ export function CommandPalette({
                 <button
                   key={entry.id}
                   id={`${listboxId}-opt-${index}`}
+                  data-cmd-index={index}
                   type="button"
                   role="option"
+                  tabIndex={-1}
                   aria-selected={index === clampedIndex}
                   className={`cmd-item ${index === clampedIndex ? 'is-active' : ''}`}
-                  onMouseEnter={() => setActiveIndex(index)}
-                  onClick={entry.run}
+                  onMouseMove={event => {
+                    const point = {x: event.clientX, y: event.clientY};
+                    if (pointerRef.current?.x === point.x && pointerRef.current.y === point.y) return;
+                    pointerRef.current = point;
+                    setInputMode('pointer');
+                    setActiveIndex(index);
+                  }}
+                  onMouseDown={event => event.preventDefault()}
                 >
                   <EntryIcon kind={entry.icon} resolvedTheme={resolvedTheme} />
                   <span className="cmd-item-copy">
@@ -861,6 +954,7 @@ export function CommandPalette({
                       {entry.shortcut.map(key => <kbd key={key} className="cmd-kbd">{key}</kbd>)}
                     </span>
                   )}
+                  {!entry.shortcut && index === clampedIndex && <kbd className="cmd-kbd cmd-enter-hint" aria-hidden="true">↵</kbd>}
                 </button>
               ))}
             </section>

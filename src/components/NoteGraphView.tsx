@@ -9,8 +9,11 @@ import {
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+  type RefObject,
   type WheelEvent as ReactWheelEvent,
 } from 'react';
+import { AnimatePresence, m, useIsPresent, useReducedMotion } from 'motion/react';
 import {
   AlertTriangle,
   BookOpen,
@@ -69,8 +72,49 @@ import {
 import { parseWorkspaceRoute, workspaceRouteUrl } from '../lib/workspace-route';
 import { noteNumber, type StudyNote } from '../lib/notebook-model';
 import MarkdownAnswer from './MarkdownAnswer';
+import { EASE_GALLERY, SPRING_DRAWER, resolveMotionTransition } from '../lib/motion-tokens';
 import './note-graph.css';
 import './note-graph-clusters.css';
+
+const HOVER_CARD_TRANSITION = {
+  duration: 0.15,
+  ease: EASE_GALLERY,
+} as const;
+const HOVER_CLOSE_GRACE_MS = 140;
+
+function LegendPanel({
+  panelRef,
+  label,
+  reducedMotion,
+  children,
+}: {
+  panelRef: RefObject<HTMLDivElement | null>;
+  label: string;
+  reducedMotion: boolean;
+  children: ReactNode;
+}) {
+  const isPresent = useIsPresent();
+  useEffect(() => {
+    const node = panelRef.current;
+    if (node) node.inert = !isPresent;
+  }, [isPresent, panelRef]);
+
+  return (
+    <m.div
+      ref={panelRef}
+      className={`ng-legend-popover${isPresent ? '' : ' is-exiting'}`}
+      role={isPresent ? 'region' : undefined}
+      aria-label={isPresent ? label : undefined}
+      aria-hidden={isPresent ? undefined : true}
+      initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 6 }}
+      transition={resolveMotionTransition(SPRING_DRAWER, reducedMotion)}
+    >
+      {children}
+    </m.div>
+  );
+}
 
 export type EdgeFilterGroup = 'all' | 'explicit_manual' | 'source' | 'topic' | 'semantic';
 
@@ -252,7 +296,13 @@ export default function NoteGraphView({
   onDismissError,
 }: NoteGraphViewProps) {
   const { t, locale } = useLocale();
+  const reducedMotion = Boolean(useReducedMotion());
   const stageRef = useRef<HTMLDivElement>(null);
+  const hoverCardRef = useRef<HTMLDivElement>(null);
+  const hoverCloseTimerRef = useRef<number | null>(null);
+  const legendTriggerRef = useRef<HTMLButtonElement>(null);
+  const legendPanelRef = useRef<HTMLDivElement>(null);
+  const [hoverCardHeight, setHoverCardHeight] = useState(124);
   const [stageSize, setStageSize] = useState({ width: 920, height: 580 });
   const [projectOverride, setProjectOverride] = useState<{ base: string; value: string } | null>(null);
   const projectFilter = projectOverride?.base === initialProject ? projectOverride.value : initialProject;
@@ -297,6 +347,51 @@ export default function NoteGraphView({
   }, []);
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
   const [hoveredEdgeId, setHoveredEdgeId] = useState<string | null>(null);
+
+  const cancelHoverClose = useCallback(() => {
+    if (hoverCloseTimerRef.current !== null) {
+      window.clearTimeout(hoverCloseTimerRef.current);
+      hoverCloseTimerRef.current = null;
+    }
+  }, []);
+
+  const openNodeHover = useCallback((nodeId: string) => {
+    cancelHoverClose();
+    setHoveredNodeId(nodeId);
+  }, [cancelHoverClose]);
+
+  const scheduleNodeHoverClose = useCallback((nodeId: string) => {
+    cancelHoverClose();
+    hoverCloseTimerRef.current = window.setTimeout(() => {
+      hoverCloseTimerRef.current = null;
+      setHoveredNodeId(prev => (prev === nodeId ? null : prev));
+    }, HOVER_CLOSE_GRACE_MS);
+  }, [cancelHoverClose]);
+
+  useEffect(() => () => cancelHoverClose(), [cancelHoverClose]);
+
+  useEffect(() => {
+    if (!legendOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (target && (legendTriggerRef.current?.contains(target) || legendPanelRef.current?.contains(target))) {
+        return;
+      }
+      setLegendOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      event.preventDefault();
+      setLegendOpen(false);
+      legendTriggerRef.current?.focus({ preventScroll: true });
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown, true);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [legendOpen]);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [dismissedPreviewForId, setDismissedPreviewForId] = useState<string | null>(null);
   const previewDismissed = dismissedPreviewForId === selectedNoteId;
@@ -610,6 +705,79 @@ export default function NoteGraphView({
   const showHoverCard = viewMode === 'canvas'
     && Boolean(hoveredNode)
     && (compactPreview || previewDismissed || hoveredNode?.id !== selectedNode?.id);
+
+  useLayoutEffect(() => {
+    if (!showHoverCard) return;
+    const h = hoverCardRef.current?.offsetHeight ?? 0;
+    if (h > 40 && Math.abs(h - hoverCardHeight) > 2) {
+      setHoverCardHeight(h);
+    }
+  }, [showHoverCard, hoveredNode?.id, hoveredNode?.reviewReason, hoveredNode?.summary, hoverCardHeight]);
+
+  const hoverCardAnchor = useMemo(() => {
+    if (!showHoverCard || !hoveredNode) return null;
+    const pos = positions[hoveredNode.id];
+    if (!pos) return null;
+    const deg = adjacency.get(hoveredNode.id)?.length ?? 0;
+    const nodeScale = 1 + Math.min(0.1, deg * 0.018);
+    const screenCx = pan.x + fit.centerX + (pos.x - fit.x) * effectiveZoom;
+    const screenCy = pan.y + stageSize.height / 2 + (pos.y - fit.y) * effectiveZoom;
+    const halfW = (NODE_W * nodeScale * effectiveZoom) / 2;
+    const halfH = (NODE_H * nodeScale * effectiveZoom) / 2;
+    const rect = {
+      left: screenCx - halfW,
+      right: screenCx + halfW,
+      top: screenCy - halfH,
+      bottom: screenCy + halfH,
+    };
+
+    const padX = 12;
+    const minY = compactPreview ? 12 : 82;
+    const bottomReserve = compactPreview ? 12 : 68;
+    const drawerReserve = hasVisibleSideDrawer ? Math.min(364, Math.round(stageSize.width * 0.36) + 24) : 0;
+    const availRight = Math.max(padX + 200, stageSize.width - padX - drawerReserve);
+    const availBottom = Math.max(minY + 80, stageSize.height - bottomReserve);
+    const cardW = Math.min(296, Math.max(196, availRight - padX));
+    const cardH = Math.min(hoverCardHeight, Math.max(80, availBottom - minY));
+    const gap = 14;
+    const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+    const maxLeft = Math.max(padX, availRight - cardW);
+    const maxTop = Math.max(minY, availBottom - cardH);
+
+    const rightSpace = availRight - (rect.right + gap);
+    const leftSpace = (rect.left - gap) - padX;
+    const belowSpace = availBottom - (rect.bottom + gap);
+    const aboveSpace = (rect.top - gap) - minY;
+
+    if (rightSpace >= cardW) {
+      return { side: 'right' as const, left: rect.right + gap, top: clamp(rect.top, minY, maxTop), width: cardW, shiftX: -6, shiftY: 0 };
+    }
+    if (leftSpace >= cardW) {
+      return { side: 'left' as const, left: rect.left - gap - cardW, top: clamp(rect.top, minY, maxTop), width: cardW, shiftX: 6, shiftY: 0 };
+    }
+    if (belowSpace >= cardH) {
+      return { side: 'bottom' as const, left: clamp(screenCx - cardW / 2, padX, maxLeft), top: rect.bottom + gap, width: cardW, shiftX: 0, shiftY: -6 };
+    }
+    if (aboveSpace >= cardH) {
+      return { side: 'top' as const, left: clamp(screenCx - cardW / 2, padX, maxLeft), top: rect.top - gap - cardH, width: cardW, shiftX: 0, shiftY: 6 };
+    }
+    const best = [
+      { side: 'right' as const, space: rightSpace },
+      { side: 'left' as const, space: leftSpace },
+      { side: 'bottom' as const, space: belowSpace },
+      { side: 'top' as const, space: aboveSpace },
+    ].sort((a, b) => b.space - a.space)[0].side;
+    if (best === 'right') {
+      return { side: 'right' as const, left: clamp(rect.right + gap, padX, maxLeft), top: clamp(rect.top, minY, maxTop), width: cardW, shiftX: -6, shiftY: 0 };
+    }
+    if (best === 'left') {
+      return { side: 'left' as const, left: clamp(rect.left - gap - cardW, padX, maxLeft), top: clamp(rect.top, minY, maxTop), width: cardW, shiftX: 6, shiftY: 0 };
+    }
+    if (best === 'bottom') {
+      return { side: 'bottom' as const, left: clamp(screenCx - cardW / 2, padX, maxLeft), top: clamp(rect.bottom + gap, minY, maxTop), width: cardW, shiftX: 0, shiftY: -6 };
+    }
+    return { side: 'top' as const, left: clamp(screenCx - cardW / 2, padX, maxLeft), top: clamp(rect.top - gap - cardH, minY, maxTop), width: cardW, shiftX: 0, shiftY: 6 };
+  }, [showHoverCard, hoveredNode, positions, adjacency, pan, fit, effectiveZoom, stageSize, compactPreview, hasVisibleSideDrawer, hoverCardHeight]);
   const selectedSourceHref = source
     ? workspaceRouteUrl({pathname:'/',hash:'#reader'},{
         document:source.docId,page:source.page,discussion:source.threadId,highlight:linkedSource?.highlight,
@@ -642,6 +810,8 @@ export default function NoteGraphView({
 
   function onSvgPointerDown(event: ReactPointerEvent<SVGSVGElement>) {
     if ((event.target as Element).closest('.ng-node, .ng-edge-hit, .ng-cluster-header, .ng-cluster-pill, .ng-legend-wrap')) return;
+    cancelHoverClose();
+    setHoveredNodeId(null);
     setSelectedEdgeId(null);
     setPanning(true);
     panOrigin.current = { x: pan.x, y: pan.y, startX: event.clientX, startY: event.clientY };
@@ -1354,10 +1524,10 @@ export default function NoteGraphView({
                     tabIndex={0}
                     aria-label={`${noteNumber(node.number)} ${node.title} · ${node.project} · ${statusLabel}`}
                     onPointerDown={e => onNodePointerDown(e, node.id)}
-                    onPointerEnter={() => setHoveredNodeId(node.id)}
-                    onPointerLeave={() => setHoveredNodeId(prev => (prev === node.id ? null : prev))}
-                    onFocus={() => setHoveredNodeId(node.id)}
-                    onBlur={() => setHoveredNodeId(prev => (prev === node.id ? null : prev))}
+                    onPointerEnter={() => openNodeHover(node.id)}
+                    onPointerLeave={() => scheduleNodeHoverClose(node.id)}
+                    onFocus={() => openNodeHover(node.id)}
+                    onBlur={() => scheduleNodeHoverClose(node.id)}
                     onDoubleClick={e => {
                       e.stopPropagation();
                       onSelectNote(node.id);
@@ -1464,32 +1634,50 @@ export default function NoteGraphView({
           </svg>
           </div>
 
-          {/* Lightweight Hover Summary Preview Card */}
-          {showHoverCard && hoveredNode && (
-            <div className="ng-hover-card" role="status" aria-live="polite">
-              <div className="ng-hover-card-head">
-                <span className="ng-preview-num">{noteNumber(hoveredNode.number)}</span>
-                <strong>{hoveredNode.title}</strong>
-                <span className="ng-review-badge" data-review-status={hoveredNode.reviewStatus}>
-                  <ReviewStatusIcon status={hoveredNode.reviewStatus} size={11} />
-                  {t(NOTE_REVIEW_STATUS_LABELS[hoveredNode.reviewStatus])}
-                </span>
-              </div>
-              {hoveredNode.reviewReason && (
-                <p className="ng-hover-card-reason">{hoveredNode.reviewReason}</p>
-              )}
-              {hoveredNode.summary && (
-                <p className="ng-hover-card-summary">{cleanPreviewExcerpt(hoveredNode.summary)}</p>
-              )}
-              <div className="ng-hover-card-foot">
-                <span>{hoveredNode.project}</span>
-                {hoveredNode.sourceDocument && hoveredNode.sourceDocument !== '独立笔记' && (
-                  <span>· {hoveredNode.sourceDocument}</span>
+          {/* Lightweight Node-Anchored Hover Summary Preview Card */}
+          <AnimatePresence>
+            {showHoverCard && hoveredNode && hoverCardAnchor && (
+              <m.div
+                ref={hoverCardRef}
+                key="ng-hover-card"
+                className="ng-hover-card"
+                role="status"
+                aria-live="polite"
+                data-side={hoverCardAnchor.side}
+                style={{
+                  left: `${hoverCardAnchor.left}px`,
+                  top: `${hoverCardAnchor.top}px`,
+                  width: `${hoverCardAnchor.width}px`,
+                }}
+                initial={reducedMotion ? { opacity: 0 } : { opacity: 0, x: hoverCardAnchor.shiftX, y: hoverCardAnchor.shiftY }}
+                animate={{ opacity: 1, x: 0, y: 0 }}
+                exit={reducedMotion ? { opacity: 0 } : { opacity: 0, x: hoverCardAnchor.shiftX, y: hoverCardAnchor.shiftY }}
+                transition={resolveMotionTransition(HOVER_CARD_TRANSITION, reducedMotion)}
+              >
+                <div className="ng-hover-card-head">
+                  <span className="ng-preview-num">{noteNumber(hoveredNode.number)}</span>
+                  <strong>{hoveredNode.title}</strong>
+                  <span className="ng-review-badge" data-review-status={hoveredNode.reviewStatus}>
+                    <ReviewStatusIcon status={hoveredNode.reviewStatus} size={11} />
+                    {t(NOTE_REVIEW_STATUS_LABELS[hoveredNode.reviewStatus])}
+                  </span>
+                </div>
+                {hoveredNode.reviewReason && (
+                  <p className="ng-hover-card-reason">{hoveredNode.reviewReason}</p>
                 )}
-                <span>· {t('{0} 条关联', { 0: adjacency.get(hoveredNode.id)?.length ?? 0 })}</span>
-              </div>
-            </div>
-          )}
+                {hoveredNode.summary && (
+                  <p className="ng-hover-card-summary">{cleanPreviewExcerpt(hoveredNode.summary)}</p>
+                )}
+                <div className="ng-hover-card-foot">
+                  <span>{hoveredNode.project}</span>
+                  {hoveredNode.sourceDocument && hoveredNode.sourceDocument !== '独立笔记' && (
+                    <span>· {hoveredNode.sourceDocument}</span>
+                  )}
+                  <span>· {t('{0} 条关联', { 0: adjacency.get(hoveredNode.id)?.length ?? 0 })}</span>
+                </div>
+              </m.div>
+            )}
+          </AnimatePresence>
 
           {/* Edge Evidence Tooltip Pill */}
           {activeEdge && (
@@ -1689,6 +1877,7 @@ export default function NoteGraphView({
 
           <div className="ng-legend-wrap">
             <button
+              ref={legendTriggerRef}
               type="button"
               className="ng-chip-btn"
               aria-label={t('图例')}
@@ -1699,67 +1888,74 @@ export default function NoteGraphView({
               <HelpCircle size={13} aria-hidden="true" />
               <span>{t('{0} 笔记 · {1} 关联', { 0: graph.nodes.length, 1: graph.edges.length })}</span>
             </button>
-            {legendOpen && (
-              <div className="ng-legend-popover" role="region" aria-label={t('知识网络图例')}>
-                <div className="ng-legend-section">
-                  <h4>{t('复习状态（图标与边框）')}</h4>
-                  <div className="ng-legend-grid">
-                    <span className="ng-legend-item">
-                      <span className="ng-legend-review-icon is-weak" aria-hidden="true"><AlertTriangle size={11} /></span>
-                      {t('薄弱 · 实心强调')}
-                    </span>
-                    <span className="ng-legend-item">
-                      <span className="ng-legend-review-icon is-unverified" aria-hidden="true"><HelpCircle size={11} /></span>
-                      {t('待验 · 虚线轮廓')}
-                    </span>
-                    <span className="ng-legend-item">
-                      <span className="ng-legend-review-icon is-due" aria-hidden="true"><Clock size={11} /></span>
-                      {t('到期 · 时钟标记')}
-                    </span>
-                    <span className="ng-legend-item">
-                      <span className="ng-legend-review-icon is-stable" aria-hidden="true"><CheckCircle2 size={11} /></span>
-                      {t('稳定 · 常规节点')}
-                    </span>
-                  </div>
-                </div>
-                <div className="ng-legend-section">
-                  <h4>{t('知识类型（左侧色条）')}</h4>
-                  <div className="ng-legend-grid">
-                    {NOTE_KNOWLEDGE_KINDS.map(kind => (
-                      <span key={kind} className="ng-legend-item">
-                        <span className="ng-kind-dot" data-kind={kind} aria-hidden="true" />
-                        {t(NOTE_KNOWLEDGE_KIND_LABELS[kind])}
+            <AnimatePresence>
+              {legendOpen && (
+                <LegendPanel
+                  key="ng-legend-popover"
+                  panelRef={legendPanelRef}
+                  label={t('知识网络图例')}
+                  reducedMotion={reducedMotion}
+                >
+                  <div className="ng-legend-section">
+                    <h4>{t('复习状态（图标与边框）')}</h4>
+                    <div className="ng-legend-grid">
+                      <span className="ng-legend-item">
+                        <span className="ng-legend-review-icon is-weak" aria-hidden="true"><AlertTriangle size={11} /></span>
+                        {t('薄弱 · 实心强调')}
                       </span>
-                    ))}
-                  </div>
-                </div>
-                <div className="ng-legend-section">
-                  <h4>{t('掌握状态（右上圆点）')}</h4>
-                  <div className="ng-legend-grid">
-                    {NOTE_MASTERY_STATES.map(st => (
-                      <span key={st} className="ng-legend-item">
-                        <span
-                          className="ng-kind-dot"
-                          data-tone={st === 'weak' ? 'warning' : st === 'learning' ? 'info' : st === 'mastered' ? 'success' : 'neutral'}
-                          aria-hidden="true"
-                        />
-                        {t(NOTE_MASTERY_LABELS[st])}
+                      <span className="ng-legend-item">
+                        <span className="ng-legend-review-icon is-unverified" aria-hidden="true"><HelpCircle size={11} /></span>
+                        {t('待验 · 虚线轮廓')}
                       </span>
-                    ))}
+                      <span className="ng-legend-item">
+                        <span className="ng-legend-review-icon is-due" aria-hidden="true"><Clock size={11} /></span>
+                        {t('到期 · 时钟标记')}
+                      </span>
+                      <span className="ng-legend-item">
+                        <span className="ng-legend-review-icon is-stable" aria-hidden="true"><CheckCircle2 size={11} /></span>
+                        {t('稳定 · 常规节点')}
+                      </span>
+                    </div>
                   </div>
-                </div>
-                <div className="ng-legend-section">
-                  <h4>{t('连线含义')}</h4>
-                  <div className="ng-legend-grid">
-                    <span className="ng-legend-item"><span className="ng-legend-line is-explicit" />{t('正文引用 / 手动')}</span>
-                    <span className="ng-legend-item"><span className="ng-legend-line is-source" />{t(NOTE_GRAPH_RELATION_LABELS.shared_source)}</span>
-                    <span className="ng-legend-item"><span className="ng-legend-line is-topic" />{t('共同学习主题')}</span>
-                    <span className="ng-legend-item"><span className="ng-legend-line is-weak" />{t('攻克薄弱点')}</span>
-                    <span className="ng-legend-item"><span className="ng-legend-line is-ai" />{t('AI 语义 / 概念')}</span>
+                  <div className="ng-legend-section">
+                    <h4>{t('知识类型（左侧色条）')}</h4>
+                    <div className="ng-legend-grid">
+                      {NOTE_KNOWLEDGE_KINDS.map(kind => (
+                        <span key={kind} className="ng-legend-item">
+                          <span className="ng-kind-dot" data-kind={kind} aria-hidden="true" />
+                          {t(NOTE_KNOWLEDGE_KIND_LABELS[kind])}
+                        </span>
+                      ))}
+                    </div>
                   </div>
-                </div>
-              </div>
-            )}
+                  <div className="ng-legend-section">
+                    <h4>{t('掌握状态（右上圆点）')}</h4>
+                    <div className="ng-legend-grid">
+                      {NOTE_MASTERY_STATES.map(st => (
+                        <span key={st} className="ng-legend-item">
+                          <span
+                            className="ng-kind-dot"
+                            data-tone={st === 'weak' ? 'warning' : st === 'learning' ? 'info' : st === 'mastered' ? 'success' : 'neutral'}
+                            aria-hidden="true"
+                          />
+                          {t(NOTE_MASTERY_LABELS[st])}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="ng-legend-section">
+                    <h4>{t('连线含义')}</h4>
+                    <div className="ng-legend-grid">
+                      <span className="ng-legend-item"><span className="ng-legend-line is-explicit" />{t('正文引用 / 手动')}</span>
+                      <span className="ng-legend-item"><span className="ng-legend-line is-source" />{t(NOTE_GRAPH_RELATION_LABELS.shared_source)}</span>
+                      <span className="ng-legend-item"><span className="ng-legend-line is-topic" />{t('共同学习主题')}</span>
+                      <span className="ng-legend-item"><span className="ng-legend-line is-weak" />{t('攻克薄弱点')}</span>
+                      <span className="ng-legend-item"><span className="ng-legend-line is-ai" />{t('AI 语义 / 概念')}</span>
+                    </div>
+                  </div>
+                </LegendPanel>
+              )}
+            </AnimatePresence>
           </div>
 
           {viewMode === 'canvas' && (

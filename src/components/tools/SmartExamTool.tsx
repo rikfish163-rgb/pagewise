@@ -5,6 +5,7 @@ import { useToolRequest } from './useToolRequest';
 import { useCallback, useEffect, useState } from 'react';
 import { Check, Cloud, Copy, Download, FileCode2, FileText, History, Sparkles, Trash2, Upload } from 'lucide-react';
 import MarkdownAnswer from '../MarkdownAnswer';
+import { SpringLayoutGroup, SpringPill } from '../SpringPill';
 import { buildExamPdf } from '../../lib/academic-pdf-builder';
 import { triggerBlobDownload } from '../../lib/blob-download';
 import { downloadCloudXelatexPdf } from '../../lib/cloud-latex-client';
@@ -374,11 +375,11 @@ export function SmartExamTool({
           <span>{en ? 'Term / Header' : '学年学期'}</span>
           <input type="text" value={term} onChange={(e) => setTerm(e.target.value)} />
         </label>
-        <label>
+        <label className="pw-exam-preset-field">
           <span>{en ? 'Template style' : '试卷版式'}</span>
           <select value={preset} onChange={(e) => setPreset(e.target.value as ExamPreset)}>
             <option value="cn_university">{en ? 'Chinese university exam' : '中国高校标准期末卷（得分表 / 密封线）'}</option>
-            <option value="en_university">English University Exam (Rubric)</option>
+            <option value="en_university">University Exam (Rubric)</option>
           </select>
         </label>
         <label>
@@ -532,17 +533,22 @@ export function SmartExamTool({
             </div>
           </div>
 
-          <div className="pw-submode-tabs" role="tablist">
-            <button type="button" role="tab" aria-selected={viewMode === 'blank'} onClick={() => setViewMode('blank')}>
-              {en ? 'Blank Paper Preview' : '空白模拟卷预览'}
-            </button>
-            <button type="button" role="tab" aria-selected={viewMode === 'solution'} onClick={() => setViewMode('solution')}>
-              {en ? 'Solutions & Rubric' : '答案解析与评分标准'}
-            </button>
-            <button type="button" role="tab" aria-selected={viewMode === 'tex'} onClick={() => setViewMode('tex')}>
-              LaTeX (.tex)
-            </button>
-          </div>
+          <SpringLayoutGroup id="pw-exam-view-submodes">
+            <div className="pw-submode-tabs" role="tablist">
+              <button type="button" role="tab" aria-selected={viewMode === 'blank'} onClick={() => setViewMode('blank')}>
+                {viewMode === 'blank' && <SpringPill layoutId="pw-exam-view-pill" className="pw-submode-pill" />}
+                <span className="pw-submode-label">{en ? 'Blank Paper Preview' : '空白模拟卷预览'}</span>
+              </button>
+              <button type="button" role="tab" aria-selected={viewMode === 'solution'} onClick={() => setViewMode('solution')}>
+                {viewMode === 'solution' && <SpringPill layoutId="pw-exam-view-pill" className="pw-submode-pill" />}
+                <span className="pw-submode-label">{en ? 'Solutions & Rubric' : '答案解析与评分标准'}</span>
+              </button>
+              <button type="button" role="tab" aria-selected={viewMode === 'tex'} onClick={() => setViewMode('tex')}>
+                {viewMode === 'tex' && <SpringPill layoutId="pw-exam-view-pill" className="pw-submode-pill" />}
+                <span className="pw-submode-label">LaTeX (.tex)</span>
+              </button>
+            </div>
+          </SpringLayoutGroup>
 
           {viewMode === 'tex' ? (
             <pre className="pw-code-preview">{activeExam.texBlank}</pre>
@@ -551,7 +557,10 @@ export function SmartExamTool({
               {activeExam.paper.sections.map((sec, sIdx) => (
                 <div key={sIdx} className="pw-exam-sec">
                   <h4>
-                    {sIdx + 1}. {sec.title}（{sec.questions.reduce((s, q) => s + q.points, 0)} {en ? 'pts' : '分'}）
+                    {sIdx + 1}. {sec.title}
+                    {en
+                      ? ` (${sec.questions.reduce((s, q) => s + q.points, 0)} pts)`
+                      : `（${sec.questions.reduce((s, q) => s + q.points, 0)} 分）`}
                   </h4>
                   {sec.questions.map((q, qIdx) => (
                     <div key={q.id} className="pw-exam-q">

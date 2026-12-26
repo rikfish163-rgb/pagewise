@@ -507,11 +507,14 @@ export default function MarginPanel({
   const vibeGroupId = useId();
   const conversationRef = useRef<HTMLDivElement>(null);
   const noteTabRef = useRef<HTMLButtonElement>(null);
+  const historyPickerRef = useRef<HTMLDivElement>(null);
+  const historyTriggerRef = useRef<HTMLButtonElement>(null);
   const vibePopoverRef = useRef<HTMLDivElement>(null);
   const scopePopoverRef = useRef<HTMLDivElement>(null);
 
   const [vibe, setVibe] = useState<TutorVibeId>('intuition');
   const [vibeSaving, setVibeSaving] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [vibeOpen, setVibeOpen] = useState(false);
   const [scopeOpen, setScopeOpen] = useState(false);
   const [slashIndex, setSlashIndex] = useState(0);
@@ -714,11 +717,21 @@ export default function MarginPanel({
     }
   }, []);
 
-  // Close popovers on outside click
+  // Close history dropdown when switching away from discussions tab
+  const [prevTab, setPrevTab] = useState(tab);
+  if (prevTab !== tab) {
+    setPrevTab(tab);
+    if (tab !== 'discussions' && historyOpen) setHistoryOpen(false);
+  }
+
+  // Close popovers and history menu on outside click or Escape
   useEffect(() => {
-    if (!vibeOpen && !scopeOpen) return;
+    if (!historyOpen && !vibeOpen && !scopeOpen) return;
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target as Node | null;
+      if (historyOpen && historyPickerRef.current && !historyPickerRef.current.contains(target)) {
+        setHistoryOpen(false);
+      }
       if (vibeOpen && vibePopoverRef.current && !vibePopoverRef.current.contains(target)) {
         setVibeOpen(false);
       }
@@ -728,6 +741,12 @@ export default function MarginPanel({
     };
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.key === 'Escape') {
+        if (historyOpen) {
+          event.preventDefault();
+          event.stopPropagation();
+          setHistoryOpen(false);
+          historyTriggerRef.current?.focus({ preventScroll: true });
+        }
         setVibeOpen(false);
         setScopeOpen(false);
       }
@@ -738,7 +757,7 @@ export default function MarginPanel({
       document.removeEventListener('pointerdown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [vibeOpen, scopeOpen]);
+  }, [historyOpen, vibeOpen, scopeOpen]);
 
   // Alt+1 / Alt+2 / Alt+3 switches vibe tiers anywhere inside the margin panel.
   const handlePanelKeyDown = (event: KeyboardEvent<HTMLElement>) => {
@@ -792,9 +811,16 @@ export default function MarginPanel({
   const activeVibeMeta = TUTOR_VIBE_PRESETS.find((item) => item.id === vibe) ?? TUTOR_VIBE_PRESETS[0];
   const scopePageNumber = effectiveScopePage ?? page;
   const hasMaterialTray = handPicked > 0 || Boolean(citationNotice) || Boolean(materialPlanError) || quote?.threadId === active || hasExcerpts;
-  const showQuickChipsStrip = !currentPending && thread.messages.length === 0;
+  const showQuickChipsStrip = !currentPending && thread.messages.length === 0 && !isPracticeDraft;
   const showMemoryTabBtn = showMemoryTab || tab === 'memory';
   const popoverSurfaceClass = isMobile ? 'composer-popover--solid' : 'pw-glass-2';
+  const canSendQuestion = Boolean(question.trim()) && !materialPlanError && !needsDraftImages && !cropPending && !hasAttachmentReads && ready && !(creditBlocked && !(replayQuestion && failedAsk?.sent));
+  const popoverExit = reducedMotion
+    ? { opacity: 0, transition: { duration: 0 } }
+    : { opacity: 0, y: 4, scale: 0.98, transition: { duration: 0.13, ease: [0.4, 0, 1, 1] as const } };
+  const historyExit = reducedMotion
+    ? { opacity: 0, transition: { duration: 0 } }
+    : { opacity: 0, y: -4, scale: 0.97, transition: { duration: 0.14, ease: [0.4, 0, 1, 1] as const } };
 
   return <>
     {discussionOverlay && <button className="discussion-backdrop" type="button" tabIndex={-1} aria-label={t("返回讲义")} onClick={onCloseDiscussion} />}
@@ -829,65 +855,100 @@ export default function MarginPanel({
 
         {tab === 'discussions' && (
           <div className="thread-strip" data-layout="inline">
-            <button type="button" className="thread-add" aria-label={t("新建讨论")} title={t("新建讨论")} onClick={onNewQuestion}>
+            <button type="button" className="thread-add" aria-label={t("新建讨论")} title={t("新建讨论")} onClick={() => { setHistoryOpen(false); onNewQuestion(); }}>
               <MarginIcon name="plus" size={13} />
               <span>{t("新建")}</span>
             </button>
-            <details className="thread-picker" onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false; }} onKeyDown={e => { if (e.key === 'Escape' && e.currentTarget.open) { e.stopPropagation(); e.currentTarget.open = false; e.currentTarget.querySelector('summary')?.focus(); } }}>
-              <summary title={existing ? discussionTopic(existing) : t("历史对话与草稿")}>
+            <div
+              className={`thread-picker${historyOpen ? ' is-open' : ''}`}
+              ref={historyPickerRef}
+              onKeyDown={e => {
+                if (e.key === 'Escape' && historyOpen) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setHistoryOpen(false);
+                  historyTriggerRef.current?.focus({ preventScroll: true });
+                }
+              }}
+            >
+              <button
+                ref={historyTriggerRef}
+                type="button"
+                className="thread-picker-trigger"
+                aria-expanded={historyOpen}
+                aria-haspopup="menu"
+                title={existing ? discussionTopic(existing) : t("历史对话与草稿")}
+                onClick={() => {
+                  setHistoryOpen(open => !open);
+                  setVibeOpen(false);
+                  setScopeOpen(false);
+                }}
+              >
                 <span>{t("历史")}</span>
                 {visibleDocDrafts.length > 0 && <i className="thread-draft-dot" aria-label={t("{0} 条未发送草稿", { 0: visibleDocDrafts.length })} />}
                 <MarginIcon name="chevron" size={12} />
-              </summary>
-              <div className="thread-options" aria-label={t("历史对话")}>
-                {visibleDocDrafts.length > 0 && (
-                  <div className="thread-picker-drafts" role="group" aria-label={t("未发送草稿")}>
-                    <span className="thread-picker-section-label">{t("未发送草稿")}</span>
-                    {visibleDocDrafts.map(draft => {
-                      const current = draft.threadId === active;
-                      const name = draftLabel(draft);
-                      const label = current ? t('当前草稿 · {name}', { name }) : name;
-                      return (
-                        <div className="thread-picker-draft-row" key={draft.threadId}>
-                          {current ? (
-                            <span className="thread-picker-draft-name" aria-current="true" title={name}>{label}</span>
-                          ) : (
-                            <button type="button" className="thread-picker-draft-btn" title={name} onClick={e => {
-                              const picker = e.currentTarget.closest('details');
-                              if (picker) picker.open = false;
-                              onOpenDraft(draft);
-                            }}>
-                              {label}{draft.imageLost ? t(' · 缺少图片') : ''}
-                            </button>
-                          )}
-                          <button type="button" className="thread-picker-draft-del" aria-haspopup="dialog" disabled={draftBusy(draft.threadId)}
-                            aria-label={t('删除草稿「{name}」', { name })} onClick={() => onRequestDeleteDraft(draft)}>
-                            <X size={12} aria-hidden="true" />
+              </button>
+              <AnimatePresence initial={false}>
+                {historyOpen && (
+                  <m.div
+                    key="thread-options-menu"
+                    className="thread-options pw-glass-2"
+                    role="menu"
+                    aria-label={t("历史对话")}
+                    initial={reducedMotion ? false : { opacity: 0, y: -4, scale: 0.97 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={historyExit}
+                    transition={resolveMotionTransition(SPRING_GENTLE, reducedMotion)}
+                  >
+                    {visibleDocDrafts.length > 0 && (
+                      <div className="thread-picker-drafts" role="group" aria-label={t("未发送草稿")}>
+                        <span className="thread-picker-section-label">{t("未发送草稿")}</span>
+                        {visibleDocDrafts.map(draft => {
+                          const current = draft.threadId === active;
+                          const name = draftLabel(draft);
+                          const label = current ? t('当前草稿 · {name}', { name }) : name;
+                          return (
+                            <div className="thread-picker-draft-row" key={draft.threadId}>
+                              {current ? (
+                                <span className="thread-picker-draft-name" aria-current="true" title={name}>{label}</span>
+                              ) : (
+                                <button type="button" className="thread-picker-draft-btn" title={name} onClick={() => {
+                                  setHistoryOpen(false);
+                                  onOpenDraft(draft);
+                                }}>
+                                  {label}{draft.imageLost ? t(' · 缺少图片') : ''}
+                                </button>
+                              )}
+                              <button type="button" className="thread-picker-draft-del" aria-haspopup="dialog" disabled={draftBusy(draft.threadId)}
+                                aria-label={t('删除草稿「{name}」', { name })} onClick={() => { setHistoryOpen(false); onRequestDeleteDraft(draft); }}>
+                                <X size={12} aria-hidden="true" />
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                    {items.length > 0 && <label className="thread-search-label"><Search size={14} /><input aria-label={t("搜索历史讨论")} placeholder={t("搜索问题或页码")} value={threadSearch} onChange={event => onThreadSearchChange(event.target.value)} /></label>}
+                    {[...items].sort((a, b) => latestQuestionTime(b) - latestQuestionTime(a)).filter(item => !threadSearch.trim() || (`${discussionTitle(item)} ${item.page} ${item.messages.map(message => message.content).join(' ')}`).toLocaleLowerCase().includes(threadSearch.trim().toLocaleLowerCase())).map(discussion => <button type="button" key={discussion.id} title={discussionTitle(discussion, locale)} aria-current={active === discussion.id} onClick={() => { setHistoryOpen(false); historyTriggerRef.current?.focus({ preventScroll: true }); onOpenThread(discussion); }}>{t("{0}{1} · 第 {2} 页", { 0: pending[discussion.id] ? t('回答中 · ') : '', 1: discussionTopic(discussion), 2: discussion.page })}</button>)}
+                    {items.length === 0 && visibleDocDrafts.length === 0 && <p className="thread-search-empty">{t("暂无历史讨论，先发起一次提问吧")}</p>}
+                    {items.length > 0 && !items.some(item => !threadSearch.trim() || (`${discussionTitle(item)} ${item.page} ${item.messages.map(message => message.content).join(' ')}`).toLocaleLowerCase().includes(threadSearch.trim().toLocaleLowerCase())) && <p className="thread-search-empty">{t("没有匹配的讨论")}</p>}
+                    {(hasAnswer || conversationNotes.length > 0) && (
+                      <div className="thread-picker-note-actions">
+                        <span className="thread-picker-section-label">{t("对话笔记{0}", { 0: conversationNotes.length ? ` · ${conversationNotes.length}` : '' })}</span>
+                        {hasAnswer && <button type="button" onClick={() => { setHistoryOpen(false); onSaveDiscussion(); }}>{t("保存整段对话")}</button>}
+                        <button type="button" disabled={creatingConversationNote || currentPending || cropPending} onClick={() => { setHistoryOpen(false); onCreateConversationNote(); }}>{creatingConversationNote ? t("创建中…") : t("新建笔记")}</button>
+                        <button type="button" disabled={thread.id.startsWith('draft-')} onClick={() => { setHistoryOpen(false); onOpenNotebook(); }}>{t("关联已有笔记")}</button>
+                        {conversationNotes.slice(0, 3).map(note => (
+                          <button type="button" key={note.id} onClick={() => { setHistoryOpen(false); onOpenMarginNotes(note.id); }}>
+                            {noteNumber(note.number)} {note.title}
                           </button>
-                        </div>
-                      );
-                    })}
-                  </div>
+                        ))}
+                      </div>
+                    )}
+                  </m.div>
                 )}
-                {items.length > 0 && <label className="thread-search-label"><Search size={14} /><input aria-label={t("搜索历史讨论")} placeholder={t("搜索问题或页码")} value={threadSearch} onChange={event => onThreadSearchChange(event.target.value)} /></label>}
-                {[...items].sort((a, b) => latestQuestionTime(b) - latestQuestionTime(a)).filter(item => !threadSearch.trim() || (`${discussionTitle(item)} ${item.page} ${item.messages.map(message => message.content).join(' ')}`).toLocaleLowerCase().includes(threadSearch.trim().toLocaleLowerCase())).map(discussion => <button type="button" key={discussion.id} title={discussionTitle(discussion, locale)} aria-current={active === discussion.id} onClick={e => { const picker = e.currentTarget.closest('details'); if (picker) { picker.open = false; picker.querySelector('summary')?.focus(); } onOpenThread(discussion); }}>{t("{0}{1} · 第 {2} 页", { 0: pending[discussion.id] ? t('回答中 · ') : '', 1: discussionTopic(discussion), 2: discussion.page })}</button>)}
-                {items.length === 0 && visibleDocDrafts.length === 0 && <p className="thread-search-empty">{t("暂无历史讨论，先发起一次提问吧")}</p>}
-                {items.length > 0 && !items.some(item => !threadSearch.trim() || (`${discussionTitle(item)} ${item.page} ${item.messages.map(message => message.content).join(' ')}`).toLocaleLowerCase().includes(threadSearch.trim().toLocaleLowerCase())) && <p className="thread-search-empty">{t("没有匹配的讨论")}</p>}
-                {(hasAnswer || conversationNotes.length > 0) && (
-                  <div className="thread-picker-note-actions">
-                    <span className="thread-picker-section-label">{t("对话笔记{0}", { 0: conversationNotes.length ? ` · ${conversationNotes.length}` : '' })}</span>
-                    {hasAnswer && <button type="button" onClick={e => { const picker = e.currentTarget.closest('details'); if (picker) picker.open = false; onSaveDiscussion(); }}>{t("保存整段对话")}</button>}
-                    <button type="button" disabled={creatingConversationNote || currentPending || cropPending} onClick={e => { const picker = e.currentTarget.closest('details'); if (picker) picker.open = false; onCreateConversationNote(); }}>{creatingConversationNote ? t("创建中…") : t("新建笔记")}</button>
-                    <button type="button" disabled={thread.id.startsWith('draft-')} onClick={e => { const picker = e.currentTarget.closest('details'); if (picker) picker.open = false; onOpenNotebook(); }}>{t("关联已有笔记")}</button>
-                    {conversationNotes.slice(0, 3).map(note => (
-                      <button type="button" key={note.id} onClick={e => { const picker = e.currentTarget.closest('details'); if (picker) picker.open = false; onOpenMarginNotes(note.id); }}>
-                        {noteNumber(note.number)} {note.title}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </details>
+              </AnimatePresence>
+            </div>
             {existing && !active.startsWith('draft-') && (
               <button className="icon-button thread-delete-btn" aria-label={t("删除当前讨论")} disabled={currentPending} onClick={() => thread && onRequestRemoveThread({ kind: 'thread', id: thread.id, name: selectionLabel(thread) })}>
                 <MarginIcon name="trash" size={14} />
@@ -918,12 +979,22 @@ export default function MarginPanel({
                 </div>
               )}
 
-              {isPracticeDraft && (
-                <div className="practice-draft" role="status">
-                  <strong><Sparkles size={13} aria-hidden="true" />{t("变式自测")}</strong>
-                  <button type="button" onClick={() => { if (canReturnToReading) onReturnToReading(); else onExitToHome(); }}>{t("返回复习")}</button>
-                </div>
-              )}
+              <AnimatePresence initial={false}>
+                {isPracticeDraft && (
+                  <m.div
+                    key="practice-draft-banner"
+                    className="practice-draft"
+                    role="status"
+                    initial={reducedMotion ? false : { opacity: 0, y: -4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={reducedMotion ? { opacity: 0, transition: { duration: 0 } } : { opacity: 0, y: -4, transition: { duration: 0.14 } }}
+                    transition={resolveMotionTransition(SPRING_GENTLE, reducedMotion)}
+                  >
+                    <strong><Sparkles size={13} aria-hidden="true" />{t("变式自测")}</strong>
+                    <button type="button" onClick={() => { if (canReturnToReading) onReturnToReading(); else onExitToHome(); }}>{t("返回复习")}</button>
+                  </m.div>
+                )}
+              </AnimatePresence>
 
               {showPagePrompts && (
                 <div className="discussion-empty">
@@ -943,6 +1014,51 @@ export default function MarginPanel({
                     </div>
                     <img src={primaryImage} alt={t("第 {0} 页框选内容", { 0: thread.page })} />
                   </div>
+                )}
+
+                {isPracticeDraft && thread.messages.length === 0 && !currentPending && !threadError && (
+                  <m.section
+                    key="practice-focus-card"
+                    className="practice-focus-card"
+                    aria-label={t("变式自测")}
+                    initial={reducedMotion ? false : { opacity: 0, y: 8, scale: 0.985 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    transition={resolveMotionTransition(SPRING_GENTLE, reducedMotion)}
+                  >
+                    <div className="practice-focus-card__eyebrow">
+                      <span className="practice-focus-card__badge">
+                        <Sparkles size={12} aria-hidden="true" />
+                        {t("针对性巩固")}
+                      </span>
+                      <span className="practice-focus-card__page">{t("第 {page} 页", { page: thread.page })}</span>
+                    </div>
+                    <h3 className="practice-focus-card__title">{t("变式自测")}</h3>
+                    <p className="practice-focus-card__desc">{t("20 秒无提示检验是否真懂")}</p>
+                    {question.trim() && (
+                      <p className="practice-focus-card__prompt" title={question.trim()}>
+                        {question.trim()}
+                      </p>
+                    )}
+                    <div className="practice-focus-card__actions">
+                      <button
+                        type="button"
+                        className="practice-focus-card__cta"
+                        disabled={!canSendQuestion}
+                        onClick={() => { void onAsk(); }}
+                      >
+                        <Sparkles size={13} aria-hidden="true" />
+                        <span>{t("开始")}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="practice-focus-card__secondary"
+                        onClick={() => onLocateSource(doc, thread.page)}
+                      >
+                        <BookOpen size={13} aria-hidden="true" />
+                        <span>{t("定位原文")}</span>
+                      </button>
+                    </div>
+                  </m.section>
                 )}
 
                 {!threadError && thread.messages.length === 0 && (primaryImage || citations.length > 0 || primaryTextVisible) && (
@@ -1133,27 +1249,48 @@ export default function MarginPanel({
               )}
 
               <div className="composer-shell">
-                {matchedSlash.length > 0 && !currentPending && (
-                  <div className={`composer-slash-menu ${popoverSurfaceClass}`} role="listbox" aria-label={t("快捷指令")}>
-                    {matchedSlash.map((cmd, idx) => (
-                      <button
-                        key={cmd.id}
-                        type="button"
-                        role="option"
-                        aria-selected={idx === slashIndex}
-                        className={`composer-slash-item ${idx === slashIndex ? 'is-active' : ''}`}
-                        onMouseDown={(e) => {
+                <AnimatePresence initial={false}>
+                  {matchedSlash.length > 0 && !currentPending && (
+                    <m.div
+                      key="composer-slash-menu"
+                      className={`composer-slash-menu ${popoverSurfaceClass}`}
+                      role="listbox"
+                      aria-label={t("快捷指令")}
+                      initial={reducedMotion ? false : { opacity: 0, y: 6, scale: 0.98 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={popoverExit}
+                      transition={resolveMotionTransition(SPRING_GENTLE, reducedMotion)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') {
                           e.preventDefault();
-                          executeSlashCommand(cmd);
-                        }}
-                      >
-                        <strong>{t(cmd.label)}</strong>
-                        <span>{t(cmd.hint)}</span>
-                        <code>{cmd.cmd}</code>
-                      </button>
-                    ))}
-                  </div>
-                )}
+                          e.stopPropagation();
+                          onQuestionChange('');
+                          questionInput.current?.focus();
+                        }
+                      }}
+                    >
+                      {matchedSlash.map((cmd, idx) => (
+                        <button
+                          key={cmd.id}
+                          type="button"
+                          role="option"
+                          aria-selected={idx === slashIndex}
+                          className={`composer-slash-item ${idx === slashIndex ? 'is-active' : ''}`}
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                          }}
+                          onClick={() => {
+                            executeSlashCommand(cmd);
+                          }}
+                        >
+                          <strong>{t(cmd.label)}</strong>
+                          <span>{t(cmd.hint)}</span>
+                          <code>{cmd.cmd}</code>
+                        </button>
+                      ))}
+                    </m.div>
+                  )}
+                </AnimatePresence>
 
                 <form className={`composer composer--v5 ${currentPending ? 'is-generating' : ''} ${composerEdit?.threadId === active ? 'is-editing' : ''}`} onSubmit={e => { e.preventDefault(); if (currentPending) { onStopAsk(active); return; } void onAsk(); }}>
                   {composerEdit?.threadId === active && (
@@ -1294,6 +1431,7 @@ export default function MarginPanel({
                         onClick={() => {
                           setScopeOpen((open) => !open);
                           setVibeOpen(false);
+                          setHistoryOpen(false);
                         }}
                       >
                         <BookOpen size={13} aria-hidden="true" />
@@ -1302,41 +1440,52 @@ export default function MarginPanel({
                         <ChevronDown size={12} aria-hidden="true" />
                       </button>
 
-                      {scopeOpen && (
-                        <div className={`composer-popover composer-scope-popover ${popoverSurfaceClass}`} role="dialog" aria-label={t("本轮参考范围")}>
-                          <div className="composer-popover-row">
-                            <span className="composer-popover-label">{t("参考范围")}</span>
-                            <span className="composer-popover-value">{automaticMaterials || t("第 {page} 页", { page: scopePageNumber })}</span>
-                          </div>
-                          {canToggleScopePage && (
-                            effectiveScopePage && effectiveScopePage !== page ? (
-                              <button type="button" className="composer-popover-action" onClick={() => { onSwitchDraftReferencePage(page, effectiveScopePage); setScopeOpen(false); }}>
-                                {t("切到当前第 {page} 页", { page })}
-                              </button>
-                            ) : savedOriginPage !== undefined && savedOriginPage !== page ? (
-                              <button type="button" className="composer-popover-action" onClick={() => { onSwitchDraftReferencePage(savedOriginPage); setScopeOpen(false); }}>
-                                {t("切回原第 {page} 页", { page: savedOriginPage })}
-                              </button>
-                            ) : null
-                          )}
-                          <label className="composer-popover-action composer-popover-upload">
-                            <Paperclip size={13} aria-hidden="true" />
-                            <span>{t("添加图片附件")}</span>
-                            <input
-                              type="file"
-                              multiple
-                              accept="image/png,image/jpeg,image/webp"
-                              disabled={currentPending}
-                              onChange={event => {
-                                const files = Array.from(event.currentTarget.files ?? []);
-                                event.currentTarget.value = '';
-                                setScopeOpen(false);
-                                void onAddImageAttachments(files);
-                              }}
-                            />
-                          </label>
-                        </div>
-                      )}
+                      <AnimatePresence initial={false}>
+                        {scopeOpen && (
+                          <m.div
+                            key="composer-scope-popover"
+                            className={`composer-popover composer-scope-popover ${popoverSurfaceClass}`}
+                            role="dialog"
+                            aria-label={t("本轮参考范围")}
+                            initial={reducedMotion ? false : { opacity: 0, y: 6, scale: 0.98 }}
+                            animate={{ opacity: 1, y: 0, scale: 1 }}
+                            exit={popoverExit}
+                            transition={resolveMotionTransition(SPRING_GENTLE, reducedMotion)}
+                          >
+                            <div className="composer-popover-row">
+                              <span className="composer-popover-label">{t("参考范围")}</span>
+                              <span className="composer-popover-value">{automaticMaterials || t("第 {page} 页", { page: scopePageNumber })}</span>
+                            </div>
+                            {canToggleScopePage && (
+                              effectiveScopePage && effectiveScopePage !== page ? (
+                                <button type="button" className="composer-popover-action" onClick={() => { onSwitchDraftReferencePage(page, effectiveScopePage); setScopeOpen(false); }}>
+                                  {t("切到当前第 {page} 页", { page })}
+                                </button>
+                              ) : savedOriginPage !== undefined && savedOriginPage !== page ? (
+                                <button type="button" className="composer-popover-action" onClick={() => { onSwitchDraftReferencePage(savedOriginPage); setScopeOpen(false); }}>
+                                  {t("切回原第 {page} 页", { page: savedOriginPage })}
+                                </button>
+                              ) : null
+                            )}
+                            <label className="composer-popover-action composer-popover-upload">
+                              <Paperclip size={13} aria-hidden="true" />
+                              <span>{t("添加图片附件")}</span>
+                              <input
+                                type="file"
+                                multiple
+                                accept="image/png,image/jpeg,image/webp"
+                                disabled={currentPending}
+                                onChange={event => {
+                                  const files = Array.from(event.currentTarget.files ?? []);
+                                  event.currentTarget.value = '';
+                                  setScopeOpen(false);
+                                  void onAddImageAttachments(files);
+                                }}
+                              />
+                            </label>
+                          </m.div>
+                        )}
+                      </AnimatePresence>
                     </div>
 
                     <div className="composer-capsule-anchor" ref={vibePopoverRef}>
@@ -1348,6 +1497,7 @@ export default function MarginPanel({
                         onClick={() => {
                           setVibeOpen((open) => !open);
                           setScopeOpen(false);
+                          setHistoryOpen(false);
                         }}
                       >
                         <SlidersHorizontal size={12.5} aria-hidden="true" />
@@ -1355,75 +1505,86 @@ export default function MarginPanel({
                         <ChevronDown size={12} aria-hidden="true" />
                       </button>
 
-                      {vibeOpen && (
-                        <div className={`composer-popover composer-vibe-popover ${popoverSurfaceClass}`} role="dialog" aria-label={t("助教风格与模型")}>
-                          <div className="composer-vibe-section">
-                            <span className="composer-popover-label">{t("伴学风格")}</span>
-                            <SpringLayoutGroup id={vibeGroupId}>
-                              <div className="composer-vibe-segmented" role="group" aria-label={t("伴学风格选择")}>
-                                {TUTOR_VIBE_PRESETS.map((preset) => {
-                                  const selected = vibe === preset.id;
-                                  return (
-                                    <button
-                                      key={preset.id}
-                                      type="button"
-                                      className={`composer-vibe-option ${selected ? 'is-active' : ''}`}
-                                      aria-pressed={selected}
-                                      disabled={vibeSaving}
-                                      title={`${t(preset.description)} (${preset.shortcut})`}
-                                      onClick={() => void applyVibe(preset.id)}
-                                    >
-                                      {selected && <SpringPill layoutId={`${vibeGroupId}-pill`} className="composer-vibe-pill-bg" />}
-                                      <span className="composer-vibe-option-text">{t(preset.label)}</span>
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            </SpringLayoutGroup>
-                            <small className="composer-vibe-desc">
-                              {t(activeVibeMeta.description)} · {activeVibeMeta.shortcut}
-                            </small>
-                          </div>
+                      <AnimatePresence initial={false}>
+                        {vibeOpen && (
+                          <m.div
+                            key="composer-vibe-popover"
+                            className={`composer-popover composer-vibe-popover ${popoverSurfaceClass}`}
+                            role="dialog"
+                            aria-label={t("助教风格与模型")}
+                            initial={reducedMotion ? false : { opacity: 0, y: 6, scale: 0.98 }}
+                            animate={{ opacity: 1, y: 0, scale: 1 }}
+                            exit={popoverExit}
+                            transition={resolveMotionTransition(SPRING_GENTLE, reducedMotion)}
+                          >
+                            <div className="composer-vibe-section">
+                              <span className="composer-popover-label">{t("伴学风格")}</span>
+                              <SpringLayoutGroup id={vibeGroupId}>
+                                <div className="composer-vibe-segmented" role="group" aria-label={t("伴学风格选择")}>
+                                  {TUTOR_VIBE_PRESETS.map((preset) => {
+                                    const selected = vibe === preset.id;
+                                    return (
+                                      <button
+                                        key={preset.id}
+                                        type="button"
+                                        className={`composer-vibe-option ${selected ? 'is-active' : ''}`}
+                                        aria-pressed={selected}
+                                        disabled={vibeSaving}
+                                        title={`${t(preset.description)} (${preset.shortcut})`}
+                                        onClick={() => void applyVibe(preset.id)}
+                                      >
+                                        {selected && <SpringPill layoutId={`${vibeGroupId}-pill`} className="composer-vibe-pill-bg" />}
+                                        <span className="composer-vibe-option-text">{t(preset.label)}</span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </SpringLayoutGroup>
+                              <small className="composer-vibe-desc">
+                                {t(activeVibeMeta.description)} · {activeVibeMeta.shortcut}
+                              </small>
+                            </div>
 
-                          <div className="composer-vibe-section composer-vibe-model">
-                            {personal && personalModel ? (
-                              <PersonalModelPicker
-                                profile={personal}
-                                model={personalModel}
-                                choose={onChoosePersonalModel}
-                                image={!!primaryImage || citations.some(c => !!c.image)}
-                              />
-                            ) : (
-                              <TutorControls
-                                value={settings}
-                                onChange={onChangeSettings}
-                                availability={displayAvailability}
-                                onOpenModelSource={onOpenModelSource}
-                              />
-                            )}
-                          </div>
+                            <div className="composer-vibe-section composer-vibe-model">
+                              {personal && personalModel ? (
+                                <PersonalModelPicker
+                                  profile={personal}
+                                  model={personalModel}
+                                  choose={onChoosePersonalModel}
+                                  image={!!primaryImage || citations.some(c => !!c.image)}
+                                />
+                              ) : (
+                                <TutorControls
+                                  value={settings}
+                                  onChange={onChangeSettings}
+                                  availability={displayAvailability}
+                                  onOpenModelSource={onOpenModelSource}
+                                />
+                              )}
+                            </div>
 
-                          <div className="composer-vibe-footer">
-                            <button
-                              type="button"
-                              className="composer-source-pill"
-                              data-source={personal ? 'personal' : 'site'}
-                              onClick={() => {
-                                setVibeOpen(false);
-                                onOpenModelSource();
-                              }}
-                            >
-                              <i className="composer-source-dot" aria-hidden="true" />
-                              <span>{sourceLabel}</span>
-                            </button>
-                            {(creditSummary || priceLabel) && (
-                              <span className="composer-vibe-credits">
-                                {[creditSummary, priceLabel ? t(priceLabel) : ''].filter(Boolean).join(' · ')}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      )}
+                            <div className="composer-vibe-footer">
+                              <button
+                                type="button"
+                                className="composer-source-pill"
+                                data-source={personal ? 'personal' : 'site'}
+                                onClick={() => {
+                                  setVibeOpen(false);
+                                  onOpenModelSource();
+                                }}
+                              >
+                                <i className="composer-source-dot" aria-hidden="true" />
+                                <span>{sourceLabel}</span>
+                              </button>
+                              {(creditSummary || priceLabel) && (
+                                <span className="composer-vibe-credits">
+                                  {[creditSummary, priceLabel ? t(priceLabel) : ''].filter(Boolean).join(' · ')}
+                                </span>
+                              )}
+                            </div>
+                          </m.div>
+                        )}
+                      </AnimatePresence>
                     </div>
 
                     <div className="composer-actions">
@@ -1435,7 +1596,7 @@ export default function MarginPanel({
                         <button
                           title={t("发送问题")}
                           className="send-button"
-                          disabled={!question.trim() || !!materialPlanError || needsDraftImages || cropPending || hasAttachmentReads || !ready || (creditBlocked && !(replayQuestion && failedAsk?.sent))}
+                          disabled={!canSendQuestion}
                           aria-label={t("发送问题")}
                           type="submit"
                         >

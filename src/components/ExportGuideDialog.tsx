@@ -38,6 +38,7 @@ export default function ExportGuideDialog(props: ExportGuideDialogProps) {
   const { open, onClose } = props;
   const { t } = useLocale();
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const sheetRef = useRef<HTMLDivElement>(null);
   const [sections, setSections] = useState<StudyGuideSections>({
     weaknesses: true,
     highlights: true,
@@ -60,7 +61,7 @@ export default function ExportGuideDialog(props: ExportGuideDialogProps) {
       onClose={onClose}
       onClick={e => { if (e.target === e.currentTarget) onClose(); }}
     >
-      <div className="eg-sheet">
+      <div ref={sheetRef} className="eg-sheet">
         <header className="eg-header">
           <h2 id="export-guide-title">
             <FileText size={18} aria-hidden="true" />
@@ -70,7 +71,7 @@ export default function ExportGuideDialog(props: ExportGuideDialogProps) {
             <X size={16} aria-hidden="true" />
           </button>
         </header>
-        {open && <ExportGuideContent key={props.initialProject ?? ''} {...props} sections={sections} setSections={setSections} />}
+        {open && <ExportGuideContent key={props.initialProject ?? ''} {...props} sheetRef={sheetRef} sections={sections} setSections={setSections} />}
       </div>
     </dialog>
   );
@@ -90,9 +91,11 @@ function ExportGuideContent({
   hasLoadedHighlights,
   loadHighlights,
   loadMemory,
+  sheetRef,
   sections,
   setSections,
 }: ExportGuideDialogProps & {
+  sheetRef: React.RefObject<HTMLDivElement | null>;
   sections: StudyGuideSections;
   setSections: React.Dispatch<React.SetStateAction<StudyGuideSections>>;
 }) {
@@ -101,6 +104,7 @@ function ExportGuideContent({
   const [frontmatter, setFrontmatter] = useState(false);
   const [deepLinks, setDeepLinks] = useState(true);
   const [copied, setCopied] = useState(false);
+  const [copyError, setCopyError] = useState(false);
   const [retry, setRetry] = useState(0);
   const [failedLoad, setFailedLoad] = useState<{ scope: string; retry: number } | null>(null);
 
@@ -206,12 +210,37 @@ function ExportGuideContent({
 
   async function copyMarkdown() {
     if (!hasContent || !exported) return;
+    setCopied(false);
+    setCopyError(false);
+    let ok = false;
     try {
       await navigator.clipboard.writeText(exported.markdown);
+      ok = true;
+    } catch {
+      const container = sheetRef.current ?? document.body;
+      const ta = document.createElement('textarea');
+      ta.value = exported.markdown;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.left = '-9999px';
+      ta.style.top = '0';
+      ta.style.opacity = '0';
+      container.appendChild(ta);
+      try {
+        ta.focus();
+        ta.select();
+        ok = document.execCommand('copy');
+      } catch {
+        ok = false;
+      } finally {
+        ta.remove();
+      }
+    }
+    if (ok) {
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2200);
-    } catch {
-      /* Fallback silently if clipboard permission denied. */
+    } else {
+      setCopyError(true);
     }
   }
 
@@ -277,6 +306,7 @@ function ExportGuideContent({
             setSelectedProject(e.target.value);
             setFailedLoad(null);
             setCopied(false);
+            setCopyError(false);
           }}>
             <option value="">{t('全部项目')}</option>
             {projects.map(name => <option key={name} value={name}>{name}</option>)}
@@ -361,6 +391,17 @@ function ExportGuideContent({
           </pre>
         </div>}
       </div>
+
+      {copied && (
+        <p className="eg-copy-feedback is-success" role="status">
+          {t('已复制 Markdown')}
+        </p>
+      )}
+      {copyError && (
+        <p className="eg-copy-feedback is-error" role="alert">
+          {t('无法复制，请允许浏览器访问剪贴板后重试')}
+        </p>
+      )}
 
       <footer className="eg-actions">
         <button type="button" className="eg-btn" onClick={onClose}>{t('取消')}</button>

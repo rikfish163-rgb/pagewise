@@ -2,7 +2,7 @@
 
 import { useLocale } from './LocaleProvider';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import {
   ChevronDown,
   GripVertical,
@@ -15,6 +15,7 @@ import {
   Square,
 } from 'lucide-react';
 import LumenRing from './LumenRing';
+import { SpringLayoutGroup, SpringPill } from './SpringPill';
 import { getClientLogicalNow, subscribeClientClock } from '../lib/dev-clock';
 import { advanceFocus, defaultAfkThresholdMs, maxAfkMs, type FocusTelemetry } from '../lib/focus-telemetry';
 import type { FocusActivityKind, FocusModeKind } from '../lib/v3-contract';
@@ -123,6 +124,9 @@ export default function FocusModeCapsule({
   const [busy, setBusy] = useState(false);
   const serial = useRef(Promise.resolve());
   const capsule = useRef<HTMLElement>(null);
+  const timerTriggerRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
+  const modeGroupId = useId();
   const dragged = useRef(false);
   const drag = useRef<{ x: number; y: number } | null>(null);
 
@@ -211,20 +215,37 @@ export default function FocusModeCapsule({
     return () => clearTimeout(timer);
   }, [justCompleted]);
 
-  // Esc exits immersive focus sanctuary without stopping the running timer.
+  // Move focus into the configuration popover when it opens.
   useEffect(() => {
-    if (!immersiveFocus || !onToggleImmersiveFocus) return;
+    if (!popoverOpen) return;
+    const popover = popoverRef.current;
+    if (!popover) return;
+    const firstFocusable = popover.querySelector<HTMLElement>(
+      'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    );
+    (firstFocusable ?? popover).focus({ preventScroll: true });
+  }, [popoverOpen]);
+
+  // Unified Escape handler: closes popover first (in any mode) and restores focus to trigger;
+  // only exits immersive focus sanctuary when popover is already closed.
+  useEffect(() => {
+    if (!popoverOpen && !(immersiveFocus && onToggleImmersiveFocus)) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
       if (document.querySelector('dialog[open]')) return;
       if (popoverOpen) {
+        e.preventDefault();
+        e.stopPropagation();
         setPopoverOpen(false);
+        timerTriggerRef.current?.focus({ preventScroll: true });
         return;
       }
-      onToggleImmersiveFocus();
+      if (immersiveFocus && onToggleImmersiveFocus) {
+        onToggleImmersiveFocus();
+      }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown, popoverOpen);
+    return () => window.removeEventListener('keydown', onKeyDown, popoverOpen);
   }, [immersiveFocus, onToggleImmersiveFocus, popoverOpen]);
 
   // Close popover on outside pointerdown.
@@ -459,6 +480,7 @@ export default function FocusModeCapsule({
         ) : (
           <>
             <button
+              ref={timerTriggerRef}
               type="button"
               className="focus-timer-trigger"
               aria-expanded={popoverOpen}
@@ -544,9 +566,15 @@ export default function FocusModeCapsule({
         </div>
       )}
 
-      {/* .pw-glass-2 Configuration Popover */}
+      {/* .pw-glass-3 Configuration Popover */}
       {popoverOpen && (
-        <div className="focus-popover pw-glass-2" role="dialog" aria-label={t('专注结界设置')}>
+        <div
+          ref={popoverRef}
+          className="focus-popover pw-glass-3"
+          role="dialog"
+          aria-label={t('专注结界设置')}
+          tabIndex={-1}
+        >
           <div className="focus-popover-head">
             <span className="focus-popover-title">{t('专注结界')}</span>
             <button
@@ -572,22 +600,30 @@ export default function FocusModeCapsule({
 
           {!live && (
             <>
-              <div className="focus-segmented" role="group" aria-label={t('切换计时模式')}>
-                <button
-                  type="button"
-                  aria-pressed={mode === 'pomodoro'}
-                  onClick={() => updateMode('pomodoro')}
-                >
-                  {t('番茄钟')}
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={mode === 'countup'}
-                  onClick={() => updateMode('countup')}
-                >
-                  {t('正计时')}
-                </button>
-              </div>
+              <SpringLayoutGroup id={modeGroupId}>
+                <div className="focus-segmented has-spring-pill" role="group" aria-label={t('切换计时模式')}>
+                  <button
+                    type="button"
+                    aria-pressed={mode === 'pomodoro'}
+                    onClick={() => updateMode('pomodoro')}
+                  >
+                    {mode === 'pomodoro' && (
+                      <SpringPill layoutId={`${modeGroupId}-pill`} className="focus-segmented-pill" />
+                    )}
+                    <span className="focus-segmented-label">{t('番茄钟')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={mode === 'countup'}
+                    onClick={() => updateMode('countup')}
+                  >
+                    {mode === 'countup' && (
+                      <SpringPill layoutId={`${modeGroupId}-pill`} className="focus-segmented-pill" />
+                    )}
+                    <span className="focus-segmented-label">{t('正计时')}</span>
+                  </button>
+                </div>
+              </SpringLayoutGroup>
 
               {mode === 'pomodoro' && (
                 <div className="focus-presets" role="group" aria-label={t('番茄钟分钟数')}>
@@ -621,9 +657,9 @@ export default function FocusModeCapsule({
               type="button"
               className="focus-popover-cta"
               disabled={busy}
-              onClick={() => handleStart(true)}
+              onClick={() => handleStart(Boolean(onToggleImmersiveFocus))}
             >
-              {t('一键开始并进入结界')}
+              {onToggleImmersiveFocus ? t('一键开始并进入结界') : t('开始')}
             </button>
           )}
         </div>

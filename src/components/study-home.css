@@ -1,4 +1,6 @@
 .study-home {
+  --focus-ring-width: 2px;
+  --focus-ring-offset: 2px;
   display: grid;
   grid-template-columns: 256px minmax(0, 1fr);
   height: 100%;
@@ -21,8 +23,8 @@
   touch-action: manipulation;
 }
 .study-home :is(button, input, select, summary):focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 3px;
+  outline: var(--focus-ring-width) solid var(--ring);
+  outline-offset: var(--focus-ring-offset);
 }
 .study-home :is(h1, h2, h3, p) { margin: 0; }
 .study-home svg { flex-shrink: 0; }
@@ -235,8 +237,21 @@
   padding: 6px;
   border: 1px solid var(--line-strong);
   border-radius: 11px;
-  background: var(--paper);
-  box-shadow: var(--shadow-2);
+  background: var(--glass-2-bg);
+  -webkit-backdrop-filter: var(--glass-2-filter);
+  backdrop-filter: var(--glass-2-filter);
+  box-shadow: inset 0 1px 0 var(--edge-highlight), var(--shadow-2);
+  transform-origin: top right;
+}
+.study-home .sh-project-menu[open] > .sh-project-actions {
+  animation: sh-project-menu-enter 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes sh-project-menu-enter {
+  from { opacity: 0; transform: translateY(-4px) scale(0.96); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .study-home .sh-project-menu[open] > .sh-project-actions { animation: none; }
 }
 .study-home .sh-project-actions button {
   display: flex;
@@ -525,7 +540,8 @@
   overflow: hidden;
   border-radius: 14px;
   background: var(--surface);
-  box-shadow: 0 18px 40px -22px rgb(20 20 22 / 0.18), 0 0 0 1px var(--line);
+  border: 1px solid var(--line-strong);
+  box-shadow: var(--shadow-2);
 }
 .study-home .sh-empty-art img {
   display: block;
@@ -534,6 +550,12 @@
   aspect-ratio: 2 / 1;
   max-height: 180px;
   object-fit: cover;
+}
+:root:is([data-theme="dark"], [data-background="black"]) .study-home :is(.sh-empty-art, .sh-example) img {
+  filter: brightness(0.82) contrast(1.06);
+}
+:root:is([data-theme="dark"], [data-background="black"]) .study-home .sh-file.is-cover img {
+  filter: brightness(0.9) contrast(1.04);
 }
 .study-home .sh-import {
   display: grid;
@@ -583,7 +605,7 @@
   border: 1px solid var(--line);
   border-radius: 14px;
   background: var(--paper);
-  box-shadow: var(--shadow-1);
+  box-shadow: var(--shadow-2);
 }
 .study-home .is-empty .sh-example {
   flex: 1;
@@ -700,7 +722,7 @@
   padding: 24px 26px;
   border: 1px solid var(--line);
   border-radius: 16px;
-  background: var(--elevated);
+  background: var(--paper);
   box-shadow: inset 0 1px 0 var(--edge-highlight), 0 10px 28px -22px rgb(var(--shadow-rgb) / 0.2);
   transition: border-color 180ms var(--ease-state), transform 200ms var(--ease-state), box-shadow 200ms var(--ease-state);
 }
@@ -848,7 +870,11 @@
   transform: scale(0.996);
 }
 .study-home .sh-material-row:has(> .sh-project-menu[open]) {
-  z-index: 7;
+  z-index: 20;
+}
+.study-home .sh-material-row > .spotlight-layer {
+  border-radius: inherit;
+  overflow: hidden;
 }
 .study-home .sh-document {
   display: flex;
@@ -863,7 +889,7 @@
   text-align: left;
 }
 .study-home .sh-document:hover { color: var(--ink); }
-.study-home .sh-document:focus-visible { outline-offset: -3px; }
+.study-home .sh-document:focus-visible { outline-offset: var(--focus-ring-offset); }
 .study-home .sh-file {
   position: relative;
   display: flex;
@@ -876,8 +902,8 @@
   padding: 6px 5px 5px;
   border: 1px solid var(--line-strong);
   border-radius: 6px;
-  background: #ffffff;
-  color: #52525b;
+  background: var(--paper);
+  color: var(--ink-secondary);
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
   overflow: hidden;
 }
@@ -901,12 +927,12 @@
   height: 2px;
   width: 100%;
   border-radius: 1px;
-  background: #d4d4d8;
+  background: var(--line-strong);
 }
 .study-home .sh-page-thumb i.sh-page-thumb-head {
   height: 3.5px;
   width: 68%;
-  background: #3f3f46;
+  background: var(--muted);
   margin-bottom: 2px;
 }
 .study-home .sh-page-thumb i.sh-page-thumb-short {
@@ -916,9 +942,9 @@
   position: absolute;
   inset: auto 0 0;
   padding: 2px 3px;
-  background: color-mix(in srgb, #f4f4f5 92%, transparent);
-  border-top: 1px solid #e4e4e7;
-  color: #52525b;
+  background: color-mix(in srgb, var(--elevated) 92%, transparent);
+  border-top: 1px solid var(--line-strong);
+  color: var(--ink-secondary);
   font: 600 8.5px/1.2 var(--font-sans);
   letter-spacing: 0.04em;
   text-align: center;
@@ -1069,6 +1095,36 @@
 .move-document-dialog::backdrop {
   background: var(--backdrop);
 }
+.study-home .sh-create-dialog::backdrop,
+.modal-backdrop:is(.is-import-backdrop, :has(> .dialog#upload-title)) {
+  -webkit-backdrop-filter: var(--glass-1-filter);
+  backdrop-filter: var(--glass-1-filter);
+}
+.study-home .sh-create-dialog,
+.modal-backdrop:is(.is-import-backdrop, :has(> .dialog#upload-title)) > .dialog {
+  box-shadow: inset 0 1px 0 var(--edge-highlight), var(--shadow-3);
+}
+.modal-backdrop:is(.is-import-backdrop, :has(> .dialog#upload-title)) .file-drop {
+  border-color: var(--line-strong);
+  background: var(--paper);
+  box-shadow: inset 0 1px 0 var(--edge-highlight), var(--shadow-1);
+  transition: background-color 160ms var(--ease-state), border-color 160ms var(--ease-state), box-shadow 160ms var(--ease-state), transform 160ms var(--ease-state);
+}
+.modal-backdrop:is(.is-import-backdrop, :has(> .dialog#upload-title)) .file-drop:is(:hover, :focus-within, .is-drag-over) {
+  border-color: var(--ring);
+  background: color-mix(in srgb, var(--accent) 6%, var(--paper));
+  box-shadow: inset 0 1px 0 var(--edge-highlight), var(--shadow-2);
+}
+.modal-backdrop:is(.is-import-backdrop, :has(> .dialog#upload-title)) .file-drop:focus-within {
+  outline: var(--focus-ring-width) solid var(--ring);
+  outline-offset: var(--focus-ring-offset);
+}
+.modal-backdrop:is(.is-import-backdrop, :has(> .dialog#upload-title)) .file-drop.is-drag-over {
+  transform: translateY(-2px) scale(1.01);
+}
+.modal-backdrop:is(.is-import-backdrop, :has(> .dialog#upload-title)) .file-drop:active {
+  transform: scale(0.975);
+}
 .study-home .sh-create-dialog form,
 .move-document-dialog form { display: grid; gap: 12px; }
 .study-home .sh-create-dialog h2,
@@ -1086,7 +1142,7 @@
   border-radius: var(--radius-control);
   background: var(--paper);
   color: var(--ink);
-  border-color: color-mix(in srgb, var(--ink) 50%, var(--paper));
+  transition: border-color 160ms var(--ease-state), background-color 160ms var(--ease-state);
 }
 .study-home .sh-create-dialog select,
 .move-document-dialog select {
@@ -1098,6 +1154,12 @@
   background-color: var(--paper);
   color: var(--ink);
   border-color: color-mix(in srgb, var(--ink) 50%, var(--paper));
+}
+.study-home .sh-create-dialog select {
+  border-color: var(--line-strong);
+}
+.study-home .sh-create-dialog :is(input, select):focus-visible {
+  border-color: var(--ring);
 }
 .study-home .sh-create-actions {
   display: flex;
@@ -1116,6 +1178,40 @@
 }
 .study-home .sh-create-actions button:disabled,
 .move-document-dialog button:disabled { opacity: 0.5; }
+.study-home .sh-create-actions > button,
+.modal-backdrop:is(.is-import-backdrop, :has(> .dialog#upload-title)) .primary-button {
+  box-shadow: inset 0 1px 0 var(--edge-highlight), var(--shadow-1);
+  transition: background-color 160ms var(--ease-state), border-color 160ms var(--ease-state), box-shadow 160ms var(--ease-state), transform 160ms var(--ease-state);
+}
+.study-home .sh-create-actions > button:hover:not(:disabled),
+.modal-backdrop:is(.is-import-backdrop, :has(> .dialog#upload-title)) .primary-button:hover:not(:disabled) {
+  box-shadow: inset 0 1px 0 var(--edge-highlight), var(--shadow-2);
+}
+.study-home .sh-create-actions > .sh-primary,
+.modal-backdrop.is-import-backdrop .primary-button {
+  box-shadow: var(--bevel-button), var(--shadow-1);
+}
+.study-home .sh-create-actions > .sh-primary:hover:not(:disabled),
+.modal-backdrop.is-import-backdrop .primary-button:hover:not(:disabled) {
+  box-shadow: var(--bevel-button), var(--shadow-2);
+}
+.study-home .sh-create-actions > button:active:not(:disabled),
+.modal-backdrop:is(.is-import-backdrop, :has(> .dialog#upload-title)) .primary-button:active:not(:disabled) {
+  transform: scale(0.975);
+}
+@media (prefers-reduced-motion: reduce) {
+  .study-home .sh-create-dialog :is(input, select),
+  .study-home .sh-create-actions > button,
+  .modal-backdrop:is(.is-import-backdrop, :has(> .dialog#upload-title)) :is(.file-drop, .primary-button) {
+    transition: none;
+    transform: none;
+  }
+  .study-home .sh-create-actions > button:active:not(:disabled),
+  .modal-backdrop:is(.is-import-backdrop, :has(> .dialog#upload-title)) .primary-button:active:not(:disabled),
+  .modal-backdrop:is(.is-import-backdrop, :has(> .dialog#upload-title)) .file-drop:is(.is-drag-over, :active) {
+    transform: none;
+  }
+}
 .study-home .sh-create-error { color: var(--error); }
 .study-home .sh-project-delete {
   min-height: 40px;
@@ -1856,7 +1952,7 @@
 .study-home .sh-today-caught-up {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   flex-wrap: wrap;
   gap: 12px 20px;
   width: 100%;
@@ -1885,14 +1981,13 @@
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 16px 24px;
+  gap: 16px 20px;
   margin-bottom: clamp(18px, 2.2vh, 24px);
-  padding: 24px;
+  padding: 22px 24px;
   border: 1px solid var(--line);
-  border-inline-start: 2.5px solid var(--accent);
   border-radius: 18px;
-  background: var(--paper);
-  box-shadow: inset 0 1px 0 var(--edge-highlight), var(--shadow-1);
+  background: var(--elevated);
+  box-shadow: inset 0 1px 0 var(--edge-highlight), 0 6px 20px -4px rgb(var(--shadow-rgb) / 0.08), 0 2px 6px -1px rgb(var(--shadow-rgb) / 0.04);
   transition: background-color var(--dur-hover) var(--ease-state), border-color var(--dur-hover) var(--ease-state), color var(--dur-hover) var(--ease-state), box-shadow var(--dur-hover) var(--ease-state);
 }
 .study-home .sh-review-stage {
@@ -2147,8 +2242,9 @@
 
 .study-home :is(.sh-resume, .sh-weakness-banner):is(:hover, :focus-within) {
   border-color: var(--line-strong);
-  background: var(--elevated);
-  box-shadow: inset 0 1px 0 var(--edge-highlight), var(--shadow-2);
+}
+.study-home .sh-weakness-banner:is(:hover, :focus-within) {
+  box-shadow: inset 0 1px 0 var(--edge-highlight), 0 8px 24px -4px rgb(var(--shadow-rgb) / 0.1), 0 2px 6px -1px rgb(var(--shadow-rgb) / 0.05);
 }
 .study-home .sh-create-actions > button:not(.sh-primary, .sh-project-delete):hover:not(:disabled),
 .move-document-dialog button:not(.primary-button):hover:not(:disabled) {
@@ -2156,7 +2252,7 @@
   background: var(--wash);
   color: var(--ink);
 }
-.move-document-dialog :is(button, select):focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.move-document-dialog :is(button, select):focus-visible { outline: var(--focus-ring-width) solid var(--ring); outline-offset: var(--focus-ring-offset); }
 
 .study-home .sh-weakness-actions { max-width: 100%; flex: 0 1 auto; }
 .study-home .sh-create-actions > .sh-primary { min-height: 40px; }
@@ -2319,7 +2415,7 @@
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: start;
-  gap: 20px 28px;
+  gap: 16px 24px;
   width: 100%;
 }
 
@@ -2328,7 +2424,7 @@
   flex-direction: column;
   align-items: center;
   gap: 12px;
-  min-width: 184px;
+  min-width: 168px;
   padding-top: 2px;
 }
 
@@ -2557,7 +2653,6 @@
   border-radius: 14px;
   background: linear-gradient(180deg, var(--elevated) 0%, color-mix(in srgb, var(--surface) 44%, var(--paper)) 100%);
   box-shadow: var(--bevel-card, inset 0 1px 0 var(--edge-highlight)), var(--shadow-1);
-  overflow: hidden;
   transition: transform var(--dur-fast, 160ms) ease, border-color var(--dur-fast, 160ms) ease, box-shadow var(--dur-fast, 160ms) ease;
 }
 
@@ -2599,7 +2694,8 @@
   align-items: start;
   gap: 12px;
   width: 100%;
-  padding: 16px 16px 18px;
+  padding: 16px 16px 22px;
+  border-radius: inherit;
   border: 0;
   background: transparent;
   text-align: left;
@@ -2638,14 +2734,16 @@
 }
 
 .study-home .sh-doc-gap-dot:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
+  outline: var(--focus-ring-width, 2px) solid var(--ring);
+  outline-offset: var(--focus-ring-offset, 2px);
 }
 
 .study-home .sh-doc-progress {
   position: absolute;
-  inset: auto 0 0;
-  height: 2px;
+  inset: auto 16px 8px;
+  height: 3px;
+  border-radius: 999px;
+  overflow: hidden;
   background: var(--wash);
   pointer-events: none;
 }
@@ -2654,8 +2752,26 @@
   display: block;
   width: 100%;
   height: 100%;
+  border-radius: inherit;
   background: var(--ink-secondary);
   transform-origin: left center;
+}
+
+@media (pointer: fine) {
+  .study-home :is(.sh-primary, .sh-resume-button, .sh-ghost-import) {
+    min-height: 36px;
+    border-radius: 8px;
+  }
+}
+
+@media (forced-colors: active) {
+  .study-home :is(button, input, select, summary):focus-visible,
+  .study-home .sh-doc-gap-dot:focus-visible,
+  .move-document-dialog :is(button, select):focus-visible,
+  .modal-backdrop:is(.is-import-backdrop, :has(> .dialog#upload-title)) .file-drop:focus-within {
+    outline: var(--focus-ring-width) solid Highlight;
+    outline-offset: var(--focus-ring-offset);
+  }
 }
 
 @media (max-width: 1120px) {

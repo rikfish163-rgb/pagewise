@@ -374,7 +374,7 @@ export const englishMessages: Readonly<Record<string, string>> = {
   "追加到已有笔记": "Append to a note",
   "新笔记会以「{0}」为题，并关联上面列出的来源。": "Create “{0}” with the sources listed above.",
   "搜索要追加的笔记": "Find a note to append to",
-  "搜索编号、标题或正文": "Search number, title, or content",
+  "搜索编号、标题或正文": "Search notes…",
   "选择要追加的笔记": "Select a note",
   "没有匹配的笔记。": "No matching notes.",
   "还没有笔记，先新建一条。": "Create your first note.",

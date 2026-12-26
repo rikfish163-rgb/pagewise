@@ -103,13 +103,29 @@
   color: var(--ink-secondary);
   cursor: pointer;
   transition:
+    transform var(--pw-spring-tactile, 155ms var(--ease-out)),
     background-color var(--dur-fast, 160ms) ease,
+    border-color var(--dur-fast, 160ms) ease,
+    box-shadow var(--dur-fast, 160ms) ease,
     color var(--dur-fast, 160ms) ease;
 }
 
 .context-drawer__close:hover {
   background: color-mix(in srgb, var(--ink) 7%, transparent);
+  border-color: var(--line);
   color: var(--ink);
+  box-shadow: var(--shadow-1);
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .context-drawer__close:hover:not(:active) {
+    transform: translateY(-1px);
+  }
+}
+
+.context-drawer__close:active {
+  transform: scale(0.975);
+  transition-duration: 65ms;
 }
 
 .context-drawer__close:focus-visible {
@@ -177,5 +193,8 @@
 @media (prefers-reduced-motion: reduce) {
   .context-drawer__close {
     transition: none;
+  }
+  .context-drawer__close:is(:hover, :active) {
+    transform: none;
   }
 }

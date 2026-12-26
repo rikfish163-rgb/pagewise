@@ -12,6 +12,12 @@
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
+.study-tool-dialog .pw-skills {
+  border: 0;
+  border-radius: 0;
+  padding: 4px 2px 2px;
+}
+
 .pw-skills :is(header, form, .skill-feedback, .skill-badge) {
   display: flex;
   align-items: center;
@@ -41,10 +47,15 @@
   min-height: 36px;
   font: inherit;
   color: inherit;
-  background-color: var(--surface);
-  border: 1px solid var(--line-strong);
+  background-color: var(--pw-control-rest, var(--surface));
+  border: 1px solid var(--pw-hairline, var(--line-strong));
   border-radius: var(--radius-control, 8px);
   padding: 6px 10px;
+}
+.pw-skills button {
+  box-shadow: var(--pw-raised);
+  transition: transform var(--pw-spring-tactile, 155ms ease), box-shadow 140ms ease,
+    border-color 140ms ease, background-color 140ms ease, color 140ms ease;
 }
 .pw-skills :is(button, summary) {
   cursor: pointer;
@@ -54,21 +65,86 @@
   cursor: default;
 }
 .pw-skills button:hover:enabled {
-  border-color: var(--accent);
-  box-shadow: var(--shadow-1);
+  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--ink) 24%, var(--pw-hairline, var(--line-strong)));
+  box-shadow: var(--pw-lifted);
+}
+.pw-skills button:active:enabled {
+  transform: scale(0.975);
 }
 .pw-skills :focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
-.pw-skills a {
-  color: var(--accent);
-  text-decoration: underline;
-  text-underline-offset: 3px;
+.pw-skills details {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  padding: 2px 12px;
 }
-.pw-skills meter {
+.pw-skills details[open] {
+  padding-bottom: 12px;
+}
+.pw-skills summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  list-style: none;
+  padding-block: 8px;
+  font-weight: 550;
+  color: var(--ink);
+}
+.pw-skills summary::-webkit-details-marker {
+  display: none;
+}
+.pw-skills summary::marker {
+  content: '';
+}
+.pw-skills summary::after {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-right: 1.5px solid var(--ink-secondary);
+  border-bottom: 1.5px solid var(--ink-secondary);
+  transform: rotate(45deg);
+  transition: transform 180ms var(--ease-out, ease);
+  flex-shrink: 0;
+  margin-inline-end: 2px;
+}
+.pw-skills details[open] > summary::after {
+  transform: rotate(225deg);
+}
+@supports (interpolate-size: allow-keywords) {
+  .pw-skills details {
+    interpolate-size: allow-keywords;
+  }
+  .pw-skills details::details-content {
+    overflow: hidden;
+    block-size: 0;
+    opacity: 0;
+    transition: block-size 220ms var(--ease-out, ease), opacity 180ms ease, content-visibility 220ms allow-discrete;
+  }
+  .pw-skills details[open]::details-content {
+    block-size: auto;
+    opacity: 1;
+  }
+}
+.pw-skills .skill-capacity-bar {
   width: 100%;
-  accent-color: var(--accent);
+  height: 7px;
+  border-radius: 999px;
+  background: var(--wash);
+  border: 1px solid var(--line);
+  overflow: hidden;
+  margin-top: 6px;
+}
+.pw-skills .skill-capacity-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width 220ms var(--ease-out, ease);
 }
 .pw-skills ul {
   margin: 0;
@@ -125,25 +201,57 @@
 }
 .pw-skills .skill-mode-btn {
   display: grid;
-  gap: 2px;
+  gap: 3px;
   text-align: left;
   min-height: 44px;
-  transition: background-color var(--dur-fast), border-color var(--dur-fast);
-  padding: 8px 10px;
+  padding: 9px 11px;
   font-size: 12.5px;
   line-height: 1.35;
   border-radius: 10px;
-  background: var(--surface);
-  border: 1px solid var(--line);
+  background: var(--pw-control-rest, var(--surface));
+  border: 1px solid var(--pw-hairline, var(--line));
+  box-shadow: var(--pw-raised);
 }
-.pw-skills .skill-mode-btn strong {
+.pw-skills .skill-mode-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+}
+.pw-skills .skill-mode-head strong {
+  min-width: 0;
+  flex: 1;
   font-size: 12.5px;
   font-weight: 600;
   color: var(--ink);
 }
+.pw-skills .skill-mode-check {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent-ink, var(--accent));
+}
+.pw-skills .skill-mode-rec-badge {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--accent-ink, var(--accent));
+  background: color-mix(in srgb, var(--accent) 14%, var(--paper));
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+}
 .pw-skills .skill-mode-btn small {
   font-size: 11px;
   color: var(--ink-muted, var(--ink-secondary));
+}
+.pw-skills .skill-mode-btn.is-recommended {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  background: color-mix(in srgb, var(--accent) 5%, var(--paper));
+  box-shadow: var(--pw-raised), 0 0 0 1px color-mix(in srgb, var(--accent) 14%, transparent);
 }
 .pw-skills .skill-mode-btn.is-active {
   opacity: 1;
@@ -165,12 +273,36 @@
 .pw-skills .skill-preview li::before {
   content: none;
 }
+.pw-skills .skill-export-footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
 .pw-skills .skill-download {
   display: inline-flex;
   align-items: center;
-  min-height: 36px;
-  font-weight: 600;
-  color: var(--accent-ink, var(--ink));
+  min-height: 32px;
+  padding: 4px 11px;
+  border: 1px solid var(--pw-hairline, var(--line-strong));
+  border-radius: 999px;
+  background: var(--pw-control-rest, var(--paper));
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 550;
+  text-decoration: none;
+  box-shadow: var(--pw-raised);
+  transition: transform var(--pw-spring-tactile, 155ms ease), box-shadow 140ms ease,
+    border-color 140ms ease, background-color 140ms ease;
+}
+.pw-skills .skill-download:hover {
+  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--ink) 24%, var(--pw-hairline, var(--line-strong)));
+  box-shadow: var(--pw-lifted);
+}
+.pw-skills .skill-download:active {
+  transform: scale(0.975);
 }
 
 @media (prefers-reduced-motion: reduce) {

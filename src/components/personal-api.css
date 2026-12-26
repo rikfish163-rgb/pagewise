@@ -24,6 +24,8 @@
 }
 .personal-dialog::backdrop {
   background: var(--backdrop);
+  -webkit-backdrop-filter: var(--glass-1-filter);
+  backdrop-filter: var(--glass-1-filter);
 }
 
 .personal-header {
@@ -1574,7 +1576,7 @@
 .personal-site-default {
   margin: 6px 0 28px;
   padding: 24px;
-  max-width: 580px;
+  max-width: none;
   border: 1px solid var(--line);
   border-radius: 16px;
   background: var(--paper);
@@ -1931,6 +1933,59 @@
   padding-block: 8px;
   color: var(--ink-secondary);
   font-weight: 500;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.personal-dialog :is(.personal-ratios, .personal-connection, .personal-boundaries) > summary::-webkit-details-marker { display: none; }
+.personal-dialog :is(.personal-ratios, .personal-connection, .personal-boundaries) > summary::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(45deg);
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.personal-dialog :is(.personal-ratios, .personal-connection, .personal-boundaries)[open] > summary::after { transform: rotate(225deg); }
+@keyframes personal-disclosure-reveal {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@supports not selector(::details-content) {
+  .personal-dialog :is(.personal-ratios, .personal-connection, .personal-boundaries)[open] > :not(summary) {
+    animation: personal-disclosure-reveal 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+@supports (interpolate-size: allow-keywords) {
+  .personal-dialog :is(.personal-ratios, .personal-connection, .personal-boundaries) { interpolate-size: allow-keywords; }
+  .personal-dialog :is(.personal-ratios, .personal-connection, .personal-boundaries)::details-content {
+    block-size: 0;
+    overflow: hidden;
+    opacity: 0;
+    transition: block-size 180ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms, content-visibility 180ms allow-discrete;
+  }
+  .personal-dialog :is(.personal-ratios, .personal-connection, .personal-boundaries)[open]::details-content { block-size: auto; opacity: 1; }
+}
+.personal-primary, .personal-secondary-btn {
+  box-shadow: inset 0 1px 0 var(--edge-highlight), var(--shadow-1);
+  transition: transform 140ms var(--ease-state), box-shadow 140ms var(--ease-state);
+}
+.personal-primary:hover:enabled, .personal-secondary-btn:hover:enabled { transform: translateY(-1px); }
+.personal-dialog .personal-primary:active:enabled, .personal-dialog .personal-secondary-btn:active:enabled { transform: scale(0.975); }
+.bar-avatar-popover .bar-control.source-trigger {
+  border: none;
+  justify-content: flex-start;
+  width: 100%;
+}
+@media (prefers-reduced-motion: reduce) {
+  .personal-dialog :is(.personal-ratios, .personal-connection, .personal-boundaries)::details-content,
+  .personal-dialog :is(.personal-ratios, .personal-connection, .personal-boundaries) > summary::after,
+  .personal-dialog :is(.personal-ratios, .personal-connection, .personal-boundaries)[open] > :not(summary),
+  .personal-primary, .personal-secondary-btn { transition: none; animation: none; }
+  .personal-dialog .personal-primary:is(:hover, :active):enabled,
+  .personal-dialog .personal-secondary-btn:is(:hover, :active):enabled { transform: none; }
 }
 .personal-ratios, .personal-connection { margin-bottom: 16px; }
 .personal-connection[open] summary { margin-bottom: 8px; }

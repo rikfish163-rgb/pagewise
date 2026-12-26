@@ -74,6 +74,7 @@ export type StudyHomeProps = StudyHomeV4Props & {
   active: boolean;
   backgroundPaused: boolean;
   onImport: (course?: string) => void;
+  onDropFile?: (file: File, course?: string) => void;
   onSample?: () => void;
   onOpenMemory?: (project:string) => void;
   onOpenNotebook?: (project?:string) => void;
@@ -466,8 +467,11 @@ export function StudyResumeCard({ doc, page, showCourse, onWarm, onOpen }: Study
   );
 }
 
-function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, clockOffset, docs, savedProjects = [], onCreateProject, onManageProject, onMoveDoc, onPinDoc, onRemoveDoc, active, backgroundPaused, threads = [], notes = [], onOpenDoc, onViewSource = onOpenDoc, onOpenNote, onPractice, onDrillWeakness, onMarkTopicMastered, loadMemory, memoryViews, onImport, onSample, onOpenMemory, onOpenNotebook, onOpenNetwork, onExportGuide, surfaceRequest, loading = false, error, insights, onMemoryFeedback, onStartTodayReview, onLaunchFlow, focusActive = false, onOpenDigest, onOpenReviewList, budgetLimit, onMasteryDelta }: StudyHomeProps) {
+function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, clockOffset, docs, savedProjects = [], onCreateProject, onManageProject, onMoveDoc, onPinDoc, onRemoveDoc, active, backgroundPaused, threads = [], notes = [], onOpenDoc, onViewSource = onOpenDoc, onOpenNote, onPractice, onDrillWeakness, onMarkTopicMastered, loadMemory, memoryViews, onImport, onDropFile, onSample, onOpenMemory, onOpenNotebook, onOpenNetwork, onExportGuide, surfaceRequest, loading = false, error, insights, onMemoryFeedback, onStartTodayReview, onLaunchFlow, focusActive = false, onOpenDigest, onOpenReviewList, budgetLimit, onMasteryDelta }: StudyHomeProps) {
   const { t, locale } = useLocale();
+  const dueFlashcardsLabel = (count: number) => locale === 'en' && count === 1
+    ? '1 card due'
+    : t('{0} 张到期闪卡', { 0: count });
   const { resolved } = useTheme();
   const reduced = Boolean(useReducedMotion());
   const surfaceTransition = resolveMotionTransition(SPRING_GENTLE, reduced);
@@ -1115,7 +1119,7 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, c
                       {t('约 {0} 分钟', { 0: todayPlan.totalEstimatedMinutes })}
                     </small>
                     {todayPlan.dueFlashcardsCount > 0 && (
-                      <small>{t('{0} 张到期闪卡', { 0: todayPlan.dueFlashcardsCount })}</small>
+                      <small>{dueFlashcardsLabel(todayPlan.dueFlashcardsCount)}</small>
                     )}
                     {queue?.offline && <small>{t('离线')}</small>}
                   </div>
@@ -1310,7 +1314,7 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, c
                 <div className="sh-weakness-kicker is-cool">
                   <Layers size={14} aria-hidden="true" />
                   <span>{t('今日待复习')}</span>
-                  <small>{t('{0} 张到期闪卡', { 0: todayPlan.dueFlashcardsCount || localDueFlashcards.length })}</small>
+                  <small>{dueFlashcardsLabel(todayPlan.dueFlashcardsCount || localDueFlashcards.length)}</small>
                   {queue?.offline && <small>{t('离线')}</small>}
                 </div>
                 <p>{t('已为你准备好今日到期闪卡，随时开始简短主动回忆。')}</p>
@@ -1578,7 +1582,12 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, c
       onDrop={event => {
         event.preventDefault();
         setDragActive(false);
-        onImport(activeProject ?? undefined);
+        const droppedFile = event.dataTransfer?.files?.[0];
+        if (droppedFile && onDropFile) {
+          onDropFile(droppedFile, activeProject || undefined);
+        } else {
+          onImport(activeProject || undefined);
+        }
       }}
     >
       <div className="sh-import">

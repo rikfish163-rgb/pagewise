@@ -91,7 +91,10 @@
 .reader-mode > button[aria-pressed="true"] svg { color: var(--accent-ink); }
 
 .reader-toolbar button:disabled { cursor: default; color: var(--muted); opacity: .5; }
-.reader-toolbar :is(button, summary):focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.reader-toolbar :is(button, summary):focus-visible {
+  outline: var(--focus-ring-width, 2px) solid var(--ring);
+  outline-offset: var(--focus-ring-offset, 2px);
+}
 
 .reader-pager::after,
 .reader-quick::after,
@@ -598,9 +601,80 @@
   width: 82px;
   height: 16px;
   margin: 0 2px;
-  accent-color: var(--accent);
+  appearance: none;
+  -webkit-appearance: none;
+  background: transparent;
+  accent-color: var(--lumen-cool-ink);
   cursor: pointer;
   flex-shrink: 0;
+}
+
+.reader-zoom-slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(
+    to right,
+    var(--lumen-cool-ink) 0%,
+    var(--lumen-cool-ink) var(--zoom-progress, 20%),
+    var(--line-strong) var(--zoom-progress, 20%),
+    var(--line-strong) 100%
+  );
+  box-shadow: inset 0 1px 1px rgb(0 0 0 / 8%);
+}
+
+.reader-zoom-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border-radius: 50%;
+  border: 1.5px solid var(--lumen-cool-ink);
+  background: var(--elevated);
+  box-shadow: var(--shadow-1);
+  transition: transform var(--dur-instant, 65ms) var(--ease-out), box-shadow var(--dur-fast, 160ms) var(--ease-out);
+}
+
+.reader-zoom-slider:not(:disabled):hover::-webkit-slider-thumb,
+.reader-zoom-slider:not(:disabled):active::-webkit-slider-thumb {
+  transform: scale(1.12);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--lumen-cool) 28%, transparent), var(--shadow-1);
+}
+
+.reader-zoom-slider::-moz-range-track {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--line-strong);
+  box-shadow: inset 0 1px 1px rgb(0 0 0 / 8%);
+}
+
+.reader-zoom-slider::-moz-range-progress {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--lumen-cool-ink);
+}
+
+.reader-zoom-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1.5px solid var(--lumen-cool-ink);
+  background: var(--elevated);
+  box-shadow: var(--shadow-1);
+  transition: transform var(--dur-instant, 65ms) var(--ease-out), box-shadow var(--dur-fast, 160ms) var(--ease-out);
+}
+
+.reader-zoom-slider:not(:disabled):hover::-moz-range-thumb,
+.reader-zoom-slider:not(:disabled):active::-moz-range-thumb {
+  transform: scale(1.12);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--lumen-cool) 28%, transparent), var(--shadow-1);
+}
+
+.reader-zoom-slider:disabled { cursor: default; }
+.reader-zoom-slider:focus-visible {
+  outline: var(--focus-ring-width, 2px) solid var(--ring);
+  outline-offset: var(--focus-ring-offset, 2px);
+  border-radius: 999px;
 }
 
 .reader-zoom-value {
@@ -991,7 +1065,10 @@
 
 .reader-pagination input:disabled { cursor: default; }
 .reader-pagination input:focus-visible,
-.reader-jump input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.reader-jump input:focus-visible {
+  outline: var(--focus-ring-width, 2px) solid var(--ring, var(--accent));
+  outline-offset: var(--focus-ring-offset, 2px);
+}
 
 .reader-scroll .reader-page + .reader-page { margin-top: 20px; }
 .reader-scroll .reader-page > canvas[hidden] { display: none; }
@@ -1053,6 +1130,9 @@
     border-radius: 12px;
     background: var(--elevated);
     box-shadow: inset 0 1px 0 var(--edge-highlight), var(--shadow-2);
+    --pw-enter-x: 0px;
+    --pw-enter-y: -8px;
+    animation: pw-panel-enter var(--pw-spring-drawer, 240ms var(--ease-out)) both;
   }
   .reader-tools-body > details[open] { flex-basis: 100%; min-width: 0; }
   .reader-hl-popover-bar { flex-wrap: wrap; }
@@ -1063,6 +1143,11 @@
     max-width: 100%;
     margin-top: 6px;
     box-shadow: none;
+  }
+  .reader-tools-body .reader-outline-menu[open] > .reader-outline-popover {
+    --pw-enter-x: 0px;
+    --pw-enter-y: -6px;
+    animation: pw-panel-enter var(--pw-spring-drawer, 240ms var(--ease-out)) both;
   }
   .document-reader .reader-tools-body .reader-display {
     flex-basis: 100%;
@@ -1102,21 +1187,50 @@
 
 .reader-selection-tier-actions button:focus-visible,
 .reader-crop-hl-btn:focus-visible,
-.reader-tools > summary:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.reader-tools > summary:focus-visible {
+  outline: var(--focus-ring-width, 2px) solid var(--ring);
+  outline-offset: var(--focus-ring-offset, 2px);
+}
+
+@media (forced-colors: active) {
+  .reader-toolbar :is(button, summary):focus-visible,
+  .reader-zoom-slider:focus-visible,
+  .reader-pagination input:focus-visible,
+  .reader-jump input:focus-visible,
+  .reader-selection-tier-actions button:focus-visible,
+  .reader-crop-hl-btn:focus-visible,
+  .reader-tools > summary:focus-visible {
+    outline: var(--focus-ring-width, 2px) solid Highlight;
+    outline-offset: var(--focus-ring-offset, 2px);
+  }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .reader-jump input, .reader-hl-list-item, .reader-page-annotation-tip { transition: none; }
 
   .reader-crop-actions,
-  .reader-selection-actions { animation: none; }
+  .reader-selection-actions,
+  .reader-tools[open] > .reader-tools-body,
+  .reader-tools-body .reader-outline-menu[open] > .reader-outline-popover {
+    --pw-enter-x: 0px;
+    --pw-enter-y: 0px;
+    animation: none;
+    transform: none;
+  }
 
   .reader-toolbar :is(button, summary),
   .reader-selection-tier-actions button,
-  .reader-page-annotation { transition: none; }
+  .reader-page-annotation,
+  .reader-zoom-slider::-webkit-slider-thumb,
+  .reader-zoom-slider::-moz-range-thumb { transition: none; }
 
   .document-reader .reader-toolbar :is(button, summary):active:not(:disabled),
   .reader-selection-tier-actions .reader-selection-primary:hover,
-  .reader-selection-tier-actions button:active { transform: none; }
+  .reader-selection-tier-actions button:active,
+  .reader-zoom-slider:not(:disabled):hover::-webkit-slider-thumb,
+  .reader-zoom-slider:not(:disabled):active::-webkit-slider-thumb,
+  .reader-zoom-slider:not(:disabled):hover::-moz-range-thumb,
+  .reader-zoom-slider:not(:disabled):active::-moz-range-thumb { transform: none; }
 }
 
 /* The reader column can be much smaller than the viewport when either pane is open. */

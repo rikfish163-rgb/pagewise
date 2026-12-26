@@ -102,4 +102,5 @@ export const enW6: Readonly<Record<string, string>> = {
   '已接入 OpenRouter，当前使用个人线路。': 'Connected to OpenRouter; now using your personal route.',
   '云端已更新，当前有未保存内容，请先导出备份再刷新。': 'Updated on the server while you have unsaved edits. Export a backup before reloading.',
   '今天轻度推进了 {pages} 页，小步向前也算数。': 'Light progress today: {pages} pages read—every small step counts.',
+  '今天轻度推进了 1 页，小步向前也算数。': 'Light progress today: 1 page read—every small step counts.',
 };

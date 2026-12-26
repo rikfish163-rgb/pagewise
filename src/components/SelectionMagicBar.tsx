@@ -116,6 +116,7 @@ export default function SelectionMagicBar({
       role="group"
       aria-label={t('选区操作')}
       data-surface-mode={isMobile ? 'solid-mobile' : 'glass-desktop'}
+      data-palette-open={paletteOpen ? 'true' : undefined}
       data-formula-open={formulaOpen ? 'true' : undefined}
       onPointerDown={(event) => event.stopPropagation()}
     >

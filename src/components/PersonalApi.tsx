@@ -1546,15 +1546,20 @@ export default function PersonalApi({
   autoOpen = false,
   initialTab,
   initialSiteModelStatus,
+  onBeforeOpen,
+  triggerClassName = 'bar-control source-trigger',
 }: {
   active: PublicProfile | null;
   onChange: (profile: PublicProfile | null) => void;
   autoOpen?: boolean;
   initialTab?: DialogTab;
   initialSiteModelStatus?: SiteModelStatus;
+  onBeforeOpen?: () => HTMLElement | null;
+  triggerClassName?: string;
 }) {
   const { t } = useLocale();
   const dialog = useRef<HTMLDialogElement>(null);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
   const [saved, setSaved] = useState<PublicProfile | null>(null);
   const [profiles, setProfiles] = useState<PublicStoredProfile[]>([]);
   const [activeProfileId, setActiveProfileId] = useState<string | null>(null);
@@ -1618,6 +1623,7 @@ export default function PersonalApi({
   }
 
   async function open(requestedTab?: DialogTab) {
+    returnFocusRef.current = onBeforeOpen?.() ?? document.activeElement as HTMLElement | null;
     setSamples({});
     setSortLatency(false);
     setProfiles([]);
@@ -1787,7 +1793,7 @@ export default function PersonalApi({
   return (
     <>
       <button
-        className="bar-control source-trigger"
+        className={triggerClassName}
         aria-haspopup="dialog"
         type="button"
         aria-label={t('模型来源')}
@@ -1816,6 +1822,10 @@ export default function PersonalApi({
           setOpened(false);
           setSaved(null);
           loadingRequest.current?.abort();
+          const target = returnFocusRef.current;
+          requestAnimationFrame(() => {
+            if (target?.isConnected && !document.querySelector('dialog[open]')) target.focus();
+          });
         }}
       >
         <header className="personal-header">

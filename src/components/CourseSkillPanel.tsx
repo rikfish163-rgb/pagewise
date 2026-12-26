@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { Check } from 'lucide-react';
 import { useLocale } from './LocaleProvider';
 import {
   mapSkillToPrimaryCategory,
@@ -233,17 +234,28 @@ function Binding({ course, documentNames, sampleText, chapterHeading }: Props) {
         <div className="skill-mode-grid" role="group" aria-label={en ? 'Discipline category' : '选择学科大类与辅导方式'}>
           {PRIMARY_COURSE_SKILL_IDS.map((id) => {
             const active = activeCategory === id;
+            const recommended = showRecommendation && recCategory === id && !active;
             const meta = metaOf(id);
             return (
               <button
                 key={id}
                 type="button"
-                className={`skill-mode-btn${active ? ' is-active' : ''}`}
+                className={`skill-mode-btn${active ? ' is-active' : ''}${recommended ? ' is-recommended' : ''}`}
                 aria-pressed={active}
                 disabled={busy || active || !hasCourse}
                 onClick={() => update({ skillId: id })}
               >
-                <strong>{en ? meta.en : meta.zh}</strong>
+                <span className="skill-mode-head">
+                  <strong>{en ? meta.en : meta.zh}</strong>
+                  {active && (
+                    <span className="skill-mode-check" aria-hidden="true">
+                      <Check size={13} strokeWidth={2.5} />
+                    </span>
+                  )}
+                  {recommended && (
+                    <span className="skill-mode-rec-badge">{en ? 'Suggested' : '推荐'}</span>
+                  )}
+                </span>
                 <small>{en ? meta.enSub : meta.zhSub}</small>
               </button>
             );
@@ -322,19 +334,23 @@ function Binding({ course, documentNames, sampleText, chapterHeading }: Props) {
                   ? `Rule capacity ${usagePct}% · Update #${state.version}`
                   : `规则容量 ${usagePct}% · 第 ${state.version} 次更新`}
               </small>
-              <meter
+              <div
+                className="skill-capacity-bar"
+                role="progressbar"
                 aria-label={en ? 'Reminder capacity' : '易错提醒容量'}
-                min={0}
-                max={state.tokenBudget}
-                value={state.tokenCount}
-              />
+                aria-valuemin={0}
+                aria-valuemax={state.tokenBudget}
+                aria-valuenow={state.tokenCount}
+              >
+                <span className="skill-capacity-fill" style={{ width: `${usagePct}%` }} />
+              </div>
             </div>
-            <footer>
-              {en ? 'Export config: ' : '导出配置：'}
+            <footer className="skill-export-footer">
+              <span>{en ? 'Export config:' : '导出配置：'}</span>
               <a className="skill-download" href={endpoint + '/export' + query} download="SKILL.md">
                 {t('导出 SKILL.md')}
-              </a>{' · '}
-              <a href={endpoint + '/export' + query + '&format=json'} download>
+              </a>
+              <a className="skill-download" href={endpoint + '/export' + query + '&format=json'} download>
                 JSON
               </a>
             </footer>

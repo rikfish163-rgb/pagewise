@@ -57,8 +57,8 @@
 .workspace select:focus-visible {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-soft);
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
+  outline: var(--focus-ring-width) solid var(--ring);
+  outline-offset: var(--focus-ring-offset);
 }
 .workspace select:disabled { opacity: 0.52; cursor: not-allowed; }
 .workspace .composer { transition: border-color var(--dur-hover) var(--ease-state), box-shadow var(--dur-hover) var(--ease-state), background-color var(--dur-hover) var(--ease-state); }
@@ -211,9 +211,19 @@
 }
 
 /* Flagship editorial focus rings & control polish */
-.workspace :is(button, a, summary, input:not([type="range"]), select, textarea):focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
+:root .workspace :is(button, a, summary, input:not([type="range"]), select, textarea):focus-visible,
+:root .workspace .reader-toolbar :is(button, summary):focus-visible,
+:root .workspace .study-home :is(button, input, select, summary):focus-visible {
+  outline: var(--focus-ring-width) solid var(--ring);
+  outline-offset: var(--focus-ring-offset);
+}
+@media (forced-colors: active) {
+  :root .workspace :is(button, a, summary, input:not([type="range"]), select, textarea):focus-visible,
+  :root .workspace .reader-toolbar :is(button, summary):focus-visible,
+  :root .workspace .study-home :is(button, input, select, summary):focus-visible {
+    outline: var(--focus-ring-width) solid Highlight;
+    outline-offset: var(--focus-ring-offset);
+  }
 }
 :root .workspace .desk .margin-panel form.composer textarea:is(:focus, :focus-visible) {
   outline: none;

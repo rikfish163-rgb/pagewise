@@ -1,7 +1,7 @@
 'use client';
 
 import { useLocale } from './LocaleProvider';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Check, FilePlus2, NotebookPen, Search, SlidersHorizontal, Sparkles, X } from 'lucide-react';
 import {
   DEFAULT_NOTE_AI_SETTINGS,
@@ -113,6 +113,11 @@ export default function NoteSaveDialog({
   const [prevSuspendGate, setPrevSuspendGate] = useState<boolean>(!noteAiSettings.enabled || suspended);
   const [prevActiveCacheKey, setPrevActiveCacheKey] = useState<string>('');
   const [mode, setMode] = useState<'create' | 'append'>('create');
+  const [targetsRendered, setTargetsRendered] = useState(false);
+  const [targetsOpen, setTargetsOpen] = useState(false);
+  const targetsShellRef = useRef<HTMLDivElement>(null);
+  const targetsRafRef = useRef<number | null>(null);
+  const targetsTimerRef = useRef<number | null>(null);
   const [targetId, setTargetId] = useState('');
   const [query, setQuery] = useState('');
   const [refineStyle, setRefineStyle] = useState<NoteSynthesisStyle>(defaultRefineStyle);
@@ -130,6 +135,8 @@ export default function NoteSaveDialog({
     setPrevIntent(intent);
     setPrevSuspendGate(suspendGate);
     setMode('create');
+    setTargetsRendered(false);
+    setTargetsOpen(false);
     setTargetId('');
     setQuery('');
     setRefineStyle(defaultRefineStyle);
@@ -153,7 +160,48 @@ export default function NoteSaveDialog({
     return () => {
       mountedRef.current = false;
       sessionGenRef.current += 1;
+      if (targetsRafRef.current !== null) window.cancelAnimationFrame(targetsRafRef.current);
+      if (targetsTimerRef.current !== null) window.clearTimeout(targetsTimerRef.current);
     };
+  }, []);
+
+  useEffect(() => {
+    const shell = targetsShellRef.current;
+    if (shell) shell.inert = !targetsOpen;
+  }, [targetsOpen, targetsRendered]);
+
+  const handleSelectMode = useCallback((nextMode: 'create' | 'append') => {
+    if (targetsRafRef.current !== null) {
+      window.cancelAnimationFrame(targetsRafRef.current);
+      targetsRafRef.current = null;
+    }
+    if (targetsTimerRef.current !== null) {
+      window.clearTimeout(targetsTimerRef.current);
+      targetsTimerRef.current = null;
+    }
+    setMode(nextMode);
+    const reduced = typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+    if (nextMode === 'append') {
+      setTargetsRendered(true);
+      if (reduced) {
+        setTargetsOpen(true);
+      } else {
+        targetsRafRef.current = window.requestAnimationFrame(() => {
+          targetsRafRef.current = null;
+          setTargetsOpen(true);
+        });
+      }
+      return;
+    }
+    setTargetsOpen(false);
+    if (reduced) {
+      setTargetsRendered(false);
+    } else {
+      targetsTimerRef.current = window.setTimeout(() => {
+        targetsTimerRef.current = null;
+        setTargetsRendered(false);
+      }, 240);
+    }
   }, []);
 
   // Reset attempt IDs and invalidate in-flight synthesis whenever intent changes or dialog closes.
@@ -357,7 +405,8 @@ export default function NoteSaveDialog({
   }
 
   if (!intent) return null;
-  const preview = cleanPreviewMarkdown(activeDraft ? activeDraft.body : (intent.previewText ?? intent.text));
+  const showingRefinedPreview = Boolean(noteAiEnabled && cachedAiDraft);
+  const preview = cleanPreviewMarkdown(showingRefinedPreview && cachedAiDraft ? cachedAiDraft.body : (intent.previewText ?? intent.text));
   const routeBadgeLabel = routeInfo
     ? routeInfo.routedBy === 'manual'
       ? t('指定模型 · {0}', { 0: routeInfo.label || modelLabel || t('默认模型') })
@@ -377,7 +426,12 @@ export default function NoteSaveDialog({
 
       <div className="nsd-body">
         <section className="nsd-scope" aria-label={t("要保存的内容")}>
-          <p className="nsd-scope-label">{noteSaveScopeLabel(intent, locale)}</p>
+          <div className="nsd-scope-head">
+            <p className="nsd-scope-label">{noteSaveScopeLabel(intent, locale)}</p>
+            <span className={`nsd-stage-pill${showingRefinedPreview ? ' is-refined' : ''}`}>
+              {showingRefinedPreview ? t("整理预览") : t("原文")}
+            </span>
+          </div>
           {mode === 'create' ? (
             <label className="nsd-title-field" htmlFor={customTitleId}>
               <span className="nsd-sr-only">{t("新笔记标题")}</span>
@@ -500,47 +554,66 @@ export default function NoteSaveDialog({
 
         <section className="nsd-choice" aria-label={t("保存方式")}>
           <div className="nsd-modes" role="group" aria-label={t("新建或追加")}>
-            <button type="button" aria-pressed={mode === 'create'} disabled={lockDestination} onClick={() => setMode('create')}>
+            <button type="button" aria-pressed={mode === 'create'} disabled={lockDestination} onClick={() => handleSelectMode('create')}>
               <FilePlus2 size={16} aria-hidden="true" />{t("新建笔记")}</button>
             <button type="button" aria-pressed={mode === 'append'} disabled={lockDestination || !notes.length}
-              title={!notes.length ? t("还没有可追加的笔记") : undefined} onClick={() => setMode('append')}>
+              title={!notes.length ? t("还没有可追加的笔记") : undefined} onClick={() => handleSelectMode('append')}>
               <NotebookPen size={16} aria-hidden="true" />{t("追加到已有笔记")}{notes.length ? ` · ${notes.length}` : ''}
             </button>
           </div>
 
-          {mode === 'create'
-            ? null
-            : <div className="nsd-targets">
-              <label className="nsd-search" htmlFor={searchId}><Search size={15} aria-hidden="true" />
-                <span className="nsd-sr-only">{t("搜索要追加的笔记")}</span>
-                <input id={searchId} type="search" value={query} placeholder={t("搜索编号、标题或正文")}
-                  disabled={lockDestination} onChange={event => setQuery(event.target.value)} />
-              </label>
-              {matching.length > 0
-                ? <ul className="nsd-list" aria-label={t("选择要追加的笔记")}>{matching.map(note => {
-                  const hasDup = intentThreadIds.size > 0
-                    && note.sources.some(source => !!source.threadId && intentThreadIds.has(source.threadId));
-                  return <li key={note.id}><button type="button" aria-pressed={note.id === targetId} disabled={lockDestination}
-                    onClick={() => setTargetId(note.id)}>
-                    <span className="nsd-note-head"><span className="nsd-number">{noteNumber(note.number)}</span>
-                      <strong>{note.title || t("未命名笔记")}</strong>
-                      {hasDup && <span className="nsd-dup-pill">{t("已存过此对话")}</span>}
-                      {note.id === targetId && <Check size={15} aria-hidden="true" />}</span>
-                    <span className="nsd-note-excerpt">{noteExcerpt(note.body) || t("还没有正文")}</span>
-                    <small>{[...new Set(note.sources.map(source => source.project))].join('、') || t("独立笔记")}
-                      {dateLabel(note.updatedAt, locale) && ` · ${dateLabel(note.updatedAt, locale)}`}</small>
-                  </button></li>;
-                })}
-                </ul>
-                : <p className="nsd-empty" role="status">{notes.length ? t("没有匹配的笔记。") : t("还没有笔记，先新建一条。")}</p>}
-              {targetAlreadyHasThread && (
-                <p className="nsd-dup-warn" role="alert">
-                  <AlertTriangle size={14} aria-hidden="true" />
-                  <span>{t("该对话已存入此笔记，再次追加会产生重复段落。")}</span>
-                </p>
-              )}
-              {target && <p className="nsd-hint" role="status">{t("将追加至末尾：{0}", { 0: noteExcerpt(target.body) || t('（空白笔记）') })}</p>}
-            </div>}
+          {targetsRendered && (
+            <div
+              ref={targetsShellRef}
+              className="nsd-targets-shell"
+              data-open={targetsOpen ? 'true' : 'false'}
+              aria-hidden={!targetsOpen || undefined}
+              onTransitionEnd={event => {
+                if (event.target !== event.currentTarget || event.propertyName !== 'grid-template-rows') return;
+                if (!targetsOpen) {
+                  if (targetsTimerRef.current !== null) {
+                    window.clearTimeout(targetsTimerRef.current);
+                    targetsTimerRef.current = null;
+                  }
+                  setTargetsRendered(false);
+                }
+              }}
+            >
+              <div className="nsd-targets-clip">
+                <div className="nsd-targets">
+                  <label className="nsd-search" htmlFor={searchId}><Search size={15} aria-hidden="true" />
+                    <span className="nsd-sr-only">{t("搜索要追加的笔记")}</span>
+                    <input id={searchId} type="search" value={query} placeholder={t("搜索编号、标题或正文")}
+                      disabled={lockDestination} onChange={event => setQuery(event.target.value)} />
+                  </label>
+                  {matching.length > 0
+                    ? <ul className="nsd-list" aria-label={t("选择要追加的笔记")}>{matching.map(note => {
+                      const hasDup = intentThreadIds.size > 0
+                        && note.sources.some(source => !!source.threadId && intentThreadIds.has(source.threadId));
+                      return <li key={note.id}><button type="button" aria-pressed={note.id === targetId} disabled={lockDestination}
+                        onClick={() => setTargetId(note.id)}>
+                        <span className="nsd-note-head"><span className="nsd-number">{noteNumber(note.number)}</span>
+                          <strong>{note.title || t("未命名笔记")}</strong>
+                          {hasDup && <span className="nsd-dup-pill">{t("已存过此对话")}</span>}
+                          {note.id === targetId && <Check size={15} aria-hidden="true" />}</span>
+                        <span className="nsd-note-excerpt">{noteExcerpt(note.body) || t("还没有正文")}</span>
+                        <small>{[...new Set(note.sources.map(source => source.project))].join('、') || t("独立笔记")}
+                          {dateLabel(note.updatedAt, locale) && ` · ${dateLabel(note.updatedAt, locale)}`}</small>
+                      </button></li>;
+                    })}
+                    </ul>
+                    : <p className="nsd-empty" role="status">{notes.length ? t("没有匹配的笔记。") : t("还没有笔记，先新建一条。")}</p>}
+                  {targetAlreadyHasThread && (
+                    <p className="nsd-dup-warn" role="alert">
+                      <AlertTriangle size={14} aria-hidden="true" />
+                      <span>{t("该对话已存入此笔记，再次追加会产生重复段落。")}</span>
+                    </p>
+                  )}
+                  {target && <p className="nsd-hint" role="status">{t("将追加至末尾：{0}", { 0: noteExcerpt(target.body) || t('（空白笔记）') })}</p>}
+                </div>
+              </div>
+            </div>
+          )}
         </section>
       </div>
 

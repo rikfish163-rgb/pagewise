@@ -9,6 +9,7 @@ export const enW4: Readonly<Record<string, string>> = {
   "今天先补这 {0} 个点": "Focus on these {0} spots today",
   "约 {0} 分钟": "~{0} min",
   "{0} 张到期闪卡": "{0} cards due",
+  "1 张到期闪卡": "1 card due",
   "按当前卡点与遗忘风险自动排序，已掌握 {0}%": "Ranked by recent gaps and forgetting risk · {0}% mastered",
   "复习时间预算": "Study time budget",
   "3 分钟": "3 min",
@@ -111,6 +112,7 @@ export const enW4: Readonly<Record<string, string>> = {
   "本课薄弱总览": "Course overview",
   "为什么这样判断？": "Why was this flagged?",
   "{0} 轮新问答可深度归纳": "{0} new rounds ready for deep synthesis",
+  "1 轮新问答可深度归纳": "1 new round ready for deep synthesis",
   "记忆范围": "Memory scope",
   "返回学习首页": "Back to Study Home",
 

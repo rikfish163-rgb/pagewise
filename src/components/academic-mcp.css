@@ -12,6 +12,12 @@
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
+.study-tool-dialog .pw-academic {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
 .pw-academic :is(header, form, div) {
   display: flex;
   align-items: center;
@@ -35,7 +41,7 @@
   color: var(--ink-secondary);
   margin: 0;
 }
-.pw-academic :is(button, select, textarea, input:not([type='range'])) {
+.pw-academic :where(button, select, textarea, input:not([type='range'])) {
   box-sizing: border-box;
   min-width: 0;
   min-height: 36px;
@@ -53,7 +59,7 @@
   opacity: 0.55;
   cursor: default;
 }
-.pw-academic button:hover:enabled {
+.pw-academic :where(button:hover:enabled) {
   border-color: var(--accent);
   box-shadow: var(--shadow-1);
 }
@@ -72,20 +78,19 @@
 }
 .pw-academic nav {
   display: flex;
-  gap: 4px;
+  gap: 2px;
   flex-wrap: wrap;
-  padding: 4px;
+  padding: 3px;
   background: var(--wash);
-  border-radius: 12px;
+  border-radius: 11px;
 }
 .pw-academic nav button {
   flex: 1 0 auto;
-  background: transparent;
+  background-color: transparent;
   border-color: transparent;
+  box-shadow: none;
 }
 .pw-academic nav button[aria-pressed='true'] {
-  background: var(--paper);
-  box-shadow: var(--shadow-1);
   font-weight: 600;
 }
 
@@ -99,9 +104,9 @@
   display: grid;
   gap: 10px;
   padding: 14px;
-  border-radius: 14px;
-  border: 1px solid var(--line);
-  background: var(--wash);
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
+  background: color-mix(in srgb, var(--wash) 55%, var(--paper));
 }
 .pw-academic .pw-sync-card-head {
   display: flex;
@@ -364,14 +369,57 @@
   flex-wrap: nowrap;
   overflow-x: auto;
   scrollbar-width: thin;
-  background: color-mix(in srgb, var(--accent) 8%, var(--wash));
-  border: 1px solid color-mix(in srgb, var(--accent) 20%, var(--line));
+  gap: 2px;
+  padding: 3px;
+  background: var(--wash);
+  border: 1px solid var(--line);
+  border-radius: 11px;
 }
 .pw-academic .pw-nav-primary button {
+  position: relative;
+  isolation: isolate;
   white-space: nowrap;
   min-height: 32px;
-  padding: 4px 8px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background-color: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--ink-secondary);
   font-weight: 500;
+  transition: color 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.pw-academic .pw-nav-primary button:hover:enabled {
+  color: var(--ink);
+  background-color: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+.pw-academic .pw-nav-primary button[aria-pressed='true'] {
+  background-color: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--ink);
+  font-weight: 600;
+}
+.pw-academic .pw-nav-pill {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  background: var(--paper);
+  box-shadow:
+    0 1px 2px rgb(var(--shadow-rgb) / 0.08),
+    inset 0 1px 0 color-mix(in srgb, var(--elevated, var(--paper)) 80%, transparent),
+    0 0 0 1px var(--line);
+  pointer-events: none;
+}
+.pw-academic .pw-nav-label {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
 .pw-academic .pw-quiz {
   padding-bottom: 10px;
@@ -391,13 +439,20 @@
 }
 .pw-academic .pw-tool-banner {
   display: flex;
-  align-items: flex-start;
+  align-items: baseline;
   justify-content: space-between;
   gap: 10px;
-  padding: 10px 12px;
-  border-radius: 12px;
-  background: var(--wash);
-  border: 1px solid var(--line);
+  padding: 2px 0 8px;
+  border-radius: 0;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+}
+.pw-academic .pw-tool-banner > strong {
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--ink);
 }
 .pw-academic .pw-tool-banner > div {
   display: grid;
@@ -584,42 +639,147 @@
 
 .pw-academic .pw-submode-tabs {
   display: flex;
-  gap: 6px;
+  gap: 3px;
   flex-wrap: wrap;
   width: 100%;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--wash);
+  border: 1px solid var(--line);
 }
 .pw-academic .pw-submode-tabs button {
+  position: relative;
+  isolation: isolate;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  flex: 1 1 200px;
   justify-content: center;
+  gap: 6px;
+  flex: 1 1 180px;
+  min-height: 32px;
+  padding: 5px 10px;
+  border-radius: 7px;
+  background-color: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--ink-secondary);
+  font-weight: 500;
+  transition: color 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.pw-academic .pw-submode-tabs button:hover:enabled {
+  color: var(--ink);
+  background-color: transparent;
+  border-color: transparent;
+  box-shadow: none;
 }
 .pw-academic .pw-submode-tabs button[aria-selected='true'] {
-  background: var(--primary-fill);
-  color: var(--accent-foreground);
-  border-color: var(--accent);
+  background-color: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--ink);
   font-weight: 600;
+}
+.pw-academic .pw-submode-pill {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  background: var(--paper);
+  box-shadow:
+    0 1px 2px rgb(var(--shadow-rgb) / 0.08),
+    inset 0 1px 0 color-mix(in srgb, var(--elevated, var(--paper)) 80%, transparent),
+    0 0 0 1px var(--line);
+  pointer-events: none;
+}
+.pw-academic .pw-submode-label {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+/* Custom editorial checkboxes (zero hex literals, forced-colors safe) */
+.pw-academic input[type='checkbox'] {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  min-width: 16px;
+  min-height: 16px;
+  margin: 0;
+  padding: 0;
+  border-radius: 5px;
+  border: 1.5px solid var(--control-line, var(--line-strong));
+  background-color: var(--paper);
+  cursor: pointer;
+  display: inline-grid;
+  place-items: center;
+  vertical-align: middle;
+  box-shadow: inset 0 1px 1px rgb(var(--shadow-rgb) / 0.04);
+  transition:
+    background-color 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.pw-academic input[type='checkbox']::after {
+  content: '';
+  width: 4.5px;
+  height: 8px;
+  border-right: 1.8px solid var(--accent-foreground);
+  border-bottom: 1.8px solid var(--accent-foreground);
+  transform: translateY(-1px) rotate(42deg) scale(0.4);
+  opacity: 0;
+  transition:
+    opacity 120ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.pw-academic input[type='checkbox']:hover:enabled {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.pw-academic input[type='checkbox']:checked {
+  background-color: var(--primary-fill);
+  border-color: var(--primary-fill);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--accent-foreground) 18%, transparent),
+    0 1px 2px rgb(var(--shadow-rgb) / 0.14);
+}
+.pw-academic input[type='checkbox']:checked::after {
+  opacity: 1;
+  transform: translateY(-1px) rotate(42deg) scale(1);
+}
+.pw-academic input[type='checkbox']:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.pw-academic input[type='checkbox']:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+@media (forced-colors: active) {
+  .pw-academic input[type='checkbox'] {
+    appearance: auto;
+    -webkit-appearance: auto;
+  }
+  .pw-academic input[type='checkbox']::after {
+    display: none;
+  }
 }
 
 .pw-academic .pw-rights-check {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   padding: 7px 10px;
   border-radius: 8px;
-  background: var(--wash);
+  background: color-mix(in srgb, var(--wash) 60%, transparent);
   font-size: 12px;
   color: var(--ink-secondary);
-}
-.pw-academic .pw-rights-check input[type='checkbox'],
-.pw-academic .pw-check-item input[type='checkbox'] {
-  flex: none;
-  width: 15px;
-  height: 15px;
-  min-height: 15px;
-  margin: 0;
-  padding: 0;
+  cursor: pointer;
 }
 .pw-academic .pw-purify-controls {
   display: grid;
@@ -630,7 +790,7 @@
 .pw-academic .pw-check-item {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   padding: 7px 10px;
   border-radius: 8px;
   border: 1px solid var(--line);
@@ -644,10 +804,92 @@
   gap: 8px;
   width: 100%;
 }
-.pw-academic .pw-purify-params label {
+.pw-academic .pw-purify-params label:not(.pw-check-item) {
   display: grid;
   gap: 4px;
   font-size: 12px;
+}
+.pw-academic .pw-purify-params label.pw-check-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  align-self: end;
+  min-height: 36px;
+}
+.pw-academic .pw-purify-params .pw-exam-preset-field {
+  grid-column: span 2;
+}
+@media (max-width: 520px) {
+  .pw-academic .pw-purify-params .pw-exam-preset-field {
+    grid-column: auto;
+  }
+}
+/* Custom purifier range slider (strictly excludes .pw-curtain input[type='range']) */
+.pw-academic .pw-purify-params input[type='range'] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 100%;
+  height: 24px;
+  margin: 6px 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+.pw-academic .pw-purify-params input[type='range']::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--line-strong);
+}
+.pw-academic .pw-purify-params input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -6px;
+  border-radius: 50%;
+  background: var(--paper);
+  border: 1.5px solid var(--primary-fill);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--elevated, var(--paper)) 90%, transparent),
+    0 1px 3px rgb(var(--shadow-rgb) / 0.18);
+  transition:
+    transform 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.pw-academic .pw-purify-params input[type='range']:hover::-webkit-slider-thumb {
+  transform: scale(1.08);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--elevated, var(--paper)) 90%, transparent),
+    0 2px 6px rgb(var(--shadow-rgb) / 0.22),
+    0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.pw-academic .pw-purify-params input[type='range']:active::-webkit-slider-thumb {
+  transform: scale(0.96);
+}
+.pw-academic .pw-purify-params input[type='range']::-moz-range-track {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--line-strong);
+}
+.pw-academic .pw-purify-params input[type='range']::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--paper);
+  border: 1.5px solid var(--primary-fill);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--elevated, var(--paper)) 90%, transparent),
+    0 1px 3px rgb(var(--shadow-rgb) / 0.18);
+  transition:
+    transform 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.pw-academic .pw-purify-params input[type='range']:hover::-moz-range-thumb {
+  transform: scale(1.08);
+}
+.pw-academic .pw-purify-params input[type='range']:active::-moz-range-thumb {
+  transform: scale(0.96);
 }
 .pw-academic .pw-inline-checks {
   display: flex;
@@ -812,10 +1054,10 @@
 .pw-academic .pw-exam-history {
   display: grid;
   gap: 8px;
-  padding: 10px;
+  padding: 12px;
   border-radius: 10px;
-  background: var(--wash);
-  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--wash) 55%, var(--paper));
+  border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
   width: 100%;
 }
 .pw-academic .pw-doc-chips,
@@ -840,11 +1082,8 @@
   background: color-mix(in srgb, var(--accent) 10%, var(--paper));
   font-weight: 600;
 }
-.pw-academic .pw-doc-chip input {
+.pw-academic .pw-doc-chip input[type='checkbox'] {
   flex: none;
-  width: 14px;
-  height: 14px;
-  min-height: 14px;
   margin: 0;
 }
 .pw-academic .pw-count-grid {
@@ -878,6 +1117,172 @@
   gap: 6px;
   padding: 4px 8px;
   font-size: 12px;
+  box-shadow: none;
+}
+.pw-academic .pw-history-chip button:hover:enabled {
+  background: var(--wash);
+  border-color: transparent;
+  box-shadow: none;
+}
+
+/* Tactile layered bezel, hover lift, and active compression strictly on explicit action/upload/sync controls */
+.pw-academic :is(
+  .pw-action-row,
+  .pw-export-group,
+  .pw-tool-upload-row,
+  .pw-sync-actions,
+  .pw-sync-secondary,
+  .pw-sync-page-picker,
+  .pw-sync-connect-form,
+  .pw-camera-actions,
+  .pw-quiz
+) button,
+.pw-academic .pw-tool-body > button.primary,
+.pw-academic :is(.pw-upload-btn, .pw-sync-oauth-btn, .pw-sync-link-btn, .bundle-picker) {
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--elevated, var(--paper)) 72%, transparent),
+    0 1px 2px rgb(var(--shadow-rgb) / 0.06);
+  transition:
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.pw-academic :is(
+  .pw-action-row,
+  .pw-export-group,
+  .pw-tool-upload-row,
+  .pw-sync-actions,
+  .pw-sync-secondary,
+  .pw-sync-page-picker,
+  .pw-sync-connect-form,
+  .pw-camera-actions,
+  .pw-quiz
+) button.primary,
+.pw-academic .pw-tool-body > button.primary,
+.pw-academic .pw-sync-oauth-btn {
+  border-color: color-mix(in srgb, var(--primary-fill) 86%, var(--ink));
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--accent-foreground) 22%, transparent),
+    0 1px 2px rgb(var(--shadow-rgb) / 0.14),
+    0 2px 6px rgb(var(--shadow-rgb) / 0.08);
+}
+.pw-academic :is(
+  .pw-action-row,
+  .pw-export-group,
+  .pw-tool-upload-row,
+  .pw-sync-actions,
+  .pw-sync-secondary,
+  .pw-sync-page-picker,
+  .pw-sync-connect-form,
+  .pw-camera-actions,
+  .pw-quiz
+) button:hover:enabled,
+.pw-academic .pw-tool-body > button.primary:hover:enabled,
+.pw-academic :is(.pw-upload-btn, .bundle-picker):hover:not(:has(input:disabled)),
+.pw-academic :is(.pw-sync-oauth-btn, .pw-sync-link-btn):hover {
+  transform: translateY(-1px);
+  border-color: var(--accent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--elevated, var(--paper)) 80%, transparent),
+    var(--shadow-1),
+    0 4px 10px rgb(var(--shadow-rgb) / 0.08);
+}
+.pw-academic :is(
+  .pw-action-row,
+  .pw-export-group,
+  .pw-tool-upload-row,
+  .pw-sync-actions,
+  .pw-sync-secondary,
+  .pw-sync-page-picker,
+  .pw-sync-connect-form,
+  .pw-camera-actions,
+  .pw-quiz
+) button.primary:hover:enabled,
+.pw-academic .pw-tool-body > button.primary:hover:enabled,
+.pw-academic .pw-sync-oauth-btn:hover {
+  border-color: color-mix(in srgb, var(--primary-fill) 80%, var(--ink));
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--accent-foreground) 26%, transparent),
+    0 3px 8px rgb(var(--shadow-rgb) / 0.16),
+    0 1px 2px rgb(var(--shadow-rgb) / 0.1);
+}
+.pw-academic :is(
+  .pw-action-row,
+  .pw-export-group,
+  .pw-tool-upload-row,
+  .pw-sync-actions,
+  .pw-sync-secondary,
+  .pw-sync-page-picker,
+  .pw-sync-connect-form,
+  .pw-camera-actions,
+  .pw-quiz
+) button:active:enabled,
+.pw-academic .pw-tool-body > button.primary:active:enabled,
+.pw-academic :is(.pw-upload-btn, .bundle-picker):active:not(:has(input:disabled)),
+.pw-academic :is(.pw-sync-oauth-btn, .pw-sync-link-btn):active {
+  transform: scale(0.975);
+  box-shadow:
+    inset 0 1px 2px rgb(var(--shadow-rgb) / 0.12),
+    0 0 0 rgb(var(--shadow-rgb) / 0);
+}
+@media (prefers-reduced-motion: reduce) {
+  .pw-academic .pw-nav-primary button,
+  .pw-academic .pw-submode-tabs button,
+  .pw-academic input[type='checkbox'],
+  .pw-academic input[type='checkbox']::after {
+    transition: none;
+  }
+  .pw-academic .pw-purify-params input[type='range']::-webkit-slider-thumb,
+  .pw-academic .pw-purify-params input[type='range']:hover::-webkit-slider-thumb,
+  .pw-academic .pw-purify-params input[type='range']:active::-webkit-slider-thumb,
+  .pw-academic .pw-purify-params input[type='range']::-moz-range-thumb,
+  .pw-academic .pw-purify-params input[type='range']:hover::-moz-range-thumb,
+  .pw-academic .pw-purify-params input[type='range']:active::-moz-range-thumb,
+  .pw-academic :is(
+    .pw-action-row,
+    .pw-export-group,
+    .pw-tool-upload-row,
+    .pw-sync-actions,
+    .pw-sync-secondary,
+    .pw-sync-page-picker,
+    .pw-sync-connect-form,
+    .pw-camera-actions,
+    .pw-quiz
+  ) button,
+  .pw-academic :is(
+    .pw-action-row,
+    .pw-export-group,
+    .pw-tool-upload-row,
+    .pw-sync-actions,
+    .pw-sync-secondary,
+    .pw-sync-page-picker,
+    .pw-sync-connect-form,
+    .pw-camera-actions,
+    .pw-quiz
+  ) button:hover:enabled,
+  .pw-academic :is(
+    .pw-action-row,
+    .pw-export-group,
+    .pw-tool-upload-row,
+    .pw-sync-actions,
+    .pw-sync-secondary,
+    .pw-sync-page-picker,
+    .pw-sync-connect-form,
+    .pw-camera-actions,
+    .pw-quiz
+  ) button:active:enabled,
+  .pw-academic .pw-tool-body > button.primary,
+  .pw-academic .pw-tool-body > button.primary:hover:enabled,
+  .pw-academic .pw-tool-body > button.primary:active:enabled,
+  .pw-academic :is(.pw-upload-btn, .pw-sync-oauth-btn, .pw-sync-link-btn, .bundle-picker),
+  .pw-academic :is(.pw-upload-btn, .bundle-picker):hover:not(:has(input:disabled)),
+  .pw-academic :is(.pw-upload-btn, .bundle-picker):active:not(:has(input:disabled)),
+  .pw-academic :is(.pw-sync-oauth-btn, .pw-sync-link-btn):hover,
+  .pw-academic :is(.pw-sync-oauth-btn, .pw-sync-link-btn):active {
+    transition: none;
+    transform: none;
+  }
 }
 .pw-academic .pw-exam-q {
   display: grid;

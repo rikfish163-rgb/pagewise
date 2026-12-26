@@ -5,6 +5,7 @@ import { useToolRequest } from './useToolRequest';
 import { useState } from 'react';
 import { Check, Cloud, Copy, Download, Eye, FileCode2, FileText, ShieldCheck, Sparkles, Upload } from 'lucide-react';
 import MarkdownAnswer from '../MarkdownAnswer';
+import { SpringLayoutGroup, SpringPill } from '../SpringPill';
 import { buildHandoutPdf } from '../../lib/academic-pdf-builder';
 import { triggerBlobDownload } from '../../lib/blob-download';
 import { downloadCloudXelatexPdf } from '../../lib/cloud-latex-client';
@@ -260,14 +261,22 @@ export function HandoutPurifierTool({
         <strong>{en ? 'Handout Purifier & LaTeX PDF' : '讲义去水印与标准 LaTeX PDF'}</strong>
       </div>
 
-      <div className="pw-submode-tabs" role="tablist">
-        <button type="button" role="tab" aria-selected={subMode === 'local'} onClick={() => setSubMode('local')}>
-          <Sparkles size={14} /> {en ? 'Local Cleanup (Free)' : '本地去水印 & 拼版'}
-        </button>
-        <button type="button" role="tab" aria-selected={subMode === 'latex'} onClick={() => setSubMode('latex')}>
-          <FileText size={14} /> {en ? 'Standard LaTeX PDF' : '重构标准 LaTeX PDF'}
-        </button>
-      </div>
+      <SpringLayoutGroup id="pw-purify-submodes">
+        <div className="pw-submode-tabs" role="tablist">
+          <button type="button" role="tab" aria-selected={subMode === 'local'} onClick={() => setSubMode('local')}>
+            {subMode === 'local' && <SpringPill layoutId="pw-purify-submode-pill" className="pw-submode-pill" />}
+            <span className="pw-submode-label">
+              <Sparkles size={14} /> {en ? 'Local Cleanup (Free)' : '本地去水印 & 拼版'}
+            </span>
+          </button>
+          <button type="button" role="tab" aria-selected={subMode === 'latex'} onClick={() => setSubMode('latex')}>
+            {subMode === 'latex' && <SpringPill layoutId="pw-purify-submode-pill" className="pw-submode-pill" />}
+            <span className="pw-submode-label">
+              <FileText size={14} /> {en ? 'Standard LaTeX PDF' : '重构标准 LaTeX PDF'}
+            </span>
+          </button>
+        </div>
+      </SpringLayoutGroup>
 
       <div className="pw-source-selector">
         {pdfDocs.length > 0 && (

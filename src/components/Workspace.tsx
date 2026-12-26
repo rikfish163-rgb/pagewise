@@ -5,6 +5,7 @@ import { translate, type Locale } from '../lib/i18n';
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ComponentProps } from 'react';
 import { AnimatePresence, LayoutGroup, m, useReducedMotion } from 'motion/react';
 import MotionProvider from './MotionProvider';
+import { SpringLayoutGroup, SpringPill } from './SpringPill';
 import { resolveMotionTransition, SPRING_SNAPPY } from '../lib/motion-tokens';
 import type {NoteAiRequestParams, NotebookSurfaceMode, NotebookView} from './Notebook';
 import {currentNoteSource, noteSaveSources, notebookInsertMode, notebookInsertRequest, type NotebookInsert, type NotebookInsertResult, type NoteSaveChoice, type NoteSaveIntent, type NoteSource, type NoteSourceInput, type StudyNote} from '@/lib/notebook-model';
@@ -42,6 +43,7 @@ import {
   saveFlashcardStore,
   type CourseTopicCard,
   type FlashcardRating,
+  type StudyFlashcard,
   type PendingReviewEvent,
 } from '@/lib/flashcards-model';
 import { FSRS_V5_ALGORITHM_VERSION, type FsrsCardSchedule } from '@/lib/fsrs-ebbinghaus';
@@ -68,7 +70,6 @@ import FlowStage from './FlowStage';
 import Shelf from './Shelf';
 import {combineImages,documentOverview,planQuestionSources,type PageReader} from './study-context';
 import './study-desk.css';
-import PersonalApiTrigger from './PersonalApiTrigger';
 import type {PublicProfile} from './PersonalApi';
 import DeskDivider from './DeskDivider';
 import { buildCompatFallbackModels, PPIO_FALLBACK_MODELS, TUTOR_MODELS, type TutorModel, type TutorProcessing } from '@/lib/tutor-models';
@@ -368,7 +369,97 @@ export type ActiveFlowSession = {
   returnPending: boolean;
   startedAt: number;
   topicKeys?: string[] | null;
+  execution?: FlowExecution;
 };
+
+export type FlowOccurrence = {
+  occurrenceId: string;
+  learningItemKey: string;
+  step: AutoPilotFlowStep;
+  retry: boolean;
+};
+export type FlowExecution = {
+  queue: FlowOccurrence[];
+  phase: 'question' | 'revealed' | 'remediation';
+  results: Record<string, FlashcardRating | 'skip' | MemoryFeedbackRequest['action']>;
+  sourceChecked: boolean;
+  completedAt: number | null;
+};
+export function flowLearningItemKey(step: AutoPilotFlowStep): string {
+  return step.cardId || (step.topicKey ? `${step.course}::${step.topicKey}` : step.id);
+}
+export function restoreFlowExecution(session: ActiveFlowSession): ActiveFlowSession {
+  if (session.execution) return session;
+  return {
+    ...session,
+    execution: {
+      queue: session.plan.steps.map((step, index) => ({
+        occurrenceId: `initial:${index}:${step.id}`,
+        learningItemKey: flowLearningItemKey(step), step, retry: false,
+      })),
+      phase: 'question', results: {}, sourceChecked: false, completedAt: null,
+    },
+  };
+}
+export type FlowAction = 'reveal' | 'continue' | 'source' | FlashcardRating | 'skip' | MemoryFeedbackRequest['action'];
+export function updateFlowExecution(session: ActiveFlowSession, action: FlowAction, now = Date.now()): ActiveFlowSession {
+  const execution = session.execution!;
+  const current = execution.queue[session.currentIndex];
+  if (!current) return session;
+  if (action === 'reveal') return execution.phase === 'question' ? {...session, execution: {...execution, phase: 'revealed'}} : session;
+  if (action === 'source') return {...session, execution: {...execution, sourceChecked: true}};
+  if (action === 'continue' && execution.phase !== 'remediation') return session;
+  const feedback = action === 'confirm_mastered' || action === 'dismiss_false_positive' || action === 'snooze';
+  if (action !== 'continue' && !feedback && action !== 'skip' && execution.results[current.occurrenceId]) return session;
+  let queue = [...execution.queue];
+  const results = action === 'continue' || execution.results[current.occurrenceId] ? execution.results : {...execution.results, [current.occurrenceId]: action};
+  if (action === 'again') {
+    if (!queue.some(item => item.retry && item.learningItemKey === current.learningItemKey)) {
+      queue.splice(Math.min(session.currentIndex + 3, queue.length), 0, {
+        ...current, retry: true, occurrenceId: `retry:${current.occurrenceId}`,
+      });
+    }
+    return {...session, execution: {...execution, queue, results, phase: 'remediation'}};
+  }
+  if (action !== 'continue' && action !== 'skip') {
+    queue = queue.filter((item, index) => index <= session.currentIndex || !item.retry || item.learningItemKey !== current.learningItemKey);
+  }
+  const currentIndex = session.currentIndex + 1;
+  return {...session, currentIndex, execution: {
+    ...execution, queue, results, phase: 'question', sourceChecked: false,
+    completedAt: currentIndex === queue.length ? now : null,
+  }};
+}
+
+const LazyPersonalApi = lazy(() => import('./PersonalApi'));
+function PersonalApiTrigger(props: {
+  active: PublicProfile | null;
+  onChange: (profile: PublicProfile | null) => void;
+  siteModelStatus?: 'loading' | 'ready' | 'empty' | 'unavailable';
+  onBeforeOpen: () => HTMLElement | null;
+}) {
+  const {t} = useLocale();
+  const [mounted, setMounted] = useState(false);
+  const [initialTab, setInitialTab] = useState<'default' | 'personal' | 'vault'>();
+  const open = useCallback((event?: Event) => {
+    props.onBeforeOpen();
+    const tab = (event as CustomEvent<{tab?: 'default' | 'personal' | 'vault'}> | undefined)?.detail?.tab;
+    setInitialTab(tab);
+    setMounted(true);
+  }, [props.onBeforeOpen]);
+  useEffect(() => {
+    if (mounted) return;
+    window.addEventListener('pagewise:open-model-source', open);
+    return () => window.removeEventListener('pagewise:open-model-source', open);
+  }, [mounted, open]);
+  if (mounted) return <Suspense fallback={<button className="bar-control source-trigger" disabled>{t('模型来源')}</button>}>
+    <LazyPersonalApi active={props.active} onChange={props.onChange} autoOpen initialTab={initialTab} triggerClassName="source-trigger"
+      onBeforeOpen={props.onBeforeOpen}
+      initialSiteModelStatus={props.siteModelStatus === 'loading' ? undefined : props.siteModelStatus}/>
+  </Suspense>;
+  return <button className="source-trigger" type="button" aria-haspopup="dialog"
+    aria-label={t('模型来源')} onClick={() => open()}><Icon name="sparkles" size={15}/><span>{t('模型来源')}</span></button>;
+}
 
 export async function persistFlowStepRating(params: {
   accountKey: string;
@@ -497,6 +588,33 @@ export function parseFlowSession(raw: string | null): ActiveFlowSession | null {
     if (!parsed || typeof parsed !== 'object' || !parsed.plan || !Array.isArray(parsed.plan.steps) || parsed.plan.steps.length === 0) {
       return null;
     }
+    if ('execution' in parsed) {
+      const execution = parsed.execution;
+      if (!execution || !Array.isArray(execution.queue) || execution.queue.length === 0
+        || !['question', 'revealed', 'remediation'].includes(execution.phase)
+        || typeof execution.sourceChecked !== 'boolean'
+        || !execution.results || typeof execution.results !== 'object' || Array.isArray(execution.results)
+        || !(execution.completedAt === null || (typeof execution.completedAt === 'number' && Number.isFinite(execution.completedAt)))
+        || !Number.isInteger(parsed.currentIndex) || parsed.currentIndex! < 0 || parsed.currentIndex! > execution.queue.length
+        || typeof parsed.startedAt !== 'number' || !Number.isFinite(parsed.startedAt)) return null;
+      const identities = new Set<string>();
+      const retries = new Set<string>();
+      for (const item of execution.queue) {
+        if (!item || typeof item.occurrenceId !== 'string' || !item.occurrenceId || identities.has(item.occurrenceId)
+          || typeof item.retry !== 'boolean' || !item.step || typeof item.step.id !== 'string'
+          || typeof item.learningItemKey !== 'string' || !item.learningItemKey
+          || item.learningItemKey !== flowLearningItemKey(item.step)
+          || !parsed.plan.steps.some(step => JSON.stringify(step) === JSON.stringify(item.step))
+          || (item.retry && retries.has(item.learningItemKey))) return null;
+        identities.add(item.occurrenceId);
+        if (item.retry) retries.add(item.learningItemKey);
+      }
+      if (Object.entries(execution.results).some(([id, rating]) => !identities.has(id)
+        || !['again', 'hard', 'good', 'easy', 'skip', 'confirm_mastered', 'dismiss_false_positive', 'snooze'].includes(rating))) return null;
+      if ((parsed.currentIndex === execution.queue.length) !== (execution.completedAt !== null)) return null;
+      if (execution.phase === 'remediation' && execution.results[execution.queue[parsed.currentIndex!]?.occurrenceId] !== 'again') return null;
+      return {...parsed, open: Boolean(parsed.open), returnPending: Boolean(parsed.returnPending)} as ActiveFlowSession;
+    }
     const maxIdx = Math.max(0, parsed.plan.steps.length - 1);
     const currentIndex = typeof parsed.currentIndex === 'number' && Number.isFinite(parsed.currentIndex)
       ? Math.min(maxIdx, Math.max(0, Math.floor(parsed.currentIndex)))
@@ -536,6 +654,16 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
     setTheme(resolvedTheme === 'dark' ? 'light' : 'dark');
   }, [resolvedTheme, setTheme, resolved.background, setAppearance]);
   const [commandOpen, setCommandOpen] = useState(false);
+  const [commandMounted, setCommandMounted] = useState(false);
+  const commandControllerRef = useRef<{toggle: () => void} | null>(null);
+  const openCommandPalette = useCallback(() => {
+    setCommandMounted(true);
+    setCommandOpen(true);
+  }, []);
+  const closeCommandPalette = useCallback(() => {
+    setCommandOpen(false);
+    setCommandMounted(false);
+  }, []);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const overviewCacheRef = useRef(new Map<string, Awaited<ReturnType<typeof documentOverview>>>());
   const [profileNoteStyle, setProfileNoteStyle] = useState<NoteSynthesisStyle>('structured');
@@ -831,6 +959,12 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
    setCourse(project??'');setFile(null);
    setError('');setUpload(true);
  }
+ function handleHomeDropFile(file: File, course?: string) {
+   setCourse(course ?? '');
+   setFile(null);
+   setUpload(true);
+   dropped(file);
+ }
  const [profile,setProfile]=useState<PublicProfile|null>();
  const personal=profile??null;
  const sourcePreference='pagewise:source:'+accountKey;
@@ -922,6 +1056,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
  },[draftToDelete]);
  const [cropPending,setCropPending]=useState(false);
  const [tab,setTab]=useState<'discussions'|'memory'|'note'>('discussions'),[upload,setUpload]=useState(false),[uploading,setUploading]=useState(false),[course,setCourse]=useState('信号与系统'),[file,setFile]=useState<File|null>(null),[error,setError]=useState(''),[library,setLibrary]=useState(false),[mobilePanel,setMobilePanel]=useState(false);
+ const [importDragOver,setImportDragOver]=useState(false);
  const [remove,setRemove]=useState<{kind:'doc'|'thread';id:string;name:string}|null>(null),[deleting,setDeleting]=useState(false);
  useEffect(()=>{
    if(typeof window==='undefined')return;
@@ -1264,7 +1399,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
    catch(error){setMoveError((error as Error).message);}
    finally{setMoving(false);}
  }
- function dropped(f:File,c?:string){if(!/\.(pdf|pptx)$/i.test(f.name)||f.size>50*1024*1024){setError('请选择 50 MB 以内的 PDF 或 PPTX');return}setError('');setFile(f);prewarmReaderEngine(f.name);if(c)setCourse(c);setUpload(true);}
+ function dropped(f:File,c?:string){if(!/\.(pdf|pptx)$/i.test(f.name)||f.size>50*1024*1024){setFile(null);setError('请选择 50 MB 以内的 PDF 或 PPTX');return}setError('');setFile(f);prewarmReaderEngine(f.name);if(c)setCourse(c);setUpload(true);}
  const samplePromise=useRef<Promise<string>|null>(null), savedDoc=useRef(''), bottom=useRef<HTMLDivElement>(null);
  const followDiscussion=useRef(true);
  const discussionSeen=useRef('');
@@ -2797,7 +2932,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
    if(typeof window==='undefined')return;
    try{
      const restored=parseFlowSession(window.sessionStorage.getItem(FLOW_SESSION_STORAGE_PREFIX+accountKey));
-     setActiveFlowSession(restored);
+     setActiveFlowSession(restored ? restoreFlowExecution(restored) : null);
    }catch{ /* Ignore restricted storage. */ }
    flowSessionHydratedRef.current=true;
  },[accountKey]);
@@ -2841,7 +2976,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
    ()=>Object.entries(memory.views).flatMap(([courseName,view])=>view.cards.map(card=>({course:courseName,card}))),
    [memory.views],
  );
- const flowFlashcards=useMemo<readonly AutoPilotFlashcardInput[]>(()=>{
+ const flowFlashcards=useMemo<readonly StudyFlashcard[]>(()=>{
    const now=getClientLogicalNow()+clockOffset;
    const review=buildReview({docs,threads,notes,project:null});
    const topicIndex=indexFlashcardTopics(allCourseTopicCards,now);
@@ -2876,14 +3011,14 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
    const scopedTopicKeys=req.topicKeys&&req.topicKeys.length>0?[...req.topicKeys]:null;
    setDrawerState(null);
    setDigestOpen(false);
-   setActiveFlowSession({
+   setActiveFlowSession(restoreFlowExecution({
      plan,
      currentIndex:entryIndex>=0?entryIndex:0,
      open:true,
      returnPending:false,
      startedAt:Date.now(),
      ...(scopedTopicKeys?{topicKeys:scopedTopicKeys}:{}),
-   });
+   }));
  },[insightsOffline,memoryInsights,flowFlashcards,docs,t]);
 
  const handleMemoryFeedback=useCallback(async(req:MemoryFeedbackRequest)=>{
@@ -2895,13 +3030,14 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
      if(!prev)return prev;
      const match=prev.plan.steps.find(step=>step.course===req.course&&step.topicKey===req.topicKey);
      if(!match)return prev;
-     const nextPlan=applyFlowFeedback(prev.plan,match.id,req.action);
-     if(nextPlan.steps.length===0)return null;
-     return {
-       ...prev,
-       plan:nextPlan,
-       currentIndex:Math.min(prev.currentIndex,nextPlan.steps.length-1),
-     };
+     const execution=prev.execution!;
+     const current=execution.queue[prev.currentIndex];
+     if(current?.step.course===req.course&&current.step.topicKey===req.topicKey){
+       return updateFlowExecution(prev,req.action);
+     }
+     const queue=execution.queue.filter((item,index)=>index<=prev.currentIndex
+       || item.step.course!==req.course || item.step.topicKey!==req.topicKey);
+     return {...prev,execution:{...execution,queue}};
    });
    const task=(async()=>{
      try{
@@ -2970,7 +3106,6 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
    return null;
  },[accountKey,clockOffset,handleMasteryDelta,memory,refreshInsights]);
  function handleFlowOpenSource(step:AutoPilotFlowStep){
-   setActiveFlowSession(prev=>prev?{...prev,open:false,returnPending:true}:prev);
    if(step.sourceDeepLink){
      try{
        const url=new URL(step.sourceDeepLink,window.location.origin);
@@ -2978,6 +3113,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
        if(route.document){
          const target=resolveStudyDoc(route.document,docsRef.current);
          if(target){
+           setActiveFlowSession(prev=>prev?{...prev,open:false,returnPending:true}:prev);
            openDocument(target,route.page??step.page??lastPage(target.id),route.discussion);
            return;
          }
@@ -2987,6 +3123,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
    const targetDoc=(step.docId?resolveStudyDoc(step.docId,docsRef.current):undefined)
      ??docsRef.current.find(d=>d.course===step.course);
    if(targetDoc){
+     setActiveFlowSession(prev=>prev?{...prev,open:false,returnPending:true}:prev);
      openDocument(targetDoc,step.page??lastPage(targetDoc.id));
    }
  }
@@ -3003,12 +3140,14 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
        budgetMinutes:nextBudget,
      });
      if(nextPlan.steps.length===0)return prev;
-     return {
+     return restoreFlowExecution({
        ...prev,
        plan:nextPlan,
        currentIndex:0,
+       execution:undefined,
+       startedAt:Date.now(),
        ...(prev.topicKeys?{topicKeys:prev.topicKeys}:{}),
-     };
+     });
    });
  },[insightsOffline,memoryInsights,flowFlashcards,docs]);
  const handleFlowComplete=useCallback(()=>{
@@ -3106,16 +3245,21 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
    if(initialTab)setToolboxInitialTab(initialTab);
    setPanel(id);
  };
- const panelButtons=studyPanels.map(({id,label,icon:Icon})=>
-   <TactileButton key={id} size="sm" variant="outline"
-     className={id==='mcp'?'':'is-secondary-tool'}
-     aria-label={t(label)} title={t(label)}
-     aria-pressed={panel===id} aria-haspopup="dialog" onClick={()=>openStudyPanel(id)}>
-     <Icon aria-hidden="true"/><span>{t(label)}</span>
-   </TactileButton>);
+ const panelButtons=studyPanels.map(({id,label,icon:Icon})=>{
+   const active=panel===id;
+   return (
+     <TactileButton key={id} size="sm" variant="outline"
+       className={id==='mcp'?'study-tool-tab':'study-tool-tab is-secondary-tool'}
+       aria-label={t(label)} title={t(label)}
+       aria-pressed={active} aria-haspopup="dialog" onClick={()=>openStudyPanel(id)}>
+       {active&&<SpringPill layoutId="study-tool-modal-pill" className="study-tool-tab-pill"/>}
+       <span className="study-tool-tab-content"><Icon aria-hidden="true"/><span>{t(label)}</span></span>
+     </TactileButton>
+   );
+ });
 
  useEffect(() => {
-   const onOpenPalette = () => setCommandOpen(true);
+   const onOpenPalette = openCommandPalette;
    const onOpenSyncToolbox = () => {
      setPanelCourse(currentCourse || notebookProjects[0] || '');
      setFormula(null);
@@ -3139,7 +3283,8 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
        if (document.querySelector('dialog[open]') && !commandOpen) return;
        event.preventDefault();
-       setCommandOpen(prev => !prev);
+       if (commandOpen) commandControllerRef.current?.toggle();
+       else openCommandPalette();
        return;
      }
      if ((event.metaKey || event.ctrlKey) && (event.key === '\\' || event.code === 'Backslash')) {
@@ -3165,7 +3310,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
    };
    window.addEventListener('keydown', onGlobalKey);
    return () => window.removeEventListener('keydown', onGlobalKey);
- }, [commandOpen, reading, shelfOverlay]);
+ }, [commandOpen, reading, shelfOverlay, openCommandPalette]);
  useEffect(()=>{
    if(!notebookMounted&&(notebookOpen||(reading&&tab==='note')||inserts.length>0)){
      setNotebookMounted(true);
@@ -3248,6 +3393,13 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
    const details = target.closest('details');
    if (details) details.open = false;
  };
+ const handleBeforePersonalApiOpen = useCallback(() => {
+   const menu = document.querySelector<HTMLDetailsElement>('details.bar-avatar-menu');
+   const summary = menu?.querySelector<HTMLElement>('summary');
+   if (menu) menu.open = false;
+   summary?.focus();
+   return summary ?? null;
+ }, []);
  const workspaceClasses = [
    'workspace',
    immersive ? 'is-immersive-focus' : '',
@@ -3301,7 +3453,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
    </div>}
    <div className="bar-tools">
      <button type="button" className="bar-control bar-command-trigger" aria-haspopup="dialog"
-       aria-label={t('全局命令与搜索面板')} title={t('搜索 ⌘K')} onClick={()=>setCommandOpen(true)}>
+       aria-label={t('全局命令与搜索面板')} title={t('搜索 ⌘K')} onClick={openCommandPalette}>
        <Search size={16} aria-hidden="true"/><span>{t('搜索')}</span><kbd className="bar-kbd-hint" aria-hidden="true">⌘K</kbd>
      </button>
      <button type="button" className="bar-control bar-focus" aria-label={t('专注模式')} title={t('专注模式')}
@@ -3341,7 +3493,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
            <CircleUserRound size={15} aria-hidden="true"/>
            <span>{t('我的账户与学习积分')}</span>
          </button>
-         <PersonalApiTrigger active={personal} onChange={chooseProfile} siteModelStatus={availability.status}/>
+         <PersonalApiTrigger active={personal} onChange={chooseProfile} siteModelStatus={availability.status} onBeforeOpen={handleBeforePersonalApiOpen}/>
          <button
            type="button"
            role="menuitem"
@@ -3436,15 +3588,19 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
    open={focusOpen} immersiveFocus={immersive} onToggleImmersiveFocus={reading?toggleFocus:undefined}
    onActiveChange={setFocusActive} onOpenDigest={()=>setDigestOpen(true)}/>
  {panel&&<dialog ref={panelDialog} role="dialog" aria-modal="true" className={panel==='mcp'?'study-tool-dialog is-toolbox':'study-tool-dialog'} aria-label={t('学习工具')} onCancel={closeToolPanel}>
-   <header><div className="study-actions">{panelButtons}</div>
-     <button type="button" aria-label={t('关闭')} onClick={closeToolPanel}><X size={18}/></button>
+   <header className="study-tool-head">
+     <SpringLayoutGroup id="study-tool-modal-tabs">
+       <div className="study-actions">{panelButtons}</div>
+     </SpringLayoutGroup>
+     <button type="button" className="study-tool-close" aria-label={t('关闭')} onClick={closeToolPanel}><X size={18}/></button>
    </header>
-   {panel!=='profile'&&notebookProjects.length>0&&<label>{t('课程')}
+   <div className="study-tool-body">
+   {panel!=='profile'&&notebookProjects.length>0&&<label className="study-tool-course">{t('课程')}
      <select value={panelCourse} onChange={event=>{setFormula(null);setPanelCourse(event.target.value);}}>
        {[...new Set([panelCourse,...notebookProjects])].map(course=><option key={course} value={course}>{course||t('未分类项目')}</option>)}
      </select>
    </label>}
-   <Suspense fallback={<p role="status">{t('加载中…')}</p>}>
+   <Suspense fallback={<div className="study-tool-skeleton" role="status" aria-label={t('加载中…')}><span className="pw-light-rail" aria-hidden="true"/><span className="study-tool-skel-bar is-title"/><span className="study-tool-skel-bar"/><span className="study-tool-skel-bar is-short"/></div>}>
      {panel==='skills'&&(panelCourse
        ? <CourseSkillPanel
            course={panelCourse}
@@ -3496,6 +3652,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
        }}
      />}
    </Suspense>
+   </div>
  </dialog>}
  {digestOpen&&<Suspense fallback={null}><DailyDigestModal open={digestOpen} onClose={()=>setDigestOpen(false)}
    insights={memoryInsights} onLaunchFlow={launchAutoPilotFlow}
@@ -3515,7 +3672,8 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
    }}
    onClose={()=>setAppearanceOpen(false)}
  /></Suspense>}
- <div className="home-surface" hidden={!home} onScroll={event=>{event.currentTarget.dataset.scrolled=String(event.currentTarget.scrollTop>8);}}>{libraryLoaded?<StudyHomeView onFeedbackError={setError} key={accountKey} accountKey={accountKey} active={home} onProjectChange={setHomeProject} clockOffset={clockOffset} backgroundPaused={digestOpen||!!panel||account||appearanceOpen||upload||!!remove||!!previewImage} docs={docs} savedProjects={savedProjects} onCreateProject={async name=>{
+ <div className="home-surface" hidden={!home} onScroll={event=>{event.currentTarget.dataset.scrolled=String(event.currentTarget.scrollTop>8);}}>{libraryLoaded?
+ <StudyHomeView onFeedbackError={setError} key={accountKey} accountKey={accountKey} active={home} onProjectChange={setHomeProject} clockOffset={clockOffset} backgroundPaused={digestOpen||!!panel||account||appearanceOpen||upload||!!remove||!!previewImage} docs={docs} savedProjects={savedProjects} onCreateProject={async name=>{
    const created=await request<{name:string}>('/projects',json({name}));
    setSavedProjects(values=>[...new Set([...values,created.name])]);
    return created.name;
@@ -3526,7 +3684,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
    setMemoryProject(current=>current===project?(target??null):current);
    memory.invalidate(project);
    if(target)memory.invalidate(target);
- }} insights={memoryInsights} onMemoryFeedback={handleMemoryFeedback} onStartTodayReview={handleStartTodayReview} onLaunchFlow={launchAutoPilotFlow} focusActive={focusActive} onOpenDigest={()=>setDigestOpen(true)} onOpenReviewList={course=>openDrawer({kind:'review-list',payload:{course:course??null}})} budgetLimit={reviewBudgetLimit} onMasteryDelta={handleMasteryDelta} onOpenMemory={openProjectMemory} onOpenNotebook={project=>openNotebook(project,undefined,undefined,'document')} onOpenNetwork={project=>openNotebook(project,undefined,undefined,'graph')} onExportGuide={project=>openExportGuide(project)} surfaceRequest={homeSurfaceReq} onDrillWeakness={drillWeakness} onMarkTopicMastered={markTopicMastered} memoryViews={memory.views} onMoveDoc={chooseMove} onPinDoc={item=>void organize(item,{pinned:!item.pinned})} onRemoveDoc={item=>setRemove({kind:'doc',id:item.id,name:item.name})} threads={threads} notes={notes} onOpenNote={id=>openNotebook(undefined,undefined,id,'document')} onPractice={openPracticeDraft} loadMemory={loadMemoryView} onOpenDoc={openDocument} onViewSource={viewSource} onImport={openImport} onSample={()=>{const existing=docs.find(isSampleDoc);openDocument(existing??sample,existing?undefined:1);}}/>:<section className="hub-loading" role="status">{libraryError||t("正在读取资料库…")}{libraryError&&<button onClick={()=>reloadLibrary(n=>n+1)}>{t("重试")}</button>}{libraryError.includes('登录')&&<a href="/login">{t("登录")}</a>}</section>}</div>
+ }} insights={memoryInsights} onMemoryFeedback={handleMemoryFeedback} onStartTodayReview={handleStartTodayReview} onLaunchFlow={launchAutoPilotFlow} focusActive={focusActive} onOpenDigest={()=>setDigestOpen(true)} onOpenReviewList={course=>openDrawer({kind:'review-list',payload:{course:course??null}})} budgetLimit={reviewBudgetLimit} onMasteryDelta={handleMasteryDelta} onOpenMemory={openProjectMemory} onOpenNotebook={project=>openNotebook(project,undefined,undefined,'document')} onOpenNetwork={project=>openNotebook(project,undefined,undefined,'graph')} onExportGuide={project=>openExportGuide(project)} surfaceRequest={homeSurfaceReq} onDrillWeakness={drillWeakness} onMarkTopicMastered={markTopicMastered} memoryViews={memory.views} onMoveDoc={chooseMove} onPinDoc={item=>void organize(item,{pinned:!item.pinned})} onRemoveDoc={item=>setRemove({kind:'doc',id:item.id,name:item.name})} threads={threads} notes={notes} onOpenNote={id=>openNotebook(undefined,undefined,id,'document')} onPractice={openPracticeDraft} loadMemory={loadMemoryView} onOpenDoc={openDocument} onViewSource={viewSource} onImport={openImport} onDropFile={handleHomeDropFile} onSample={()=>{const existing=docs.find(isSampleDoc);openDocument(existing??sample,existing?undefined:1);}}/>:<section className="hub-loading" role="status">{libraryError||t("正在读取资料库…")}{libraryError&&<button onClick={()=>reloadLibrary(n=>n+1)}>{t("重试")}</button>}{libraryError.includes('登录')&&<a href="/login">{t("登录")}</a>}</section>}</div>
  {notebookMounted&&<Suspense fallback={notebookOpen?<section className="hub-loading" role="status">{t("正在载入笔记本…")}</section>:null}><NotebookView visible={notebookOpen||reading&&tab==='note'} full={notebookOpen} panelHost={notePanelHost}
    docs={docs} threads={threads} projects={notebookProjects} currentSource={doc.id==='sample'?undefined:currentNoteSource(doc,thread)}
    view={noteView} inserts={inserts} retryInsertId={retryInsertId} onInsertResult={onNoteInsertResult} onNotesChange={onNotesChange}
@@ -3573,13 +3731,13 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
      <div className="flow-return-capsule pw-glass-2" role="region" aria-label={t('继续心流')}>
        <span className="flow-return-capsule__label">
          <span className="flow-return-capsule__dot" aria-hidden="true"/>
-         <span>{t('返回心流 · 第 {0}/{1} 步',{0:activeFlowSession.currentIndex+1,1:activeFlowSession.plan.steps.length})}</span>
+         <span>{t('返回心流 · 第 {0}/{1} 步',{0:Math.min(activeFlowSession.currentIndex+1,activeFlowSession.execution!.queue.length),1:activeFlowSession.execution!.queue.length})}</span>
        </span>
        <span className="flow-return-capsule__actions">
          <button
            type="button"
            className="flow-return-capsule__resume"
-           onClick={()=>setActiveFlowSession(prev=>prev?{...prev,open:true,returnPending:false}:prev)}
+           onClick={()=>setActiveFlowSession(prev=>prev?{...updateFlowExecution(prev,'source'),open:true,returnPending:false}:prev)}
          >
            {t('继续心流')}
          </button>
@@ -3812,7 +3970,29 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
      </div>
    )}
  </AnimatePresence>
- {upload&&<div className="modal-backdrop"><section ref={uploadDialogRef} className="dialog" role="dialog" aria-modal="true" aria-labelledby="upload-title"><button className="dialog-close icon-button" aria-label={t("关闭导入")} disabled={uploading} onClick={()=>setUpload(false)}><Icon name="close"/></button><span className="dialog-kicker">{t("我的资料库")}</span><h2 id="upload-title">{t("把讲义放到页边")}</h2><p>{t("PDF 或 PowerPoint，按课程收好。")}</p><form onSubmit={uploadFile}><label htmlFor="course">{t("归入项目")}</label><input list="import-projects" id="course" autoFocus maxLength={100} required value={course} onChange={e=>setCourse(e.target.value)} placeholder={t("选择已有项目或输入新项目名")}/><datalist id="import-projects">{[...new Set([...docs.map(d=>d.course),...savedProjects])].map(name=><option key={name} value={name}/>)}</datalist><label className="file-drop" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();if(e.dataTransfer.files[0])dropped(e.dataTransfer.files[0])}} htmlFor="file-upload"><Icon name="upload" size={26}/><strong>{file?file.name:t("选择一份讲义")}</strong><span>{t("支持 .pdf、.pptx · 最多 50 MB")}</span><input className="sr-only" id="file-upload" type="file" accept=".pdf,.pptx,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation" onChange={e=>{const f=e.target.files?.[0]||null;if(f&&f.size>50*1024*1024){setError('文件超过 50 MB，请选择较小的文件。');setFile(null);}else{setError('');setFile(f);if(f)prewarmReaderEngine(f.name);}}}/></label>{error&&<p className="form-error" role="alert">{t(error)}{error.includes('登录')&&<a href="/login">{t(" 登录")}</a>}</p>}<button className="primary-button" disabled={!file||!course.trim()||uploading}>{uploading?t("正在导入…"):t("导入并开始阅读")}</button><small className="upload-privacy"><Icon name="lock" size={12}/>{t("资料与讨论保存在你的账户下")}</small></form></section></div>}
+ {upload&&<div className="modal-backdrop is-import-backdrop"><section ref={uploadDialogRef} className="dialog" role="dialog" aria-modal="true" aria-labelledby="upload-title">
+   <button className="dialog-close icon-button" aria-label={t("关闭导入")} disabled={uploading} onClick={()=>setUpload(false)}><Icon name="close"/></button>
+   <span className="dialog-kicker">{t("我的资料库")}</span><h2 id="upload-title">{t("把讲义放到页边")}</h2><p>{t("PDF 或 PowerPoint，按课程收好。")}</p>
+   <form onSubmit={uploadFile}>
+     <label htmlFor="course">{t("归入项目")}</label><input list="import-projects" id="course" autoFocus maxLength={100} required value={course} onChange={e=>setCourse(e.target.value)} placeholder={t("选择已有项目或输入新项目名")}/>
+     <datalist id="import-projects">{[...new Set([...docs.map(d=>d.course),...savedProjects])].map(name=><option key={name} value={name}/>)}</datalist>
+     <div className="import-project-pills" style={{display:'flex',gap:8,overflowX:'auto',flexWrap:'nowrap'}} role="group" aria-label={t("归入项目")}>
+       {[...new Set([...docs].sort((first,second)=>(second.visited??0)-(first.visited??0)).map(item=>item.course).concat([...savedProjects].reverse()))].filter(Boolean).slice(0,6).map(name=>
+         <button type="button" key={name} aria-pressed={course===name} style={{flexShrink:0}} onClick={()=>setCourse(name)}>{name}</button>)}
+     </div>
+     <label className={`file-drop${importDragOver?' is-drag-over':''}`} htmlFor="file-upload"
+       onDragOver={e=>e.preventDefault()} onDragEnter={e=>{e.preventDefault();setImportDragOver(true);}}
+       onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node|null))setImportDragOver(false);}}
+       onDrop={e=>{e.preventDefault();setImportDragOver(false);if(e.dataTransfer.files[0])dropped(e.dataTransfer.files[0]);}}>
+       <Icon name="upload" size={26}/><strong>{file?file.name:t("选择一份讲义")}</strong><span>{t("支持 .pdf、.pptx · 最多 50 MB")}</span>
+       <input className="sr-only" id="file-upload" type="file" accept=".pdf,.pptx,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation"
+         onChange={e=>{const selected=e.target.files?.[0];if(selected)dropped(selected);else setFile(null);}}/>
+     </label>
+     {error&&<p className="form-error" role="alert">{t(error)}{error.includes('登录')&&<a href="/login">{t(" 登录")}</a>}</p>}
+     <button className="primary-button" disabled={!file||!course.trim()||uploading}>{uploading?t("正在导入…"):t("导入并开始阅读")}</button>
+     <small className="upload-privacy"><Icon name="lock" size={12}/>{t("资料与讨论保存在你的账户下")}</small>
+   </form>
+ </section></div>}
  {saveIntent&&(saveMode==='dialog'||saveBusy||saveReceipt)&&<Suspense fallback={null}><NoteSaveDialog
    intent={saveIntent}
    notes={notes}
@@ -3842,9 +4022,10 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
  </dialog>
  <dialog ref={previewDialog} role="dialog" aria-modal="true" className="screenshot-preview-dialog" aria-label={t("截图预览")} onClose={()=>setPreviewImage(null)}><header><span>{t("第 {0} 页截图", { 0: previewImage?.page })}</span><button type="button" className="icon-button" aria-label={t("关闭截图预览")} onClick={()=>setPreviewImage(null)}>×</button></header>{previewImage&&<img src={previewImage.src} alt={t("第 {0} 页截图", { 0: previewImage.page })} />}</dialog>
  {remove&&<div className="modal-backdrop"><section ref={removeDialogRef} className="dialog delete-dialog" role="alertdialog" aria-modal="true" aria-labelledby="delete-title"><h2 id="delete-title">{t("删除这{0}？", { 0: remove.kind==='doc'?t('份讲义'):t('条讨论') })}</h2><p className="delete-name">{remove.name}</p><p>{t("{0}此操作无法撤销。", { 0: remove.kind==='doc'?t('这份讲义及其全部讨论和课程记忆将被删除。'):t('这条讨论及其课程记忆将被删除。') })}</p><div className="dialog-actions"><button disabled={deleting} onClick={()=>setRemove(null)}>{t("保留")}</button><button className="danger-button" disabled={deleting} onClick={()=>void confirmDelete()}>{deleting?t("正在删除…"):t("确认删除")}</button></div></section></div>}
- {commandOpen&&<CommandPalette
+ {commandMounted&&<CommandPalette
    open={commandOpen}
-   onClose={() => setCommandOpen(false)}
+   onClose={closeCommandPalette}
+   controllerRef={commandControllerRef}
    docs={docs}
    sampleDoc={sample}
    threads={threads}
@@ -4011,15 +4192,19 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
      open={activeFlowSession.open}
      plan={activeFlowSession.plan}
      currentIndex={activeFlowSession.currentIndex}
+     onRateStep={handleRateFlowStep}
+     execution={activeFlowSession.execution!}
+     startedAt={activeFlowSession.startedAt}
+     flashcards={flowFlashcards}
+     onAction={action=>setActiveFlowSession(prev=>prev?updateFlowExecution(prev,action):prev)}
      insights={memoryInsights}
      docs={docs}
      notes={notes}
      focusActive={focusActive}
-     onAdvance={nextIndex => setActiveFlowSession(prev => prev ? { ...prev, currentIndex: nextIndex } : prev)}
+     onAdvance={() => setActiveFlowSession(prev => prev ? updateFlowExecution(prev,'skip') : prev)}
      onChangeBudget={handleFlowChangeBudget}
      onOpenSource={handleFlowOpenSource}
      onFeedback={handleMemoryFeedback}
-     onRateStep={handleRateFlowStep}
      onMasteryDelta={handleMasteryDelta}
      onComplete={handleFlowComplete}
      onClose={() => setActiveFlowSession(null)}

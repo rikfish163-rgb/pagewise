@@ -8,7 +8,9 @@
   --pw-control-rest: var(--elevated);
   --pw-control-hover: color-mix(in srgb, var(--ink) 5%, var(--elevated));
   --pw-raised: inset 0 1px 0 var(--edge-highlight), 0 1px 2px rgb(0 0 0 / 9%);
-  --pw-lifted: inset 0 1px 0 var(--edge-highlight-strong), 0 3px 7px -3px rgb(0 0 0 / 26%);
+  --pw-lifted: inset 0 1px 0 var(--edge-highlight-strong), 0 1px 2px rgb(0 0 0 / 9%),
+    0 3px 7px -3px rgb(0 0 0 / 26%);
+  --pw-primary-lifted: inset 0 1px 0 rgb(255 255 255 / 0.18), 0 4px 10px -4px rgb(0 0 0 / 0.28);
 }
 
 :root[data-background="black"] {
@@ -53,8 +55,7 @@
   color: var(--ink);
 }
 
-/* Limit feedback to controls. Document rows, canvas nodes and anchored tabs
-   use their own transforms for layout. */
+/* Shared timing and focus; each tier below owns its hover material. */
 :root :is(
   .pw-button, .ws-send, .ws-action, .pw-reader-tool, .reader-selection-bar button, .sh-tab, .pw-nav-btn,
   .workspace-bar .bar-control, .workspace-bar .bar-wordmark, .composer-actions .send-button,
@@ -62,7 +63,9 @@
   .ws-answer-actions button, .ws-multimodal-chip, .panel-tabs > button, .shelf-views button,
   .reader-toolbar button, .reader-toolbar summary, .reader-selection-actions button,
   .reader-crop-actions button, .hl-inspector-action, .hl-inspector-icon-btn,
-  .sh-primary, .sh-resume-button, .sh-search-trigger, .sh-nav-item, .sh-views button,
+  .sh-primary, .primary-button, .import-button, .send-button,
+  .sh-resume-button, .sh-ghost-import, .composer-quick-chips button, .composer-capsule,
+  .sh-search-trigger, .sh-nav-item, .sh-views button,
   .sh-segmented button, .sh-review-mode-tabs button, .sh-review-actions button, .sh-weakness-drill,
   .ng-chip-btn, .ng-preview-actions button, .ng-zoom-bar button, .ng-segmented button,
   .ng-neighbor-jump, .ng-preview-close, .ng-local-link-btn
@@ -71,16 +74,9 @@
     border-color 140ms ease, box-shadow 140ms ease, color 140ms ease;
 
   &:focus-visible {
-    outline: 2px solid var(--ring);
-    outline-offset: 2px;
-  }
-
-  @media (hover: hover) and (prefers-reduced-motion: no-preference) {
-    &:hover:not(:disabled, [aria-disabled="true"], :active, [data-variant="link"]) {
-      transform: translateY(-1px);
-      border-color: color-mix(in srgb, var(--ink) 24%, var(--pw-hairline));
-      box-shadow: var(--pw-lifted);
-    }
+    outline: var(--focus-ring-width) solid var(--ring);
+    outline-offset: var(--focus-ring-offset);
+    @media (forced-colors: active) { outline-color: Highlight; }
   }
 
   &:active:not(:disabled, [aria-disabled="true"]) {
@@ -94,6 +90,64 @@
     transition: none !important;
     &:is(:hover, :active) { transform: none !important; }
   }
+}
+
+/* Primary inverted CTAs keep a translucent rim even on charcoal surfaces. */
+:root :is(
+  .sh-primary, .primary-button, .import-button, .send-button, .ws-send,
+  .pw-button[data-variant="default"]
+) {
+  @media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    &:hover:not(:disabled, [aria-disabled="true"], :active) {
+      transform: translateY(-1px);
+      box-shadow: var(--pw-primary-lifted);
+    }
+  }
+  &:active:not(:disabled, [aria-disabled="true"]) {
+    transform: scale(0.975);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.18), inset 0 1px 3px rgb(0 0 0 / 18%);
+  }
+}
+
+/* Secondary actions lift with a layered bezel; flat navigation never does. */
+:root :is(
+  .pw-button:not([data-variant="default"], [data-variant="ghost"], [data-variant="link"]),
+  .ws-action, .pw-reader-tool, .reader-selection-bar button, .sh-tab, .pw-nav-btn,
+  .thread-action-pill, .thread-add, .quick-actions button, .page-prompts button,
+  .ws-answer-actions button, .ws-multimodal-chip,
+  .reader-toolbar button, .reader-toolbar summary, .reader-selection-actions button,
+  .reader-crop-actions button, .hl-inspector-action, .hl-inspector-icon-btn,
+  .sh-resume-button, .sh-ghost-import, .composer-quick-chips button, .composer-capsule,
+  .sh-search-trigger, .sh-review-actions button, .sh-weakness-drill,
+  .ng-chip-btn, .ng-preview-actions button, .ng-zoom-bar button,
+  .ng-neighbor-jump, .ng-preview-close, .ng-local-link-btn
+) {
+  @media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    &:hover:not(:disabled, [aria-disabled="true"], :active) {
+      transform: translateY(-1px);
+      box-shadow: var(--pw-lifted);
+    }
+  }
+  &:active:not(:disabled, [aria-disabled="true"]) {
+    transform: scale(0.975);
+    box-shadow: inset 0 1px 0 var(--edge-highlight), inset 0 1px 3px rgb(0 0 0 / 18%);
+  }
+}
+
+:root :is(
+  .pw-button[data-variant="ghost"], .sh-nav-item, .panel-tabs > button,
+  .sh-views button, .sh-segmented button, .sh-review-mode-tabs button,
+  .shelf-views button, .ng-segmented button,
+  .workspace-bar .bar-wordmark,
+  .workspace-bar .bar-control:not(.bar-command-trigger, .bar-avatar-popover *)
+) {
+  &:hover:not(:disabled, [aria-disabled="true"]) {
+    transform: none;
+    box-shadow: none;
+    background-color: var(--wash);
+    color: var(--ink);
+  }
+  &:active:not(:disabled, [aria-disabled="true"]) { box-shadow: none; }
 }
 
 .pw-tactile { position: relative; isolation: isolate; overflow: hidden; }

@@ -15,6 +15,7 @@ import {
 import { useLocale } from './LocaleProvider';
 import { useTheme } from './ThemeProvider';
 import LanguageSwitcher from './LanguageSwitcher';
+import { SpringLayoutGroup, SpringPill } from './SpringPill';
 import './appearance.css';
 
 const modes = [
@@ -59,6 +60,8 @@ export default function AppearanceDialog({
   const noteAiToggleId = useId();
   const leavesToggleId = useId();
   const shortcutToggleId = useId();
+  const themeGroupId = useId();
+  const routeModeGroupId = useId();
 
   useEffect(() => {
     const element = dialog.current;
@@ -112,20 +115,23 @@ export default function AppearanceDialog({
         <fieldset className="appearance-field">
           <legend>{t('外观主题')}</legend>
           <div className="theme-choices">
-            {modes.map(({ value, label, icon: Icon }) => (
-              <label key={value}>
-                <input
-                  type="radio"
-                  name="color-mode"
-                  value={value}
-                  aria-label={t(label)}
-                  checked={theme === value}
-                  onChange={() => setTheme(value)}
-                />
-                <Icon size={15} aria-hidden="true" />
-                <span>{t(label)}</span>
-              </label>
-            ))}
+            <SpringLayoutGroup id={themeGroupId}>
+              {modes.map(({ value, label, icon: Icon }) => (
+                <label key={value}>
+                  {theme === value && <SpringPill layoutId={`${themeGroupId}-pill`} className="theme-choice-pill" />}
+                  <input
+                    type="radio"
+                    name="color-mode"
+                    value={value}
+                    aria-label={t(label)}
+                    checked={theme === value}
+                    onChange={() => setTheme(value)}
+                  />
+                  <Icon size={15} aria-hidden="true" />
+                  <span>{t(label)}</span>
+                </label>
+              ))}
+            </SpringLayoutGroup>
           </div>
         </fieldset>
 
@@ -232,32 +238,36 @@ export default function AppearanceDialog({
             {noteAi.enabled && (
               <div className="note-ai-route-box">
                 <div className="note-ai-route-modes" role="radiogroup" aria-label={t('整理模型选择方式')}>
-                  <label>
-                    <input
-                      type="radio"
-                      name="note-ai-model-mode"
-                      value="auto"
-                      aria-label={t('智能路由')}
-                      checked={noteAi.modelMode === 'auto'}
-                      onChange={() => setNoteAi({ modelMode: 'auto' })}
-                    />
-                    <span>{t('智能路由')}</span>
-                  </label>
-                  <label>
-                    <input
-                      type="radio"
-                      name="note-ai-model-mode"
-                      value="manual"
-                      aria-label={t('手动指定模型')}
-                      checked={noteAi.modelMode === 'manual'}
-                      disabled={noteAiModels.length === 0 && !selectedManualModel}
-                      onChange={() => {
-                        const nextModel = selectedManualModel || noteAiModels[0]?.id;
-                        if (nextModel) setNoteAi({ modelMode: 'manual', model: nextModel });
-                      }}
-                    />
-                    <span>{t('手动指定模型')}</span>
-                  </label>
+                  <SpringLayoutGroup id={routeModeGroupId}>
+                    <label>
+                      {noteAi.modelMode === 'auto' && <SpringPill layoutId={`${routeModeGroupId}-pill`} className="note-ai-route-pill" />}
+                      <input
+                        type="radio"
+                        name="note-ai-model-mode"
+                        value="auto"
+                        aria-label={t('智能路由')}
+                        checked={noteAi.modelMode === 'auto'}
+                        onChange={() => setNoteAi({ modelMode: 'auto' })}
+                      />
+                      <span>{t('智能路由')}</span>
+                    </label>
+                    <label>
+                      {noteAi.modelMode === 'manual' && <SpringPill layoutId={`${routeModeGroupId}-pill`} className="note-ai-route-pill" />}
+                      <input
+                        type="radio"
+                        name="note-ai-model-mode"
+                        value="manual"
+                        aria-label={t('手动指定模型')}
+                        checked={noteAi.modelMode === 'manual'}
+                        disabled={noteAiModels.length === 0 && !selectedManualModel}
+                        onChange={() => {
+                          const nextModel = selectedManualModel || noteAiModels[0]?.id;
+                          if (nextModel) setNoteAi({ modelMode: 'manual', model: nextModel });
+                        }}
+                      />
+                      <span>{t('手动指定模型')}</span>
+                    </label>
+                  </SpringLayoutGroup>
                 </div>
 
                 {noteAi.modelMode === 'auto' ? (

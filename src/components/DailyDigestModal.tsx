@@ -3,7 +3,7 @@
 import { useLocale } from './LocaleProvider';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUpRight, BookOpen, Copy, History, Mail, Settings, Sparkles, X } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, BookOpen, Copy, History, Mail, Settings, Sparkles, X } from 'lucide-react';
 import {
   buildDigestReflection,
   digestMarkdown,
@@ -276,28 +276,37 @@ function DigestDialog({
   );
 
   const reflection = d ? buildDigestReflection(d) : null;
+  const enPlural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
   const reflectionText = reflection
     ? reflection.kind === 'conquered'
-      ? t('今天稳步推进 {pages} 页、专注 {minutes} 分钟，并点亮了 {conquered} 个已攻克难点。', {
-          pages: reflection.pages,
-          minutes: reflection.minutes,
-          conquered: reflection.conquered,
-        })
-      : reflection.kind === 'steady'
-        ? t('今天保持了稳定节奏：阅读 {pages} 页、专注 {minutes} 分钟，复习 {flashcards} 张闪卡。', {
+      ? locale === 'en'
+        ? `Steady progress today: ${enPlural(reflection.pages, 'page', 'pages')} read, ${reflection.minutes} min focused, and ${enPlural(reflection.conquered, 'weak spot', 'weak spots')} conquered.`
+        : t('今天稳步推进 {pages} 页、专注 {minutes} 分钟，并点亮了 {conquered} 个已攻克难点。', {
             pages: reflection.pages,
             minutes: reflection.minutes,
-            flashcards: reflection.flashcards,
+            conquered: reflection.conquered,
           })
+      : reflection.kind === 'steady'
+        ? locale === 'en'
+          ? `Consistent rhythm today: ${enPlural(reflection.pages, 'page', 'pages')} read, ${reflection.minutes} min focused, and ${enPlural(reflection.flashcards, 'flashcard', 'flashcards')} reviewed.`
+          : t('今天保持了稳定节奏：阅读 {pages} 页、专注 {minutes} 分钟，复习 {flashcards} 张闪卡。', {
+              pages: reflection.pages,
+              minutes: reflection.minutes,
+              flashcards: reflection.flashcards,
+            })
         : reflection.kind === 'light'
           ? reflection.notes > 0
-            ? t('今天轻度推进了 {pages} 页与 {notes} 条新笔记，小步向前也算数。', {
-                pages: reflection.pages,
-                notes: reflection.notes,
-              })
-            : t('今天轻度推进了 {pages} 页，小步向前也算数。', {
-                pages: reflection.pages,
-              })
+            ? locale === 'en'
+              ? `Light progress today with ${enPlural(reflection.pages, 'page', 'pages')} and ${enPlural(reflection.notes, 'new note', 'new notes')}—every small step counts.`
+              : t('今天轻度推进了 {pages} 页与 {notes} 条新笔记，小步向前也算数。', {
+                  pages: reflection.pages,
+                  notes: reflection.notes,
+                })
+            : locale === 'en'
+              ? `Light progress today: ${enPlural(reflection.pages, 'page', 'pages')} read—every small step counts.`
+              : t('今天轻度推进了 {pages} 页，小步向前也算数。', {
+                  pages: reflection.pages,
+                })
           : t('今天还没有留下学习轨迹，随时可以从一页讲义或 3 分钟轻托管开始。')
     : '';
 
@@ -368,11 +377,23 @@ function DigestDialog({
         <div className="digest-drawer-panel digest-history">
           <div className="digest-drawer-top">
             <h3>{t('发送记录')}</h3>
-            <button type="button" onClick={() => setView('preview')}>
-              {t('返回星图日报')}
+            <button type="button" className="digest-back-btn" onClick={() => setView('preview')}>
+              <ArrowLeft size={14} aria-hidden="true" />
+              <span>{t('返回星图日报')}</span>
             </button>
           </div>
-          {!overview.deliveries.length && <p className="digest-muted-copy">{t('还没有发送记录。')}</p>}
+          {!overview.deliveries.length && (
+            <div className="digest-history-empty">
+              <span className="digest-history-empty-badge" aria-hidden="true">
+                <Mail size={18} />
+              </span>
+              <p className="digest-muted-copy">{t('还没有发送记录。')}</p>
+              <button type="button" className="digest-history-cta" onClick={() => setView('settings')}>
+                <Settings size={14} aria-hidden="true" />
+                <span>{t('发送设置')}</span>
+              </button>
+            </div>
+          )}
           {overview.deliveries.map((receipt, i) => (
             <details key={receipt.id} open={i === 0}>
               <summary>
@@ -410,8 +431,9 @@ function DigestDialog({
         <div className="digest-drawer-panel">
           <div className="digest-drawer-top">
             <h3>{t('发送设置')}</h3>
-            <button type="button" onClick={() => setView('preview')}>
-              {t('返回星图日报')}
+            <button type="button" className="digest-back-btn" onClick={() => setView('preview')}>
+              <ArrowLeft size={14} aria-hidden="true" />
+              <span>{t('返回星图日报')}</span>
             </button>
           </div>
           <form
@@ -654,7 +676,7 @@ function DigestDialog({
                       )}
                       <span className="digest-item-source">
                         {item.course}
-                        {item.documentName ? ` · 《${item.documentName}》` : ''}
+                        {item.documentName ? (locale === 'en' ? ` · ${item.documentName}` : ` · 《${item.documentName}》`) : ''}
                         {' · '}
                         <span className="digest-page">
                           {t('第 {page} 页', { page: item.page })}

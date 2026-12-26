@@ -1,5 +1,6 @@
 'use client';
 
+import 'katex/dist/katex.min.css';
 import { useLocale } from './LocaleProvider';
 import {
   AlertTriangle,
@@ -18,8 +19,9 @@ import {
   Target,
   Zap,
 } from 'lucide-react';
+import { AnimatePresence, m, useReducedMotion } from 'motion/react';
 import './project-memory.css';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   bandLabels,
   computeProjectDiagnostics,
@@ -34,12 +36,15 @@ import {
   type TopicCard,
   type TopicDiagnostics,
 } from '../lib/learning-memory';
+import { renderMarkdown } from '../lib/markdown';
+import { resolveMotionTransition } from '../lib/motion-tokens';
 import type { Locale } from '../lib/i18n';
 import type {
   MemoryFeedbackAction,
   MemoryFeedbackRequest,
   TodayReviewItem,
 } from '../lib/v4-memory-contract';
+import { SpringLayoutGroup, SpringPill } from './SpringPill';
 import type { MemoryRun } from './useProjectMemory';
 
 export type { MemoryRun };
@@ -103,6 +108,250 @@ function diagnosticsFor(card: TopicCard): TopicDiagnostics {
 
 function focusEvidence(card: TopicCard): Evidence {
   return card.evidence.find(source => source.kind === 'gap') ?? card.evidence[0];
+}
+
+function renderInlineRichHtml(content: string): string {
+  const html = renderMarkdown(content).trim();
+  if (html.startsWith('<p>') && html.endsWith('</p>') && html.indexOf('</p>') === html.length - 4) {
+    return html.slice(3, -4);
+  }
+  return html;
+}
+
+function bandTone(band: MasteryBand): 'warm' | 'aurora' | 'cool' {
+  if (band === 'weak' || band === 'shaky') return 'warm';
+  if (band === 'mastered') return 'aurora';
+  return 'cool';
+}
+
+function StoryOverflowMenu({
+  focus,
+  locale,
+  changing,
+  openSource,
+  onConfirmMastered,
+  onDismissFalsePositive,
+}: {
+  focus: Evidence | undefined;
+  locale: Locale;
+  changing: string | null;
+  openSource: ProjectMemoryProps['openSource'];
+  onConfirmMastered: () => void;
+  onDismissFalsePositive: () => void;
+}) {
+  const { t } = useLocale();
+  const [open, setOpen] = useState(false);
+  const menuId = useId();
+  const reducedMotion = Boolean(useReducedMotion());
+  const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (containerRef.current && event.target instanceof Node && !containerRef.current.contains(event.target)) {
+        setOpen(false);
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown, true);
+    return () => window.removeEventListener('pointerdown', onPointerDown, true);
+  }, [open]);
+
+  // Open-only window capture-phase Escape listener so 1st Esc closes only this overflow menu
+  // (before ContextDrawer's document capture listener) and restores focus to trigger.
+  useEffect(() => {
+    if (!open) return;
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (document.querySelector('dialog[open]')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setOpen(false);
+      triggerRef.current?.focus({ preventScroll: true });
+    };
+    window.addEventListener('keydown', onEscape, true);
+    return () => window.removeEventListener('keydown', onEscape, true);
+  }, [open]);
+
+  return (
+    <div ref={containerRef} className="pm-story-overflow" data-open={open ? 'true' : 'false'}>
+      <button
+        ref={triggerRef}
+        type="button"
+        className="pm-story-overflow-trigger"
+        aria-label={t('更多操作')}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={menuId}
+        onClick={() => setOpen(prev => !prev)}
+      >
+        <MoreHorizontal size={15} aria-hidden="true" />
+      </button>
+      <AnimatePresence>
+        {open && (
+          <m.div
+            id={menuId}
+            role="menu"
+            className="pm-story-overflow-menu pw-glass-2"
+            initial={reducedMotion ? false : { opacity: 0, scale: 0.96, y: -4 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: -4 }}
+            transition={resolveMotionTransition({ duration: 0.14, ease: [0.22, 1, 0.36, 1] as const }, reducedMotion)}
+          >
+            {focus && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setOpen(false);
+                  openSource(focus);
+                }}
+              >
+                <BookOpen size={13} aria-hidden="true" />
+                <span>{t('回看原文')} · {evidencePageLabel(focus, locale)}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              role="menuitem"
+              disabled={changing !== null}
+              onClick={() => {
+                setOpen(false);
+                onConfirmMastered();
+              }}
+            >
+              <CircleCheck size={13} aria-hidden="true" />
+              <span>{t('我已经会了')}</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              disabled={changing !== null}
+              onClick={() => {
+                setOpen(false);
+                onDismissFalsePositive();
+              }}
+            >
+              <Flag size={13} aria-hidden="true" />
+              <span>{t('判断有误')}</span>
+            </button>
+          </m.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+function StoryWhyDisclosure({
+  basis,
+  evidence,
+  openSource,
+}: {
+  basis: string;
+  evidence: Evidence[];
+  openSource: ProjectMemoryProps['openSource'];
+}) {
+  const { t } = useLocale();
+  const [expanded, setExpanded] = useState(false);
+  const panelId = useId();
+
+  return (
+    <div className="pm-story-why" data-open={expanded ? 'true' : 'false'}>
+      <button
+        type="button"
+        className="pm-story-why-trigger"
+        aria-expanded={expanded}
+        aria-controls={panelId}
+        onClick={() => setExpanded(prev => !prev)}
+      >
+        <span>{t('为什么这样判断？')}</span>
+        <ChevronDown size={14} className="pm-disclosure-chevron" aria-hidden="true" />
+      </button>
+      <div
+        id={panelId}
+        className="pm-disclosure-grid"
+        data-open={expanded ? 'true' : 'false'}
+        aria-hidden={!expanded}
+      >
+        <div className="pm-disclosure-inner" inert={!expanded ? true : undefined}>
+          <div className="pm-story-why-content">
+            <p className="memory-diagnostic-basis">
+              <strong>{t('诊断依据')}：</strong>
+              <span
+                className="pm-rich-inline"
+                dangerouslySetInnerHTML={{ __html: renderInlineRichHtml(basis) }}
+              />
+            </p>
+            <SourceList evidence={evidence} openSource={openSource} />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function StoryPillDisclosure({
+  topic,
+  dotTone,
+  statLabel,
+  children,
+}: {
+  topic: string;
+  dotTone: 'warm' | 'aurora' | 'cool';
+  statLabel: string;
+  children: ReactNode;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const [settled, setSettled] = useState(false);
+  const reducedMotion = Boolean(useReducedMotion());
+  const panelId = useId();
+
+  useEffect(() => {
+    if (!expanded || reducedMotion) return;
+    const timer = window.setTimeout(() => setSettled(true), 240);
+    return () => window.clearTimeout(timer);
+  }, [expanded, reducedMotion]);
+
+  const isSettled = expanded && (reducedMotion || settled);
+
+  return (
+    <div className="pm-story-pill" data-open={expanded ? 'true' : 'false'}>
+      <button
+        type="button"
+        className="pm-story-pill-trigger"
+        aria-expanded={expanded}
+        aria-controls={panelId}
+        onClick={() => {
+          setSettled(false);
+          setExpanded(prev => !prev);
+        }}
+      >
+        <span className="pm-story-dot" data-tone={dotTone} aria-hidden="true" />
+        <span className="pm-story-pill-title">{topic}</span>
+        <span className="pm-story-stat">{statLabel}</span>
+        <ChevronDown size={14} className="pm-disclosure-chevron" aria-hidden="true" />
+      </button>
+      <div
+        id={panelId}
+        className="pm-disclosure-grid"
+        data-open={expanded ? 'true' : 'false'}
+        aria-hidden={!expanded}
+        onTransitionEnd={event => {
+          if (expanded && event.propertyName === 'grid-template-rows') {
+            setSettled(true);
+          }
+        }}
+      >
+        <div
+          className="pm-disclosure-inner"
+          data-settled={isSettled ? 'true' : 'false'}
+          inert={!expanded ? true : undefined}
+        >
+          <div className="pm-story-pill-body">{children}</div>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export function formatGapSummaryLabel(gapCount: number, t: (key: string, values?: Record<string, string | number>) => string): string {
@@ -206,6 +455,7 @@ export default function ProjectMemory(props: ProjectMemoryProps) {
 
   const mountedRef = useRef(true);
   const loadSeqRef = useRef(0);
+  const scopeGroupId = useId();
   const hasInitialView = Boolean(initialView);
   const activeFeedbackNotice = feedbackNotice?.course === course ? feedbackNotice.message : '';
 
@@ -433,21 +683,24 @@ export default function ProjectMemory(props: ProjectMemoryProps) {
     return map;
   }, [insights, course]);
 
-  const drawerFilteredCards = useMemo(() => {
+  const drawerScopeState = useMemo(() => {
     const activeCards = cards.filter(card => !dismissedKeys.has(`${course}::${card.key}`));
     if (!compactDrawer || drawerScope !== 'page' || !focusDocId) {
-      return activeCards;
+      return { cards: activeCards, isPageFallback: false };
     }
     const pageMatches = activeCards.filter(card =>
       card.evidence.some(
         ev => ev.documentId === focusDocId && (!focusPage || ev.page === focusPage || ev.pages?.includes(focusPage)),
       ),
     );
-    return pageMatches.length > 0 ? pageMatches : activeCards;
+    if (pageMatches.length > 0) {
+      return { cards: pageMatches, isPageFallback: false };
+    }
+    return { cards: activeCards, isPageFallback: activeCards.length > 0 };
   }, [cards, dismissedKeys, course, compactDrawer, drawerScope, focusDocId, focusPage]);
 
   if (compactDrawer) {
-    const sortedStoryCards = [...drawerFilteredCards].sort((a, b) => {
+    const sortedStoryCards = [...drawerScopeState.cards].sort((a, b) => {
       const da = diagnosticsFor(a);
       const db = diagnosticsFor(b);
       const rank: Record<MasteryBand, number> = { weak: 0, shaky: 1, developing: 2, mastered: 3 };
@@ -455,12 +708,13 @@ export default function ProjectMemory(props: ProjectMemoryProps) {
     });
     const focusStory = sortedStoryCards[0] ?? null;
     const restStories = sortedStoryCards.slice(1);
-    const hasActiveGap = sortedStoryCards.some(c => {
+    const activeGapCount = sortedStoryCards.filter(c => {
       const band = diagnosticsFor(c).band;
       return band === 'weak' || band === 'shaky';
-    });
+    }).length;
+    const statusDotTone = activeGapCount > 0 ? 'warm' : sortedStoryCards.length > 0 ? 'aurora' : 'moon';
 
-    const renderStoryBody = (card: TopicCard, expanded: boolean) => {
+    const renderStoryBody = (card: TopicCard, expanded: boolean, nested = false) => {
       const diag = diagnosticsFor(card);
       const focus = focusEvidence(card);
       const basis = buildDiagnosticBasis(card, diag, t, locale);
@@ -469,16 +723,22 @@ export default function ProjectMemory(props: ProjectMemoryProps) {
         6,
         Math.min(100, Math.round(matchedInsight?.retrievabilityPct ?? diag.retrievability ?? diag.masteryScore)),
       );
-      const warmthTone = diag.band === 'weak' ? 'warm' : diag.band === 'mastered' ? 'aurora' : 'cool';
+      const warmthTone = bandTone(diag.band);
       const summaryCopy = matchedInsight?.humanSummary || diag.latestMisconception || focus?.detail || '';
 
       return (
-        <article className={`pm-story-card${expanded ? ' is-focus' : ''}`} data-band={diag.band} key={card.key}>
-          <div className="pm-story-head">
-            <span className="pm-story-dot" data-tone={warmthTone} aria-hidden="true" />
-            <h3 className="pm-story-topic">{card.topic}</h3>
-            <span className="pm-story-stat">{formatGapSummaryLabel(diag.gapCount, t)}</span>
-          </div>
+        <article
+          className={`pm-story-card${expanded ? ' is-focus' : ''}${nested ? ' is-nested' : ''}`}
+          data-band={diag.band}
+          key={card.key}
+        >
+          {!nested && (
+            <div className="pm-story-head">
+              <span className="pm-story-dot" data-tone={warmthTone} aria-hidden="true" />
+              <h3 className="pm-story-topic">{card.topic}</h3>
+              <span className="pm-story-stat">{formatGapSummaryLabel(diag.gapCount, t)}</span>
+            </div>
+          )}
 
           {matchedInsight?.rootCause && (
             <div className="pm-root-chain" aria-label={t('先修根因')}>
@@ -493,22 +753,39 @@ export default function ProjectMemory(props: ProjectMemoryProps) {
                   <strong>{t('先修根因')}：</strong>
                   <span>{matchedInsight.rootCause.topic}</span>
                 </div>
-                <p className="pm-root-reason">{matchedInsight.rootCause.reason}</p>
+                <p
+                  className="pm-root-reason pm-rich-text"
+                  dangerouslySetInnerHTML={{ __html: renderInlineRichHtml(matchedInsight.rootCause.reason) }}
+                />
               </div>
             </div>
           )}
 
-          {summaryCopy && <p className="pm-story-summary">{summaryCopy}</p>}
+          {summaryCopy && (
+            <p
+              className="pm-story-summary pm-rich-text"
+              dangerouslySetInnerHTML={{ __html: renderInlineRichHtml(summaryCopy) }}
+            />
+          )}
 
-          <div
-            className="pm-warmth-bar"
-            role="meter"
-            aria-label={t('记忆保鲜度 {0}%', { 0: warmthPct })}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={warmthPct}
-          >
-            <span className="pm-warmth-fill" data-tone={warmthTone} style={{ transform: `scaleX(${(warmthPct / 100).toFixed(3)})` }} />
+          <div className="pm-warmth">
+            <div className="pm-warmth-meta">
+              <span className="pm-warmth-label">{t('记忆保鲜度 {0}%', { 0: warmthPct })}</span>
+            </div>
+            <div
+              className="pm-warmth-bar"
+              role="meter"
+              aria-label={t('记忆保鲜度 {0}%', { 0: warmthPct })}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={warmthPct}
+            >
+              <span
+                className="pm-warmth-fill"
+                data-tone={warmthTone}
+                style={{ transform: `scaleX(${(warmthPct / 100).toFixed(3)})` }}
+              />
+            </div>
           </div>
 
           <div className="pm-story-actions">
@@ -516,57 +793,22 @@ export default function ProjectMemory(props: ProjectMemoryProps) {
               <Zap size={14} aria-hidden="true" />
               {t('针对性巩固')}
             </button>
-            <details className="pm-story-overflow" name="pm-drawer-overflow">
-              <summary aria-label={t('更多操作')}>
-                <MoreHorizontal size={15} aria-hidden="true" />
-              </summary>
-              <div className="pm-story-overflow-menu pw-glass-2">
-                {focus && (
-                  <button
-                    type="button"
-                    onClick={event => {
-                      event.currentTarget.closest('details')?.removeAttribute('open');
-                      props.openSource(focus);
-                    }}
-                  >
-                    <BookOpen size={13} aria-hidden="true" />
-                    {t('回看原文')} · {evidencePageLabel(focus, locale)}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  disabled={changing !== null}
-                  onClick={event => {
-                    event.currentTarget.closest('details')?.removeAttribute('open');
-                    void submitCardFeedback(card, 'confirm_mastered');
-                  }}
-                >
-                  <CircleCheck size={13} aria-hidden="true" />
-                  {t('我已经会了')}
-                </button>
-                <button
-                  type="button"
-                  disabled={changing !== null}
-                  onClick={event => {
-                    event.currentTarget.closest('details')?.removeAttribute('open');
-                    void submitCardFeedback(card, 'dismiss_false_positive');
-                  }}
-                >
-                  <Flag size={13} aria-hidden="true" />
-                  {t('判断有误')}
-                </button>
-              </div>
-            </details>
+            <StoryOverflowMenu
+              focus={focus}
+              locale={locale}
+              changing={changing}
+              openSource={props.openSource}
+              onConfirmMastered={() => { void submitCardFeedback(card, 'confirm_mastered'); }}
+              onDismissFalsePositive={() => { void submitCardFeedback(card, 'dismiss_false_positive'); }}
+            />
           </div>
 
           {basis && (
-            <details className="pm-story-why">
-              <summary>{t('为什么这样判断？')}</summary>
-              <p className="memory-diagnostic-basis">
-                <strong>{t('诊断依据')}：</strong>{basis}
-              </p>
-              <SourceList evidence={card.evidence} openSource={props.openSource} />
-            </details>
+            <StoryWhyDisclosure
+              basis={basis}
+              evidence={card.evidence}
+              openSource={props.openSource}
+            />
           )}
         </article>
       );
@@ -576,28 +818,50 @@ export default function ProjectMemory(props: ProjectMemoryProps) {
       <div className="memory-list project-memory pm-drawer-story" data-compact-drawer="true">
         <header className="pm-drawer-strip">
           <div className="pm-drawer-identity">
-            <span className="pm-story-dot" data-tone={hasActiveGap ? 'warm' : 'moon'} aria-hidden="true" />
-            <span className="pm-drawer-course">{course}</span>
+            <span className="pm-story-dot" data-tone={statusDotTone} aria-hidden="true" />
+            <span className="pm-drawer-status">
+              {activeGapCount > 0
+                ? t('{0} 项待复习', { 0: activeGapCount })
+                : sortedStoryCards.length > 0
+                  ? t('{0} / {1} 已掌握', { 0: bandCounts.mastered, 1: cards.length })
+                  : t('项目记忆')}
+            </span>
           </div>
           {focusDocId && (
-            <div className="pm-drawer-scope" role="group" aria-label={t('记忆范围')}>
-              <button
-                type="button"
-                aria-pressed={drawerScope === 'page'}
-                onClick={() => setDrawerScope('page')}
-              >
-                {t('本页关联')}
-              </button>
-              <button
-                type="button"
-                aria-pressed={drawerScope === 'course'}
-                onClick={() => setDrawerScope('course')}
-              >
-                {t('本课薄弱总览')}
-              </button>
-            </div>
+            <SpringLayoutGroup id={scopeGroupId}>
+              <div className="pm-drawer-scope has-spring-pill" role="group" aria-label={t('记忆范围')}>
+                <button
+                  type="button"
+                  aria-pressed={drawerScope === 'page'}
+                  onClick={() => setDrawerScope('page')}
+                >
+                  {drawerScope === 'page' && (
+                    <SpringPill layoutId={`${scopeGroupId}-pill`} className="pm-drawer-scope-pill" />
+                  )}
+                  <span className="pm-drawer-scope-label">{t('本页关联')}</span>
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={drawerScope === 'course'}
+                  onClick={() => setDrawerScope('course')}
+                >
+                  {drawerScope === 'course' && (
+                    <SpringPill layoutId={`${scopeGroupId}-pill`} className="pm-drawer-scope-pill" />
+                  )}
+                  <span className="pm-drawer-scope-label">{t('本课薄弱总览')}</span>
+                </button>
+              </div>
+            </SpringLayoutGroup>
           )}
         </header>
+
+        {drawerScopeState.isPageFallback && (
+          <p className="pm-drawer-fallback-note" role="status">
+            {locale === 'en'
+              ? 'No linked topics on this page yet — showing course overview.'
+              : '本页暂无关联主题，已展示本课薄弱总览。'}
+          </p>
+        )}
 
         {run?.loading && <div className="pw-light-rail" role="progressbar" aria-label={t('正在整理问答…')} />}
 
@@ -624,16 +888,16 @@ export default function ProjectMemory(props: ProjectMemoryProps) {
               <div className="pm-story-rest">
                 {restStories.map(card => {
                   const diag = diagnosticsFor(card);
-                  const dotTone = diag.band === 'weak' ? 'warm' : diag.band === 'mastered' ? 'aurora' : 'cool';
+                  const dotTone = bandTone(diag.band);
                   return (
-                    <details className="pm-story-pill" key={card.key}>
-                      <summary>
-                        <span className="pm-story-dot" data-tone={dotTone} aria-hidden="true" />
-                        <span className="pm-story-pill-title">{card.topic}</span>
-                        <span className="pm-story-stat">{formatGapSummaryLabel(diag.gapCount, t)}</span>
-                      </summary>
-                      <div className="pm-story-pill-body">{renderStoryBody(card, false)}</div>
-                    </details>
+                    <StoryPillDisclosure
+                      key={card.key}
+                      topic={card.topic}
+                      dotTone={dotTone}
+                      statLabel={formatGapSummaryLabel(diag.gapCount, t)}
+                    >
+                      {renderStoryBody(card, false, true)}
+                    </StoryPillDisclosure>
                   );
                 })}
               </div>
@@ -645,7 +909,11 @@ export default function ProjectMemory(props: ProjectMemoryProps) {
 
         {view && view.remaining > 0 && !automatic && canAnalyze && (
           <footer className="pm-drawer-consent">
-            <span>{t('{0} 轮新问答可深度归纳', { 0: view.remaining })}</span>
+            <span>
+              {locale === 'en' && view.remaining === 1
+                ? '1 new round ready for deep synthesis'
+                : t('{0} 轮新问答可深度归纳', { 0: view.remaining })}
+            </span>
             <button
               type="button"
               className="text-button"

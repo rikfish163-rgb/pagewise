@@ -35,7 +35,8 @@ import type {
 } from '@/lib/v4-memory-contract';
 import type { StudyDoc } from '@/lib/workspace-model';
 import type { StudyNote } from '@/lib/notebook-model';
-import { applyFlowFeedback, requeueOnce } from '@/lib/auto-pilot-flow';
+import type { StudyFlashcard } from '@/lib/flashcards-model';
+import type { FlowAction, FlowExecution } from './Workspace';
 import { shouldTriggerMasteryJump } from '@/lib/lumen-state';
 import {
   EASE_GALLERY,
@@ -55,6 +56,10 @@ export type FlowStageProps = {
   open: boolean;
   plan: AutoPilotFlowPlan;
   currentIndex: number;
+  execution?: FlowExecution;
+  startedAt?: number;
+  flashcards?: readonly StudyFlashcard[];
+  onAction?: (action: FlowAction) => void;
   insights?: MemoryInsightsResponse | null;
   docs: readonly StudyDoc[];
   notes: readonly StudyNote[];
@@ -140,9 +145,6 @@ function buildStepPrompt(
   matchedInsight: TodayReviewItem | undefined,
   t: (key: string, values?: Record<string, string | number>) => string,
 ): string {
-  if (matchedInsight?.actions?.drillPrompt) {
-    return matchedInsight.actions.drillPrompt;
-  }
   if (step.kind === 'prereq_warmup') {
     return t('试着用自己的话复述「{0}」的核心思路，再对照原页核对关键条件。', {
       0: step.topic || step.course,
@@ -173,11 +175,6 @@ function buildStepAnswer(
   if (matchedInsight?.latestMisconception) {
     parts.push(`**${t('常见误区')}**：${matchedInsight.latestMisconception}`);
   }
-  if (matchedInsight?.humanSummary) {
-    parts.push(matchedInsight.humanSummary);
-  } else if (step.reason) {
-    parts.push(step.reason);
-  }
   if (matchedNote?.body) {
     const excerpt = noteExcerpt(matchedNote.body);
     if (excerpt) {
@@ -194,6 +191,10 @@ export default function FlowStage({
   open,
   plan,
   currentIndex,
+  execution,
+  startedAt,
+  flashcards = [],
+  onAction,
   insights,
   docs,
   notes,
@@ -211,47 +212,60 @@ export default function FlowStage({
   const reducedMotion = Boolean(useReducedMotion());
   const titleId = useId();
 
-  // Local working copy allows 0ms optimistic applyFlowFeedback / requeueOnce without mutating props.
-  const [planOverride, setPlanOverride] = useState<{
-    source: AutoPilotFlowPlan;
-    working: AutoPilotFlowPlan;
-  } | null>(null);
-  const localPlan = planOverride && planOverride.source === plan ? planOverride.working : plan;
-
-  const [revealedStepId, setRevealedStepId] = useState<string | null>(null);
-  const [remediationStepId, setRemediationStepId] = useState<string | null>(null);
+  const localPlan = plan;
+  const [fallbackStartedAt] = useState(() => Date.now());
+  const effectiveStartedAt = startedAt ?? fallbackStartedAt;
+  const [clockNow, setClockNow] = useState(() => Date.now());
   const [warmEdgeStepId, setWarmEdgeStepId] = useState<string | null>(null);
   const [l2PulseSeq, setL2PulseSeq] = useState(0);
   const [liveAnnouncement, setLiveAnnouncement] = useState('');
-  const [stats, setStats] = useState({ repaired: 0, retained: 0, completed: 0, elapsedSec: 0 });
-
-  const startedAtRef = useRef<number>(0);
-  const retriedIdsRef = useRef<Set<string>>(new Set());
   const seenDeltaKeysRef = useRef<Set<string>>(new Set());
   const lastL2AtRef = useRef<number>(0);
   const warmTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const menuRef = useRef<HTMLDetailsElement | null>(null);
 
   useEffect(() => {
-    if (!open) return;
-    startedAtRef.current = Date.now();
-    retriedIdsRef.current = new Set();
+    if (!open || execution?.completedAt) return;
+    const id = window.setInterval(() => setClockNow(Date.now()), 30_000);
+    return () => window.clearInterval(id);
+  }, [open, execution?.completedAt]);
+
+  useEffect(() => {
     return () => {
       if (warmTimerRef.current) {
         clearTimeout(warmTimerRef.current);
         warmTimerRef.current = null;
       }
     };
-  }, [open, plan]);
+  }, []);
 
-  const totalSteps = localPlan.steps.length;
+  const totalSteps = execution?.queue.length ?? localPlan.steps.length;
   const clampedIndex = Math.max(0, Math.min(currentIndex, totalSteps));
   const isComplete = open && (totalSteps === 0 || clampedIndex >= totalSteps);
-  const activeStep = !isComplete ? localPlan.steps[clampedIndex] : undefined;
-  const nextStep = !isComplete ? localPlan.steps[clampedIndex + 1] : undefined;
-  const revealed = Boolean(activeStep && revealedStepId === activeStep.id);
-  const showingRemediation = Boolean(activeStep && remediationStepId === activeStep.id);
+  const occurrence = execution?.queue[clampedIndex];
+  const activeStep = !isComplete ? (occurrence?.step ?? localPlan.steps[clampedIndex]) : undefined;
+  const nextStep = !isComplete ? (execution ? execution.queue[clampedIndex + 1]?.step : localPlan.steps[clampedIndex + 1]) : undefined;
+  const revealed = execution?.phase === 'revealed' || execution?.phase === 'remediation';
+  const showingRemediation = execution?.phase === 'remediation';
   const showingWarmEdge = Boolean(activeStep && warmEdgeStepId === activeStep.id);
+  const content = activeStep ? flashcards.find(card => activeStep.cardId
+    ? card.id === activeStep.cardId
+    : card.project === activeStep.course && Boolean(activeStep.topicKey) && card.topicKey === activeStep.topicKey) : undefined;
+  const canRate = Boolean(content?.back.trim() || execution?.sourceChecked);
+  const canOpenSource = Boolean(activeStep && (activeStep.docId || activeStep.sourceDeepLink || docs.some(doc => doc.course === activeStep.course)));
+  const remainingSeconds = execution
+    ? execution.queue.slice(clampedIndex).reduce((total,item)=>total+(execution.results[item.occurrenceId] ? 0 : item.step.estimatedSeconds),0)
+    : localPlan.steps.slice(clampedIndex).reduce((total,step)=>total+step.estimatedSeconds,0);
+  const retryScheduled = Boolean(occurrence && !occurrence.retry
+    && execution?.queue.some(item => item.retry && item.learningItemKey === occurrence.learningItemKey));
+  const positiveItems = execution?.queue.filter(item => {
+    const rating = execution.results[item.occurrenceId];
+    return rating === 'hard' || rating === 'good' || rating === 'easy';
+  }) ?? [];
+  const stats = {
+    repaired: new Set(positiveItems.filter(item => item.step.kind === 'repair_quiz' || item.step.kind === 'prereq_warmup').map(item => item.learningItemKey)).size,
+    retained: new Set(positiveItems.filter(item => item.step.kind === 'retain_card' || item.step.kind === 'cold_probe').map(item => item.learningItemKey)).size,
+  };
 
   const matchedInsight = useMemo(
     () => findMatchingInsight(activeStep, insights),
@@ -291,34 +305,19 @@ export default function FlowStage({
 
   const handleReveal = useCallback(() => {
     if (!activeStep) return;
-    setRevealedStepId(activeStep.id);
-  }, [activeStep]);
+    onAction?.('reveal');
+  }, [activeStep, onAction]);
 
   const handlePositiveRating = useCallback(
     (rating: 'hard' | 'good' | 'easy') => {
-      if (!activeStep) return;
+      if (!activeStep || !canRate || (occurrence && execution?.results[occurrence.occurrenceId])) return;
       const ratedStep = activeStep;
-      setRemediationStepId(null);
-      setRevealedStepId(null);
-      const nextCompleted = stats.completed + 1;
-      setStats(prev => ({
-        repaired:
-          prev.repaired
-          + (ratedStep.kind === 'repair_quiz' || ratedStep.kind === 'prereq_warmup' ? 1 : 0),
-        retained:
-          prev.retained
-          + (ratedStep.kind === 'retain_card' || ratedStep.kind === 'cold_probe' ? 1 : 0),
-        completed: prev.completed + 1,
-        elapsedSec:
-          startedAtRef.current > 0
-            ? Math.max(0, Math.round((Date.now() - startedAtRef.current) / 1000))
-            : prev.elapsedSec,
-      }));
+      onAction?.(rating);
       setLiveAnnouncement(
         t('已巩固 {0}/{1}', { 0: Math.min(clampedIndex + 1, totalSteps), 1: totalSteps }),
       );
 
-      const dedupeKey = `flow:${ratedStep.id}:${rating}:${nextCompleted}`;
+      const dedupeKey = `flow:${occurrence?.occurrenceId ?? ratedStep.id}:${rating}`;
       if (onRateStep) {
         void onRateStep(ratedStep, rating)
           .then(realDelta => {
@@ -329,24 +328,9 @@ export default function FlowStage({
           .catch(() => {
             showToast({ tone: 'error', message: t('复习记录同步失败，稍后将自动重试。') });
           });
-      } else if (ratedStep.topicKey && ratedStep.kind !== 'cold_probe') {
-        // Standalone fallback when no persistence handler is provided.
-        const prevPct = matchedInsight?.masteryPct ?? 55;
-        const gain = rating === 'easy' ? 15 : rating === 'hard' ? 6 : 12;
-        const nextPct = Math.min(100, prevPct + gain);
-        const delta: TopicMasteryDelta = {
-          topicKey: ratedStep.topicKey,
-          course: ratedStep.course,
-          prevMasteryPct: prevPct,
-          masteryPct: nextPct,
-          retrievabilityPct: Math.min(100, (matchedInsight?.retrievabilityPct ?? 65) + 15),
-          band: nextPct >= 85 ? 'mastered' : nextPct >= 65 ? 'solid' : 'shaky',
-          updatedAt: Date.now(),
-        };
-        triggerL2IfEligible(delta, dedupeKey);
       }
 
-      onAdvance(clampedIndex + 1);
+      if (!onAction) onAdvance(clampedIndex + 1);
     },
     [
       activeStep,
@@ -355,7 +339,10 @@ export default function FlowStage({
       matchedInsight?.retrievabilityPct,
       onAdvance,
       onRateStep,
-      stats.completed,
+      canRate,
+      occurrence,
+      execution,
+      onAction,
       t,
       totalSteps,
       triggerL2IfEligible,
@@ -367,11 +354,10 @@ export default function FlowStage({
   }, [handlePositiveRating]);
 
   const handleNotYet = useCallback(() => {
-    if (!activeStep) return;
+    if (!activeStep || !canRate || (occurrence && execution?.results[occurrence.occurrenceId])) return;
     const ratedStep = activeStep;
     // Non-punitive: 1px warm-ink outline for 240ms (zero red, zero shake) + inline gentle explanation.
-    setRevealedStepId(ratedStep.id);
-    setRemediationStepId(ratedStep.id);
+    onAction?.('again');
     setWarmEdgeStepId(ratedStep.id);
     if (warmTimerRef.current) clearTimeout(warmTimerRef.current);
     warmTimerRef.current = setTimeout(() => {
@@ -379,24 +365,19 @@ export default function FlowStage({
       warmTimerRef.current = null;
     }, 240);
 
-    const updated = requeueOnce(localPlan, ratedStep.id, retriedIdsRef.current);
-    if (updated !== localPlan) {
-      setPlanOverride({ source: plan, working: updated });
-    }
-    setLiveAnnouncement(t('没关系，已安排稍后再见一次'));
+    setLiveAnnouncement(t(occurrence?.retry ? '继续下一步' : '没关系，已安排稍后再见一次'));
 
     if (onRateStep) {
       void onRateStep(ratedStep, 'again').catch(() => {
         showToast({ tone: 'error', message: t('复习记录同步失败，稍后将自动重试。') });
       });
     }
-  }, [activeStep, localPlan, onRateStep, plan, t]);
+  }, [activeStep, canRate, occurrence, execution, onAction, onRateStep, t]);
 
   const handleContinueAfterRemediation = useCallback(() => {
-    setRemediationStepId(null);
-    setRevealedStepId(null);
-    onAdvance(clampedIndex + 1);
-  }, [clampedIndex, onAdvance]);
+    if (onAction) onAction('continue');
+    else onAdvance(clampedIndex + 1);
+  }, [clampedIndex, onAdvance, onAction]);
 
   const handleEscapeFeedback = useCallback(
     (action: MemoryFeedbackAction | 'skip') => {
@@ -404,17 +385,12 @@ export default function FlowStage({
       if (menuRef.current) menuRef.current.open = false;
 
       if (action === 'skip') {
-        setRemediationStepId(null);
-        setRevealedStepId(null);
-        onAdvance(clampedIndex + 1);
+        if (onAction) onAction('skip');
+        else onAdvance(clampedIndex + 1);
         return;
       }
 
-      // 0ms optimistic local removal + overflow backfill (zero duplicates).
-      const nextPlan = applyFlowFeedback(localPlan, activeStep.id, action);
-      setPlanOverride({ source: plan, working: nextPlan });
-      setRemediationStepId(null);
-      setRevealedStepId(null);
+      if (!onFeedback || !activeStep.topicKey) onAction?.(action);
 
       const label =
         action === 'confirm_mastered'
@@ -435,7 +411,7 @@ export default function FlowStage({
         });
       }
     },
-    [activeStep, clampedIndex, localPlan, onAdvance, onFeedback, plan, t],
+    [activeStep, clampedIndex, onAction, onAdvance, onFeedback, t],
   );
 
   // Full keyboard control — always responsive & interruptible (never blocked by animations).
@@ -519,8 +495,8 @@ export default function FlowStage({
     : { duration: 0.42, ease: EASE_GALLERY };
 
   const elapsedMinutes = Math.max(
-    1,
-    Math.round(Math.max(localPlan.totalEstimatedSeconds, stats.elapsedSec) / 60),
+    0,
+    Math.round(Math.max(0, (execution?.completedAt ?? clockNow) - effectiveStartedAt) / 60_000),
   );
 
   const stageMeta = activeStep ? STEP_STAGE_META[activeStep.kind] : null;
@@ -586,6 +562,9 @@ export default function FlowStage({
           {localPlan.offline && (
             <span className="fs-offline-tag">{t('离线模式 · 本地闪卡可用')}</span>
           )}
+          {!isComplete && <span className="fs-remaining-estimate" title={t('复习时间预算')}>
+            {t('{0} 分钟', {0: Math.ceil(remainingSeconds / 60)})}
+          </span>}
         </div>
 
         <div className="fs-topbar-right">
@@ -725,7 +704,7 @@ export default function FlowStage({
 
             <AnimatePresence mode="popLayout" initial={false}>
               <m.article
-                key={activeStep.id}
+                key={occurrence?.occurrenceId ?? activeStep.id}
                 className={`fs-card${showingWarmEdge ? ' is-warm-edge' : ''}`}
                 data-kind={activeStep.kind}
                 initial={reducedMotion ? false : { opacity: 0, y: 10, scale: 0.96 }}
@@ -766,7 +745,7 @@ export default function FlowStage({
                   )}
 
                   <div className="fs-prompt-box">
-                    <p>{buildStepPrompt(activeStep, matchedInsight, t)}</p>
+                    <p>{content?.front || buildStepPrompt(activeStep, matchedInsight, t)}</p>
                   </div>
 
                   {revealed && (
@@ -777,14 +756,14 @@ export default function FlowStage({
                       transition={resolveMotionTransition(SPRING_GENTLE, reducedMotion)}
                     >
                       <MarkdownAnswer
-                        content={buildStepAnswer(activeStep, matchedInsight, matchedNote, t)}
+                        content={content?.back || buildStepAnswer(activeStep, matchedInsight, matchedNote, t)}
                       />
                     </m.div>
                   )}
 
                   {showingRemediation && (
                     <div className="fs-remediation" role="status">
-                      <p>{t('没关系，已安排稍后再见一次。可以先回看原页推导，或继续下一张。')}</p>
+                      <p>{retryScheduled ? t('没关系，已安排稍后再见一次。可以先回看原页推导，或继续下一张。') : t('点右上角「查看原页」可核对讲义推导细节。')}</p>
                       <div className="fs-remediation-actions">
                         {(activeStep.docId || activeStep.sourceDeepLink) && (
                           <button
@@ -828,7 +807,7 @@ export default function FlowStage({
                       <span>{t('继续下一步')}</span>
                       <kbd aria-hidden="true">Enter</kbd>
                     </button>
-                  ) : (
+                  ) : canRate ? (
                     <div className="fs-tier-actions">
                       <button
                         type="button"
@@ -847,6 +826,10 @@ export default function FlowStage({
                         <kbd aria-hidden="true">3</kbd>
                       </button>
                     </div>
+                  ) : (
+                    <button type="button" className="fs-reveal-btn" onClick={() => canOpenSource ? onOpenSource(activeStep) : handleEscapeFeedback('skip')}>
+                      <BookOpen size={15} aria-hidden="true"/><span>{t(canOpenSource ? '回看原页' : '跳过这一步')}</span>
+                    </button>
                   )}
                 </footer>
               </m.article>

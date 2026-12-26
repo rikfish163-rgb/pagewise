@@ -9,6 +9,8 @@
   --line-strong: rgba(20, 20, 22, 0.16);
   --primary-fill: #161618;
   --primary-hover: #2d2d32;
+  --auth-primary-rim: rgb(255 255 255 / 0.18);
+  --auth-primary-edge: rgb(0 0 0 / 0.18);
   --accent-foreground: #ffffff;
   --auth-input-border: rgba(20, 20, 22, 0.24);
   --auth-input-hover: rgba(20, 20, 22, 0.44);
@@ -44,6 +46,8 @@
   --line-strong: rgba(255, 255, 255, 0.17);
   --primary-fill: #fafafa;
   --primary-hover: #e2e2e6;
+  --auth-primary-rim: rgb(255 255 255 / 0.88);
+  --auth-primary-edge: rgb(255 255 255 / 0.22);
   --accent-foreground: #0c0c0e;
   --auth-input-border: rgba(255, 255, 255, 0.22);
   --auth-input-hover: rgba(255, 255, 255, 0.42);
@@ -56,7 +60,16 @@
 
 .shell a { color: inherit; text-decoration: none; }
 .shell :is(a, button, input) { scroll-margin-block: 72px; }
-.shell :is(a, button):focus-visible { outline: 2px solid var(--auth-focus); outline-offset: 2px; }
+.shell :is(a, button):focus-visible {
+  outline: var(--focus-ring-width) solid var(--auth-focus);
+  outline-offset: var(--focus-ring-offset);
+}
+@media (forced-colors: active) {
+  .shell :is(a, button):focus-visible {
+    outline: var(--focus-ring-width) solid Highlight;
+    outline-offset: var(--focus-ring-offset);
+  }
+}
 .shell svg { flex-shrink: 0; }
 
 /* Left architectural gallery atrium pane */
@@ -750,7 +763,10 @@
   border-color: transparent;
   background: var(--primary-fill);
   color: var(--accent-foreground);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.1);
+  box-shadow: inset 0 1px 0 var(--auth-primary-rim), 0 0 0 1px var(--auth-primary-edge),
+    0 1px 2px rgb(0 0 0 / 0.12), 0 4px 10px -4px rgb(0 0 0 / 0.18);
+  transition: background-color 150ms var(--ease-state), border-color 150ms var(--ease-state),
+    color 150ms var(--ease-state), transform 150ms var(--ease-state), box-shadow 150ms var(--ease-state);
   font-size: 14px;
   font-weight: 650;
 }
@@ -775,7 +791,17 @@
 
 .shell .primary:hover:not(:disabled),
 .shell .primary:focus-visible { background: var(--primary-hover); color: var(--accent-foreground); }
-.shell :is(.primary, .sendCode):active:not(:disabled) { transform: scale(0.985); }
+.shell .primary:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: inset 0 1px 0 var(--auth-primary-rim), 0 0 0 1px var(--auth-primary-edge),
+    0 2px 4px rgb(0 0 0 / 0.12), 0 8px 18px -6px rgb(0 0 0 / 0.24);
+}
+.shell .primary:active:not(:disabled) {
+  transform: scale(0.975);
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.16), inset 0 1px 0 var(--auth-primary-rim),
+    0 0 0 1px var(--auth-primary-edge), 0 1px 2px rgb(0 0 0 / 0.1);
+}
+.shell .sendCode:active:not(:disabled) { transform: scale(0.985); }
 .shell .method:active:not(:disabled) { transform: scale(0.97); }
 .shell button:disabled { opacity: 1; cursor: not-allowed; }
 .shell :is(.primary, .method, .sendCode):disabled { border-color: var(--line); background: var(--wash); color: var(--ink-secondary); box-shadow: none; }
@@ -1099,6 +1125,9 @@
   .providerLogo,
   .shell .primary::after,
   .strengthSegment { transition: none; }
+  .shell .primary,
+  .shell .primary:hover:not(:disabled),
+  .shell .primary:active:not(:disabled) { transition: none; transform: none; }
   .atelierVideo { display: none; }
   .atelierHazeWarm,
   .atelierHazeCool,

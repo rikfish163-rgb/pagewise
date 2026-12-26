@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import {
   dominantLearnerErrors,
   learnerStylePreview,
@@ -9,6 +9,7 @@ import {
 import { errorTypeLabels } from '../lib/learning-memory';
 import type { LearnerCognitiveSlots, LearnerErrorCategory, LearnerProfileState } from '../lib/v3-contract';
 import { useLocale } from './LocaleProvider';
+import { SpringLayoutGroup, SpringPill } from './SpringPill';
 import './learner-profile-panel.css';
 
 const EN_ERROR_LABELS: Record<LearnerErrorCategory, string> = {
@@ -48,6 +49,7 @@ export const tutoringStyles = [
 export function LearnerProfilePanel() {
   const { locale, t } = useLocale();
   const en = locale === 'en';
+  const styleGroupId = useId();
   const [current, setCurrent] = useState<LearnerProfileState>();
   const [draft, setDraft] = useState<Changes>({});
   const [saving, setSaving] = useState(false);
@@ -176,17 +178,40 @@ export function LearnerProfilePanel() {
         </small>
       </header>
 
+      {!current && !error && (
+        <div className="profile-skeleton" aria-hidden="true">
+          <span className="pw-light-rail" />
+          <div className="profile-skeleton-pills" />
+          <div className="profile-skeleton-area" />
+          <div className="profile-skeleton-row">
+            <div className="profile-skeleton-field" />
+            <div className="profile-skeleton-field" />
+          </div>
+          <div className="profile-skeleton-preview" />
+        </div>
+      )}
+
       {current && slots && (
         <>
           <fieldset disabled={resetting}>
-            <div className="profile-styles" role="group" aria-label={en ? 'Tutoring style' : '讲解风格'}>
-              {tutoringStyles.map(style => (
-                <button key={style.zh} type="button" aria-pressed={selected === style.zh}
-                  onClick={() => edit(style.slots)}>
-                  {en ? style.en : style.zh}
-                </button>
-              ))}
-            </div>
+            <SpringLayoutGroup id={styleGroupId}>
+              <div className="profile-styles" role="group" aria-label={en ? 'Tutoring style' : '讲解风格'}>
+                {tutoringStyles.map((style) => {
+                  const isPressed = selected === style.zh;
+                  return (
+                    <button
+                      key={style.zh}
+                      type="button"
+                      aria-pressed={isPressed}
+                      onClick={() => edit(style.slots)}
+                    >
+                      {isPressed && <SpringPill layoutId={`${styleGroupId}-pill`} className="profile-style-pill" />}
+                      <span className="profile-style-label">{en ? style.en : style.zh}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </SpringLayoutGroup>
             <label className="profile-custom-field">
               <span>
                 {en ? 'Custom tutoring preference' : '自定义辅导方式喜好'}
@@ -281,18 +306,32 @@ export function LearnerProfilePanel() {
           <details>
             <summary>{en ? 'Developer exports' : '开发者导出'}</summary>
             <div className="profile-actions">
-              <a href="/api/study/profile/export" download="SKILL.md">{t('导出已保存的学习习惯为 SKILL.md')}</a>
-              <a href="/api/study/profile" download="profile.json">JSON</a>
+              <a className="profile-export-pill" href="/api/study/profile/export" download="SKILL.md">{t('导出已保存的学习习惯为 SKILL.md')}</a>
+              <a className="profile-export-pill" href="/api/study/profile" download="profile.json">JSON</a>
             </div>
             <label>
               {en
                 ? `Profile capacity ${usagePct}% · Update #${current.version}`
                 : `偏好容量 ${usagePct}% · 第 ${current.version} 次更新`}
-              <meter min={0} max={current.tokenBudget} value={current.tokenCount} />
+              <div
+                className="profile-capacity-bar"
+                role="progressbar"
+                aria-label={en ? 'Profile capacity' : '偏好容量'}
+                aria-valuemin={0}
+                aria-valuemax={current.tokenBudget}
+                aria-valuenow={current.tokenCount}
+              >
+                <span className="profile-capacity-fill" style={{ width: `${usagePct}%` }} />
+              </div>
             </label>
           </details>
           <div className="profile-actions">
-            <button type="button" disabled={saving || resetting} onClick={reset} className="profile-reset">
+            <button
+              type="button"
+              disabled={saving || resetting}
+              onClick={reset}
+              className={`profile-reset${confirmReset ? ' is-confirming' : ''}`}
+            >
               {confirmReset ? (en ? 'Confirm reset and clear history' : '确认重置并清空记录') : (en ? 'Reset' : '重置')}
             </button>
             {confirmReset && <small role="status">{en ? 'Press again within 3 seconds.' : '3 秒内再次点击确认。'}</small>}

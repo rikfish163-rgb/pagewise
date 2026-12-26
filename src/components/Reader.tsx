@@ -1442,7 +1442,11 @@ export default function Reader({
       const room = Math.max(anchor.top - top, bottom - anchor.bottom) - 12;
       const side = Math.max(anchor.left - left, right - anchor.right) - 12;
       const beside = room < 62 && side >= 180;
-      const selectionLimit = tools.dataset.formulaOpen === 'true' ? 388 : 280;
+      const selectionLimit = tools.dataset.paletteOpen === 'true'
+        ? 420
+        : tools.dataset.formulaOpen === 'true'
+          ? 388
+          : 280;
       tools.style.maxWidth = Math.min(selectionAction ? selectionLimit : 360, beside ? side : right - left - 8) + 'px';
       tools.style.maxHeight = (beside ? bottom - top - 8 : Math.min(bottom - top - 8, Math.max(62, room))) + 'px';
       const pos = selectionMenuPosition(anchor, { top, left, right, bottom },
@@ -1450,7 +1454,9 @@ export default function Reader({
       if (anchor.top - top >= tools.offsetHeight + 12) pos.top = anchor.top - 8 - tools.offsetHeight;
       if (beside) {
         pos.left = anchor.left - left > right - anchor.right ? anchor.left - 8 - tools.offsetWidth : anchor.right + 8;
+        pos.left = Math.max(left + 4, Math.min(pos.left, right - 4 - tools.offsetWidth));
       }
+      pos.top = Math.max(top + 4, Math.min(pos.top, bottom - 4 - tools.offsetHeight));
       tools.style.top = (pos.top - parent.top) + 'px';
       tools.style.left = (pos.left - parent.left) + 'px';
       tools.style.visibility = 'visible';
@@ -1460,11 +1466,14 @@ export default function Reader({
     resize.observe(viewport);
     resize.observe(tools);
     if (page) resize.observe(page);
+    const attrObserver = new MutationObserver(position);
+    attrObserver.observe(tools, { attributes: true, attributeFilter: ['data-palette-open', 'data-formula-open'] });
     viewport.addEventListener('scroll', position, { passive: true });
     visual?.addEventListener('resize', position);
     visual?.addEventListener('scroll', position);
     return () => {
       resize.disconnect();
+      attrObserver.disconnect();
       viewport.removeEventListener('scroll', position);
       visual?.removeEventListener('resize', position);
       visual?.removeEventListener('scroll', position);
@@ -1634,6 +1643,9 @@ export default function Reader({
               max={3}
               step={0.01}
               value={zoom}
+              style={{
+                '--zoom-progress': `${Math.min(100, Math.max(0, ((zoom - 0.5) / 2.5) * 100)).toFixed(2)}%`,
+              } as React.CSSProperties}
               aria-label={t("缩放比例")}
               title={t("拖动平滑缩放")}
               onChange={e=>changeZoom(Number(e.target.value))}

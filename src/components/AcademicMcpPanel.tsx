@@ -3,6 +3,7 @@
 import { useEffect, useEffectEvent, useRef, useState, lazy, Suspense, type ReactNode } from 'react';
 import { useLocale } from './LocaleProvider';
 import MarkdownAnswer from './MarkdownAnswer';
+import { SpringLayoutGroup, SpringPill } from './SpringPill';
 import { DiagnosticQuiz } from './tools/DiagnosticQuiz';
 import { SyncTool } from './tools/SyncTool';
 import { studyRequest } from './tools/useToolRequest';
@@ -173,19 +174,24 @@ function Tools({
   return (
     <section className="pw-academic">
       <div className="pw-nav-group">
-        <nav className="pw-nav-primary" aria-label={en ? 'Core study tools' : '核心效率工具'}>
-          {tabs.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              ref={activeTab === item.id ? activeButton : undefined}
-              aria-pressed={activeTab === item.id}
-              onClick={() => setActiveTab(item.id)}
-            >
-              {item.label}
-            </button>
-          ))}
-        </nav>
+        <SpringLayoutGroup id="pw-academic-tabs">
+          <nav className="pw-nav-primary" aria-label={en ? 'Core study tools' : '核心效率工具'}>
+            {tabs.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                ref={activeTab === item.id ? activeButton : undefined}
+                aria-pressed={activeTab === item.id}
+                onClick={() => setActiveTab(item.id)}
+              >
+                {activeTab === item.id && (
+                  <SpringPill layoutId="pw-academic-tab-pill" className="pw-nav-pill" />
+                )}
+                <span className="pw-nav-label">{item.label}</span>
+              </button>
+            ))}
+          </nav>
+        </SpringLayoutGroup>
       </div>
       <ToolPane active={activeTab === 'formula_ocr'}>
         <FormulaOcrTool

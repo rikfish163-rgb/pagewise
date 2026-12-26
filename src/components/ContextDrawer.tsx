@@ -85,6 +85,7 @@ function ContextDrawerPanel({
   const panelRef = useRef<HTMLDivElement | null>(null);
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const openerRef = useRef<HTMLElement | null>(null);
+  const focusMovedOutsideRef = useRef(false);
   const onCloseRef = useRef(onClose);
 
   useEffect(() => {
@@ -107,11 +108,28 @@ function ContextDrawerPanel({
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
     const panel = panelRef.current;
+    focusMovedOutsideRef.current = false;
     if (panel) {
       const focusables = getFocusableElements(panel);
       const firstTarget = focusables[0] ?? panel;
       firstTarget.focus({ preventScroll: true });
     }
+
+    const handleFocusIn = (event: FocusEvent) => {
+      const target = event.target;
+      const currentPanel = panelRef.current ?? panel;
+      if (
+        target instanceof HTMLElement &&
+        target !== document.body &&
+        target !== document.documentElement &&
+        currentPanel &&
+        !currentPanel.contains(target)
+      ) {
+        focusMovedOutsideRef.current = true;
+      } else if (target instanceof Node && currentPanel?.contains(target)) {
+        focusMovedOutsideRef.current = false;
+      }
+    };
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -145,12 +163,24 @@ function ContextDrawerPanel({
       }
     };
 
+    document.addEventListener('focusin', handleFocusIn, true);
     document.addEventListener('keydown', handleKeyDown, true);
     return () => {
+      document.removeEventListener('focusin', handleFocusIn, true);
       document.removeEventListener('keydown', handleKeyDown, true);
-      const opener = openerRef.current;
-      if (opener && opener.isConnected) {
-        opener.focus({ preventScroll: true });
+      const active = document.activeElement;
+      const activeIsExternal =
+        active instanceof HTMLElement &&
+        active.isConnected &&
+        active !== document.body &&
+        active !== document.documentElement &&
+        (!panel || !panel.contains(active));
+      const shouldRestore = !focusMovedOutsideRef.current && !activeIsExternal;
+      if (shouldRestore) {
+        const opener = openerRef.current;
+        if (opener && opener.isConnected) {
+          opener.focus({ preventScroll: true });
+        }
       }
     };
   }, []);

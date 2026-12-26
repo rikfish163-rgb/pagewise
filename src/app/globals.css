@@ -1,6 +1,8 @@
 @import "tailwindcss";
 @import "../components/styles/tactile-motion.css";
 :root {
+  --focus-ring-width: 2px;
+  --focus-ring-offset: 2px;
   --radius-xs: 6px;
   --diff-added: #00c853;
   --diff-removed: #ff5f38;
@@ -53,8 +55,14 @@ button {
 button:disabled { cursor: not-allowed; opacity: .42; }
 :where(button:hover:not(:disabled)) { color: var(--accent-ink); }
 :is(button, a, summary, input, textarea, select):focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
+  outline: var(--focus-ring-width) solid var(--ring);
+  outline-offset: var(--focus-ring-offset);
+}
+@media (forced-colors: active) {
+  :is(button, a, summary, input, textarea, select):focus-visible {
+    outline: var(--focus-ring-width) solid Highlight;
+    outline-offset: var(--focus-ring-offset);
+  }
 }
 a { color: inherit; text-decoration: none; }
 svg { flex-shrink: 0; }
@@ -137,7 +145,7 @@ html { scroll-padding-top: calc(var(--masthead-h, 52px) + 12px); }
   /* Hairline edges and translucent surfaces */
   --edge-highlight: rgb(255 255 255 / 0.88);
   --edge-highlight-strong: rgb(255 255 255 / 0.96);
-  --bevel-card: inset 0 1px 0 var(--edge-highlight), 0 0 0 1px var(--line);
+  --bevel-card: inset 0 1px 0 var(--edge-highlight);
   --bevel-pill: inset 0 1px 0 var(--edge-highlight);
   --bevel-button: inset 0 1px 0 rgb(255 255 255 / 0.14), 0 1px 2px rgb(0 0 0 / 0.08);
   --glass: color-mix(in srgb, var(--paper) 92%, transparent);
@@ -232,7 +240,7 @@ html { scroll-padding-top: calc(var(--masthead-h, 52px) + 12px); }
   --line: rgba(255, 255, 255, 0.085);
   --line-strong: rgba(255, 255, 255, 0.155);
   --line-hover: color-mix(in oklab, var(--accent) 58%, transparent);
-  --control-line: rgba(255, 255, 255, 0.24);
+  --control-line: rgba(255, 255, 255, 0.11);
   --accent: #5C92F5;
   --accent-ink: #82B0FF;
   --accent-soft: rgba(92, 146, 245, 0.16);
@@ -241,9 +249,9 @@ html { scroll-padding-top: calc(var(--masthead-h, 52px) + 12px); }
   --primary-fill: #FAFAFA;
   --primary-border: #FAFAFA;
   --seg-shadow: 0 1px 2px rgb(0 0 0 / 0.32), 0 0 0 0.5px var(--line-strong);
-  --edge-highlight: rgb(255 255 255 / 0.07);
-  --edge-highlight-strong: rgb(255 255 255 / 0.18);
-  --bevel-card: inset 0 1px 0 var(--edge-highlight), 0 0 0 1px var(--line);
+  --edge-highlight: rgba(255, 255, 255, 0.12);
+  --edge-highlight-strong: rgba(255, 255, 255, 0.22);
+  --bevel-card: inset 0 1px 0 var(--edge-highlight);
   --bevel-pill: inset 0 1px 0 var(--edge-highlight);
   --bevel-button: inset 0 1px 0 rgb(255 255 255 / 0.16);
   --glass: color-mix(in srgb, var(--paper) 92%, transparent);
@@ -584,7 +592,7 @@ body:has(.desk:not([hidden])) .spotlight-layer {
   animation: gallery-backdrop-in 180ms var(--ease-out);
 }
 .modal-backdrop > .dialog,
-dialog[open]:not(.study-account) {
+dialog[open]:not(.study-account, .cmd-dialog) {
   animation: gallery-modal-in 210ms var(--ease-out);
 }
 dialog::backdrop {
@@ -632,30 +640,60 @@ dialog::backdrop {
 }
 .study-tool-dialog > header, .sh-review-strip { justify-content: space-between; }
 .study-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
   min-width: 0;
   overflow-x: auto;
   overscroll-behavior-inline: contain;
   padding: 3px;
+  border-radius: 10px;
+  background-color: var(--wash);
+  border: 1px solid var(--pw-hairline);
   scrollbar-width: thin;
 }
 .workspace .study-actions .pw-button {
+  position: relative;
   flex: none;
   height: 30px;
   min-height: 30px;
-  gap: 5px;
-  padding-inline: 10px;
-  border: 1px solid var(--pw-hairline);
-  border-radius: 999px;
+  padding-inline: 11px;
+  border: 0;
+  border-radius: 7px;
   color: var(--ink-secondary);
-  background-color: var(--pw-control-rest);
+  background-color: transparent;
   box-shadow: none;
   white-space: nowrap;
   font: 550 12px var(--font-sans);
 }
+.workspace .study-actions .pw-button:hover {
+  color: var(--ink);
+  background-color: color-mix(in srgb, var(--ink) 5%, transparent);
+}
+.study-tool-tab-pill {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: 7px;
+  background-color: var(--paper);
+  border: 1px solid var(--pw-hairline);
+  box-shadow: var(--shadow-1), inset 0 1px 0 var(--edge-highlight);
+}
+.study-tool-tab-content {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
 .study-actions .pw-button[aria-pressed=true], .sh-review-strip strong {
+  color: var(--ink);
+  background-color: transparent;
+  border-color: transparent;
+}
+.sh-review-strip strong {
   color: var(--accent-ink);
   background-color: var(--accent-soft);
-  border-color: var(--accent);
 }
 .workspace.is-immersive-focus > .masthead.workspace-bar,
 .workspace.is-immersive-focus .desk > :is(.library,.shelf-divider,.reader-shelf-backdrop) { display: none; }
@@ -667,15 +705,24 @@ dialog::backdrop {
   color: var(--ink);
   border: 1px solid var(--line-strong);
   border-radius: 18px;
-  padding: 12px;
-  box-shadow: var(--shadow-2);
+  padding: 0;
+  box-shadow: var(--shadow-3), inset 0 1px 0 var(--edge-highlight);
   overscroll-behavior: contain;
+  overflow: hidden;
+}
+.study-tool-dialog[open] {
+  display: flex;
+  flex-direction: column;
 }
 .study-tool-dialog.is-toolbox {
   width: min(980px, 96vw);
   max-height: 92dvh;
 }
-.study-tool-dialog::backdrop { background: var(--backdrop); }
+.study-tool-dialog::backdrop {
+  background: var(--backdrop);
+  -webkit-backdrop-filter: var(--glass-1-filter);
+  backdrop-filter: var(--glass-1-filter);
+}
 .formula-reference { font-size: 13px; color: var(--ink-secondary); padding: 8px; }
 .formula-reference [role="img"] {
   height: min(18dvh, 140px);
@@ -683,10 +730,75 @@ dialog::backdrop {
   background: white center / contain no-repeat;
   border-radius: 8px;
 }
-.study-tool-dialog > header { margin-bottom: 10px; }
-.study-tool-dialog > header > button { padding: 8px; }
-.study-tool-dialog > label { display: flex; align-items: center; gap: 12px; margin: 12px 6px; font-size: 13px; }
-.study-tool-dialog > label select { min-width: 0; padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px; background-color: var(--surface); }
+.study-tool-dialog > header {
+  flex: none;
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  padding: 12px 14px;
+  margin-bottom: 0;
+  background-color: var(--paper);
+  border-bottom: 1px solid var(--pw-hairline);
+}
+.study-tool-dialog > header > button {
+  padding: 7px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  color: var(--ink-secondary);
+  background: transparent;
+  transition: background-color 140ms var(--ease-out), color 140ms var(--ease-out), transform 140ms var(--ease-out);
+}
+.study-tool-dialog > header > button:hover {
+  color: var(--ink);
+  background-color: var(--wash);
+}
+.study-tool-dialog > header > button:active {
+  transform: scale(0.95);
+}
+.study-tool-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px 16px 16px;
+}
+.study-tool-body > label,
+.study-tool-dialog > label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 12px;
+  font-size: 13px;
+}
+.study-tool-body > label select,
+.study-tool-dialog > label select {
+  min-width: 0;
+  padding: 5px 30px 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background-color: var(--surface);
+}
+.study-tool-skeleton {
+  position: relative;
+  display: grid;
+  gap: 10px;
+  padding: 18px 12px;
+  border-radius: 12px;
+  background-color: var(--surface);
+  overflow: hidden;
+}
+.study-tool-skel-bar {
+  display: block;
+  height: 12px;
+  border-radius: 6px;
+  background-color: var(--wash);
+  width: 82%;
+}
+.study-tool-skel-bar.is-title { width: 42%; height: 16px; }
+.study-tool-skel-bar.is-short { width: 58%; }
+@media (prefers-reduced-motion: reduce) {
+  .study-tool-dialog > header > button { transition: none; transform: none; }
+}
 .sh-review-strip {
   padding: 6px 10px;
   margin-block: 12px;
