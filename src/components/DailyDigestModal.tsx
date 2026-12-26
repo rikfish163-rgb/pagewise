@@ -206,7 +206,7 @@ function DigestDialog({
 
   const d = overview?.digest;
 
-  const tomorrowPlan = useMemo(() => {
+  const warmupPlan = useMemo(() => {
     if (!insights) return null;
     const plan = buildAutoPilotFlowPlan({
       insights,
@@ -216,6 +216,26 @@ function DigestDialog({
     });
     return plan.steps.length > 0 ? plan : null;
   }, [insights]);
+  const warmupLaunchRequest = useMemo(() => {
+    if (!warmupPlan) return null;
+    const topicKeys = [...new Set(warmupPlan.steps.map(step => step.topicKey).filter((key): key is string => Boolean(key)))];
+    return {
+      course: insights?.course ?? null,
+      budgetMinutes: 3 as const,
+      ...(topicKeys.length > 0 ? { topicKeys } : {}),
+      ...(warmupPlan.steps[0]?.id ? { entryStepId: warmupPlan.steps[0].id } : {}),
+    };
+  }, [insights?.course, warmupPlan]);
+  const lastLectureItem = useMemo(() => {
+    if (!d) return undefined;
+    const sourceItems = [
+      ...d.weakSpots,
+      ...d.conqueredWeakSpots,
+      ...d.newTraceableNotes,
+      ...d.tomorrowDueQueue,
+    ].filter(item => item.deepLink);
+    return sourceItems[sourceItems.length - 1];
+  }, [d]);
 
   const nonEmptySections = useMemo(
     () => (d ? digestSections(d).filter(([, items]) => items.length > 0) : []),
@@ -314,7 +334,7 @@ function DigestDialog({
     <dialog ref={dialog} className="digest-dialog" aria-labelledby="digest-title" onCancel={onClose}>
       <header className="digest-header">
         <div className="digest-heading-group">
-          <h2 id="digest-title">{t('学习日报')}</h2>
+          <h2 id="digest-title">{t('今日成长')}</h2>
           {d && <span className="digest-date-pill">{d.digestDate}</span>}
         </div>
         <div className="digest-header-actions">
@@ -594,42 +614,32 @@ function DigestDialog({
             </div>
           )}
 
-          {(tomorrowPlan || d.tomorrowDueQueue.length > 0) && (
-            <section className="digest-tomorrow-card" aria-label={t('明日轻托管预热')}>
+          {warmupPlan && (
+            <section
+              className="digest-tomorrow-card"
+              aria-label={locale === 'en' ? 'Practice one more round now' : '现在加练一轮'}
+            >
               <div className="digest-tomorrow-copy">
                 <h4>
                   <Sparkles size={14} aria-hidden="true" />
-                  {t('明日轻托管预热')}
+                  {locale === 'en' ? 'Practice one more round now' : '现在加练一轮'}
                 </h4>
                 <p>
-                  {tomorrowPlan
-                    ? t('已按先修与遗忘曲线排好 {count} 步（约 {mins} 分钟）：{topics}', {
-                        count: tomorrowPlan.steps.length,
-                        mins: Math.max(1, Math.round(tomorrowPlan.totalEstimatedSeconds / 60)),
-                        topics: tomorrowPlan.steps
-                          .slice(0, 3)
-                          .map((step) => step.topic || step.course)
-                          .filter(Boolean)
-                          .join(' · '),
-                      })
-                    : t('明日有 {count} 项记忆复习到期，可随时开启 3 分钟轻托管预热。', {
-                        count: d.tomorrowDueQueue.length,
-                      })}
+                  {locale === 'en'
+                    ? `${warmupPlan.steps.length} steps are ready for about ${Math.max(1, Math.round(warmupPlan.totalEstimatedSeconds / 60))} min${warmupPlan.steps.length > 0 ? ` · ${warmupPlan.steps.slice(0, 3).map(step => step.topic || step.course).filter(Boolean).join(' · ')}` : ''}`
+                    : `当前课程已排好 ${warmupPlan.steps.length} 步（约 ${Math.max(1, Math.round(warmupPlan.totalEstimatedSeconds / 60))} 分钟）${warmupPlan.steps.length > 0 ? `：${warmupPlan.steps.slice(0, 3).map(step => step.topic || step.course).filter(Boolean).join(' · ')}` : ''}`}
                 </p>
               </div>
-              {onLaunchFlow && (
+              {onLaunchFlow && warmupLaunchRequest && (
                 <button
                   type="button"
                   className="digest-launch-flow"
                   onClick={() => {
-                    onLaunchFlow({
-                      course: insights?.course ?? null,
-                      budgetMinutes: 3,
-                    });
+                    onLaunchFlow(warmupLaunchRequest);
                     onClose();
                   }}
                 >
-                  {t('开启明日轻托管预热')}
+                  {locale === 'en' ? 'Start this round' : '开始这一轮'}
                 </button>
               )}
             </section>
@@ -691,8 +701,16 @@ function DigestDialog({
           ) : (
             <section className="digest-quiet-card" aria-label={t('今日起步引导')}>
               <div className="digest-quiet-copy">
-                <h4>{t('此刻很安静，正好轻装起步')}</h4>
-                <p>{t('翻阅一页讲义、划出一处疑惑，或完成 3 分钟轻托管热身，今日星盘就会为你连成轨迹。')}</p>
+                <h4>
+                  {locale === 'en'
+                    ? 'No study activity yet today'
+                    : '今天还没有学习记录'}
+                </h4>
+                <p>
+                  {locale === 'en'
+                    ? 'Open a lecture or complete one review to start your record.'
+                    : '打开讲义或完成一次复习即可点亮记录'}
+                </p>
               </div>
               <div className="digest-quiet-actions">
                 {onLaunchFlow && (
@@ -711,9 +729,21 @@ function DigestDialog({
                     {t('开始 3 分钟热身')}
                   </button>
                 )}
-                <button type="button" className="digest-back-reader" onClick={onClose}>
+                <button
+                  type="button"
+                  className="digest-back-reader"
+                  onClick={() => {
+                    if (lastLectureItem && onNavigateDeepLink) {
+                      openItemDeepLink(lastLectureItem);
+                    } else {
+                      onClose();
+                    }
+                  }}
+                >
                   <BookOpen size={14} aria-hidden="true" />
-                  {t('回到讲义')}
+                  {lastLectureItem && onNavigateDeepLink
+                    ? t('回到讲义')
+                    : (locale === 'en' ? 'Back to Study Home' : '返回学习首页')}
                 </button>
               </div>
             </section>

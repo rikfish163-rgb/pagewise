@@ -764,12 +764,27 @@
   font: 500 13px/1.4 var(--font-sans);
 }
 
+.fc-mastery-delta[data-trend='neutral'] {
+  border-inline-start-color: var(--line-strong);
+}
+
 .fc-mastery-delta svg {
   color: var(--lumen-aurora-ink);
 }
 
+.fc-mastery-delta[data-trend='neutral'] svg {
+  color: var(--muted);
+}
+
 .fc-mastery-delta > span {
   flex: 1 1 auto;
+}
+
+.fc-mastery-delta small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 11.5px;
 }
 
 .fc-shell button.fc-delta-dismiss,

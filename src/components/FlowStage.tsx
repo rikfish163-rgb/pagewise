@@ -72,18 +72,21 @@ export type FlowStageProps = {
   onMasteryDelta?: (delta: TopicMasteryDelta) => void;
   onComplete: () => void;
   onClose: () => void;
+  onOpenDigest?: () => void;
 };
 
 type StepStageMeta = {
   labelKey: string;
+  labelZh: string;
+  labelEn: string;
   tone: 'warm' | 'cool' | 'cool-dashed';
 };
 
 const STEP_STAGE_META: Readonly<Record<AutoPilotStepKind, StepStageMeta>> = {
-  prereq_warmup: { labelKey: '前置唤醒', tone: 'warm' },
-  repair_quiz: { labelKey: '卡点快测', tone: 'warm' },
-  retain_card: { labelKey: '防遗忘', tone: 'cool' },
-  cold_probe: { labelKey: '新课摸底', tone: 'cool-dashed' },
+  prereq_warmup: { labelKey: '前置唤醒', labelZh: '先复习基础', labelEn: 'Review basics', tone: 'warm' },
+  repair_quiz: { labelKey: '卡点快测', labelZh: '练一个易错点', labelEn: 'Practice a common mistake', tone: 'warm' },
+  retain_card: { labelKey: '防遗忘', labelZh: '复习到期卡片', labelEn: 'Review due card', tone: 'cool' },
+  cold_probe: { labelKey: '新课摸底', labelZh: '首次自测', labelEn: 'First self-check', tone: 'cool-dashed' },
 };
 
 const BUDGET_OPTIONS: readonly AutoPilotBudgetMinutes[] = [3, 10, 25];
@@ -116,28 +119,32 @@ function findMatchingInsight(
   return undefined;
 }
 
-function findMatchingNote(
+function noteMatchesTopic(note: StudyNote, step: AutoPilotFlowStep): boolean {
+  const terms = [step.topic, step.topicKey]
+    .map(value => value?.trim().toLowerCase())
+    .filter((value): value is string => Boolean(value));
+  if (terms.length === 0) return false;
+  const searchable = [note.title, note.body, ...(note.tags ?? [])].join('\n').toLowerCase();
+  return terms.some(term => searchable.includes(term));
+}
+
+function findMatchingNotes(
   step: AutoPilotFlowStep | undefined,
   notes: readonly StudyNote[],
-): StudyNote | undefined {
-  if (!step) return undefined;
-  if (step.docId) {
-    const byDocAndPage = notes.find(note =>
+): { answer?: StudyNote; pageReferences: StudyNote[] } {
+  if (!step) return { pageReferences: [] };
+  const pageNotes = step.docId
+    ? notes.filter(note =>
       note.sources?.some(
         src => src.docId === step.docId && (!step.page || src.page === step.page),
       ),
-    );
-    if (byDocAndPage) return byDocAndPage;
-  }
-  const needle = step.topic?.trim().toLowerCase();
-  if (needle) {
-    return notes.find(
-      note =>
-        note.title.toLowerCase().includes(needle)
-        || note.body.toLowerCase().includes(needle),
-    );
-  }
-  return undefined;
+    )
+    : [];
+  const answer = notes.find(note => noteMatchesTopic(note, step));
+  return {
+    answer,
+    pageReferences: pageNotes.filter(note => note.id !== answer?.id),
+  };
 }
 
 function buildStepPrompt(
@@ -170,9 +177,9 @@ function buildStepAnswer(
   matchedInsight: TodayReviewItem | undefined,
   matchedNote: StudyNote | undefined,
   t: (key: string, values?: Record<string, string | number>) => string,
-): string {
+): string | null {
   const parts: string[] = [];
-  if (matchedInsight?.latestMisconception) {
+  if (matchedInsight && matchedInsight.topicKey === step.topicKey && matchedInsight.latestMisconception) {
     parts.push(`**${t('常见误区')}**：${matchedInsight.latestMisconception}`);
   }
   if (matchedNote?.body) {
@@ -181,10 +188,7 @@ function buildStepAnswer(
       parts.push(`> ${noteNumber(matchedNote.number)} ${matchedNote.title || t('未命名笔记')}：${excerpt}`);
     }
   }
-  if (parts.length === 0) {
-    parts.push(t('点右上角「查看原页」可核对讲义推导细节。'));
-  }
-  return parts.join('\n\n');
+  return parts.length > 0 ? parts.join('\n\n') : null;
 }
 
 export default function FlowStage({
@@ -207,8 +211,9 @@ export default function FlowStage({
   onMasteryDelta,
   onComplete,
   onClose,
+  onOpenDigest,
 }: FlowStageProps) {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const reducedMotion = Boolean(useReducedMotion());
   const titleId = useId();
 
@@ -256,7 +261,6 @@ export default function FlowStage({
   const content = activeStep ? flashcards.find(card => activeStep.cardId
     ? card.id === activeStep.cardId
     : card.project === activeStep.course && Boolean(activeStep.topicKey) && card.topicKey === activeStep.topicKey) : undefined;
-  const canRate = Boolean(content?.back.trim() || execution?.sourceChecked);
   const canOpenSource = Boolean(activeStep && (activeStep.docId || activeStep.sourceDeepLink || docs.some(doc => doc.course === activeStep.course)));
   const remainingSeconds = execution
     ? execution.queue.slice(clampedIndex).reduce((total,item)=>total+(execution.results[item.occurrenceId] ? 0 : item.step.estimatedSeconds),0)
@@ -271,19 +275,29 @@ export default function FlowStage({
     repaired: new Set(positiveItems.filter(item => item.step.kind === 'repair_quiz' || item.step.kind === 'prereq_warmup').map(item => item.learningItemKey)).size,
     retained: new Set(positiveItems.filter(item => item.step.kind === 'retain_card' || item.step.kind === 'cold_probe').map(item => item.learningItemKey)).size,
   };
+  const skippedCount = execution?.queue.filter(item => execution.results[item.occurrenceId] === 'skip').length ?? 0;
+  const completedWork = stats.repaired + stats.retained;
+  const skippedOnly = skippedCount > 0 && completedWork === 0;
 
   const matchedInsight = useMemo(
     () => findMatchingInsight(activeStep, insights),
     [activeStep, insights],
   );
-  const matchedNote = useMemo(
-    () => findMatchingNote(activeStep, notes),
+  const matchingNotes = useMemo(
+    () => findMatchingNotes(activeStep, notes),
     [activeStep, notes],
   );
+  const matchedNote = matchingNotes.answer;
+  const relatedNotes = matchingNotes.pageReferences;
   const matchedDoc = useMemo(
     () => (activeStep?.docId ? docs.find(d => d.id === activeStep.docId) : undefined),
     [activeStep, docs],
   );
+  const answerContent = activeStep
+    ? content?.back?.trim() || buildStepAnswer(activeStep, matchedInsight, matchedNote, t)
+    : null;
+  const hasRealAnswer = Boolean(answerContent);
+  const canRate = Boolean(hasRealAnswer || execution?.sourceChecked);
 
   const progressFraction = totalSteps > 0 ? Math.min(1, clampedIndex / totalSteps) : 1;
   const ringState: LumenState = isComplete
@@ -346,8 +360,6 @@ export default function FlowStage({
     [
       activeStep,
       clampedIndex,
-      matchedInsight?.masteryPct,
-      matchedInsight?.retrievabilityPct,
       onAdvance,
       onRateStep,
       canRate,
@@ -505,10 +517,21 @@ export default function FlowStage({
     ? { duration: 0 }
     : { duration: 0.42, ease: EASE_GALLERY };
 
-  const elapsedMinutes = Math.max(
+  const elapsedMs = Math.max(
     0,
-    Math.round(Math.max(0, (execution?.completedAt ?? clockNow) - effectiveStartedAt) / 60_000),
+    (execution?.completedAt ?? clockNow) - effectiveStartedAt,
   );
+  const elapsedMinutes = Math.round(elapsedMs / 60_000);
+  const elapsedLabel = elapsedMs < 60_000
+    ? (locale === 'en' ? '< 1 min' : '不到 1 分钟')
+    : t('{0} 分钟', { 0: elapsedMinutes });
+  const completionTitle = skippedOnly
+    ? (locale === 'en' ? 'All steps skipped' : '本轮全部已跳过')
+    : t('今日心流已完成');
+  const answerlessGuide = locale === 'en'
+    ? 'Open the source page and compare the definition, conditions, and derivation before continuing.'
+    : '打开原页，对照定义、适用条件和推导步骤核对后再继续。';
+  const rootHintLead = locale === 'en' ? 'Review this foundation first' : '先复习这一基础';
 
   const stageMeta = activeStep ? STEP_STAGE_META[activeStep.kind] : null;
   const nextStageMeta = nextStep ? STEP_STAGE_META[nextStep.kind] : null;
@@ -655,7 +678,7 @@ export default function FlowStage({
                 quiet
                 layoutId="lumen-ring-hero"
                 label={<Check size={28} aria-hidden="true" />}
-                ariaLabel={t('今日心流已完成')}
+                ariaLabel={completionTitle}
               />
             </div>
 
@@ -669,8 +692,8 @@ export default function FlowStage({
                   : { duration: 0.36, delay: 0.25, ease: EASE_GALLERY }
               }
             >
-              <h3>{t('今日心流已完成')}</h3>
-              <ul className="fs-ceremony-metrics">
+              <h3>{completionTitle}</h3>
+              <ul className="fs-ceremony-metrics" data-columns={skippedCount > 0 ? '4' : '3'}>
                 <li>
                   <span>{t('修补卡点')}</span>
                   <strong>{stats.repaired}</strong>
@@ -681,17 +704,32 @@ export default function FlowStage({
                 </li>
                 <li>
                   <span>{t('用时约')}</span>
-                  <strong>{t('{0} 分钟', { 0: elapsedMinutes })}</strong>
+                  <strong>{elapsedLabel}</strong>
                 </li>
+                {skippedCount > 0 && (
+                  <li>
+                    <span>{locale === 'en' ? 'Skipped' : '已跳过'}</span>
+                    <strong>{skippedCount}</strong>
+                  </li>
+                )}
               </ul>
               <div className="fs-ceremony-actions">
                 <button
                   type="button"
                   className="fs-primary-btn"
-                  onClick={onComplete}
+                  onClick={onClose}
                 >
                   {t('合上书')}
                 </button>
+                {onOpenDigest && (
+                  <button
+                    type="button"
+                    className="fs-secondary-btn"
+                    onClick={onOpenDigest}
+                  >
+                    {locale === 'en' ? 'View today’s growth' : '查看今日成长'}
+                  </button>
+                )}
                 {onChangeBudget && (
                   <button
                     type="button"
@@ -720,7 +758,9 @@ export default function FlowStage({
                 <div className="fs-card-head">
                   <span className="fs-stage-chip">
                     <span className="fs-stage-dot" data-tone={stageMeta.tone} aria-hidden="true" />
-                    {t(stageMeta.labelKey)}
+                    <span data-legacy-label={t(stageMeta.labelKey)}>
+                      {locale === 'en' ? stageMeta.labelEn : stageMeta.labelZh}
+                    </span>
                   </span>
                   {provenance && (
                     <>
@@ -748,7 +788,7 @@ export default function FlowStage({
                     <div className="fs-root-hint">
                       <GitBranch size={13} aria-hidden="true" />
                       <span>
-                        <strong>{t('先修根因')}：</strong>
+                        <strong>{rootHintLead}：</strong>
                         {matchedInsight.rootCause.topic} — {matchedInsight.rootCause.reason}
                       </span>
                     </div>
@@ -759,21 +799,44 @@ export default function FlowStage({
                   </div>
 
                   {revealed && (
-                    <m.div
-                      className="fs-answer-box"
-                      initial={reducedMotion ? false : { opacity: 0, y: 6 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={resolveMotionTransition(SPRING_GENTLE, reducedMotion)}
-                    >
-                      <MarkdownAnswer
-                        content={content?.back || buildStepAnswer(activeStep, matchedInsight, matchedNote, t)}
-                      />
-                    </m.div>
+                    <>
+                      {hasRealAnswer ? (
+                        <m.div
+                          className="fs-answer-box"
+                          initial={reducedMotion ? false : { opacity: 0, y: 6 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={resolveMotionTransition(SPRING_GENTLE, reducedMotion)}
+                        >
+                          <MarkdownAnswer content={answerContent!} />
+                        </m.div>
+                      ) : (
+                        <div className="fs-answerless-guide">
+                          <strong>{locale === 'en' ? 'Compare with the source' : '对照讲义核对'}</strong>
+                          <p>{answerlessGuide}</p>
+                        </div>
+                      )}
+                      {relatedNotes.length > 0 && (
+                        <div className="fs-reference-box">
+                          <strong>{locale === 'en' ? 'Related notes on this page' : '本页相关笔记'}</strong>
+                          {relatedNotes.slice(0, 3).map(note => (
+                            <p key={note.id}>
+                              {noteNumber(note.number)} {note.title || t('未命名笔记')}：{noteExcerpt(note.body)}
+                            </p>
+                          ))}
+                        </div>
+                      )}
+                    </>
                   )}
 
                   {showingRemediation && (
                     <div className="fs-remediation" role="status">
-                      <p>{retryScheduled ? t('没关系，已安排稍后再见一次。可以先回看原页推导，或继续下一张。') : t('点右上角「查看原页」可核对讲义推导细节。')}</p>
+                      <p>
+                        {retryScheduled
+                          ? t('没关系，已安排稍后再见一次。可以先回看原页推导，或继续下一张。')
+                          : hasRealAnswer
+                            ? (locale === 'en' ? 'Try the question once more, then continue.' : '再想一遍这道题，然后继续下一步。')
+                            : answerlessGuide}
+                      </p>
                       <div className="fs-remediation-actions">
                         {(activeStep.docId || activeStep.sourceDeepLink) && (
                           <button
@@ -785,13 +848,6 @@ export default function FlowStage({
                             {t('回看原页')}
                           </button>
                         )}
-                        <button
-                          type="button"
-                          className="fs-primary-btn"
-                          onClick={handleContinueAfterRemediation}
-                        >
-                          {t('继续下一步')}
-                        </button>
                       </div>
                     </div>
                   )}
@@ -847,10 +903,12 @@ export default function FlowStage({
 
             {nextStep && nextStageMeta && (
               <div className="fs-next-card-peek" aria-hidden="true">
-                <span className="fs-peek-kicker">Next</span>
+                <span className="fs-peek-kicker">{locale === 'en' ? 'Next' : '下一步'}</span>
                 <span className="fs-meta-sep">·</span>
                 <span className="fs-stage-dot" data-tone={nextStageMeta.tone} />
-                <span className="fs-peek-label">{t(nextStageMeta.labelKey)}</span>
+                <span className="fs-peek-label" data-legacy-label={t(nextStageMeta.labelKey)}>
+                  {locale === 'en' ? nextStageMeta.labelEn : nextStageMeta.labelZh}
+                </span>
                 <span className="fs-meta-sep">·</span>
                 <span className="fs-peek-topic">{nextStep.topic || nextStep.course}</span>
               </div>

@@ -129,6 +129,10 @@ function makeEventId(now: number): string {
 const EMPTY_TOPICS: readonly CourseTopicCard[] = [];
 const NO_LEGACY_IDS = new Map<string, string>();
 type MasteryTarget = NonNullable<ReturnType<typeof flashcardMasteryTarget>>;
+type MasteryDeltaNotice = {
+  delta: TopicMasteryDelta;
+  scheduleNote: string;
+};
 
 function cardConceptLabel(card: StudyFlashcard): string {
   const rawTopic = card.topic?.trim();
@@ -194,7 +198,7 @@ function Session({
   const [recording, setRecording] = useState(false);
   const [correctionError, setCorrectionError] = useState('');
 
-  const [latestDelta, setLatestDelta] = useState<TopicMasteryDelta | null>(null);
+  const [latestDelta, setLatestDelta] = useState<MasteryDeltaNotice | null>(null);
   const [sessionStats, setSessionStats] = useState({ good: 0, hard: 0, again: 0, easy: 0 });
   const [clock, setClock] = useState(() => getClientLogicalNow());
 
@@ -215,9 +219,12 @@ function Session({
   }, [onMasteryDelta]);
   const [masteryFailures, setMasteryFailures] = useState<ReadonlyMap<string, MasteryTarget>>(() => new Map());
 
-  const emitMasteryDelta = useCallback((delta: TopicMasteryDelta | null | undefined) => {
+  const emitMasteryDelta = useCallback((
+    delta: TopicMasteryDelta | null | undefined,
+    scheduleNote: string,
+  ) => {
     if (!delta) return;
-    setLatestDelta(delta);
+    setLatestDelta({ delta, scheduleNote });
     onMasteryDeltaRef.current?.(delta);
   }, []);
 
@@ -291,7 +298,12 @@ function Session({
             for (const ev of eventChunk) syncedEventIds.push(ev.eventId);
             if (payload.schedules?.length) mergedServerSchedules.push(...payload.schedules);
             if (payload.masteryDeltas?.length) {
-              for (const delta of payload.masteryDeltas) emitMasteryDelta(delta);
+              for (const delta of payload.masteryDeltas) {
+                emitMasteryDelta(
+                  delta,
+                  locale === 'en' ? 'The next review schedule was updated.' : '下次复习安排已更新。',
+                );
+              }
             }
           }
           if (!controller.signal.aborted && (syncedEventIds.length || mergedServerSchedules.length)) {
@@ -316,7 +328,7 @@ function Session({
       window.removeEventListener('online', hydrate);
       window.removeEventListener('storage', refresh);
     };
-  }, [accountKey, emitMasteryDelta]);
+  }, [accountKey, emitMasteryDelta, locale]);
 
   const topicIndex = useMemo(() => indexFlashcardTopics(topicCards, clock), [topicCards, clock]);
   const noteLegacyIds = useMemo(() => buildNoteLegacyIdMap(notes, store.schedules), [notes, store.schedules]);
@@ -432,6 +444,10 @@ function Session({
       const previous = currentCard.schedule;
       const ratedCardSnapshot = currentCard;
       const localScheduleSnapshot = nextStore.schedules[id];
+      const nextReviewLabel = previewNextIntervalLabel(currentCard.schedule, id, rating, locale, now);
+      const scheduleNote = locale === 'en'
+        ? `Next review ${nextReviewLabel}`
+        : `下次复习：${nextReviewLabel}`;
 
       pendingWrites.current = pendingWrites.current.then(async () => {
         if (scope?.aborted) return;
@@ -458,7 +474,7 @@ function Session({
           return merged;
         });
         setOffline(false);
-        emitMasteryDelta(payload.masteryDelta);
+        emitMasteryDelta(payload.masteryDelta, scheduleNote);
 
         // UX P0-01: Only auto-sync mastery AFTER remote review save succeeds AND topic binding is unique.
         const target = flashcardMasteryTarget(ratedCardSnapshot, localScheduleSnapshot);
@@ -486,7 +502,7 @@ function Session({
       ratingInFlight.current = false;
       setRatingPending(false);
     }
-  }, [accountKey, active, currentCard, disabled, emitMasteryDelta, legacyIds, store, syncMastery, sessionDoneIds]);
+  }, [accountKey, active, currentCard, disabled, emitMasteryDelta, legacyIds, locale, store, syncMastery, sessionDoneIds]);
 
   const resetSession = useCallback((nextFilter?: FlashcardFilter) => {
     pendingFocusRef.current = null;
@@ -640,6 +656,9 @@ function Session({
   }
 
   const currentDoc = currentCard?.docId ? docs.find(d => d.id === currentCard.docId) : undefined;
+  const masteryImproved = latestDelta
+    ? latestDelta.delta.masteryPct > latestDelta.delta.prevMasteryPct
+    : false;
 
   if (!allCards.length && !masteryFailures.size) {
     return (
@@ -663,12 +682,24 @@ function Session({
         </small>
       )}
       {latestDelta && (
-        <div className="fc-mastery-delta" role="status" aria-live="polite">
-          <TrendingUp size={14} aria-hidden="true" />
+        <div
+          className="fc-mastery-delta"
+          data-trend={masteryImproved ? 'up' : 'neutral'}
+          role="status"
+          aria-live="polite"
+        >
+          {masteryImproved
+            ? <TrendingUp size={14} aria-hidden="true" />
+            : <RotateCcw size={14} aria-hidden="true" />}
           <span>
-            <strong>{t('掌握度跃迁')}</strong>
+            <strong>
+              {masteryImproved
+                ? t('掌握度跃迁')
+                : (locale === 'en' ? 'Mastery updated' : '掌握度已更新')}
+            </strong>
             {' · '}
-            {latestDelta.prevMasteryPct}% → {latestDelta.masteryPct}%
+            {latestDelta.delta.prevMasteryPct}% → {latestDelta.delta.masteryPct}%
+            <small>{latestDelta.scheduleNote}</small>
           </span>
           <button
             type="button"
@@ -858,7 +889,11 @@ function Session({
                 <span className="fc-badge fc-anchor">{t('首次学习')}</span>
               ) : (
                 <>
-                  <span className="fc-badge fc-anchor">{currentCard.milestoneBadge}</span>
+                  <span className="fc-badge fc-anchor">
+                    {locale === 'en'
+                      ? currentCard.milestoneBadge
+                      : `第 ${Math.max(1, currentCard.schedule.ebbinghausStep || 1)} 轮`}
+                  </span>
                   {Math.round(currentCard.forgettingRisk * 100) > 0 && (
                     <span className="fc-badge fc-risk">{t('遗忘风险')} {Math.round(currentCard.forgettingRisk * 100)}%</span>
                   )}

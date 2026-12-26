@@ -471,6 +471,33 @@
   overflow-wrap: anywhere;
 }
 
+.fs-answerless-guide,
+.fs-reference-box {
+  display: grid;
+  gap: 8px;
+  padding: 16px 0 2px 14px;
+  border: 0;
+  border-inline-start: 2px solid var(--line-strong);
+  color: var(--ink-secondary);
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+
+.fs-answerless-guide strong,
+.fs-reference-box strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.fs-answerless-guide p,
+.fs-reference-box p {
+  margin: 0;
+}
+
+.fs-reference-box {
+  border-inline-start-color: var(--lumen-cool-ink);
+}
+
 /* Editorial left margin bar for remediation — zero filled rectangle */
 .fs-remediation {
   display: grid;
@@ -676,6 +703,10 @@
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
   background: transparent;
+}
+
+.fs-ceremony-metrics[data-columns='4'] {
+  grid-template-columns: repeat(4, 1fr);
 }
 
 .fs-ceremony-metrics li {

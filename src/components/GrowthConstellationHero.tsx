@@ -86,7 +86,7 @@ export default function GrowthConstellationHero({
   weakSpots,
   onSelectItem,
 }: GrowthConstellationHeroProps) {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const [activeId, setActiveId] = useState<string | null>(null);
 
   const { stars, edges } = useMemo(() => {
@@ -369,8 +369,15 @@ export default function GrowthConstellationHero({
                 d="M0 -13 L2.6 -2.6 L13 0 L2.6 2.6 L0 13 L-2.6 2.6 L-13 0 L-2.6 -2.6 Z"
               />
               <circle className="digest-guiding-core" r={4.2} />
-              <text className="digest-guiding-label" y={36} textAnchor="middle">
-                {hasActivity ? t('今日启明星已点亮') : t('今日启明星')}
+              <text
+                className="digest-guiding-label"
+                y={36}
+                textAnchor="middle"
+                data-legacy-label={!hasActivity ? t('今日启明星') : undefined}
+              >
+                {hasActivity
+                  ? t('今日启明星已点亮')
+                  : (locale === 'en' ? 'No study record yet' : '今天还没有学习记录')}
               </text>
             </g>
           )}
@@ -380,7 +387,9 @@ export default function GrowthConstellationHero({
           <p className="digest-astrolabe-hint">
             {hasActivity
               ? t('已记录今日学习起步，继续深入提问或攻克薄弱点，星盘连线会自动展开。')
-              : t('今晚的星盘正等待第一颗锚点星，翻开讲义或完成一轮专注即可点亮。')}
+              : (locale === 'en'
+                ? 'Open a lecture or complete one review to start your record.'
+                : '今天还没有学习记录，打开讲义或完成一次复习即可点亮记录')}
           </p>
         )}
 
