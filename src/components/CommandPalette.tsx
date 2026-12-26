@@ -416,7 +416,7 @@ export function CommandPalette({
       {
         id: 'act-notebook',
         group: t('常用命令'),
-        title: t('打开学习笔记本'),
+        title: locale === 'en' ? 'Open notebook' : '打开笔记本',
         subtitle: t('整理与检索所有学习笔记'),
         keywords: 'notebook notes 笔记 笔记本',
         icon: 'note',

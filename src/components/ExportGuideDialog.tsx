@@ -367,7 +367,14 @@ function ExportGuideContent({
         <div className="eg-toggle-grid">
           <label className="eg-toggle-item">
             <input type="checkbox" checked={frontmatter} onChange={e => setFrontmatter(e.target.checked)} />
-            {t('包含 YAML Frontmatter 元数据')}
+            <span>
+              {locale === 'en' ? 'Include course, date, and tag information' : '附带课程、日期和标签信息'}
+              <small>
+                {locale === 'en'
+                  ? 'Works with Obsidian, Notion, and similar tools (YAML frontmatter)'
+                  : '兼容 Obsidian、Notion 等工具（YAML Frontmatter）'}
+              </small>
+            </span>
           </label>
           <label className="eg-toggle-item">
             <input type="checkbox" checked={deepLinks} onChange={e => setDeepLinks(e.target.checked)} />

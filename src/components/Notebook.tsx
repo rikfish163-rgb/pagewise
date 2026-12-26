@@ -411,6 +411,10 @@ export default function Notebook({
   const entry = store[activeId] ?? (filtered[0] ? store[filtered[0].id] : undefined);
   const note = entry?.note;
   const allProjects = [...new Set([...projects, ...notes.flatMap(item => item.sources.map(source => source.project))])];
+  const ownedCourses = useMemo(
+    () => new Set([...projects, ...docs.map(doc => doc.course)].filter(Boolean)),
+    [projects, docs],
+  );
   const scopeThreads = threads.filter(thread => !thread.id.startsWith('draft-') &&
     (!project || docs.some(doc => doc.id === thread.docId && doc.course === project)));
   const displaySources = (note?.sources ?? []).map(source => {
@@ -472,9 +476,14 @@ export default function Notebook({
     if (creating || !loaded) return;
     const chosenThread = scopeThreads.find(thread => thread.id === threadId);
     const chosenDoc = chosenThread ? docs.find(doc => doc.id === chosenThread.docId) : undefined;
+    const scopedCurrentSource = currentSource && ownedCourses.has(currentSource.project) ? currentSource : undefined;
     const sources = full
-      ? chosenDoc && chosenThread ? [currentNoteSource(chosenDoc, chosenThread)] : project ? [{project}] : []
-      : currentSource ? [currentSource] : [];
+      ? chosenDoc && chosenThread
+        ? [currentNoteSource(chosenDoc, chosenThread)]
+        : project && ownedCourses.has(project)
+          ? [{project}]
+          : []
+      : scopedCurrentSource ? [scopedCurrentSource] : [];
     const attempt = manualCreate.current ?? {id: crypto.randomUUID(), title: '未命名笔记', body: '', sources};
     manualCreate.current = attempt; setCreating(true); setOperationError('');
     try {
@@ -931,10 +940,14 @@ export default function Notebook({
       {full && (
         <div className="nl-header-nav">
           <SpringLayoutGroup id={viewSwitchGroupId}>
-            <div className="nl-view-switch" role="group" aria-label={t("笔记本视图模式")}>
+            <div
+              className="nl-view-switch"
+              role="group"
+              aria-label={locale === 'en' ? 'Notebook layout with Notes + Graph' : '笔记本布局，笔记 + 星图'}
+            >
               <button type="button" aria-pressed={surfaceMode === 'document'} onClick={() => switchNotebookMode(() => setSurfaceMode('document'))}>
                 {surfaceMode === 'document' && <SpringPill layoutId={`${viewSwitchGroupId}-pill`} className="nl-view-pill" />}
-                <FileText size={14} aria-hidden="true"/><span>{t("文档")}</span>
+                <FileText size={14} aria-hidden="true"/><span>{t("笔记")}</span>
               </button>
               <button type="button" aria-pressed={surfaceMode === 'graph'} onMouseEnter={() => { void loadNoteGraph(); }} onClick={() => switchNotebookMode(() => setSurfaceMode('graph'))}>
                 {surfaceMode === 'graph' && <SpringPill layoutId={`${viewSwitchGroupId}-pill`} className="nl-view-pill" />}
@@ -942,7 +955,8 @@ export default function Notebook({
               </button>
               <button type="button" className="nl-split-btn" aria-pressed={surfaceMode === 'split'} onMouseEnter={() => { void loadNoteGraph(); }} onClick={() => switchNotebookMode(() => setSurfaceMode('split'))}>
                 {surfaceMode === 'split' && <SpringPill layoutId={`${viewSwitchGroupId}-pill`} className="nl-view-pill" />}
-                <Columns2 size={14} aria-hidden="true"/><span>{t("分屏")}</span>
+                <Columns2 size={14} aria-hidden="true"/>
+                <span>{locale === 'en' ? 'Notes + Graph' : '笔记 + 星图'}</span>
               </button>
             </div>
           </SpringLayoutGroup>
@@ -957,7 +971,12 @@ export default function Notebook({
         </div>
       )}
       <div className="nl-header-actions">
-        {full ? <button type="button" onClick={onClose}><BookOpen size={16}/>{t("返回")}</button> : <button type="button" onClick={() => onExpand(note?.id)}>{t("全部笔记本")}</button>}
+        {full ? (
+          <button type="button" onClick={onClose}>
+            <BookOpen size={16}/>
+            {currentSource ? t("返回讲义") : t("返回学习首页")}
+          </button>
+        ) : <button type="button" onClick={() => onExpand(note?.id)}>{t("全部笔记本")}</button>}
         <button type="button" className="nl-create" disabled={!loaded || creating} onClick={() => {void create();}}><Plus size={16}/>{creating ? t("创建中…") : t("新建笔记")}</button>
       </div>
     </header>

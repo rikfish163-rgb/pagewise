@@ -206,6 +206,15 @@
   border: 1px solid var(--pw-hairline, var(--control-line));
   background: var(--surface);
 }
+.ng-filter-actions {
+  display: flex;
+  flex: 1 0 100%;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
 .ng-filter-kinds {
   flex: 1 0 100%;
   display: flex;
@@ -497,11 +506,11 @@
 /* Floating note inspector. */
 .ng-preview-card {
   position: absolute;
-  top: 84px;
+  top: var(--ng-preview-top, 84px);
   right: 16px;
   z-index: 12;
   width: min(336px, calc(100% - 32px));
-  max-height: calc(100% - 154px);
+  max-height: calc(100% - var(--ng-preview-top, 84px) - 70px);
   overflow-y: auto;
   border: 1px solid var(--line-strong, var(--line));
   scrollbar-width: thin;
@@ -1279,18 +1288,49 @@
   .ng-toolbar-filters { display: none; }
   .ng-toolbar-filters.is-open {
     order: 1;
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
     gap: 6px;
     flex: 1 0 100%;
     width: 100%;
-    padding-top: 6px;
+    max-height: min(46dvh, 340px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 8px 2px 2px;
     border-top: 1px solid var(--line);
   }
+  .ng-toolbar-filters.is-open > .ng-select {
+    flex: 1 1 calc(50% - 6px);
+    width: auto;
+    min-width: min(148px, calc(50% - 6px));
+  }
   .ng-toolbar-filters > .ng-chip-btn {
+    flex: 0 1 auto;
     justify-content: center;
     border: 1px solid var(--pw-hairline, var(--control-line));
     white-space: normal;
+  }
+  .ng-toolbar-filters .ng-filter-kinds {
+    flex: 1 0 100%;
+    align-items: center;
+    gap: 5px;
+    padding-top: 6px;
+  }
+  .ng-toolbar-filters .ng-kind-chip {
+    flex: 0 1 auto;
+    min-height: 34px;
+    padding-inline: 7px;
+  }
+  .ng-toolbar-filters .ng-filter-actions {
+    position: sticky;
+    bottom: -2px;
+    z-index: 1;
+    flex: 1 0 100%;
+    justify-content: space-between;
+    margin-top: 2px;
+    padding: 8px 0 2px;
+    background: var(--paper);
   }
   .ng-empty { padding: 36px 20px; }
   .ng-connect-panel,
@@ -1420,7 +1460,9 @@
   .workspace .ng-shell .ng-toolbar-filters > .ng-select {
     max-width: none;
     min-width: 0;
-    width: 100%;
+    width: auto;
+    flex: 1 1 calc(50% - 6px);
+    min-width: min(148px, calc(50% - 6px));
     border: 1px solid var(--line);
     background-color: var(--surface);
   }

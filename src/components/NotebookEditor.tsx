@@ -428,9 +428,13 @@ export default function NotebookEditor({body,title,number,status,blocked,saving,
    {(saving ?? status === '保存中…') && <span className="nb-save-rail" aria-hidden="true"/>}
    {hover && createPortal(<NoteWikiPreviewCard note={hover.note} style={hover.style} id={tooltipId}/>, hover.anchor.closest('dialog') ?? document.body)}
    <div className={`nb-editor${editorMode==='split'?' is-split':''}`} ref={editor}>
-     <div className="nb-modes" role="group" aria-label={t("笔记视图")}>
+     <div
+       className="nb-modes"
+       role="group"
+       aria-label={locale === 'en' ? 'Editor layout with Edit + Preview' : '编辑器布局，编辑 + 预览'}
+     >
        <button type="button" aria-pressed={editorMode==='edit'} onClick={()=>switchNotebookMode(() => changeMode('edit'))}><PencilLine size={15}/>{t("编辑")}</button>
-       {allowSplit&&<button type="button" className="nb-mode-split" aria-pressed={editorMode==='split'} onClick={()=>switchNotebookMode(() => changeMode('split'))}><Columns2 size={15}/>{t("分屏")}</button>}
+       {allowSplit&&<button type="button" className="nb-mode-split" aria-pressed={editorMode==='split'} onClick={()=>switchNotebookMode(() => changeMode('split'))}><Columns2 size={15}/>{locale === 'en' ? 'Edit + Preview' : '编辑 + 预览'}</button>}
        <button type="button" aria-pressed={editorMode==='preview'} onClick={()=>switchNotebookMode(()=>{
          changeMode('preview');
          requestAnimationFrame(()=>previewHost.current?.focus({preventScroll:true}));

@@ -112,7 +112,9 @@ export type NoteGraphNode = {
   number: number;
   title: string;
   project: string;
+  projectLabelKind?: 'standalone';
   sourceDocument: string;
+  sourceDocumentLabelKind?: 'standalone';
   sourceDocumentId?: string;
   summary: string;
   tags: string[];
@@ -143,7 +145,15 @@ export type NoteGraphEdge = {
   weight: number;
   origin: 'auto' | 'ai' | 'manual';
   evidence: string[];
+  evidenceCodes?: NoteGraphEvidence[];
   weakSource?: true;
+};
+
+export type NoteGraphEvidence = {
+  value: string;
+  kind: 'explicit_reference' | 'explicit_url_reference';
+  number?: number;
+  title?: string;
 };
 
 export type NoteGraph = {
@@ -327,11 +337,15 @@ function pickDistinctAnchors(terms: Array<{ term: string; score: number }>): str
   return picked;
 }
 
-function detectExplicitLinks(note: StudyNote, byNumber: Map<number, StudyNote>, byTitle: Map<string, StudyNote>): Array<{ target: StudyNote; label: string }> {
-  const found = new Map<string, { target: StudyNote; label: string }>();
-  const add = (target: StudyNote | undefined, label: string) => {
+function detectExplicitLinks(
+  note: StudyNote,
+  byNumber: Map<number, StudyNote>,
+  byTitle: Map<string, StudyNote>,
+): Array<{ target: StudyNote; label: string; evidenceCode: NoteGraphEvidence }> {
+  const found = new Map<string, { target: StudyNote; label: string; evidenceCode: NoteGraphEvidence }>();
+  const add = (target: StudyNote | undefined, label: string, evidenceCode: Omit<NoteGraphEvidence, 'value'>) => {
     if (!target || target.id === note.id || found.has(target.id)) return;
-    found.set(target.id, { target, label });
+    found.set(target.id, { target, label, evidenceCode: { value: label, ...evidenceCode } });
   };
 
   // [[#003]] or [[Note Title]]
@@ -341,25 +355,37 @@ function detectExplicitLinks(note: StudyNote, byNumber: Map<number, StudyNote>, 
     const numMatch = raw.match(/^#?0*(\d{1,9})$/);
     if (numMatch) {
       const target = byNumber.get(Number(numMatch[1]));
-      if (target) add(target, `正文显式引用 ${noteNumber(target.number)}`);
+      if (target) add(target, `正文显式引用 ${noteNumber(target.number)}`, {
+        kind: 'explicit_reference',
+        number: target.number,
+      });
       continue;
     }
     const target = byTitle.get(normalizeTitleKey(raw));
-    if (target) add(target, `正文显式引用《${target.title}》`);
+    if (target) add(target, `正文显式引用《${target.title}》`, {
+      kind: 'explicit_reference',
+      title: target.title,
+    });
   }
 
   // Standalone #003 references (3+ digits or explicit note hash reference not inside markdown heading/hex color)
   for (const m of note.body.matchAll(/(?<![A-Za-z0-9_&#])#(0\d{2,8}|\d{3,9})(?!\w)/g)) {
     const num = Number(m[1]);
     const target = byNumber.get(num);
-    if (target) add(target, `正文显式引用 ${noteNumber(target.number)}`);
+    if (target) add(target, `正文显式引用 ${noteNumber(target.number)}`, {
+      kind: 'explicit_reference',
+      number: target.number,
+    });
   }
 
   // Internal note URL references (?note=<id> or #note-<id>)
   for (const m of note.body.matchAll(/[?&]note=([A-Za-z0-9_-]{4,80})/g)) {
     const refId = m[1];
     for (const candidate of byNumber.values()) {
-      if (candidate.id === refId) add(candidate, `正文链接引用 ${noteNumber(candidate.number)}`);
+      if (candidate.id === refId) add(candidate, `正文链接引用 ${noteNumber(candidate.number)}`, {
+        kind: 'explicit_url_reference',
+        number: candidate.number,
+      });
     }
   }
 
@@ -780,6 +806,13 @@ type EdgeAccumulator = NoteGraphEdge & {
   priority: number;
 };
 
+function mergeEvidenceCodes(
+  primary: readonly NoteGraphEvidence[] = [],
+  secondary: readonly NoteGraphEvidence[] = [],
+): NoteGraphEvidence[] {
+  return [...new Map([...primary, ...secondary].map(item => [`${item.kind}:${item.value}`, item])).values()];
+}
+
 function evidencePriorityRank(item: string): number {
   if (item.startsWith('手动标注：')) return 0;
   if (item.startsWith('AI 语义关联：')) return 1;
@@ -816,6 +849,7 @@ function mergeEdge(
       ...incoming,
       secondaryLabels: [],
       evidence: prioritizeEvidence(incoming.evidence, []),
+      evidenceCodes: mergeEvidenceCodes(incoming.evidenceCodes),
       priority,
     });
     return;
@@ -834,6 +868,7 @@ function mergeEdge(
       secondaryLabels: [...new Set(extraLabels)],
       weight: Math.min(100, Math.max(incoming.weight, existing.weight)),
       evidence: mergedEvidence,
+      evidenceCodes: mergeEvidenceCodes(incoming.evidenceCodes, existing.evidenceCodes),
       priority,
     });
   } else {
@@ -842,6 +877,7 @@ function mergeEdge(
     }
     existing.weight = Math.min(100, Math.max(existing.weight, Math.round(existing.weight + Math.min(8, incoming.weight * 0.1))));
     existing.evidence = mergedEvidence;
+    existing.evidenceCodes = mergeEvidenceCodes(existing.evidenceCodes, incoming.evidenceCodes);
     if (!existing.rationale && incoming.rationale) existing.rationale = incoming.rationale;
   }
 }
@@ -890,6 +926,7 @@ export function buildNoteGraph(
         weight: 95,
         origin: 'auto',
         evidence: [hit.label],
+        evidenceCodes: [hit.evidenceCode],
       });
     }
   }
@@ -1258,6 +1295,7 @@ export function buildNoteGraph(
         weight: item.weight,
         origin: item.origin,
         evidence: item.evidence,
+        ...(item.evidenceCodes?.length ? { evidenceCodes: item.evidenceCodes } : {}),
         ...(item.weakSource ? { weakSource: true } : {}),
       };
     })
@@ -1288,13 +1326,16 @@ export function buildNoteGraph(
       ?? note.sources.find(source => source.docId)
       ?? note.sources.find(source => source.documentName);
     const primarySourceDoc = primarySource?.documentName?.replace(/\.(pdf|pptx)$/i, '') ?? '';
-    const primaryProject = (project && note.sources.some(s => s.project === project) ? project : note.sources[0]?.project) ?? '独立笔记';
+    const sourceProject = (project && note.sources.some(s => s.project === project) ? project : note.sources[0]?.project)?.trim() ?? '';
+    const primaryProject = sourceProject || '独立笔记';
     return {
       id: note.id,
       number: note.number,
       title: note.title || '未命名笔记',
       project: primaryProject,
+      ...(sourceProject ? {} : { projectLabelKind: 'standalone' as const }),
       sourceDocument: primarySourceDoc || '独立笔记',
+      ...(primarySourceDoc ? {} : { sourceDocumentLabelKind: 'standalone' as const }),
       ...(primarySource?.docId ? { sourceDocumentId: primarySource.docId } : {}),
       summary: note.summary?.trim() || noteExcerpt(note.body),
       tags: note.tags ?? [],

@@ -12,6 +12,7 @@ import {
   type ReactNode,
   type RefObject,
   type WheelEvent as ReactWheelEvent,
+  type CSSProperties,
 } from 'react';
 import { AnimatePresence, m, useIsPresent, useReducedMotion } from 'motion/react';
 import {
@@ -60,6 +61,7 @@ import {
   type NoteClusterDimension,
   type NoteGraph,
   type NoteGraphEdge,
+  type NoteGraphEvidence,
   type MemoryTopicEdge,
   type NoteGraphNode,
   type NoteKnowledgeKind,
@@ -223,11 +225,38 @@ function formatEdgeLabel(label: string, t: (key: string) => string): string {
   return label.split(' · ').map(part => t(part)).join(' · ');
 }
 
-function formatNeighborSubtitle(edge: NoteGraphEdge, t: (key: string) => string): string {
+function formatGraphMetadata(
+  value: string,
+  kind: 'standalone' | undefined,
+  locale: 'zh-CN' | 'en',
+): string {
+  return (kind === 'standalone' || value === '独立笔记') && locale === 'en' ? 'Standalone note' : value;
+}
+
+function formatGraphEvidence(item: string, edge: NoteGraphEdge, locale: 'zh-CN' | 'en'): string {
+  if (locale !== 'en') return item;
+  const code: NoteGraphEvidence | undefined = edge.evidenceCodes?.find(entry => entry.value === item);
+  if (!code) return item;
+  if (code.kind === 'explicit_url_reference') {
+    return `Explicit link reference to ${code.number !== undefined ? noteNumber(code.number) : code.title ?? 'note'}`;
+  }
+  return `Explicit reference to ${code.number !== undefined ? noteNumber(code.number) : `“${code.title ?? 'note'}”`}`;
+}
+
+function formatGraphEvidenceList(edge: NoteGraphEdge, locale: 'zh-CN' | 'en'): string {
+  return edge.evidence.map(item => formatGraphEvidence(item, edge, locale)).join(locale === 'en' ? '; ' : '；');
+}
+
+function formatLinkCount(count: number, locale: 'zh-CN' | 'en', t: (key: string, values?: Record<string, string | number>) => string): string {
+  if (locale === 'en') return `${count} ${count === 1 ? 'link' : 'links'}`;
+  return t('{0} 条关联', { 0: count });
+}
+
+function formatNeighborSubtitle(edge: NoteGraphEdge, t: (key: string) => string, locale: 'zh-CN' | 'en'): string {
   const label = formatEdgeLabel(edge.label, t);
   const primaryEvidence = (edge.origin === 'manual' && edge.rationale?.trim())
     ? edge.rationale.trim()
-    : (edge.evidence[0] ?? edge.rationale ?? '').trim();
+    : formatGraphEvidence((edge.evidence[0] ?? edge.rationale ?? '').trim(), edge, locale);
   if (!primaryEvidence) return label;
   // Avoid duplicating redundant relation prefixes like "共同来源 · 共同来源：《X》"
   const cleanEvidence = primaryEvidence.replace(/^共同来源：/, '');
@@ -316,6 +345,8 @@ export default function NoteGraphView({
   const [masteryFilter, setMasteryFilter] = useState<NoteMasteryState | 'all'>('all');
   const [clusterBy, setClusterBy] = useState<NoteClusterDimension>('kind');
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  const toolbarRef = useRef<HTMLDivElement>(null);
+  const [previewTop, setPreviewTop] = useState(84);
   const toolbarFiltersId = useId();
   const activeFilterCount = [
     clusterBy !== 'kind',
@@ -325,6 +356,7 @@ export default function NoteGraphView({
     edgeFilter !== 'all',
     showWeakSources,
     weaknessOnly,
+    kindFilter !== 'all',
   ].filter(Boolean).length;
   const discoverLabel = enriching ? t('正在发现关联…') : t('AI 发现关联');
   const [activeClusterKey, setActiveClusterKey] = useState<string | null>(null);
@@ -337,6 +369,17 @@ export default function NoteGraphView({
   const [viewOverride, setViewMode] = useState<'canvas' | 'list' | null>(null);
   const [narrowStage, setNarrowStage] = useState(false);
   const viewMode = viewOverride ?? (narrowStage ? 'list' : 'canvas');
+
+  useLayoutEffect(() => {
+    if (compactPreview || typeof ResizeObserver === 'undefined') return;
+    const toolbar = toolbarRef.current;
+    if (!toolbar) return;
+    const update = () => setPreviewTop(Math.ceil(toolbar.getBoundingClientRect().height + 28));
+    const observer = new ResizeObserver(update);
+    observer.observe(toolbar);
+    update();
+    return () => observer.disconnect();
+  }, [compactPreview]);
 
   useEffect(() => {
     const media = window.matchMedia('(max-width: 480px)');
@@ -605,7 +648,7 @@ export default function NoteGraphView({
   const searchTerm = query.trim().toLocaleLowerCase(locale);
   const searchIndex = useMemo(() => filteredGraph.nodes.map(node => ({
     node,
-    text: `${noteNumber(node.number)} ${node.number} ${node.title} ${node.project} ${node.sourceDocument} ${node.summary} ${node.tags.join(' ')} ${t(NOTE_KNOWLEDGE_KIND_LABELS[node.knowledgeKind])} ${t(NOTE_MASTERY_LABELS[node.masteryState])}`
+    text: `${noteNumber(node.number)} ${node.number} ${node.title} ${formatGraphMetadata(node.project, node.projectLabelKind, locale)} ${formatGraphMetadata(node.sourceDocument, node.sourceDocumentLabelKind, locale)} ${node.summary} ${node.tags.join(' ')} ${t(NOTE_KNOWLEDGE_KIND_LABELS[node.knowledgeKind])} ${t(NOTE_MASTERY_LABELS[node.masteryState])}`
       .toLocaleLowerCase(locale),
   })), [filteredGraph.nodes, locale, t]);
   const matchedSearchList = useMemo(() => searchTerm
@@ -913,10 +956,26 @@ export default function NoteGraphView({
     [projects, notes],
   );
 
+  function resetGraphFilters() {
+    setClusterBy('kind');
+    setMasteryFilter('all');
+    setReviewFilter('all');
+    setKindFilter('all');
+    setEdgeFilter('all');
+    setShowWeakSources(false);
+    setWeaknessOnly(false);
+    setProjectFilter('');
+    setActiveClusterKey(null);
+  }
+
   return (
-    <div className={`ng-shell ${compactPreview ? 'is-compact' : ''} ${viewMode === 'list' ? 'is-list' : ''}`} aria-label={t('笔记知识网络')}>
+    <div
+      className={`ng-shell ${compactPreview ? 'is-compact' : ''} ${viewMode === 'list' ? 'is-list' : ''}`}
+      aria-label={t('笔记知识网络')}
+      style={{ '--ng-preview-top': `${previewTop}px` } as CSSProperties}
+    >
       <div className="ng-hud-top">
-        <div className="ng-toolbar">
+        <div className="ng-toolbar" ref={toolbarRef}>
           <label className="ng-search">
             <Search size={14} strokeWidth={1.7} aria-hidden="true" />
             <input
@@ -1068,6 +1127,22 @@ export default function NoteGraphView({
                   </button>
                 );
               })}
+            </div>
+            <div className="ng-filter-actions">
+              <button
+                type="button"
+                className="ng-chip-btn"
+                onClick={() => setMobileFiltersOpen(false)}
+              >
+                {locale === 'en' ? 'Collapse' : '收起'}
+              </button>
+              <button
+                type="button"
+                className="ng-chip-btn"
+                onClick={resetGraphFilters}
+              >
+                {locale === 'en' ? 'Reset' : '重置'}
+              </button>
             </div>
           </div>
 
@@ -1243,13 +1318,7 @@ export default function NoteGraphView({
                 type="button"
                 className="ng-empty-cta is-primary"
                 onClick={() => {
-                  setWeaknessOnly(false);
-                  setReviewFilter('all');
-                  setMasteryFilter('all');
-                  setKindFilter('all');
-                  setEdgeFilter('all');
-                  setProjectFilter('');
-                  setActiveClusterKey(null);
+                  resetGraphFilters();
                   setQuery('');
                 }}
               >
@@ -1284,8 +1353,8 @@ export default function NoteGraphView({
                       </span>
                   </div>
                   <div className="ng-preview-meta">
-                    <span>{node.project}</span>
-                    <span>· {t('{0} 条关联', { 0: links.length })}</span>
+                    <span>{formatGraphMetadata(node.project, node.projectLabelKind, locale)}</span>
+                    <span>· {formatLinkCount(links.length, locale, t)}</span>
                     {node.isDueToday && node.reviewStatus !== 'due' && (
                       <span className="ng-due-pill">
                         <Clock size={11} aria-hidden="true" />
@@ -1321,7 +1390,7 @@ export default function NoteGraphView({
                           <button
                             type="button"
                             className="ng-list-jump"
-                            title={edge.evidence.join('；')}
+                            title={formatGraphEvidenceList(edge, locale)}
                             onClick={() => {
                               onSelectNote(neighbor.id);
                               onOpenNote?.(neighbor.id);
@@ -1357,7 +1426,9 @@ export default function NoteGraphView({
             className={`ng-svg ${panning ? 'is-panning' : ''}`}
             viewBox={`0 0 ${stageSize.width} ${stageSize.height}`}
             role="group"
-            aria-label={t('笔记知识关联网络，共 {0} 条笔记，{1} 条关联', { 0: graph.nodes.length, 1: graph.edges.length })}
+            aria-label={locale === 'en'
+              ? `Knowledge network for notes with ${graph.nodes.length} ${graph.nodes.length === 1 ? 'note' : 'notes'} and ${formatLinkCount(graph.edges.length, locale, t)}`
+              : t('笔记知识关联网络，共 {0} 条笔记，{1} 条关联', { 0: graph.nodes.length, 1: graph.edges.length })}
             onWheel={onWheel}
             onPointerDown={onSvgPointerDown}
             onPointerMove={onSvgPointerMove}
@@ -1391,7 +1462,9 @@ export default function NoteGraphView({
               {/* Semantic Cluster Hulls (rendered in cluster layout mode) */}
               {layoutMode === 'cluster' && clusters.map(cluster => {
                 const isIsolated = activeClusterKey === cluster.key;
-                const labelText = clusterBy === 'kind' || clusterBy === 'mastery' ? t(cluster.label) : cluster.label;
+                const labelText = clusterBy === 'kind' || clusterBy === 'mastery'
+                  ? t(cluster.label)
+                  : formatGraphMetadata(cluster.label, undefined, locale);
                 const topicKeys = practiceKeys.get(cluster.key)!;
                 const practice = onPracticeCluster && topicKeys.length > 0;
                 const maxWidth = cluster.bounds.width - (practice ? 158 : 28);
@@ -1522,7 +1595,7 @@ export default function NoteGraphView({
                     transform={`translate(${pos.x}, ${pos.y})`}
                     role="button"
                     tabIndex={0}
-                    aria-label={`${noteNumber(node.number)} ${node.title} · ${node.project} · ${statusLabel}`}
+                    aria-label={`${noteNumber(node.number)} ${node.title} · ${formatGraphMetadata(node.project, node.projectLabelKind, locale)} · ${statusLabel}`}
                     onPointerDown={e => onNodePointerDown(e, node.id)}
                     onPointerEnter={() => openNodeHover(node.id)}
                     onPointerLeave={() => scheduleNodeHoverClose(node.id)}
@@ -1669,11 +1742,11 @@ export default function NoteGraphView({
                   <p className="ng-hover-card-summary">{cleanPreviewExcerpt(hoveredNode.summary)}</p>
                 )}
                 <div className="ng-hover-card-foot">
-                  <span>{hoveredNode.project}</span>
-                  {hoveredNode.sourceDocument && hoveredNode.sourceDocument !== '独立笔记' && (
+                  <span>{formatGraphMetadata(hoveredNode.project, hoveredNode.projectLabelKind, locale)}</span>
+                  {hoveredNode.sourceDocument && !hoveredNode.sourceDocumentLabelKind && hoveredNode.sourceDocument !== '独立笔记' && (
                     <span>· {hoveredNode.sourceDocument}</span>
                   )}
-                  <span>· {t('{0} 条关联', { 0: adjacency.get(hoveredNode.id)?.length ?? 0 })}</span>
+                  <span>· {formatLinkCount(adjacency.get(hoveredNode.id)?.length ?? 0, locale, t)}</span>
                 </div>
               </m.div>
             )}
@@ -1713,7 +1786,9 @@ export default function NoteGraphView({
               </div>
               {activeEdge.evidence.length > 0 && (
                 <ul className="ng-edge-pill-evidence">
-                  {activeEdge.evidence.slice(0, 3).map(item => <li key={item}>{item}</li>)}
+                  {activeEdge.evidence.slice(0, 3).map(item => (
+                    <li key={item}>{formatGraphEvidence(item, activeEdge, locale)}</li>
+                  ))}
                 </ul>
               )}
             </div>
@@ -1740,7 +1815,7 @@ export default function NoteGraphView({
             </button>
           </div>
           <div className="ng-preview-meta">
-            <span>{selectedNode.project}</span>
+            <span>{formatGraphMetadata(selectedNode.project, selectedNode.projectLabelKind, locale)}</span>
             <span className="ng-review-badge" data-review-status={selectedNode.reviewStatus}>
               <ReviewStatusIcon status={selectedNode.reviewStatus} size={11} />
               {t(NOTE_REVIEW_STATUS_LABELS[selectedNode.reviewStatus])}
@@ -1755,7 +1830,7 @@ export default function NoteGraphView({
               <span className="ng-kind-dot" data-kind={selectedNode.knowledgeKind} aria-hidden="true" />
               {t(NOTE_KNOWLEDGE_KIND_LABELS[selectedNode.knowledgeKind])}
             </span>
-            <span>· {t('{0} 条关联', { 0: adjacency.get(selectedNode.id)?.length ?? 0 })}</span>
+            <span>· {formatLinkCount(adjacency.get(selectedNode.id)?.length ?? 0, locale, t)}</span>
           </div>
           {(selectedNode.reviewReason || selectedNode.reviewMasteryPct !== undefined || selectedNode.reviewRetrievabilityPct !== undefined) && (
             <div className="ng-review-insight" data-review-status={selectedNode.reviewStatus}>
@@ -1796,7 +1871,7 @@ export default function NoteGraphView({
                       onClick={() => centerOnNode(neighbor.id)}
                     >
                       <strong>{`${noteNumber(neighbor.number)} ${neighbor.title}`}</strong>
-                      <small>{formatNeighborSubtitle(edge, t)}</small>
+                      <small>{formatNeighborSubtitle(edge, t, locale)}</small>
                     </button>
                   </li>
                 ))}
@@ -2005,7 +2080,7 @@ export function NoteLocalGraphDrawer({
   onOpenNetwork?: () => void;
   onQuickConnect?: () => void;
 }) {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const nodeMap = useMemo(() => new Map(graph.nodes.map(n => [n.id, n])), [graph.nodes]);
   const centerNode = nodeMap.get(noteId);
   const neighbors = useMemo(() => {
@@ -2124,7 +2199,7 @@ export function NoteLocalGraphDrawer({
                   <button
                     type="button"
                     className="ng-local-neighbor"
-                    title={edge.evidence.join('；')}
+                    title={formatGraphEvidenceList(edge, locale)}
                     onClick={() => onSelectNote(node.id)}
                   >
                     <span className="ng-preview-num">{noteNumber(node.number)}</span>
