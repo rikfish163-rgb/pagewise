@@ -632,9 +632,13 @@ function LoginScreenContent({ account, ready, localPreview = false, mode, emailC
               <AnimatePresence initial={false} mode="wait">
                 <m.div
                   key={formViewKey}
-                  initial={reduced ? { opacity: 1 } : { opacity: 0, y: 6 }}
+                  initial={reduced ? { opacity: 1 } : { opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
-                  exit={reduced ? { opacity: 0 } : { opacity: 0, y: -4 }}
+                  exit={
+                    reduced
+                      ? { opacity: 0, transition: { duration: 0 } }
+                      : { opacity: 0, y: -6, transition: { duration: 0.11, ease: [0.4, 0, 1, 1] } }
+                  }
                   transition={modeSpring}
                 >
                   {account ? (<>
