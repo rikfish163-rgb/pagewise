@@ -33,7 +33,7 @@ import {
 import { useLocale } from './LocaleProvider';
 import { SpringLayoutGroup, SpringPill, SpringUnderline } from './SpringPill';
 import { resolveMotionTransition, SPRING_GENTLE } from '../lib/motion-tokens';
-import { GentleToast, showToast } from './GentleToast';
+import { showToast } from './GentleToast';
 import { noteNumber, type NotebookInsertResult, type StudyNote } from '@/lib/notebook-model';
 import type { Evidence } from '@/lib/learning-memory';
 import type { TutorSettings } from '@/lib/tutor-models';
@@ -403,6 +403,7 @@ export type MarginPanelProps = {
   onRefreshCredits: () => void;
   insufficientCredits: boolean;
   onOpenModelSource: () => void;
+  onOpenProviderSettings?: () => void;
   questionInput: RefObject<HTMLTextAreaElement | null>;
   question: string;
   onQuestionChange: (value: string) => void;
@@ -531,6 +532,7 @@ export default function MarginPanel({
   onRefreshCredits,
   insufficientCredits,
   onOpenModelSource,
+  onOpenProviderSettings,
   questionInput,
   question,
   onQuestionChange,
@@ -880,7 +882,91 @@ export default function MarginPanel({
   const showQuickChipsStrip = !currentPending && thread.messages.length === 0 && !isPracticeDraft;
   const showMemoryTabBtn = showMemoryTab || tab === 'memory';
   const popoverSurfaceClass = isMobile ? 'composer-popover--solid' : 'pw-glass-2';
-  const canSendQuestion = Boolean(question.trim()) && !materialPlanError && !needsDraftImages && !cropPending && !hasAttachmentReads && ready && !(creditBlocked && !(replayQuestion && failedAsk?.sent));
+  const openProviderSettings = onOpenProviderSettings ?? onOpenModelSource;
+  const missingDraftPage = visibleDocDrafts.find((draft) => draft.threadId === active)?.selection?.page ?? thread.page;
+  const readiness = useMemo<{
+    message: string;
+    action?: 'model' | 'credits' | 'reload';
+  } | null>(() => {
+    if (materialPlanError) {
+      return { message: t(materialPlanError) };
+    }
+    if (needsDraftImages) {
+      return {
+        message: locale === 'en'
+          ? `One screenshot is unavailable for reference page ${missingDraftPage}. Add a new capture or remove the missing screenshot.`
+          : `有 1 张截图已失效（参考第 ${missingDraftPage} 页）。请重新框选，或移除失效截图。`,
+      };
+    }
+    if (cropPending) {
+      return {
+        message: locale === 'en' ? 'The screenshot is still being processed. Please wait a moment.' : '截图正在处理，请稍候。',
+      };
+    }
+    if (hasAttachmentReads) {
+      return {
+        message: locale === 'en' ? 'The attached image is still loading. Please wait a moment.' : '图片附件仍在读取，请稍候。',
+      };
+    }
+    if (!freeQuestion && creditsError) {
+      return { message: creditsError, action: 'reload' };
+    }
+    if (!(replayQuestion && failedAsk?.sent) && (insufficientCredits || (creditBlocked && !creditsLoading))) {
+      return {
+        message: locale === 'en'
+          ? 'Your study credits are insufficient. Save notes to earn credits or switch to a personal route.'
+          : '学习额度不足，整理笔记可领取额度或切换个人线路',
+        action: 'credits',
+      };
+    }
+    if (!(replayQuestion && failedAsk?.sent) && creditBlocked && creditsLoading) {
+      return {
+        message: locale === 'en' ? 'Checking your study credit balance…' : '正在读取学习额度，请稍候…',
+      };
+    }
+    if (!ready) {
+      if (personal && primaryImage) {
+        return {
+          message: locale === 'en'
+            ? 'This personal model has not been verified for image questions. Test it in model settings or switch models.'
+            : '当前自带模型尚未验证看图能力，请在模型来源中测试或切换模型。',
+          action: 'model',
+        };
+      }
+      if (displayAvailability.status === 'loading') {
+        return {
+          message: locale === 'en' ? 'Checking available tutor models…' : '正在查询可用助教模型，请稍候…',
+        };
+      }
+      return {
+        message: locale === 'en'
+          ? 'Tutor model is not configured yet. Connect a personal API or a subscription account to ask questions.'
+          : '尚未配置助教模型，接入个人 API 或订阅账号即可提问',
+        action: 'model',
+      };
+    }
+    return null;
+  }, [
+    creditBlocked,
+    creditsError,
+    creditsLoading,
+    cropPending,
+    displayAvailability.status,
+    freeQuestion,
+    hasAttachmentReads,
+    insufficientCredits,
+    locale,
+    materialPlanError,
+    missingDraftPage,
+    needsDraftImages,
+    personal,
+    primaryImage,
+    ready,
+    replayQuestion,
+    failedAsk?.sent,
+    t,
+  ]);
+  const canSendQuestion = Boolean(question.trim()) && !readiness && !(creditBlocked && !(replayQuestion && failedAsk?.sent));
   const popoverExit = reducedMotion
     ? { opacity: 0, transition: { duration: 0 } }
     : { opacity: 0, y: 4, scale: 0.98, transition: { duration: 0.13, ease: [0.4, 0, 1, 1] as const } };
@@ -1038,9 +1124,15 @@ export default function MarginPanel({
             <>
               {needsDraftImages && (
                 <div className="unsent-drafts unsent-drafts--missing" role="status">
-                  <p className="citation-notice">{t("部分截图已失效，请重新框选或忽略。")}</p>
+                  <p className="citation-notice">
+                    {locale === 'en'
+                      ? `One screenshot is unavailable (reference page ${missingDraftPage}).`
+                      : `有 1 张截图已失效（参考第 ${missingDraftPage} 页）。`}
+                  </p>
                   <button type="button" onClick={onDismissMissingDraftImages}>
-                    {croppedImageCount ? t("确认当前图片") : t("忽略缺失图片")}
+                    {croppedImageCount
+                      ? (locale === 'en' ? 'Replace with the new screenshot' : '用新截图替换')
+                      : (locale === 'en' ? 'Remove missing screenshot' : '移除失效截图')}
                   </button>
                 </div>
               )}
@@ -1131,12 +1223,13 @@ export default function MarginPanel({
                   <div className="start-discussion">
                     <p>{t("这段内容，你想弄懂什么？")}</p>
                     <div className="quick-actions">
-                      <button aria-describedby="question-price" disabled={currentPending || needsDraftImages || !ready || creditBlocked} onClick={() => onAsk(t('请结合讲义上下文，解释这个选区的内容，并给出直观例子。'))}>{t("解释一下")}</button>
-                      <button aria-describedby="question-price" disabled={currentPending || needsDraftImages || !ready || creditBlocked} onClick={() => onAsk(t('请把选区内容翻译成中文；如果原文已经是中文，请翻译成英文。保留公式与术语。'))}>{t("翻译选区")}</button>
+                      <button aria-describedby="question-price" disabled={currentPending || Boolean(readiness)} onClick={() => onAsk(t('请结合讲义上下文，解释这个选区的内容，并给出直观例子。'))}>{t("解释一下")}</button>
+                      <button aria-describedby="question-price" disabled={currentPending || Boolean(readiness)} onClick={() => onAsk(t('请把选区内容翻译成中文；如果原文已经是中文，请翻译成英文。保留公式与术语。'))}>{t("翻译选区")}</button>
                     </div>
+                    {readiness && <p className="quick-question-price" role="status">{readiness.message}</p>}
                     <div className="ws-multimodal-chips">
                       {MULTIMODAL_CROP_PRESETS.filter((p): p is typeof p & { kind: 'ask'; id: Exclude<MultimodalPresetId, 'save_figure_card'> } => p.kind === 'ask').map(preset => (
-                        <button key={preset.id} type="button" className="ws-multimodal-chip" aria-describedby="question-price" disabled={currentPending || needsDraftImages || !ready || creditBlocked} onClick={() => void onAsk(buildMultimodalPresetPrompt(preset.id, thread.page, locale))}>
+                        <button key={preset.id} type="button" className="ws-multimodal-chip" aria-describedby="question-price" disabled={currentPending || Boolean(readiness)} onClick={() => void onAsk(buildMultimodalPresetPrompt(preset.id, thread.page, locale))}>
                           {t(preset.label)}
                         </button>
                       ))}
@@ -1301,15 +1394,13 @@ export default function MarginPanel({
 
               {unseenReply && <button type="button" className="new-reply" onClick={onJumpToLatestReply}>{t("查看新回复")}</button>}
 
-              <GentleToast className="margin-gentle-toast" />
-
               {showQuickChipsStrip && (
                 <div className="composer-quick-chips" role="group" aria-label={t("快捷学习指令")}>
                   <button type="button" title={t("梳理第 {page} 页核心概念", { page })} onClick={() => onDraftPageQuestion(false)}>
-                    <BookOpen size={13} aria-hidden="true" /><span>{t("梳理本页")}</span>
+                    <BookOpen size={13} aria-hidden="true" /><span>{locale === 'en' ? 'Prepare page summary' : '准备梳理本页'}</span>
                   </button>
                   <button type="button" title={t("根据第 {page} 页出题自测", { page })} onClick={() => onDraftPageQuestion(true)}>
-                    <PencilLine size={13} aria-hidden="true" /><span>{t("考考我")}</span>
+                    <PencilLine size={13} aria-hidden="true" /><span>{locale === 'en' ? 'Prepare a page quiz' : '准备本页自测'}</span>
                   </button>
                 </div>
               )}
@@ -1399,20 +1490,22 @@ export default function MarginPanel({
                     </div>
                   )}
 
-                  {(insufficientCredits || (!freeQuestion && !!creditsError)) && (
+                  {readiness && (
                     <div className="question-price question-price--alert" id="question-price" role="status">
-                      {!freeQuestion && !!creditsError && (
+                      <strong>{readiness.message}</strong>
+                      {readiness.action === 'model' && (
+                        <button type="button" onClick={openProviderSettings}>{t("配置模型来源")}</button>
+                      )}
+                      {readiness.action === 'credits' && (
                         <>
-                          <span className="composer-credit-summary">{creditsError}</span>
-                          <button type="button" disabled={creditsLoading} onClick={onRefreshCredits}>{t("重新读取")}</button>
-                          {creditsError.includes('登录') && <a href="/login">{t("登录")}</a>}
+                          <button type="button" onClick={() => onOpenMarginNotes(undefined, false)}>{t("去记笔记")}</button>
+                          <button type="button" onClick={openProviderSettings}>{t("切换线路")}</button>
                         </>
                       )}
-                      {insufficientCredits && (
+                      {readiness.action === 'reload' && (
                         <>
-                          <strong>{t("学习额度不足，整理笔记可领取额度或切换个人线路")}</strong>
-                          <button type="button" onClick={() => onOpenMarginNotes(undefined, false)}>{t("去记笔记")}</button>
-                          <button type="button" onClick={onOpenModelSource}>{t("切换线路")}</button>
+                          <button type="button" disabled={creditsLoading} onClick={onRefreshCredits}>{t("重新读取")}</button>
+                          {creditsError.includes('登录') && <a href="/login">{t("登录")}</a>}
                         </>
                       )}
                     </div>
@@ -1493,7 +1586,7 @@ export default function MarginPanel({
                         type="button"
                         className="composer-capsule"
                         aria-expanded={scopeOpen}
-                        aria-label={t("当前参考范围：第 {page} 页", { page: scopePageNumber })}
+                        aria-label={locale === 'en' ? `Reference: page ${scopePageNumber}` : `参考：第 ${scopePageNumber} 页`}
                         onClick={() => {
                           setScopeOpen((open) => !open);
                           setVibeOpen(false);
@@ -1501,7 +1594,8 @@ export default function MarginPanel({
                         }}
                       >
                         <BookOpen size={13} aria-hidden="true" />
-                        <span>P.{scopePageNumber}</span>
+                        <span>{locale === 'en' ? `Reference: page ${scopePageNumber}` : `参考：第 ${scopePageNumber} 页`}</span>
+                        <span className="sr-only">P.{scopePageNumber}</span>
                         {handPicked > 0 && <small className="composer-capsule-badge">+{handPicked}</small>}
                         <ChevronDown size={12} aria-hidden="true" />
                       </button>

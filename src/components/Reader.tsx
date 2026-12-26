@@ -5,7 +5,7 @@ import { withChunkReload } from '../lib/chunk-reload';
 import { useLocale } from './LocaleProvider';
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type Ref } from 'react';
 import type { ReaderV4Props } from '../lib/v4-memory-contract';
-import { AlignLeft, BookOpen, Calculator, Ellipsis, PanelRightClose, PanelRightOpen, PanelTopClose, PanelTopOpen, ChevronLeft, ChevronRight, Copy, Eye, EyeOff, Highlighter, ListTree, MessageSquare, Moon, Scan, Search, StickyNote, Strikethrough, TextSelect, Trash2, Underline, Waves, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { AlignLeft, BookOpen, Calculator, Download, Ellipsis, PanelRightClose, PanelRightOpen, PanelTopClose, PanelTopOpen, ChevronLeft, ChevronRight, Copy, Eye, EyeOff, Highlighter, ListTree, MessageSquare, Moon, Scan, Search, StickyNote, Strikethrough, TextSelect, Trash2, Underline, Waves, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { useTheme } from './ThemeProvider';
 import {
   buildFallbackPageOutline,
@@ -22,8 +22,8 @@ import {
   consumeHighlightAutoFocusToken,
   createHighlightAutoFocusToken,
   createHighlightMutationCoordinator,
-  HIGHLIGHT_PALETTE_COLORS,
-  HIGHLIGHT_PALETTE_LABELS,
+  HIGHLIGHT_COLORS,
+  HIGHLIGHT_COLOR_LABELS,
   HIGHLIGHT_PEN_LABELS,
   HIGHLIGHT_STROKE_LABELS,
   HIGHLIGHT_STROKE_WIDTHS,
@@ -320,6 +320,7 @@ export default function Reader({
   }
 
   const [paletteColor, setPaletteColor] = useState<HighlightPaletteColor>(DEFAULT_ANNOTATION.color);
+  const [highlightPaletteOpen, setHighlightPaletteOpen] = useState(false);
   const [penType, setPenType] = useState<Exclude<HighlightPenType, 'freehand'>>('highlight');
   const [strokeWidth, setStrokeWidth] = useState<HighlightStrokeWidth>('medium');
   const color = paletteToBaseColor(paletteColor);
@@ -377,17 +378,19 @@ export default function Reader({
         ))}
       </div>
       <div className="hl-color-swatches" role="group" aria-label={t('高亮颜色')}>
-        {HIGHLIGHT_PALETTE_COLORS.map(value => (
+        {HIGHLIGHT_COLORS.map(value => (
           <button
             type="button"
             key={value}
-            className="hl-dot"
-            data-color={value}
-            title={t(HIGHLIGHT_PALETTE_LABELS[value])}
-            aria-label={t(HIGHLIGHT_PALETTE_LABELS[value])}
+            className="reader-crop-color-option"
+            title={t(HIGHLIGHT_COLOR_LABELS[value])}
+            aria-label={t(HIGHLIGHT_COLOR_LABELS[value])}
             aria-pressed={paletteColor === value}
             onClick={() => setPaletteColor(value)}
-          />
+          >
+            <span className="hl-dot" data-color={value} aria-hidden="true" />
+            <span>{t(HIGHLIGHT_COLOR_LABELS[value])}</span>
+          </button>
         ))}
       </div>
     </div>
@@ -395,11 +398,15 @@ export default function Reader({
   const [selectionAction,setSelectionAction]=useState<TextPassage|null>(null);
   const selectionTools=useRef<HTMLDivElement>(null);
   const [cropFeedback, setCropFeedback] = useState<CropFeedback | null>(null);
+  const [cropAnnotationOpen, setCropAnnotationOpen] = useState(false);
+  const [cropMoreOpen, setCropMoreOpen] = useState(false);
   const latestCropId = useRef<string | null>(null);
   const dismissCropFeedback = useCallback(() => {
     latestCropId.current = null;
+    setCropAnnotationOpen(false);
+    setCropMoreOpen(false);
     setCropFeedback(null);
-  }, []);
+  }, [setCropAnnotationOpen, setCropFeedback, setCropMoreOpen]);
   const exitCropMode = useCallback(() => {
     dismissCropFeedback();
     setMode('text');
@@ -569,6 +576,8 @@ export default function Reader({
   function startCrop() {
     const captureId = onCropStart();
     latestCropId.current = captureId;
+    setCropAnnotationOpen(false);
+    setCropMoreOpen(false);
     setCropFeedback(null);
     if (feedbackTimer.current !== null) window.clearTimeout(feedbackTimer.current);
     return captureId;
@@ -581,7 +590,7 @@ export default function Reader({
     try {
       accepted = onCrop(selection) !== false;
       message = accepted
-        ? t("已加入问题草稿 · 第 {page} 页", { page: selection.page })
+        ? (locale === 'en' ? `Captured page ${selection.page}` : `已截取第 ${selection.page} 页`)
         : t("引用已满，请在提问框删除后再添加");
     } catch {
       message = locale === 'en' ? 'Could not add the selection image.' : '无法添加选区图片。';
@@ -602,6 +611,15 @@ export default function Reader({
     exitCropMode();
     setPanelCollapsed(false);
     onCropPreset?.(presetId, selection);
+  }
+
+  function saveCropImage() {
+    if (!cropFeedback?.image) return;
+    const link = document.createElement('a');
+    link.href = cropFeedback.image;
+    link.download = `pagewise-page-${cropFeedback.page}-capture.png`;
+    link.click();
+    showCtxToast(locale === 'en' ? 'Screenshot saved.' : '截图已保存。');
   }
 
   function chooseOutlinePage(targetPage: number) {
@@ -1412,6 +1430,14 @@ export default function Reader({
     const page = cropFeedback && viewport.querySelector<HTMLElement>(`.reader-page[data-page="${cropFeedback.page}"]`);
     const visual = window.visualViewport;
     const position = () => {
+      if (!selectionAction && typeof window !== 'undefined' && window.matchMedia?.('(max-width: 650px)').matches) {
+        tools.style.top = '';
+        tools.style.left = '';
+        tools.style.maxWidth = '';
+        tools.style.maxHeight = '';
+        tools.style.visibility = 'visible';
+        return;
+      }
       if (selectionAction && typeof window !== 'undefined' && window.matchMedia?.('(max-width: 767px)').matches) {
         tools.style.top = '';
         tools.style.left = '';
@@ -1629,7 +1655,41 @@ export default function Reader({
           {annotations.some(item=>item.page===current)&&<details className="reader-annotation-list"><summary>{t("本页讨论 · {0}", { 0: annotations.filter(item=>item.page===current).length })}</summary><div>{annotations.filter(item=>item.page===current).map(item=><button type="button" key={item.id} onClick={()=>onOpenAnnotation?.(item.id,item.page)}>{item.label}</button>)}</div></details>}
           <div className="reader-mode"><button aria-pressed={mode==='text'} aria-label={t("选文字")} title={t("选文字")} onClick={()=>{exitCropMode();closeTools();}}><TextSelect size={16}/><span>{t("选文字")}</span></button>
           <button aria-pressed={mode==='crop'} aria-label={t("框选图片")} title={t("框选图片")} onClick={()=>{setTextReading(false);toggleCropMode();closeTools();}}><Scan size={16}/><span>{t("框选图片")}</span></button>
+          <button
+            aria-pressed={highlightPaletteOpen}
+            aria-expanded={highlightPaletteOpen}
+            aria-label={t("高亮")}
+            title={t("高亮")}
+            onClick={() => {
+              setHighlightPaletteOpen(value => !value);
+              setShowHighlights(true);
+            }}
+          >
+            <Highlighter size={16}/>
+            <span>{t("高亮")}</span>
+            <span className="hl-dot reader-highlight-selected-dot" data-color={paletteColor} aria-hidden="true" />
+          </button>
           </div>
+          {highlightPaletteOpen && (
+            <div className="reader-highlight-quick-palette" role="group" aria-label={t("五色语义高亮")}>
+              {HIGHLIGHT_COLORS.map(value => (
+                <button
+                  key={value}
+                  type="button"
+                  className="reader-highlight-quick-option"
+                  aria-pressed={paletteColor === value}
+                  onClick={() => {
+                    setPaletteColor(value);
+                    setShowHighlights(true);
+                    setHighlightPaletteOpen(false);
+                  }}
+                >
+                  <span className="hl-dot" data-color={value} aria-hidden="true" />
+                  <span>{t(HIGHLIGHT_COLOR_LABELS[value])}</span>
+                </button>
+              ))}
+            </div>
+          )}
           {kind==='pdf'&&isDarkMode&&<button type="button" className="reader-dark-paper-toggle" aria-pressed={darkPaper} aria-label={darkPaper?t('退出深色护眼页'):t('深色护眼页')} title={darkPaper?t('退出深色护眼页'):t('深色护眼页')} onClick={toggleDarkPaper}><Moon size={15} aria-hidden="true"/><span>{darkPaper?t('退出深色护眼页'):t('深色护眼页')}</span></button>}
           {!textMode && <div className="reader-display" role="group" aria-label={t("显示与缩放")}>
             <button type="button" aria-pressed={layout==='continuous'} onClick={()=>setLayout('continuous')}>{t("连续")}</button>
@@ -1698,37 +1758,113 @@ export default function Reader({
     </div>
     {cropFeedback&&!selectionAction&&<div ref={cropTools} className="reader-crop-actions" role="status" aria-live="polite">
       <div className="reader-crop-actions-head">
-        <strong>{cropFeedback.message}</strong>
+        <div className="reader-crop-actions-title">
+          <strong>{cropFeedback.message}</strong>
+          <span className="reader-crop-attachment-note">
+            {cropFeedback.acceptedCaptureId
+              ? (locale === 'en' ? 'Attached to the question draft.' : '已附在问题草稿中。')
+              : (locale === 'en' ? 'Capture is available for saving.' : '截图可直接保存。')}
+          </span>
+        </div>
         <button type="button" className="icon-button" aria-label={t("关闭")} onClick={dismissCropFeedback}>
           <X size={13} aria-hidden="true" />
         </button>
       </div>
-      {swatches}
-      <div className="reader-crop-cmd-row">
-        {onExtractFormula&&acceptedCrop&&<button type="button" className="reader-crop-cmd is-primary" onClick={()=>{
-          const p=acceptedCrop.page;
-          exitCropMode();
-          onExtractFormula(p);
-        }}>{t('提取公式 (图+TeX)')}</button>}
-        {onVerifyFormula&&<button type="button" className="reader-crop-cmd" onClick={()=>{
-          const text=areaText(scroll.current,cropFeedback.page,cropFeedback.rect);
-          exitCropMode();
-          onVerifyFormula(text);
-        }}>{t('验算公式')}</button>}
-        {onCropPreset && acceptedCrop && MULTIMODAL_CROP_PRESETS.map((preset, idx) => (
+      <div className="reader-crop-primary-row">
+        <button
+          type="button"
+          className="reader-crop-cmd is-primary"
+          disabled={!onCropPreset || !acceptedCrop}
+          onClick={() => acceptedCrop && runCropPreset('explain_diagram', acceptedCrop)}
+        >
+          <MessageSquare size={12} aria-hidden="true" />
+          {locale === 'en' ? 'Ask tutor' : '问助教'}
+        </button>
+        <button type="button" className="reader-crop-cmd" disabled={!cropFeedback.image} onClick={saveCropImage}>
+          <Download size={12} aria-hidden="true" />
+          {locale === 'en' ? 'Save screenshot' : '保存截图'}
+        </button>
+        {onCreateHighlight && (
           <button
-            key={preset.id}
             type="button"
-            className={`reader-crop-cmd ${idx === 0 ? 'is-primary' : ''}`}
-            onClick={() => runCropPreset(preset.id, acceptedCrop)}
+            className={`reader-crop-cmd ${cropAnnotationOpen ? 'is-primary' : ''}`}
+            aria-expanded={cropAnnotationOpen}
+            onClick={() => {
+              setCropAnnotationOpen(value => !value);
+              setCropMoreOpen(false);
+            }}
           >
-            {preset.id === 'save_figure_card' && <BookOpen size={12} aria-hidden="true" />}
-            {t(preset.shortLabel)}
+            <StickyNote size={12} aria-hidden="true" />
+            {t('批注')}
           </button>
-        ))}
-        {onCreateHighlight&&cropFeedback.rect.length===4&&<button type="button" className="reader-crop-cmd" onClick={()=>createAreaHighlight(cropFeedback.page,cropFeedback.rect)}><StickyNote size={12} aria-hidden="true"/>{t("写页面批注")}</button>}
-        <button type="button" className="reader-crop-cmd" onClick={exitCropMode}><TextSelect size={12} aria-hidden="true" />{t("回到选文字")}</button>
+        )}
+        <button type="button" className="reader-crop-cmd" onClick={dismissCropFeedback}>
+          <X size={12} aria-hidden="true" />
+          {t('关闭')}
+        </button>
       </div>
+      {cropAnnotationOpen && (
+        <div className="reader-crop-annotation-tools">
+          {swatches}
+          {cropFeedback.rect.length === 4 && (
+            <button type="button" className="reader-crop-cmd is-primary" onClick={() => createAreaHighlight(cropFeedback.page, cropFeedback.rect)}>
+              <StickyNote size={12} aria-hidden="true" />{t('写页面批注')}
+            </button>
+          )}
+        </div>
+      )}
+      {(onExtractFormula || onVerifyFormula || onCropPreset) && (
+        <div className="reader-crop-more">
+          <button
+            type="button"
+            className="reader-crop-more-toggle"
+            aria-expanded={cropMoreOpen}
+            onClick={() => setCropMoreOpen(value => !value)}
+          >
+            {cropMoreOpen ? '⌃' : '⌄'} {locale === 'en' ? 'More' : '更多'}
+          </button>
+          {cropMoreOpen && (
+            <div className="reader-crop-more-body">
+              {onExtractFormula && acceptedCrop && (
+                <button type="button" className="reader-crop-cmd" onClick={() => {
+                  const p = acceptedCrop.page;
+                  exitCropMode();
+                  onExtractFormula(p);
+                }}>{t('提取公式 (图+TeX)')}</button>
+              )}
+              {onVerifyFormula && (
+                <button type="button" className="reader-crop-cmd" onClick={() => {
+                  const text = areaText(scroll.current, cropFeedback.page, cropFeedback.rect);
+                  exitCropMode();
+                  onVerifyFormula(text);
+                }}>{t('验算公式')}</button>
+              )}
+              {onCropPreset && acceptedCrop && MULTIMODAL_CROP_PRESETS
+                .filter(preset => preset.id !== 'explain_diagram')
+                .map(preset => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    className="reader-crop-cmd"
+                    onClick={() => runCropPreset(preset.id, acceptedCrop)}
+                  >
+                    {preset.id === 'save_figure_card' && <BookOpen size={12} aria-hidden="true" />}
+                    {t(preset.shortLabel)}
+                  </button>
+                ))}
+              {onCreateHighlight && cropFeedback.rect.length === 4 && (
+                <button type="button" className="reader-crop-cmd" onClick={() => {
+                  setCropAnnotationOpen(true);
+                  setCropMoreOpen(false);
+                }}>{t('写页面批注')}</button>
+              )}
+              <button type="button" className="reader-crop-cmd" onClick={exitCropMode}>
+                <TextSelect size={12} aria-hidden="true" />{t('回到选文字')}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
     </div>}
     {selectionAction && (
       <SelectionMagicBar

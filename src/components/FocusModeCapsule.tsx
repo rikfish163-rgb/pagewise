@@ -108,7 +108,7 @@ export default function FocusModeCapsule({
   onActiveChange,
   onOpenDigest,
 }: FocusModeCapsuleProps) {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const [dock, setDock] = useState<Dock>('top-right');
   const [mode, setMode] = useState<FocusModeKind>(() => readStoredFocusPrefs()?.mode ?? 'pomodoro');
   const [target, setTarget] = useState<number>(() => readStoredFocusPrefs()?.target ?? 25);
@@ -382,7 +382,13 @@ export default function FocusModeCapsule({
 
   if (!open && !running && !rest && !notice) return null;
 
-  const toggleLabel = immersiveFocus ? t('退出结界') : t('进入专注结界');
+  const toggleLabel = immersiveFocus
+    ? (locale === 'en' ? 'Exit focus view' : '退出专注视图')
+    : (locale === 'en' ? 'Focus view' : '专注视图');
+  const timerSettingsLabel = locale === 'en' ? 'Focus timer settings' : '专注计时设置';
+  const startLabel = mode === 'pomodoro'
+    ? (locale === 'en' ? `Start ${target} minutes` : `开始 ${target} 分钟`)
+    : (locale === 'en' ? 'Start count-up' : '开始正计时');
   const thresholdSeconds = Math.ceil(thresholdMs / 1000);
   const todayMinutes = Math.floor(today / 60);
   const todayPct = Math.min(100, Math.round((today / DAILY_FOCUS_GOAL_SECONDS) * 100));
@@ -485,7 +491,8 @@ export default function FocusModeCapsule({
               className="focus-timer-trigger"
               aria-expanded={popoverOpen}
               aria-haspopup="dialog"
-              title={t('今日有效专注 {time}', { time: mmss(today) })}
+              aria-label={timerSettingsLabel}
+              title={timerSettingsLabel}
               onClick={() => setPopoverOpen((prev) => !prev)}
             >
               <strong role="timer">{mmss(seconds)}</strong>
@@ -657,9 +664,9 @@ export default function FocusModeCapsule({
               type="button"
               className="focus-popover-cta"
               disabled={busy}
-              onClick={() => handleStart(Boolean(onToggleImmersiveFocus))}
+              onClick={() => handleStart(false)}
             >
-              {onToggleImmersiveFocus ? t('一键开始并进入结界') : t('开始')}
+              {startLabel}
             </button>
           )}
         </div>

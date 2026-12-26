@@ -182,23 +182,25 @@ export default function SelectionMagicBar({
         {canCreateHighlight && hasGeometry && (
           <button
             type="button"
-            className="reader-magic-icon-btn"
+            className="reader-magic-icon-btn reader-magic-labeled-btn"
             aria-label={t('批注')}
             title={t('在这段文字旁写一句小批注')}
             onClick={onAnnotate}
           >
             <StickyNote size={14} aria-hidden="true" />
+            <span>{t('批注')}</span>
           </button>
         )}
 
         <button
           type="button"
-          className="reader-magic-icon-btn"
+          className="reader-magic-icon-btn reader-magic-labeled-btn"
           aria-label={t('存入笔记')}
           title={t('将这段内容存入笔记')}
           onClick={onSaveToNote}
         >
           <BookmarkPlus size={14} aria-hidden="true" />
+          <span>{t('存入笔记')}</span>
         </button>
 
         {hasFormula && (

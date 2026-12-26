@@ -104,6 +104,7 @@ export function FormulaOcrTool({
     },
   ]);
   const [activeId, setActiveId] = useState('manual-1');
+  const [formulaIsSample, setFormulaIsSample] = useState(true);
   const [pngBg, setPngBg] = useState<'white' | 'transparent'>('white');
   const [copiedKey, setCopiedKey] = useState('');
   const [cameraOpen, setCameraOpen] = useState(false);
@@ -164,6 +165,7 @@ export function FormulaOcrTool({
         }
         setFormulas(payload.data.formulas);
         setActiveId(payload.data.formulas[0].id);
+        setFormulaIsSample(false);
         onCreditsChanged?.();
         setStatus(
           en
@@ -246,6 +248,7 @@ export function FormulaOcrTool({
   };
 
   const updateActiveLatex = (nextLatex: string) => {
+    setFormulaIsSample(false);
     setFormulas((prev) => prev.map((f) => (f.id === activeFormula.id ? { ...f, latex: nextLatex } : f)));
   };
 
@@ -398,6 +401,11 @@ export function FormulaOcrTool({
         <div className="pw-formula-col">
           <div className="pw-col-head">
             <span className="pw-col-label">{en ? 'Live Formula Render & TeX Source' : '实时渲染预览与 TeX 源码'}</span>
+            {formulaIsSample && (
+              <span className="pw-formula-sample-badge" role="status">
+                {en ? 'Sample formula' : '示例公式'}
+              </span>
+            )}
             {formulas.length > 1 && (
               <div className="pw-pill-row">
                 {formulas.map((f, idx) => (
@@ -432,6 +440,13 @@ export function FormulaOcrTool({
             rows={4}
             spellCheck={false}
           />
+          {formulaIsSample && (
+            <p className="pw-formula-sample-note" role="note">
+              {en
+                ? 'This is a preview sample. Upload, recognize, or edit your own formula before saving it to page notes.'
+                : '这是预览用示例。请先上传并识别，或编辑成你自己的公式，再存入本页笔记。'}
+            </p>
+          )}
         </div>
       </div>
 
@@ -447,7 +462,10 @@ export function FormulaOcrTool({
         {onSaveToNote && (
           <button
             type="button"
-            disabled={saving}
+            disabled={saving || formulaIsSample}
+            title={formulaIsSample
+              ? (en ? 'Recognize or edit your own formula before saving.' : '请先识别或编辑自己的公式，再存入笔记。')
+              : undefined}
             onClick={async () => {
               setSaving(true);
               try {
