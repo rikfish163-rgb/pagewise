@@ -4,6 +4,8 @@ export const enW4: Readonly<Record<string, string>> = {
   "登录暂时失败，请重试。": "Sign-in failed temporarily. Please try again.",
   "已有账号？返回登录": "Already have an account? Sign in",
   "还没有账号？立即注册": "Need an account? Sign up",
+  "请结合讲义上下文，解释这个选区的内容，并给出直观例子。": "Explain this selected passage in the context of the lecture and give an intuitive example.",
+  "请把选区内容翻译成中文；如果原文已经是中文，请翻译成英文。保留公式与术语。": "Translate the selected passage into English (or Chinese if it is already in English), preserving formulas and technical terms.",
 
   // StudyHome Today Action Hub
   "今天先补这 {0} 个点": "Focus on these {0} spots today",

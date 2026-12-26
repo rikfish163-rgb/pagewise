@@ -124,13 +124,13 @@
   }
 }
 
-/* Secondary actions lift with a layered bezel; flat navigation never does. */
+/* Secondary actions lift with a layered bezel; flat navigation & reading toolbar never do. */
 :root :is(
   .pw-button:not([data-variant="default"], [data-variant="ghost"], [data-variant="link"]),
   .ws-action, .pw-reader-tool, .reader-selection-bar button, .sh-tab, .pw-nav-btn,
   .thread-action-pill, .thread-add, .quick-actions button, .page-prompts button,
   .ws-answer-actions button, .ws-multimodal-chip,
-  .reader-toolbar button, .reader-toolbar summary, .reader-selection-actions button,
+  .reader-selection-actions button,
   .reader-crop-actions button, .hl-inspector-action, .hl-inspector-icon-btn,
   .sh-resume-button, .sh-ghost-import, .composer-quick-chips button, .composer-capsule,
   .sh-search-trigger, .sh-review-actions button, .sh-weakness-drill,
@@ -153,6 +153,7 @@
   .pw-button[data-variant="ghost"], .sh-nav-item, .panel-tabs > button,
   .sh-views button, .sh-segmented button, .sh-review-mode-tabs button,
   .shelf-views button, .ng-segmented button,
+  .reader-toolbar button:not(.hl-dot, [aria-pressed="true"]), .reader-toolbar summary,
   .workspace-bar .bar-wordmark,
   .workspace-bar .bar-control:not(.bar-command-trigger, .bar-avatar-popover *)
 ) {
@@ -222,7 +223,7 @@ button.pw-tactile[data-status="loading"] { opacity: 1; cursor: progress; }
 .pw-jump-spotlight-ring {
   position: absolute;
   z-index: 8;
-  border-radius: 5px;
+  border-radius: 6px;
   pointer-events: none;
   background: transparent;
   box-shadow: inset 0 0 0 2px var(--lumen-cool-ink);
@@ -264,6 +265,6 @@ button.pw-tactile[data-status="loading"] { opacity: 1; cursor: progress; }
   -webkit-appearance: none;
   -moz-appearance: none;
   background-repeat: no-repeat !important;
-  background-position: right 10px center !important;
-  padding-inline-end: 30px;
+  background-position: right 12px center;
+  padding-inline-end: 32px;
 }

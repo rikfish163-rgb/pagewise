@@ -16,7 +16,7 @@
   height: var(--masthead-h);
   min-height: var(--masthead-h);
   padding: 0 clamp(12px, 1.6vw, 24px);
-  transition: transform var(--dur-base, 240ms) cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform var(--dur-base, 240ms) var(--ease-out);
 }
 
 :root .workspace > header.masthead.workspace-bar,
@@ -46,7 +46,7 @@
   height: 100dvh;
   padding-top: var(--masthead-h);
   box-sizing: border-box;
-  transition: padding-top var(--dur-base, 240ms) cubic-bezier(0.22, 1, 0.36, 1);
+  transition: padding-top var(--dur-base, 240ms) var(--ease-out);
 }
 
 /* Track 05 owns drawer offsets; the reading grid reserves top space once. */
@@ -86,7 +86,7 @@
   font-size: 11px;
   box-shadow: var(--shadow-1);
   opacity: 0.72;
-  transition: opacity var(--dur-fast, 160ms) ease;
+  transition: opacity var(--dur-fast, 160ms) var(--ease-out);
 }
 .bar-reader-reveal-zone:hover,
 .bar-reader-reveal-zone:focus-visible {
@@ -120,7 +120,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font: 550 13px/1.2 var(--font-sans);
+  font: 500 13px/1.2 var(--font-sans);
   color: var(--ink);
 }
 .bar-reader-page {
@@ -148,10 +148,10 @@
   font: 500 13px/1 var(--font-sans);
   white-space: nowrap;
   transition:
-    background-color 150ms cubic-bezier(0.16, 1, 0.3, 1),
-    color 150ms cubic-bezier(0.16, 1, 0.3, 1),
-    border-color 150ms cubic-bezier(0.16, 1, 0.3, 1),
-    transform 150ms cubic-bezier(0.16, 1, 0.3, 1);
+    background-color 150ms var(--ease-out),
+    color 150ms var(--ease-out),
+    border-color 150ms var(--ease-out),
+    transform 150ms var(--ease-out);
 }
 :root .workspace .workspace-bar .bar-command-trigger:not(.bar-avatar-popover *) {
   border: 1px solid var(--pw-hairline);
@@ -160,12 +160,14 @@
 }
 .workspace-bar .bar-control > svg,
 .pw-warm-icon {
-  color: color-mix(in srgb, var(--accent) 78%, var(--ink-secondary));
-  transition: color 150ms ease;
+  color: var(--ink-secondary);
+  transition: color 150ms var(--ease-out);
 }
-.workspace-bar .bar-control:hover > svg,
+.workspace-bar .bar-control:hover > svg {
+  color: var(--ink);
+}
 .workspace-bar .bar-control[aria-pressed="true"] > svg {
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 :root .workspace .workspace-bar .bar-wordmark {
   color: var(--ink);
@@ -174,7 +176,7 @@
   letter-spacing: -.02em;
   padding-inline: 6px 9px;
 }
-.bar-wordmark svg { color: var(--pw-leaf-start, var(--accent-ink)); transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1); }
+.bar-wordmark svg { color: var(--pw-leaf-start, var(--accent-ink)); transition: transform 220ms var(--ease-out); }
 .bar-wordmark:hover .pw-leaf-logo { transform: rotate(-7deg) scale(1.06); }
 :root .workspace .workspace-bar .bar-icon { width: 32px; padding: 0; }
 :root .workspace .workspace-bar .bar-command-trigger {
@@ -186,7 +188,7 @@
   align-items: center;
   padding: 1px 5px;
   border: 1px solid var(--line-strong);
-  border-radius: 5px;
+  border-radius: 4px;
   background: var(--paper);
   color: var(--muted);
   font: 500 10.5px/1.2 var(--font-code, monospace);
@@ -196,7 +198,7 @@
   color: var(--ink);
 }
 
-/* Avatar Menu (Anchor 5): native disclosure popover, solid --paper surface */
+/* Avatar Menu (Anchor 5): native disclosure popover, glass-3 surface (solid fallback in OLED black & @supports) */
 .bar-avatar-menu {
   position: relative;
   flex: none;
@@ -217,10 +219,10 @@
   cursor: pointer;
   list-style: none;
   transition:
-    background-color 150ms cubic-bezier(0.16, 1, 0.3, 1),
-    color 150ms cubic-bezier(0.16, 1, 0.3, 1),
-    border-color 150ms cubic-bezier(0.16, 1, 0.3, 1),
-    transform 150ms cubic-bezier(0.16, 1, 0.3, 1);
+    background-color 150ms var(--ease-out),
+    color 150ms var(--ease-out),
+    border-color 150ms var(--ease-out),
+    transform 150ms var(--ease-out);
 }
 .bar-avatar-menu > summary::-webkit-details-marker { display: none; }
 .bar-avatar-menu > summary:hover,
@@ -268,7 +270,7 @@
   gap: 2px;
 }
 .bar-avatar-menu[open] > .bar-avatar-popover {
-  animation: bar-avatar-enter 160ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: bar-avatar-enter 160ms var(--ease-out);
 }
 @keyframes bar-avatar-enter {
   from { opacity: 0; transform: translateY(-6px) scale(0.96); }
@@ -309,7 +311,7 @@
 }
 .bar-avatar-popover .bar-menu-item--theme {
   color: var(--ink);
-  font-weight: 550;
+  font-weight: 500;
 }
 .bar-avatar-divider {
   height: 1px;
@@ -328,7 +330,7 @@
   background: var(--wash-strong);
   box-shadow: none;
   color: var(--ink);
-  font-weight: 650;
+  font-weight: 600;
 }
 :root .workspace .workspace-bar .bar-command-trigger:not(.bar-avatar-popover *):hover:not(:disabled) {
   border: 1px solid var(--pw-hairline);
@@ -390,7 +392,7 @@
   border-radius: 999px;
   background: var(--primary-fill);
   color: var(--accent-foreground);
-  font: 550 12px/1 var(--font-sans);
+  font: 500 12px/1 var(--font-sans);
 }
 .flow-return-capsule__resume:hover {
   background: var(--accent-hover);
@@ -581,7 +583,7 @@
   line-height: 1.5;
 }
 .question-price span { flex: 1 1 180px; }
-.question-price strong { flex-basis: 100%; color: var(--ink-secondary); font-weight: 550; }
+.question-price strong { flex-basis: 100%; color: var(--ink-secondary); font-weight: 500; }
 .question-price button,
 .question-price a {
   min-height: 26px;

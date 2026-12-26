@@ -151,45 +151,48 @@ export default function AmbientDustCanvas({
       ctx.clearRect(0, 0, cssWidth, cssHeight);
 
       const isDark = document.documentElement.dataset.theme === 'dark';
-      const palette = isDark
-        ? ['150, 194, 255', '255, 206, 152', '134, 232, 198']
-        : ['58, 108, 204', '186, 118, 52', '42, 148, 112'];
+      const dotRgb = isDark ? '232, 236, 244' : '20, 20, 22';
       const animateDrift = !isStaticMode();
       const pointer = prevPointer;
-      const rendered: Array<{ x: number; y: number; rgb: string }> = [];
+      const rendered: Array<{ x: number; y: number }> = [];
 
       for (let i = 0; i < particles.length; i++) {
         const p = particles[i];
         const phase = p.restX * 0.017 + p.restY * 0.013 + i * 0.71;
-        const driftX = animateDrift ? Math.sin(timeSec * 0.55 + phase) * 7.5 : 0;
-        const driftY = animateDrift ? Math.cos(timeSec * 0.44 + phase * 1.13) * 6.5 : 0;
+        const driftX = animateDrift ? Math.sin(timeSec * 0.42 + phase) * 5.2 : 0;
+        const driftY = animateDrift ? Math.cos(timeSec * 0.34 + phase * 1.13) * 4.4 : 0;
         const px = p.x + driftX;
         const py = p.y + driftY;
-        const rgb = palette[i % palette.length];
-        rendered.push({ x: px, y: py, rgb });
+        rendered.push({ x: px, y: py });
 
-        const twinkle = animateDrift ? 0.76 + 0.24 * Math.sin(timeSec * 1.15 + phase * 1.7) : 1;
-        const alpha = Math.min(0.62, (p.alpha + (isDark ? 0.16 : 0.11)) * twinkle);
-        const radius = p.radius + 0.45;
+        // Normalize p.alpha (seeded in [0.14, 0.32]) into ultra-restrained monochrome budgets
+        const normAlpha = Math.max(0, Math.min(1, (p.alpha - 0.14) / 0.18));
+        const twinkle = animateDrift ? 0.84 + 0.16 * Math.sin(timeSec * 0.88 + phase * 1.7) : 1;
+        const baseAlpha = isDark ? 0.16 + normAlpha * 0.12 : 0.065 + normAlpha * 0.065;
+        const alpha = Math.min(isDark ? 0.28 : 0.13, baseAlpha * twinkle);
+        // Normalize p.radius (seeded in [1.0, 2.0]) cleanly into [0.9, 1.5] px
+        const normRadius = Math.max(0, Math.min(1, p.radius - 1.0));
+        const radius = 0.9 + normRadius * 0.6;
 
-        // Soft ambient halo
-        ctx.fillStyle = `rgba(${rgb}, ${(alpha * 0.28).toFixed(3)})`;
-        ctx.beginPath();
-        ctx.arc(px, py, radius * 2.9, 0, Math.PI * 2);
-        ctx.fill();
+        if (isDark) {
+          ctx.fillStyle = `rgba(${dotRgb}, ${(alpha * 0.22).toFixed(3)})`;
+          ctx.beginPath();
+          ctx.arc(px, py, radius * 1.9, 0, Math.PI * 2);
+          ctx.fill();
+        }
 
-        // Crisp luminous core
-        ctx.fillStyle = `rgba(${rgb}, ${alpha.toFixed(3)})`;
+        ctx.fillStyle = `rgba(${dotRgb}, ${alpha.toFixed(3)})`;
         ctx.beginPath();
         ctx.arc(px, py, radius, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // Interactive constellation threads around active pointer
+      // Razor-thin architectural hairlines strictly within 115px of an active pointer
       if (animateDrift && pointer) {
-        const linkRadius = 152;
+        const linkRadius = 115;
         const linkRadiusSq = linkRadius * linkRadius;
-        const nearby: Array<{ x: number; y: number; rgb: string; dist: number }> = [];
+        const nearby: Array<{ x: number; y: number }> = [];
+        ctx.lineWidth = 0.6;
         for (let i = 0; i < rendered.length; i++) {
           const item = rendered[i];
           const dx = item.x - pointer.x;
@@ -197,25 +200,27 @@ export default function AmbientDustCanvas({
           const distSq = dx * dx + dy * dy;
           if (distSq <= linkRadiusSq) {
             const dist = Math.sqrt(distSq);
-            nearby.push({ ...item, dist });
-            const lineAlpha = (1 - dist / linkRadius) * (isDark ? 0.34 : 0.24);
-            ctx.strokeStyle = `rgba(${item.rgb}, ${lineAlpha.toFixed(3)})`;
-            ctx.lineWidth = 1;
+            nearby.push(item);
+            const falloff = 1 - dist / linkRadius;
+            const lineAlpha = falloff * (isDark ? 0.14 : 0.095);
+            ctx.strokeStyle = `rgba(${dotRgb}, ${lineAlpha.toFixed(3)})`;
             ctx.beginPath();
             ctx.moveTo(pointer.x, pointer.y);
             ctx.lineTo(item.x, item.y);
             ctx.stroke();
           }
         }
+        const pairRadius = 86;
+        const pairRadiusSq = pairRadius * pairRadius;
         for (let i = 0; i < nearby.length; i++) {
           for (let j = i + 1; j < nearby.length; j++) {
             const dx = nearby[i].x - nearby[j].x;
             const dy = nearby[i].y - nearby[j].y;
-            const dist = Math.hypot(dx, dy);
-            if (dist < 116) {
-              const alpha = (1 - dist / 116) * (isDark ? 0.22 : 0.15);
-              ctx.strokeStyle = `rgba(${nearby[i].rgb}, ${alpha.toFixed(3)})`;
-              ctx.lineWidth = 0.85;
+            const distSq = dx * dx + dy * dy;
+            if (distSq < pairRadiusSq) {
+              const dist = Math.sqrt(distSq);
+              const lineAlpha = (1 - dist / pairRadius) * (isDark ? 0.08 : 0.055);
+              ctx.strokeStyle = `rgba(${dotRgb}, ${lineAlpha.toFixed(3)})`;
               ctx.beginPath();
               ctx.moveTo(nearby[i].x, nearby[i].y);
               ctx.lineTo(nearby[j].x, nearby[j].y);

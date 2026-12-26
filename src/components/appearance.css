@@ -8,14 +8,15 @@
   margin: auto;
   padding: 0;
   border: 1px solid var(--line-strong);
-  border-radius: var(--radius-hero, 16px);
+  border-radius: 14px;
   background: var(--glass-3-bg);
   -webkit-backdrop-filter: var(--glass-3-filter);
   backdrop-filter: var(--glass-3-filter);
   color: var(--ink);
-  box-shadow: inset 0 1px 0 var(--edge-highlight), var(--shadow-3);
+  box-shadow: 0 20px 48px -12px rgb(var(--shadow-rgb) / 0.18), 0 4px 14px -2px rgb(var(--shadow-rgb) / 0.08);
   overflow: hidden;
   font: 14px/1.5 var(--font-sans);
+  font-variant-numeric: tabular-nums lining-nums;
   -webkit-font-smoothing: antialiased;
 }
 .appearance-sheet[open] {
@@ -130,12 +131,12 @@
   gap: 6px;
   min-height: 34px;
   padding: 0 8px;
-  border-radius: 7px;
+  border-radius: 6px;
   font-size: 13px;
   font-weight: 500;
   color: var(--ink-secondary);
   cursor: pointer;
-  transition: color 150ms var(--ease-state);
+  transition: color 140ms var(--ease-out);
 }
 .theme-choices label > :is(svg, span:not(.theme-choice-pill)) {
   position: relative;
@@ -144,9 +145,9 @@
 .theme-choice-pill {
   position: absolute;
   inset: 0;
-  border-radius: 7px;
+  border-radius: 6px;
   background: var(--elevated);
-  box-shadow: inset 0 1px 0 var(--edge-highlight), var(--shadow-1);
+  border: 1px solid var(--line);
   pointer-events: none;
   z-index: 0;
 }
@@ -179,10 +180,10 @@
   gap: 8px;
   padding: 10px;
   border: 1px solid var(--line);
-  border-radius: 11px;
+  border-radius: 10px;
   background: var(--surface);
   cursor: pointer;
-  transition: border-color 150ms var(--ease-state), background-color 150ms var(--ease-state), box-shadow 180ms var(--ease-out), transform 140ms var(--ease-out);
+  transition: border-color 140ms var(--ease-out), background-color 140ms var(--ease-out);
 }
 .bg-choice input {
   position: absolute;
@@ -197,9 +198,8 @@
   transform: scale(0.985);
 }
 .bg-choice:has(input:checked) {
-  border-color: var(--ink);
+  border-color: var(--accent);
   background: var(--paper);
-  box-shadow: inset 0 1px 0 var(--edge-highlight), 0 0 0 1px var(--ink), var(--shadow-1);
 }
 .bg-choice:has(input:focus-visible) {
   outline: 2px solid var(--ring);
@@ -256,9 +256,9 @@
   gap: 0;
   padding: 11px 14px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: 10px;
   background: var(--surface);
-  transition: border-color 150ms var(--ease-state);
+  transition: border-color 140ms var(--ease-out);
 }
 .appearance-toggle-row:not(.is-embedded):hover {
   border-color: var(--line-strong);
@@ -269,24 +269,24 @@
   gap: 10px;
   padding: 11px 14px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: 10px;
   background: var(--surface);
 }
 .appearance-advanced {
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: 10px;
   background: var(--surface);
   overflow: hidden;
   interpolate-size: allow-keywords;
-  transition: border-color 150ms var(--ease-state);
+  transition: border-color 140ms var(--ease-out);
 }
 .appearance-advanced::details-content {
   block-size: 0;
   opacity: 0;
   overflow: hidden;
   transition:
-    block-size 220ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    block-size 220ms var(--ease-out),
+    opacity 180ms var(--ease-out),
     content-visibility 220ms allow-discrete;
 }
 .appearance-advanced[open]::details-content {
@@ -294,7 +294,7 @@
   opacity: 1;
 }
 .appearance-advanced[open] > :not(summary) {
-  animation: appearance-disclosure-reveal 180ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation: appearance-disclosure-reveal 180ms var(--ease-out) backwards;
 }
 .appearance-advanced:hover {
   border-color: var(--line-strong);
@@ -321,7 +321,7 @@
   border-right: 1.5px solid var(--muted);
   border-bottom: 1.5px solid var(--muted);
   transform: rotate(45deg) translateY(-1px);
-  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), border-color 150ms var(--ease-state);
+  transition: transform 200ms var(--ease-out), border-color 140ms var(--ease-out);
 }
 .appearance-advanced__summary:hover::after {
   border-color: var(--ink);
@@ -355,7 +355,7 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 3px;
   padding: 3px;
-  border-radius: 9px;
+  border-radius: 8px;
   background: var(--wash);
 }
 .note-ai-route-modes label {
@@ -370,7 +370,7 @@
   font-weight: 500;
   color: var(--ink-secondary);
   cursor: pointer;
-  transition: color 150ms var(--ease-state);
+  transition: color 140ms var(--ease-out);
 }
 .note-ai-route-modes label > span:not(.note-ai-route-pill) {
   position: relative;
@@ -381,7 +381,7 @@
   inset: 0;
   border-radius: 6px;
   background: var(--elevated);
-  box-shadow: inset 0 1px 0 var(--edge-highlight), var(--shadow-1);
+  border: 1px solid var(--line);
   pointer-events: none;
   z-index: 0;
 }
@@ -500,7 +500,7 @@
   border-radius: 50%;
   background: #ffffff;
   box-shadow: 0 1px 3px rgb(0 0 0 / 0.22), 0 0 0 0.5px rgb(0 0 0 / 0.06);
-  transition: transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 180ms var(--ease-out);
+  transition: transform 200ms var(--ease-out);
 }
 .appearance-switch input:checked + .appearance-switch__track {
   background: var(--primary-fill);
@@ -530,32 +530,26 @@
   flex: none;
   min-height: 32px;
   padding: 0 12px;
-  border: 1px solid var(--control-line);
-  border-radius: var(--radius-control, 8px);
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
   background: var(--elevated);
   color: var(--ink);
   font-size: 12.5px;
-  font-weight: 550;
+  font-weight: 500;
   white-space: nowrap;
-  box-shadow: inset 0 1px 0 var(--edge-highlight), var(--shadow-1);
   transition:
-    background-color 150ms var(--ease-state),
-    border-color 150ms var(--ease-state),
-    box-shadow 180ms var(--ease-out),
-    transform 140ms var(--ease-out);
+    background-color 140ms var(--ease-out),
+    border-color 140ms var(--ease-out);
 }
 
 .appearance-sync-btn:hover {
   background: var(--wash);
   border-color: var(--line-strong);
   color: var(--ink);
-  transform: translateY(-1px);
-  box-shadow: inset 0 1px 0 var(--edge-highlight), var(--shadow-2);
 }
 
 .appearance-sync-btn:active {
-  transform: scale(0.975);
-  box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.1);
+  transform: scale(0.97);
 }
 
 .appearance-language {
@@ -585,40 +579,41 @@
 .appearance-reset {
   min-height: 36px;
   padding: 0 12px;
-  border-radius: var(--radius-control, 8px);
+  border-radius: 8px;
   background: transparent;
   color: var(--muted);
   font-size: 13px;
   font-weight: 500;
-  transition: background-color 150ms var(--ease-state), color 150ms var(--ease-state), transform 140ms var(--ease-out);
+  transition: background-color 140ms var(--ease-out), color 140ms var(--ease-out);
 }
 .appearance-reset:hover {
   background: var(--wash);
   color: var(--ink);
 }
 .appearance-reset:active {
-  transform: scale(0.975);
+  transform: scale(0.97);
 }
 .appearance-done {
   min-height: 36px;
   padding: 0 18px;
-  border-radius: 9px;
+  border-radius: 8px;
   background: var(--primary-fill);
   color: var(--accent-foreground);
   font-size: 13px;
   font-weight: 600;
-  box-shadow: var(--bevel-button), var(--shadow-1);
-  transition: background-color 150ms var(--ease-state), box-shadow 180ms var(--ease-out), transform 140ms var(--ease-out);
+  transition: background-color 140ms var(--ease-out);
 }
 .appearance-done:hover {
   background: var(--accent-hover);
   color: var(--accent-foreground);
-  transform: translateY(-1px);
-  box-shadow: var(--bevel-button), var(--shadow-2);
 }
 .appearance-done:active {
-  transform: scale(0.975);
-  box-shadow: inset 0 1px 3px rgb(0 0 0 / 0.16);
+  transform: scale(0.97);
+}
+
+:root[data-background="black"] .appearance-sheet {
+  background: var(--elevated);
+  border-color: var(--line-strong);
 }
 
 @media (max-width: 767px) {

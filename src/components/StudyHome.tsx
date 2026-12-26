@@ -445,7 +445,7 @@ export function StudyResumeCard({ doc, page, showCourse, onWarm, onOpen }: Study
       <PointerSpotlight />
       <div className="sh-resume-body">
         <div className="sh-resume-label">
-          <History size={15} aria-hidden="true" />
+          <History size={13} aria-hidden="true" />
           {t('继续学习')}
         </div>
         <h2 id="sh-resume-title">{title(doc)}</h2>
@@ -1033,7 +1033,6 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, c
       data-caught-up={todayPlan.items.length === 0 && todayPlan.allCaughtUp ? 'true' : undefined}
       aria-label={t('薄弱点诊断')}
     >
-      <PointerSpotlight />
       <div className="sh-atelier-hero-grid">
         <div className="sh-ring-dock">
           <LumenRing
@@ -1169,7 +1168,7 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, c
                             <GitBranch size={13} aria-hidden="true" />
                             <span>
                               <strong>{t('先修根因')}：</strong>
-                              {item.rootCause.topic} — {item.rootCause.reason}
+                              {item.rootCause.topic} · {item.rootCause.reason}
                             </span>
                             {item.rootCause.sourceDeepLink && (
                               <button
@@ -1599,7 +1598,6 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, c
         <small>{t("支持 .pdf、.pptx · 最多 50 MB")}</small>
       </div>
       {showSampleCard && <div className="sh-example-card">
-        <PointerSpotlight />
         <button type="button" className="sh-example" onClick={onSample}>
           {/* eslint-disable-next-line @next/next/no-img-element -- Pre-sized preview of the actual lecture. */}
           <img src="/lesson-cover.webp" width={756} height={519} alt="" loading="eager"/>
@@ -1808,9 +1806,7 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, c
             const isSampleCover = doc.name.includes('采样与混叠');
             const docPage = checkpoints.get(doc.id);
             const hasGap = docGapSet.has(doc.id);
-            const progressRatio = docPage ? Math.min(1, Math.max(0.08, docPage / 24)) : 0;
             return <div className="sh-material-row" key={doc.id} data-stagger={docIndex < 6 ? docIndex : undefined}>
-            <PointerSpotlight />
             {hasGap && (
               <button
                 type="button"
@@ -1838,16 +1834,12 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, c
               <span className="sh-document-copy">
                 <strong>{title(doc)}</strong>
                 <span className="sh-document-meta">
-                  <span className="sh-meta-chip">{doc.course}</span>
+                  {doc.course && <span className="sh-meta-chip">{doc.course}</span>}
                   {docPage && <span className="sh-meta-chip is-page">{t("第 {0} 页", { 0: docPage })}</span>}
+                  <time>{dateLabel(doc.visited, locale)}</time>
                 </span>
               </span>
-              <time>{dateLabel(doc.visited, locale)}</time><ChevronRight size={16}/>
-              {progressRatio > 0 && (
-                <span className="sh-doc-progress" aria-hidden="true">
-                  <span style={{ transform: `scaleX(${progressRatio.toFixed(3)})` }} />
-                </span>
-              )}
+              <ChevronRight size={15} aria-hidden="true"/>
             </button>
             <details className="sh-project-menu" name="study-material-actions">
               <summary aria-label={t("整理 {0}", { 0: doc.name })}><MoreHorizontal size={17} aria-hidden="true"/></summary>

@@ -93,8 +93,8 @@ function LiveAtelierShowcase({ allowMotion, reduced }: { allowMotion: boolean; r
     if (rect.width <= 0 || rect.height <= 0) return;
     const nx = (event.clientX - rect.left) / rect.width;
     const ny = (event.clientY - rect.top) / rect.height;
-    node.style.setProperty('--tilt-x', `${(-(ny - 0.5) * 11).toFixed(2)}deg`);
-    node.style.setProperty('--tilt-y', `${((nx - 0.5) * 12).toFixed(2)}deg`);
+    node.style.setProperty('--tilt-x', `${(-(ny - 0.5) * 16).toFixed(2)}deg`);
+    node.style.setProperty('--tilt-y', `${((nx - 0.5) * 16).toFixed(2)}deg`);
     node.style.setProperty('--sheen-x', `${(nx * 100).toFixed(1)}%`);
     node.style.setProperty('--sheen-y', `${(ny * 100).toFixed(1)}%`);
     node.style.setProperty('--sheen-opacity', '1');
@@ -111,6 +111,7 @@ function LiveAtelierShowcase({ allowMotion, reduced }: { allowMotion: boolean; r
   const activeScene = SHOWCASE_SCENES[sceneIndex];
   const cardTransition = resolveMotionTransition(SPRING_GENTLE, reduced);
   const liveMotion = allowMotion && !reduced;
+  const folioIndex = `${String(sceneIndex + 1).padStart(2, '0')} / ${String(SHOWCASE_SCENES.length).padStart(2, '0')}`;
 
   return (
     <div
@@ -126,25 +127,30 @@ function LiveAtelierShowcase({ allowMotion, reduced }: { allowMotion: boolean; r
       onFocusCapture={() => setPaused(true)}
       onBlurCapture={() => setPaused(false)}
     >
+      <div className={styles.showcaseFolio}>
+        <span className={styles.showcaseFolioIndex} aria-live="polite">{folioIndex}</span>
+        <span className={styles.showcaseFolioLabel}>PAGEWISE ATELIER</span>
+      </div>
+
       <div className={styles.showcaseStage}>
         <AnimatePresence initial={false} mode="wait">
           <m.div
             key={activeScene.id}
             className={`${styles.showcaseCard} pw-glass-2`}
             data-scene={activeScene.id}
-            initial={{ opacity: 0, y: 14, scale: 0.965 }}
+            initial={{ opacity: 0, y: 12, scale: 0.975 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -10, scale: 0.975, transition: { duration: 0.14 } }}
+            exit={{ opacity: 0, y: -8, scale: 0.985, transition: { duration: 0.12, ease: [0.4, 0, 1, 1] } }}
             transition={cardTransition}
           >
             <span className={styles.showcaseSheen} aria-hidden="true" />
             {sceneIndex === 0 && (
               <div className={styles.showcaseMarginScene}>
                 <div className={styles.showcasePaperSlab}>
-                  <span className={styles.showcasePaperLabel}>Nyquist</span>
+                  <span className={styles.showcasePaperLabel}>NYQUIST · §2.4</span>
                   <span className={styles.showcaseFormula}>
                     <span className={styles.showcaseHighlightSweep}>
-                      f<sub>s</sub> &gt; 2f<sub>max</sub>
+                      <em className={styles.showcaseMathVar}>f</em><sub>s</sub> &gt; 2<em className={styles.showcaseMathVar}>f</em><sub>max</sub>
                     </span>
                   </span>
                   <span className={styles.showcasePageChip}>P.14</span>
@@ -175,15 +181,18 @@ function LiveAtelierShowcase({ allowMotion, reduced }: { allowMotion: boolean; r
                   />
                 </div>
                 <div className={styles.showcaseMemoryInfo}>
-                  <span className={styles.showcaseSchedulePill}>
+                  <div className={styles.showcaseScheduleHead}>
                     <m.span
                       className={styles.showcaseAuroraDot}
                       aria-hidden="true"
-                      animate={liveMotion ? { scale: [1, 1.45, 1], opacity: [0.75, 1, 0.75] } : undefined}
-                      transition={liveMotion ? { duration: 2.2, repeat: Infinity, ease: 'easeInOut' } : undefined}
+                      animate={liveMotion ? { scale: [1, 1.32, 1], opacity: [0.8, 1, 0.8] } : undefined}
+                      transition={liveMotion ? { duration: 2.6, repeat: Infinity, ease: 'easeInOut' } : undefined}
                     />
                     <span>{t('今日巩固完成 → 3 天后自动复测')}</span>
-                  </span>
+                  </div>
+                  <div className={styles.showcaseStabilityTrack} aria-hidden="true">
+                    <span className={styles.showcaseStabilityFill} style={{ width: '88%' }} />
+                  </div>
                   <p className={styles.showcaseMemorySub}>{t('采样定理 · 掌握度 88% · 稳定区')}</p>
                 </div>
               </div>
@@ -192,63 +201,65 @@ function LiveAtelierShowcase({ allowMotion, reduced }: { allowMotion: boolean; r
             {sceneIndex === 2 && (
               <div className={styles.showcaseGraphScene}>
                 <div className={styles.showcaseGraphHead}>
-                  <Network size={13} aria-hidden="true" />
+                  <Network size={12} aria-hidden="true" />
                   <span>{t('星图自连')}</span>
+                  <span className={styles.showcaseGraphMeta}>3 NODES · 2 LINKS</span>
                 </div>
                 <svg
                   className={styles.showcaseGraphSvg}
-                  viewBox="0 0 280 104"
+                  viewBox="0 0 300 108"
                   fill="none"
                   role="img"
                   aria-label={t('跨页概念与先修脉络自动织成知识星图')}
                 >
+                  <line x1="20" y1="54" x2="280" y2="54" className={styles.showcaseGraphAxis} />
                   <path
-                    d="M42 74 C 84 68, 102 36, 140 34"
+                    d="M46 76 C 88 76, 108 36, 150 34"
                     className={styles.showcaseFilamentCool}
-                    strokeWidth="1.75"
+                    strokeWidth="1.5"
                     strokeLinecap="round"
                   />
                   <path
-                    d="M140 34 C 178 32, 196 64, 238 56"
+                    d="M150 34 C 192 32, 212 64, 254 58"
                     className={styles.showcaseFilamentAurora}
-                    strokeWidth="1.75"
+                    strokeWidth="1.5"
                     strokeLinecap="round"
                   />
                   <g className={styles.showcaseStarNode}>
                     <m.circle
-                      cx="42"
-                      cy="74"
-                      r="10"
+                      cx="46"
+                      cy="76"
+                      r="9"
                       className={styles.showcaseStarHaloCool}
-                      animate={liveMotion ? { r: [9, 14, 9], opacity: [0.45, 0.9, 0.45] } : undefined}
-                      transition={liveMotion ? { duration: 2.6, repeat: Infinity, ease: 'easeInOut' } : undefined}
+                      animate={liveMotion ? { r: [8.5, 11.5, 8.5], opacity: [0.55, 0.9, 0.55] } : undefined}
+                      transition={liveMotion ? { duration: 3, repeat: Infinity, ease: 'easeInOut' } : undefined}
                     />
-                    <circle cx="42" cy="74" r="4.5" className={styles.showcaseStarCoreCool} />
-                    <text x="42" y="96" textAnchor="middle">{t('傅里叶级数')}</text>
+                    <circle cx="46" cy="76" r="3.5" className={styles.showcaseStarCoreCool} />
+                    <text x="46" y="98" textAnchor="middle">{t('傅里叶级数')}</text>
                   </g>
                   <g className={styles.showcaseStarNode}>
                     <m.circle
-                      cx="140"
+                      cx="150"
                       cy="34"
-                      r="11"
+                      r="10"
                       className={styles.showcaseStarHaloWarm}
-                      animate={liveMotion ? { r: [10, 16, 10], opacity: [0.48, 0.95, 0.48] } : undefined}
-                      transition={liveMotion ? { duration: 2.6, delay: 0.45, repeat: Infinity, ease: 'easeInOut' } : undefined}
+                      animate={liveMotion ? { r: [9.5, 13, 9.5], opacity: [0.6, 0.95, 0.6] } : undefined}
+                      transition={liveMotion ? { duration: 3, delay: 0.45, repeat: Infinity, ease: 'easeInOut' } : undefined}
                     />
-                    <circle cx="140" cy="34" r="5" className={styles.showcaseStarCoreWarm} />
-                    <text x="140" y="16" textAnchor="middle">{t('周期频谱搬移')}</text>
+                    <circle cx="150" cy="34" r="4" className={styles.showcaseStarCoreWarm} />
+                    <text x="150" y="16" textAnchor="middle">{t('周期频谱搬移')}</text>
                   </g>
                   <g className={styles.showcaseStarNode}>
                     <m.circle
-                      cx="238"
-                      cy="56"
-                      r="10"
+                      cx="254"
+                      cy="58"
+                      r="9"
                       className={styles.showcaseStarHaloAurora}
-                      animate={liveMotion ? { r: [9, 14, 9], opacity: [0.45, 0.9, 0.45] } : undefined}
-                      transition={liveMotion ? { duration: 2.6, delay: 0.9, repeat: Infinity, ease: 'easeInOut' } : undefined}
+                      animate={liveMotion ? { r: [8.5, 11.5, 8.5], opacity: [0.55, 0.9, 0.55] } : undefined}
+                      transition={liveMotion ? { duration: 3, delay: 0.9, repeat: Infinity, ease: 'easeInOut' } : undefined}
                     />
-                    <circle cx="238" cy="56" r="4.5" className={styles.showcaseStarCoreAurora} />
-                    <text x="238" y="80" textAnchor="middle">{t('奈奎斯特准则')}</text>
+                    <circle cx="254" cy="58" r="3.5" className={styles.showcaseStarCoreAurora} />
+                    <text x="254" y="82" textAnchor="middle">{t('奈奎斯特准则')}</text>
                   </g>
                 </svg>
               </div>

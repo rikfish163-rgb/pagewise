@@ -217,11 +217,12 @@ export default function FlowStage({
   const effectiveStartedAt = startedAt ?? fallbackStartedAt;
   const [clockNow, setClockNow] = useState(() => Date.now());
   const [warmEdgeStepId, setWarmEdgeStepId] = useState<string | null>(null);
-  const [l2PulseSeq, setL2PulseSeq] = useState(0);
+  const [ringSettling, setRingSettling] = useState(false);
   const [liveAnnouncement, setLiveAnnouncement] = useState('');
   const seenDeltaKeysRef = useRef<Set<string>>(new Set());
   const lastL2AtRef = useRef<number>(0);
   const warmTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const settleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const menuRef = useRef<HTMLDetailsElement | null>(null);
 
   useEffect(() => {
@@ -235,6 +236,10 @@ export default function FlowStage({
       if (warmTimerRef.current) {
         clearTimeout(warmTimerRef.current);
         warmTimerRef.current = null;
+      }
+      if (settleTimerRef.current) {
+        clearTimeout(settleTimerRef.current);
+        settleTimerRef.current = null;
       }
     };
   }, []);
@@ -297,7 +302,13 @@ export default function FlowStage({
         });
       if (canSpark) {
         lastL2AtRef.current = now;
-        setL2PulseSeq(seq => seq + 1);
+        setRingSettling(false);
+        if (settleTimerRef.current) clearTimeout(settleTimerRef.current);
+        settleTimerRef.current = setTimeout(() => {
+          setRingSettling(false);
+          settleTimerRef.current = null;
+        }, 620);
+        setRingSettling(true);
       }
     },
     [onMasteryDelta],
@@ -522,7 +533,7 @@ export default function FlowStage({
       exit={{ opacity: 0 }}
       transition={resolveMotionTransition(SPRING_SNAPPY, reducedMotion)}
     >
-      {/* Static cool-shifted ambient backdrop (hidden on white/black, zero infinite loops) */}
+      {/* Whisper-quiet architectural surface wash (hidden on pure white/black, zero infinite loops) */}
       <div className="fs-haze" aria-hidden="true" />
 
       {/* Live screen-reader progress & mastery updates (never steals focus) */}
@@ -530,57 +541,59 @@ export default function FlowStage({
         {liveAnnouncement}
       </span>
 
-      {/* Non-blocking L2 particle convergence layer (pointer-events: none, interruptible, skipped in reduced-motion) */}
-      {!reducedMotion && l2PulseSeq > 0 && (
-        <div className="fs-l2-sparks" key={l2PulseSeq} aria-hidden="true">
-          {[0, 1, 2, 3, 4, 5].map(idx => (
-            <span key={idx} className="fs-l2-spark" data-spark={idx} />
-          ))}
-        </div>
-      )}
-
       <header className="fs-topbar">
         <div className="fs-topbar-left">
           <h2 id={titleId} className="fs-title">
             {localPlan.courseScope ? localPlan.courseScope : t('今日心流')}
           </h2>
-          {onChangeBudget && !isComplete && (
-            <div className="fs-budget-pills" role="group" aria-label={t('复习时间预算')}>
-              {BUDGET_OPTIONS.map(mins => (
-                <button
-                  key={mins}
-                  type="button"
-                  className="fs-budget-btn"
-                  aria-pressed={localPlan.budgetMinutes === mins}
-                  onClick={() => onChangeBudget(mins)}
-                >
-                  {t('{0} 分钟', { 0: mins })}
-                </button>
-              ))}
-            </div>
-          )}
           {localPlan.offline && (
-            <span className="fs-offline-tag">{t('离线模式 · 本地闪卡可用')}</span>
+            <>
+              <span className="fs-meta-sep" aria-hidden="true">·</span>
+              <span className="fs-offline-tag">{t('离线模式 · 本地闪卡可用')}</span>
+            </>
           )}
-          {!isComplete && <span className="fs-remaining-estimate" title={t('复习时间预算')}>
-            {t('{0} 分钟', {0: Math.ceil(remainingSeconds / 60)})}
-          </span>}
+          {!isComplete && (
+            <>
+              <span className="fs-meta-sep" aria-hidden="true">·</span>
+              <span className="fs-remaining-estimate" title={t('复习时间预算')}>
+                {t('{0} 分钟', { 0: Math.ceil(remainingSeconds / 60) })}
+              </span>
+            </>
+          )}
         </div>
+
+        {onChangeBudget && !isComplete && (
+          <div className="fs-budget-pills" role="group" aria-label={t('复习时间预算')}>
+            {BUDGET_OPTIONS.map(mins => (
+              <button
+                key={mins}
+                type="button"
+                className="fs-budget-btn"
+                aria-pressed={localPlan.budgetMinutes === mins}
+                onClick={() => onChangeBudget(mins)}
+              >
+                {t('{0} 分钟', { 0: mins })}
+              </button>
+            ))}
+          </div>
+        )}
 
         <div className="fs-topbar-right">
           {!isComplete && (
-            <LumenRing
-              size={36}
-              state={ringState}
-              progress={progressFraction}
-              quiet={focusActive}
-              layoutId="lumen-ring-hero"
-              label={`${Math.min(clampedIndex + 1, totalSteps)}/${totalSteps}`}
-              ariaLabel={t('心流进度 {0}/{1}', {
-                0: Math.min(clampedIndex + 1, totalSteps),
-                1: totalSteps,
-              })}
-            />
+            <div className={`fs-ring-wrap${ringSettling && !reducedMotion ? ' is-settling' : ''}`}>
+              <LumenRing
+                size={36}
+                state={ringState}
+                progress={progressFraction}
+                quiet={focusActive}
+                layoutId="lumen-ring-hero"
+                label={`${Math.min(clampedIndex + 1, totalSteps)}/${totalSteps}`}
+                ariaLabel={t('心流进度 {0}/{1}', {
+                  0: Math.min(clampedIndex + 1, totalSteps),
+                  1: totalSteps,
+                })}
+              />
+            </div>
           )}
 
           {!isComplete && activeStep && (
@@ -694,22 +707,14 @@ export default function FlowStage({
           </m.section>
         ) : activeStep && stageMeta ? (
           <div className="fs-deck">
-            {nextStep && nextStageMeta && (
-              <div className="fs-next-card-peek" aria-hidden="true">
-                <span className="fs-stage-dot" data-tone={nextStageMeta.tone} />
-                <span className="fs-peek-label">{t(nextStageMeta.labelKey)}</span>
-                <span className="fs-peek-topic">{nextStep.topic || nextStep.course}</span>
-              </div>
-            )}
-
             <AnimatePresence mode="popLayout" initial={false}>
               <m.article
                 key={occurrence?.occurrenceId ?? activeStep.id}
                 className={`fs-card${showingWarmEdge ? ' is-warm-edge' : ''}`}
                 data-kind={activeStep.kind}
-                initial={reducedMotion ? false : { opacity: 0, y: 10, scale: 0.96 }}
+                initial={reducedMotion ? false : { opacity: 0, y: 10, scale: 0.985 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={reducedMotion ? { opacity: 0 } : { opacity: 0, x: -24, transition: exitTransition }}
+                exit={reducedMotion ? { opacity: 0 } : { opacity: 0, x: -20, transition: exitTransition }}
                 transition={cardTransition}
               >
                 <div className="fs-card-head">
@@ -717,7 +722,12 @@ export default function FlowStage({
                     <span className="fs-stage-dot" data-tone={stageMeta.tone} aria-hidden="true" />
                     {t(stageMeta.labelKey)}
                   </span>
-                  {provenance && <span className="fs-provenance">{provenance}</span>}
+                  {provenance && (
+                    <>
+                      <span className="fs-meta-sep" aria-hidden="true">·</span>
+                      <span className="fs-provenance">{provenance}</span>
+                    </>
+                  )}
                   {(activeStep.docId || activeStep.sourceDeepLink) && (
                     <button
                       type="button"
@@ -834,6 +844,17 @@ export default function FlowStage({
                 </footer>
               </m.article>
             </AnimatePresence>
+
+            {nextStep && nextStageMeta && (
+              <div className="fs-next-card-peek" aria-hidden="true">
+                <span className="fs-peek-kicker">Next</span>
+                <span className="fs-meta-sep">·</span>
+                <span className="fs-stage-dot" data-tone={nextStageMeta.tone} />
+                <span className="fs-peek-label">{t(nextStageMeta.labelKey)}</span>
+                <span className="fs-meta-sep">·</span>
+                <span className="fs-peek-topic">{nextStep.topic || nextStep.course}</span>
+              </div>
+            )}
           </div>
         ) : null}
       </div>

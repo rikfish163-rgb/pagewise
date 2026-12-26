@@ -153,6 +153,44 @@ export function buildTutorVibePatch(vibe: TutorVibeId): TutorVibePatch {
   return { ...found.patch };
 }
 
+const TUTOR_VIBE_STORAGE_KEY = 'pagewise:tutor-vibe';
+
+function isTutorVibeId(value: unknown): value is TutorVibeId {
+  return value === 'intuition' || value === 'rigorous' || value === 'socratic';
+}
+
+function readStoredVibe(): TutorVibeId | null {
+  try {
+    const raw = typeof window !== 'undefined' ? window.localStorage.getItem(TUTOR_VIBE_STORAGE_KEY) : null;
+    return isTutorVibeId(raw) ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredVibe(nextVibe: TutorVibeId): void {
+  try {
+    if (typeof window !== 'undefined') window.localStorage.setItem(TUTOR_VIBE_STORAGE_KEY, nextVibe);
+  } catch {
+    // Ignore storage quota or private-mode failures.
+  }
+}
+
+function inferTutorVibeFromSlots(slots: {
+  rigorPreference?: unknown;
+  proofVsIntuitionWeight?: unknown;
+  socraticTolerance?: unknown;
+} | null | undefined): TutorVibeId | null {
+  if (!slots) return null;
+  const rigor = typeof slots.rigorPreference === 'number' ? slots.rigorPreference : null;
+  const proof = typeof slots.proofVsIntuitionWeight === 'number' ? slots.proofVsIntuitionWeight : null;
+  const socratic = typeof slots.socraticTolerance === 'number' ? slots.socraticTolerance : null;
+  if (socratic !== null && socratic >= 70) return 'socratic';
+  if (rigor !== null && proof !== null && rigor >= 70 && proof >= 65) return 'rigorous';
+  if (rigor !== null && proof !== null && rigor <= 40 && proof <= 40) return 'intuition';
+  return null;
+}
+
 type SlashCommand = {
   id: 'summary' | 'quiz' | 'verify';
   cmd: string;
@@ -514,6 +552,7 @@ export default function MarginPanel({
 
   const [vibe, setVibe] = useState<TutorVibeId>('intuition');
   const [vibeSaving, setVibeSaving] = useState(false);
+  const vibeTouchedRef = useRef(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [vibeOpen, setVibeOpen] = useState(false);
   const [scopeOpen, setScopeOpen] = useState(false);
@@ -700,9 +739,36 @@ export default function MarginPanel({
     thread.messages,
   ]);
 
+  // Hydrate persisted tutor vibe from /api/study/profile with localStorage fallback (SSR-safe & async)
+  useEffect(() => {
+    const controller = new AbortController();
+    let cancelled = false;
+    fetch('/api/study/profile', { signal: controller.signal })
+      .then((res) => (res.ok ? res.json() as Promise<{ profile?: { slots?: { rigorPreference?: number; proofVsIntuitionWeight?: number; socraticTolerance?: number } } }> : null))
+      .then((data) => {
+        if (cancelled || vibeTouchedRef.current) return;
+        const resolved = inferTutorVibeFromSlots(data?.profile?.slots) ?? readStoredVibe();
+        if (resolved) {
+          setVibe(resolved);
+          writeStoredVibe(resolved);
+        }
+      })
+      .catch(() => {
+        if (cancelled || vibeTouchedRef.current) return;
+        const stored = readStoredVibe();
+        if (stored) setVibe(stored);
+      });
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, []);
+
   // Partial 4-slot PATCH /api/study/profile (never overwrites crossCourseBlindSpots or customPreference)
   const applyVibe = useCallback(async (nextVibe: TutorVibeId) => {
+    vibeTouchedRef.current = true;
     setVibe(nextVibe);
+    writeStoredVibe(nextVibe);
     setVibeSaving(true);
     try {
       await fetch('/api/study/profile', {
@@ -1065,8 +1131,8 @@ export default function MarginPanel({
                   <div className="start-discussion">
                     <p>{t("这段内容，你想弄懂什么？")}</p>
                     <div className="quick-actions">
-                      <button aria-describedby="question-price" disabled={currentPending || needsDraftImages || !ready || creditBlocked} onClick={() => onAsk('请结合讲义上下文，解释这个选区的内容，并给出直观例子。')}>{t("解释一下")}</button>
-                      <button aria-describedby="question-price" disabled={currentPending || needsDraftImages || !ready || creditBlocked} onClick={() => onAsk('请把选区内容翻译成中文；如果原文已经是中文，请翻译成英文。保留公式与术语。')}>{t("翻译选区")}</button>
+                      <button aria-describedby="question-price" disabled={currentPending || needsDraftImages || !ready || creditBlocked} onClick={() => onAsk(t('请结合讲义上下文，解释这个选区的内容，并给出直观例子。'))}>{t("解释一下")}</button>
+                      <button aria-describedby="question-price" disabled={currentPending || needsDraftImages || !ready || creditBlocked} onClick={() => onAsk(t('请把选区内容翻译成中文；如果原文已经是中文，请翻译成英文。保留公式与术语。'))}>{t("翻译选区")}</button>
                     </div>
                     <div className="ws-multimodal-chips">
                       {MULTIMODAL_CROP_PRESETS.filter((p): p is typeof p & { kind: 'ask'; id: Exclude<MultimodalPresetId, 'save_figure_card'> } => p.kind === 'ask').map(preset => (
@@ -1111,7 +1177,7 @@ export default function MarginPanel({
                             onLocate={onLocateCitation}
                           />
                           <div className="ws-answer-actions">
-                            <button type="button" className="save-answer" style={{ margin: 0 }} onClick={() => onSaveAnswerToNote(i)}>
+                            <button type="button" className="save-answer" onClick={() => onSaveAnswerToNote(i)}>
                               <NotebookPen size={14} />{t("存入笔记")}
                             </button>
                             <button type="button" className="ws-msg-action" disabled={currentPending || needsDraftImages || !ready || creditBlocked} title={t("重新生成本条回答")} onClick={() => onRegenerateAnswer(i)}>

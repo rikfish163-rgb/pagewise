@@ -219,7 +219,7 @@ export default function GrowthConstellationHero({
             conquered: conqueredWeakSpots.length,
           })}
         >
-          {/* Subtle Midnight Astrolabe static stardust */}
+          {/* Architectural astrolabe coordinate backdrop (theme-native, zero infinite animations) */}
           <g className="digest-sky-dust" aria-hidden="true">
             {STARDUST.map((dot, idx) => (
               <circle
@@ -233,7 +233,7 @@ export default function GrowthConstellationHero({
             ))}
           </g>
 
-          {/* Dual concentric astrolabe rings & horizon axis */}
+          {/* Dual concentric astrolabe orbits, axes & cardinal drafting ticks */}
           <g className="digest-sky-guides" aria-hidden="true">
             <ellipse
               className="digest-sky-orbit digest-sky-orbit--outer"
@@ -262,6 +262,34 @@ export default function GrowthConstellationHero({
               y1={18}
               x2={WIDTH / 2}
               y2={HEIGHT - 18}
+            />
+            <line
+              className="digest-sky-tick"
+              x1={WIDTH / 2 - 4}
+              y1={HEIGHT * 0.54 - HEIGHT * 0.38}
+              x2={WIDTH / 2 + 4}
+              y2={HEIGHT * 0.54 - HEIGHT * 0.38}
+            />
+            <line
+              className="digest-sky-tick"
+              x1={WIDTH / 2 - 4}
+              y1={HEIGHT * 0.54 + HEIGHT * 0.38}
+              x2={WIDTH / 2 + 4}
+              y2={HEIGHT * 0.54 + HEIGHT * 0.38}
+            />
+            <line
+              className="digest-sky-tick"
+              x1={WIDTH / 2 - WIDTH * 0.43}
+              y1={HEIGHT * 0.54 - 4}
+              x2={WIDTH / 2 - WIDTH * 0.43}
+              y2={HEIGHT * 0.54 + 4}
+            />
+            <line
+              className="digest-sky-tick"
+              x1={WIDTH / 2 + WIDTH * 0.43}
+              y1={HEIGHT * 0.54 - 4}
+              x2={WIDTH / 2 + WIDTH * 0.43}
+              y2={HEIGHT * 0.54 + 4}
             />
           </g>
 
@@ -310,14 +338,14 @@ export default function GrowthConstellationHero({
                         }
                       }}
                     >
-                      <circle className="digest-star-halo" r={star.kind === 'conquered' ? star.r * 2.8 : star.r * 2.1} />
-                      <circle className="digest-star-hover-ring" r={star.r + 5} />
+                      <circle className="digest-star-halo" r={star.kind === 'conquered' ? star.r * 2.1 : star.r * 1.75} />
+                      <circle className="digest-star-hover-ring" r={star.r + 4.5} />
                       <circle className="digest-star-hit" r={Math.max(13, star.r + 8)} />
                       <circle className="digest-star-core" r={star.r} />
                       {star.kind === 'conquered' && (
                         <path
                           className="digest-star-spark"
-                          d="M0 -10 L1.8 -1.8 L10 0 L1.8 1.8 L0 10 L-1.8 1.8 L-10 0 L-1.8 -1.8 Z"
+                          d="M0 -8.5 L1.5 -1.5 L8.5 0 L1.5 1.5 L0 8.5 L-1.5 1.5 L-8.5 0 L-1.5 -1.5 Z"
                           aria-hidden="true"
                         />
                       )}

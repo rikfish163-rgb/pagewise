@@ -698,15 +698,17 @@ function Session({
         </div>
         <div className="fc-progress-metrics">
           <span className="fc-metric-pill is-due">
-            <Flame size={13} aria-hidden="true" />
+            <Flame size={12} aria-hidden="true" />
             {t('待复习 {0}', { 0: dailyStats.dueCount })}
             {retryCount > 0 && t(' · 立即重试 {0}', { 0: retryCount })}
           </span>
+          <span className="fc-meta-sep" aria-hidden="true">·</span>
           <span className="fc-metric-pill">
             {t('薄弱优先 {0}', { 0: dailyStats.weakCount })}
           </span>
+          <span className="fc-meta-sep" aria-hidden="true">·</span>
           <span className="fc-metric-pill is-mastered">
-            <CheckCircle2 size={13} aria-hidden="true" />
+            <CheckCircle2 size={12} aria-hidden="true" />
             {t('已稳固 {0}', { 0: dailyStats.masteredCount })}
           </span>
         </div>
@@ -868,7 +870,7 @@ function Session({
               {currentCard.band && (
                 <span className="fc-badge">{t(bandLabels[currentCard.band])}</span>
               )}
-              {currentCard.project && <span className="fc-badge">{currentCard.project}</span>}
+              {currentCard.project && <span className="fc-badge fc-badge-project">{currentCard.project}</span>}
             </div>
             {currentDoc && currentCard.page && onViewSource && (
               <button

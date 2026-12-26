@@ -9,11 +9,12 @@
   max-height: min(620px, calc(100dvh - var(--cmd-inset) - 12px));
   padding: 0;
   border: 1px solid var(--line-strong);
-  border-radius: 16px;
+  border-radius: 14px;
   background: var(--elevated);
-  box-shadow: inset 0 1px 0 var(--edge-highlight), var(--shadow-3);
+  box-shadow: 0 20px 48px -12px rgb(var(--shadow-rgb) / 0.18), 0 4px 14px -2px rgb(var(--shadow-rgb) / 0.08);
   color: var(--ink);
   overflow: hidden;
+  font-variant-numeric: tabular-nums lining-nums;
   --cmd-inset: clamp(12px, 10dvh, 100px);
   margin: 0 auto;
 }
@@ -111,7 +112,7 @@
 }
 .cmd-group-title {
   margin: 0;
-  padding: 4px 10px;
+  padding: 6px 10px 4px;
   font: 600 11px/1.3 var(--font-sans);
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -125,16 +126,16 @@
   justify-content: flex-start;
   gap: 10px;
   padding: 8px 10px;
-  border-radius: 8px;
+  border-radius: 6px;
   text-align: left;
   color: var(--ink);
   background: transparent;
-  transition: background-color 150ms var(--ease-state), color 150ms var(--ease-state);
-  min-height: 42px;
+  transition: background-color 140ms var(--ease-out), color 140ms var(--ease-out);
+  min-height: 40px;
   scroll-margin-block: 6px;
 }
 .cmd-dialog .cmd-item.is-active {
-  background: color-mix(in srgb, var(--ink) 9%, var(--paper));
+  background: var(--wash-strong);
   color: var(--ink);
 }
 .cmd-item-copy {
@@ -168,15 +169,15 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 22px;
+  min-width: 20px;
   height: 20px;
-  padding: 0 6px;
+  padding: 0 5px;
   border: 1px solid var(--line-strong);
-  border-radius: 5px;
-  background: var(--elevated);
+  border-radius: 4px;
+  background: var(--surface);
   color: var(--muted);
   font: 500 11px/1 var(--font-code, monospace);
-  box-shadow: inset 0 1px 0 var(--edge-highlight), inset 0 -1px 0 var(--line-strong), 0 1px 2px var(--line);
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .cmd-empty-wrap {
@@ -206,14 +207,14 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 34px;
+  min-height: 32px;
   padding: 6px 12px;
-  border: 1px solid var(--control-line);
-  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
   background: var(--elevated);
   color: var(--ink-secondary);
   font: 500 12.5px/1.2 var(--font-sans);
-  transition: background-color 140ms var(--ease-state), border-color 140ms var(--ease-state), color 140ms var(--ease-state);
+  transition: background-color 140ms var(--ease-out), border-color 140ms var(--ease-out), color 140ms var(--ease-out);
 }
 
 .cmd-empty-btn:hover {
@@ -332,7 +333,7 @@
     height: var(--sheet-height, 62dvh);
     max-height: calc(100dvh - 16px);
     margin: 0;
-    border-radius: 18px 18px 0 0;
+    border-radius: 16px 16px 0 0;
     border-bottom: 0;
     border-inline: 0;
     background: var(--elevated);
@@ -356,18 +357,18 @@
 }
 
 .cmd-dialog .cmd-item.is-active {
-  box-shadow: inset 0 1px 0 var(--edge-highlight), inset 0 0 0 1px var(--line-strong), var(--shadow-1);
+  box-shadow: none;
 }
 .cmd-dialog .cmd-item:not(.is-active):hover {
   background: transparent;
 }
 .cmd-input-row {
-  transition: border-bottom-color 140ms var(--ease-state), background-color 140ms var(--ease-state);
+  transition: border-bottom-color 140ms var(--ease-out), background-color 140ms var(--ease-out);
 }
 .cmd-input-row:focus-within {
-  border-bottom-color: var(--ring);
-  box-shadow: inset 0 -1px 0 var(--ring);
-  background: color-mix(in srgb, var(--ring) 4%, transparent);
+  border-bottom-color: var(--accent);
+  box-shadow: inset 0 -1px 0 var(--accent);
+  background: transparent;
 }
 .cmd-list {
   mask-image: linear-gradient(to bottom, transparent, black 8px, black calc(100% - 8px), transparent);
@@ -377,7 +378,7 @@
 }
 dialog.cmd-dialog[open][data-closing="true"] {
   pointer-events: none;
-  animation: cmd-palette-out 140ms var(--ease-state) both;
+  animation: cmd-palette-out 130ms var(--ease-out) both;
 }
 @keyframes cmd-palette-in {
   from { opacity: 0; transform: translateY(-6px) scale(0.965); }
@@ -392,16 +393,33 @@ dialog.cmd-dialog[open][data-closing="true"] {
 }
 @media (min-width: 768px) {
   dialog.cmd-dialog[open] {
-    animation: cmd-palette-in 200ms cubic-bezier(0.22, 1, 0.36, 1);
+    animation: cmd-palette-in 180ms var(--ease-out);
   }
 }
 @media (max-width: 767px) {
   dialog.cmd-dialog--sheet[open] {
-    animation: cmd-sheet-in 200ms cubic-bezier(0.22, 1, 0.36, 1);
+    animation: cmd-sheet-in 180ms var(--ease-out);
   }
 }
 @media (prefers-reduced-motion: reduce) {
   dialog.cmd-dialog[open],
   dialog.cmd-dialog[open][data-closing="true"] { animation: none; }
   .cmd-input-row { transition: none; }
+}
+
+:root[data-background="black"] .cmd-dialog,
+:root[data-background="black"] .cmd-kbd-dialog {
+  background: var(--elevated);
+  border-color: var(--line-strong);
+}
+
+.cmd-kbd-header .icon-button,
+.cmd-input-row .icon-button {
+  border-radius: 6px;
+}
+
+@media (max-width: 767px) {
+  .cmd-dialog .cmd-empty-btn {
+    min-height: 38px;
+  }
 }
