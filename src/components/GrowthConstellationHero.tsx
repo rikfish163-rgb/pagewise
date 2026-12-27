@@ -24,6 +24,7 @@ type ConstellationStar = {
   r: number;
   label: string;
   sublabel: string;
+  courseIndex?: number;
   item?: StudyDigestItem;
 };
 
@@ -89,7 +90,7 @@ export default function GrowthConstellationHero({
   const { t, locale } = useLocale();
   const [activeId, setActiveId] = useState<string | null>(null);
 
-  const { stars, edges } = useMemo(() => {
+  const { stars, edges, courseCount } = useMemo(() => {
     const courseSeconds = new Map<string, number>();
     for (const entry of focusByCourse) {
       const key = entry.course.trim() || '__free__';
@@ -129,6 +130,7 @@ export default function GrowthConstellationHero({
         r: radius,
         label: displayCourse,
         sublabel: mins > 0 ? t('有效专注 {n} 分钟', { n: mins }) : t('今日涉猎'),
+        courseIndex: idx,
       });
     });
 
@@ -195,7 +197,7 @@ export default function GrowthConstellationHero({
     // New traceable notes: cool sapphire stars tucked nearby.
     addSatellites(newTraceableNotes, 'note', 5, -Math.PI * 0.18, 40, 3.4);
 
-    return { stars: builtStars, edges: builtEdges };
+    return { stars: builtStars, edges: builtEdges, courseCount: courseList.length };
   }, [focusByCourse, conqueredWeakSpots, weakSpots, newTraceableNotes, t]);
 
   const activeStar = useMemo(
@@ -340,7 +342,7 @@ export default function GrowthConstellationHero({
                     >
                       <circle className="digest-star-halo" r={star.kind === 'conquered' ? star.r * 2.1 : star.r * 1.75} />
                       <circle className="digest-star-hover-ring" r={star.r + 4.5} />
-                      <circle className="digest-star-hit" r={Math.max(13, star.r + 8)} />
+                      <circle className="digest-star-hit" r={Math.max(18, star.r + 10)} />
                       <circle className="digest-star-core" r={star.r} />
                       {star.kind === 'conquered' && (
                         <path
@@ -350,8 +352,15 @@ export default function GrowthConstellationHero({
                         />
                       )}
                       {star.kind === 'course' && (
-                        <text className="digest-star-label" y={star.r + 15} textAnchor="middle">
-                          {star.label.length > 10 ? `${star.label.slice(0, 10)}…` : star.label}
+                        <text
+                          className="digest-star-label"
+                          y={(star.courseIndex ?? 0) % 2 === 1 && courseCount >= 4 ? -(star.r + 9) : star.r + 16}
+                          textAnchor="middle"
+                        >
+                          {(() => {
+                            const maxChars = courseCount >= 4 ? 6 : 10;
+                            return star.label.length > maxChars ? `${star.label.slice(0, maxChars)}…` : star.label;
+                          })()}
                         </text>
                       )}
                     </g>
@@ -375,9 +384,7 @@ export default function GrowthConstellationHero({
                 textAnchor="middle"
                 data-legacy-label={!hasActivity ? t('今日启明星') : undefined}
               >
-                {hasActivity
-                  ? t('今日启明星已点亮')
-                  : (locale === 'en' ? 'No study record yet' : '今天还没有学习记录')}
+                {hasActivity ? t('今日启明星已点亮') : t('今日启明星')}
               </text>
             </g>
           )}
@@ -392,17 +399,24 @@ export default function GrowthConstellationHero({
                 : '今天还没有学习记录，打开讲义或完成一次复习即可点亮记录')}
           </p>
         )}
-
-        {activeStar && (
-          <div className="digest-star-tag" role="status">
-            <span className={`digest-legend-dot digest-legend-dot--${activeStar.kind}`} aria-hidden="true" />
-            <strong>{activeStar.label}</strong>
-            <span>{activeStar.sublabel}</span>
-          </div>
-        )}
       </div>
 
       <div className="digest-constellation-footer">
+        {hasStars && (
+          <div className="digest-star-slot" role="status" aria-live="polite">
+            {activeStar ? (
+              <div className="digest-star-tag">
+                <span className={`digest-legend-dot digest-legend-dot--${activeStar.kind}`} aria-hidden="true" />
+                <strong>{activeStar.label}</strong>
+                <span className="digest-star-tag-meta">{activeStar.sublabel}</span>
+              </div>
+            ) : (
+              <span className="digest-star-slot-hint">
+                {locale === 'en' ? 'Hover or focus a star to inspect its source' : '悬停或聚焦星点可查看来源'}
+              </span>
+            )}
+          </div>
+        )}
         <div className="digest-constellation-legend" aria-label={t('星图图例')}>
           <span className="digest-legend-item">
             <i className="digest-legend-dot digest-legend-dot--course" aria-hidden="true" />

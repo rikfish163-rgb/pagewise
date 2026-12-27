@@ -70,20 +70,43 @@ function ProviderIcon({ method, logo }: { method: LoginMethodId; logo: string | 
   );
 }
 
+const SCENE_DURATION_MS = 4200;
+const DIALOG_FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 function LiveAtelierShowcase({ allowMotion, reduced }: { allowMotion: boolean; reduced: boolean }) {
   const { t } = useLocale();
   const showcaseTabsId = useId();
   const [sceneIndex, setSceneIndex] = useState<ShowcaseSceneIndex>(0);
   const [paused, setPaused] = useState(false);
   const stageRef = useRef<HTMLDivElement>(null);
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const remainingMsRef = useRef(SCENE_DURATION_MS);
+  const prevSceneRef = useRef<ShowcaseSceneIndex>(0);
+  const startedAtRef = useRef(0);
 
   useEffect(() => {
+    if (prevSceneRef.current !== sceneIndex) {
+      remainingMsRef.current = SCENE_DURATION_MS;
+      prevSceneRef.current = sceneIndex;
+    }
     if (!allowMotion || reduced || paused) return;
-    const timer = window.setInterval(() => {
+    startedAtRef.current = performance.now();
+    const delay = Math.max(50, remainingMsRef.current);
+    const timer = window.setTimeout(() => {
+      startedAtRef.current = 0;
+      remainingMsRef.current = SCENE_DURATION_MS;
       setSceneIndex(prev => ((prev + 1) % SHOWCASE_SCENES.length) as ShowcaseSceneIndex);
-    }, 4200);
-    return () => window.clearInterval(timer);
-  }, [allowMotion, reduced, paused]);
+    }, delay);
+    return () => {
+      window.clearTimeout(timer);
+      if (startedAtRef.current > 0) {
+        const elapsed = performance.now() - startedAtRef.current;
+        remainingMsRef.current = Math.max(0, remainingMsRef.current - elapsed);
+        startedAtRef.current = 0;
+      }
+    };
+  }, [allowMotion, reduced, paused, sceneIndex]);
 
   const handleStageMove = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!allowMotion || reduced || event.pointerType !== 'mouse') return;
@@ -91,8 +114,9 @@ function LiveAtelierShowcase({ allowMotion, reduced }: { allowMotion: boolean; r
     if (!node) return;
     const rect = node.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
-    const nx = (event.clientX - rect.left) / rect.width;
-    const ny = (event.clientY - rect.top) / rect.height;
+    const nx = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+    const ny = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
+    node.dataset.tilting = 'true';
     node.style.setProperty('--tilt-x', `${(-(ny - 0.5) * 16).toFixed(2)}deg`);
     node.style.setProperty('--tilt-y', `${((nx - 0.5) * 16).toFixed(2)}deg`);
     node.style.setProperty('--sheen-x', `${(nx * 100).toFixed(1)}%`);
@@ -103,9 +127,27 @@ function LiveAtelierShowcase({ allowMotion, reduced }: { allowMotion: boolean; r
   const handleStageLeave = () => {
     const node = stageRef.current;
     if (!node) return;
+    delete node.dataset.tilting;
     node.style.setProperty('--tilt-x', '0deg');
     node.style.setProperty('--tilt-y', '0deg');
     node.style.setProperty('--sheen-opacity', '0');
+  };
+
+  const handleTabKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    let nextIndex: number | null = null;
+    if (event.key === 'ArrowRight') {
+      nextIndex = (sceneIndex + 1) % SHOWCASE_SCENES.length;
+    } else if (event.key === 'ArrowLeft') {
+      nextIndex = (sceneIndex - 1 + SHOWCASE_SCENES.length) % SHOWCASE_SCENES.length;
+    } else if (event.key === 'Home') {
+      nextIndex = 0;
+    } else if (event.key === 'End') {
+      nextIndex = SHOWCASE_SCENES.length - 1;
+    }
+    if (nextIndex === null) return;
+    event.preventDefault();
+    setSceneIndex(nextIndex as ShowcaseSceneIndex);
+    tabRefs.current[nextIndex]?.focus();
   };
 
   const activeScene = SHOWCASE_SCENES[sceneIndex];
@@ -124,6 +166,7 @@ function LiveAtelierShowcase({ allowMotion, reduced }: { allowMotion: boolean; r
         handleStageLeave();
       }}
       onPointerMove={handleStageMove}
+      onPointerCancel={handleStageLeave}
       onFocusCapture={() => setPaused(true)}
       onBlurCapture={() => setPaused(false)}
     >
@@ -138,9 +181,13 @@ function LiveAtelierShowcase({ allowMotion, reduced }: { allowMotion: boolean; r
             key={activeScene.id}
             className={`${styles.showcaseCard} pw-glass-2`}
             data-scene={activeScene.id}
-            initial={{ opacity: 0, y: 12, scale: 0.975 }}
+            initial={reduced ? { opacity: 0 } : { opacity: 0, y: 12, scale: 0.975 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -8, scale: 0.985, transition: { duration: 0.12, ease: [0.4, 0, 1, 1] } }}
+            exit={
+              reduced
+                ? { opacity: 0, transition: { duration: 0 } }
+                : { opacity: 0, y: -8, scale: 0.985, transition: { duration: 0.12, ease: [0.4, 0, 1, 1] as const } }
+            }
             transition={cardTransition}
           >
             <span className={styles.showcaseSheen} aria-hidden="true" />
@@ -207,59 +254,62 @@ function LiveAtelierShowcase({ allowMotion, reduced }: { allowMotion: boolean; r
                 </div>
                 <svg
                   className={styles.showcaseGraphSvg}
-                  viewBox="0 0 300 108"
+                  viewBox="0 0 340 112"
                   fill="none"
                   role="img"
                   aria-label={t('跨页概念与先修脉络自动织成知识星图')}
                 >
-                  <line x1="20" y1="54" x2="280" y2="54" className={styles.showcaseGraphAxis} />
+                  <line x1="20" y1="56" x2="320" y2="56" className={styles.showcaseGraphAxis} />
                   <path
-                    d="M46 76 C 88 76, 108 36, 150 34"
+                    d="M56 78 C 102 78, 124 38, 170 36"
                     className={styles.showcaseFilamentCool}
                     strokeWidth="1.5"
                     strokeLinecap="round"
                   />
                   <path
-                    d="M150 34 C 192 32, 212 64, 254 58"
+                    d="M170 36 C 216 34, 238 66, 284 60"
                     className={styles.showcaseFilamentAurora}
                     strokeWidth="1.5"
                     strokeLinecap="round"
                   />
                   <g className={styles.showcaseStarNode}>
                     <m.circle
-                      cx="46"
-                      cy="76"
+                      cx="56"
+                      cy="78"
                       r="9"
                       className={styles.showcaseStarHaloCool}
-                      animate={liveMotion ? { r: [8.5, 11.5, 8.5], opacity: [0.55, 0.9, 0.55] } : undefined}
+                      style={{ transformBox: 'fill-box', transformOrigin: 'center' }}
+                      animate={liveMotion ? { scale: [1, 1.32, 1], opacity: [0.55, 0.9, 0.55] } : undefined}
                       transition={liveMotion ? { duration: 3, repeat: Infinity, ease: 'easeInOut' } : undefined}
                     />
-                    <circle cx="46" cy="76" r="3.5" className={styles.showcaseStarCoreCool} />
-                    <text x="46" y="98" textAnchor="middle">{t('傅里叶级数')}</text>
+                    <circle cx="56" cy="78" r="3.5" className={styles.showcaseStarCoreCool} />
+                    <text x="56" y="101" textAnchor="middle">{t('傅里叶级数')}</text>
                   </g>
                   <g className={styles.showcaseStarNode}>
                     <m.circle
-                      cx="150"
-                      cy="34"
+                      cx="170"
+                      cy="36"
                       r="10"
                       className={styles.showcaseStarHaloWarm}
-                      animate={liveMotion ? { r: [9.5, 13, 9.5], opacity: [0.6, 0.95, 0.6] } : undefined}
+                      style={{ transformBox: 'fill-box', transformOrigin: 'center' }}
+                      animate={liveMotion ? { scale: [1, 1.32, 1], opacity: [0.6, 0.95, 0.6] } : undefined}
                       transition={liveMotion ? { duration: 3, delay: 0.45, repeat: Infinity, ease: 'easeInOut' } : undefined}
                     />
-                    <circle cx="150" cy="34" r="4" className={styles.showcaseStarCoreWarm} />
-                    <text x="150" y="16" textAnchor="middle">{t('周期频谱搬移')}</text>
+                    <circle cx="170" cy="36" r="4" className={styles.showcaseStarCoreWarm} />
+                    <text x="170" y="17" textAnchor="middle">{t('周期频谱搬移')}</text>
                   </g>
                   <g className={styles.showcaseStarNode}>
                     <m.circle
-                      cx="254"
-                      cy="58"
+                      cx="284"
+                      cy="60"
                       r="9"
                       className={styles.showcaseStarHaloAurora}
-                      animate={liveMotion ? { r: [8.5, 11.5, 8.5], opacity: [0.55, 0.9, 0.55] } : undefined}
+                      style={{ transformBox: 'fill-box', transformOrigin: 'center' }}
+                      animate={liveMotion ? { scale: [1, 1.32, 1], opacity: [0.55, 0.9, 0.55] } : undefined}
                       transition={liveMotion ? { duration: 3, delay: 0.9, repeat: Infinity, ease: 'easeInOut' } : undefined}
                     />
-                    <circle cx="254" cy="58" r="3.5" className={styles.showcaseStarCoreAurora} />
-                    <text x="254" y="82" textAnchor="middle">{t('奈奎斯特准则')}</text>
+                    <circle cx="284" cy="60" r="3.5" className={styles.showcaseStarCoreAurora} />
+                    <text x="284" y="84" textAnchor="middle">{t('奈奎斯特准则')}</text>
                   </g>
                 </svg>
               </div>
@@ -271,28 +321,35 @@ function LiveAtelierShowcase({ allowMotion, reduced }: { allowMotion: boolean; r
       </div>
 
       <SpringLayoutGroup id={showcaseTabsId}>
-        <div className={styles.showcaseTabs} role="tablist" aria-label={t('产品功能预演')}>
+        <div
+          className={styles.showcaseTabs}
+          role="tablist"
+          aria-label={t('产品功能预演')}
+          onKeyDown={handleTabKeyDown}
+        >
           {SHOWCASE_SCENES.map((scene, idx) => {
             const active = idx === sceneIndex;
             return (
               <button
                 key={scene.id}
+                ref={el => {
+                  tabRefs.current[idx] = el;
+                }}
                 type="button"
                 role="tab"
+                tabIndex={active ? 0 : -1}
                 aria-selected={active}
                 className={styles.showcaseTab}
                 onClick={() => setSceneIndex(idx as ShowcaseSceneIndex)}
               >
                 {active && <SpringPill layoutId={`${showcaseTabsId}-pill`} className={styles.showcaseTabPill} />}
                 <span className={styles.showcaseTabLabel}>{t(scene.label)}</span>
-                {active && liveMotion && !paused && (
-                  <m.span
-                    key={`progress-${scene.id}-${sceneIndex}`}
+                {active && liveMotion && (
+                  <span
+                    key={`progress-${scene.id}`}
                     className={styles.showcaseTabProgress}
+                    data-paused={paused ? 'true' : undefined}
                     aria-hidden="true"
-                    initial={{ scaleX: 0 }}
-                    animate={{ scaleX: 1 }}
-                    transition={{ duration: 4.2, ease: 'linear' }}
                   />
                 )}
               </button>
@@ -319,9 +376,10 @@ function DevLogin({
 }) {
   const {t} = useLocale();
   const fieldId = useId();
+  const [isOpen, setIsOpen] = useState(expanded);
   const [error,setError] = useState('');
   const [pending,setPending] = useState(false);
-  return <details open={expanded} className={styles.devNotice}>
+  return <details open={isOpen} onToggle={event => setIsOpen(event.currentTarget.open)} className={styles.devNotice}>
     <summary className={styles.devSummary}>{t('邮箱密码认证（本地预览）')}</summary>
     <form className={styles.passwordForm} method="post" action="/api/auth/dev-login" onSubmit={async event => {
       event.preventDefault();
@@ -412,11 +470,13 @@ function LoginScreenContent({ account, ready, localPreview = false, mode, emailC
   const agreementId = useId();
   const authNavId = useId();
   const agreementCheckboxRef = useRef<HTMLInputElement>(null);
+  const agreementDialogRef = useRef<HTMLElement>(null);
   const agreementCloseRef = useRef<HTMLButtonElement>(null);
   const agreementTriggerRef = useRef<HTMLElement | null>(null);
   const [agreed, setAgreed] = useState(false);
   const [agreementError, setAgreementError] = useState('');
   const [openAgreement, setOpenAgreement] = useState<AgreementKind | null>(null);
+  const isAgreementOpen = Boolean(openAgreement);
   const closeAgreementDialog = useCallback(() => {
     setOpenAgreement(null);
     const trigger = agreementTriggerRef.current;
@@ -439,20 +499,49 @@ function LoginScreenContent({ account, ready, localPreview = false, mode, emailC
   const ensureAgreed = useCallback(() => {
     if (agreed) return true;
     setAgreementError('请先阅读并勾选同意《用户服务协议》与《隐私政策》后再继续。');
-    agreementCheckboxRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+    agreementCheckboxRef.current?.scrollIntoView?.({ block: 'nearest', behavior: reduced ? 'auto' : 'smooth' });
     agreementCheckboxRef.current?.focus();
     return false;
-  }, [agreed]);
+  }, [agreed, reduced]);
 
   useEffect(() => {
-    if (!openAgreement) return;
+    if (!isAgreementOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     agreementCloseRef.current?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') closeAgreementDialog();
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeAgreementDialog();
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const dialog = agreementDialogRef.current;
+      if (!dialog) return;
+      const focusables = Array.from(dialog.querySelectorAll<HTMLElement>(DIALOG_FOCUSABLE_SELECTOR));
+      if (focusables.length === 0) {
+        event.preventDefault();
+        return;
+      }
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      const active = document.activeElement as HTMLElement | null;
+      if (event.shiftKey) {
+        if (!active || active === first || !dialog.contains(active)) {
+          event.preventDefault();
+          last.focus();
+        }
+      } else if (!active || active === last || !dialog.contains(active)) {
+        event.preventDefault();
+        first.focus();
+      }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [openAgreement, closeAgreementDialog]);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isAgreementOpen, closeAgreementDialog]);
 
   useEffect(() => {
     const media = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -499,7 +588,7 @@ function LoginScreenContent({ account, ready, localPreview = false, mode, emailC
           <button className={styles.method} type="submit">
             <PointerSpotlight />
             <span className={styles.methodContent}>
-              <ProviderIcon method={method} logo={logo} />{label}
+              <ProviderIcon method={method} logo={logo} />{t(label)}
             </span>
           </button>
         </form>
@@ -648,7 +737,7 @@ function LoginScreenContent({ account, ready, localPreview = false, mode, emailC
                   exit={
                     reduced
                       ? { opacity: 0, transition: { duration: 0 } }
-                      : { opacity: 0, y: -6, transition: { duration: 0.11, ease: [0.4, 0, 1, 1] } }
+                      : { opacity: 0, y: -6, transition: { duration: 0.12, ease: [0.4, 0, 1, 1] as const } }
                   }
                   transition={modeSpring}
                 >
@@ -737,21 +826,30 @@ function LoginScreenContent({ account, ready, localPreview = false, mode, emailC
               role="presentation"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={modeSpring}
+              exit={
+                reduced
+                  ? { opacity: 0, transition: { duration: 0 } }
+                  : { opacity: 0, transition: { duration: 0.12, ease: [0.4, 0, 1, 1] as const } }
+              }
+              transition={reduced ? { duration: 0 } : { duration: 0.18, ease: [0.22, 1, 0.36, 1] as const }}
               onClick={event => {
                 if (event.target === event.currentTarget) closeAgreementDialog();
               }}
             >
               <m.section
+                ref={agreementDialogRef}
                 className={styles.agreementDialog}
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby={`${agreementId}-dialog-title`}
                 initial={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: 10 }}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
-                exit={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.97, y: 8 }}
-                transition={modeSpring}
+                exit={
+                  reduced
+                    ? { opacity: 0, transition: { duration: 0 } }
+                    : { opacity: 0, scale: 0.985, y: 6, transition: { duration: 0.12, ease: [0.4, 0, 1, 1] as const } }
+                }
+                transition={reduced ? { duration: 0 } : { duration: 0.18, ease: [0.22, 1, 0.36, 1] as const }}
               >
                 <header className={styles.agreementDialogHeader}>
                   <div className={styles.agreementTabs} role="tablist" aria-label={t('服务协议与隐私政策')}>

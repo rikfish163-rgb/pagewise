@@ -70,7 +70,7 @@ import FlowStage from './FlowStage';
 import Shelf from './Shelf';
 import {combineImages,documentOverview,planQuestionSources,type PageReader} from './study-context';
 import './study-desk.css';
-import type {PublicProfile} from './PersonalApi';
+import PersonalApi, { type PublicProfile } from './PersonalApi';
 import DeskDivider from './DeskDivider';
 import { buildCompatFallbackModels, PPIO_FALLBACK_MODELS, TUTOR_MODELS, type TutorModel, type TutorProcessing } from '@/lib/tutor-models';
 import {useProjectMemory} from './useProjectMemory';
@@ -79,7 +79,7 @@ import { useTutorSettings } from './TutorControls';
 import StudyHome from './StudyHome';
 import {readProgress,recentReader} from './reading-progress';
 import { chargeLimit, creditNumber, useStudyCredits } from './useStudyCredits';
-import {Brain, ChevronDown, CircleUserRound, Globe, GraduationCap, MessageSquareText, Moon, Newspaper, NotebookPen, Search, Sigma, SlidersHorizontal, Sun, X} from 'lucide-react';
+import {Brain, ChevronDown, CircleUserRound, Download, Globe, GraduationCap, LogOut, MessageSquareText, Moon, Newspaper, NotebookPen, Search, Sigma, SlidersHorizontal, Sun, X} from 'lucide-react';
 import TomatoIcon from './TomatoIcon';
 import PagewiseLogo from './PagewiseLogo';
 import { useTheme } from './ThemeProvider';
@@ -431,34 +431,12 @@ export function updateFlowExecution(session: ActiveFlowSession, action: FlowActi
   }};
 }
 
-const LazyPersonalApi = lazy(() => import('./PersonalApi'));
 function PersonalApiTrigger(props: {
-  active: PublicProfile | null;
-  onChange: (profile: PublicProfile | null) => void;
-  siteModelStatus?: 'loading' | 'ready' | 'empty' | 'unavailable';
-  onBeforeOpen: () => HTMLElement | null;
+  onOpen: () => void;
 }) {
   const {t} = useLocale();
-  const [mounted, setMounted] = useState(false);
-  const [initialTab, setInitialTab] = useState<'default' | 'personal' | 'vault'>();
-  const open = useCallback((event?: Event) => {
-    props.onBeforeOpen();
-    const tab = (event as CustomEvent<{tab?: 'default' | 'personal' | 'vault'}> | undefined)?.detail?.tab;
-    setInitialTab(tab);
-    setMounted(true);
-  }, [props.onBeforeOpen]);
-  useEffect(() => {
-    if (mounted) return;
-    window.addEventListener('pagewise:open-model-source', open);
-    return () => window.removeEventListener('pagewise:open-model-source', open);
-  }, [mounted, open]);
-  if (mounted) return <Suspense fallback={<button className="bar-control source-trigger" disabled>{t('模型来源')}</button>}>
-    <LazyPersonalApi active={props.active} onChange={props.onChange} autoOpen initialTab={initialTab} triggerClassName="source-trigger"
-      onBeforeOpen={props.onBeforeOpen}
-      initialSiteModelStatus={props.siteModelStatus === 'loading' ? undefined : props.siteModelStatus}/>
-  </Suspense>;
   return <button className="source-trigger" type="button" aria-haspopup="dialog"
-    aria-label={t('模型来源')} onClick={() => open()}><Icon name="sparkles" size={15}/><span>{t('模型来源')}</span></button>;
+    aria-label={t('模型来源')} onClick={props.onOpen}><Icon name="sparkles" size={15}/><span>{t('模型来源')}</span></button>;
 }
 
 export async function persistFlowStepRating(params: {
@@ -713,6 +691,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
  const attempts=useRef(new Map<string,AskAttempt>());
  const [focusOpen,setFocusOpen]=useState(false);
  const [focusActive,setFocusActive]=useState(false);
+ const [immersiveFocus,setImmersiveFocus]=useState(false);
  const [digestOpen,setDigestOpen]=useState(false);
  const [drawerState,setDrawerState]=useState<DrawerState>(null);
  const [activeFlowSession,setActiveFlowSession]=useState<ActiveFlowSession|null>(null);
@@ -1214,7 +1193,6 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
  },[]);
  const [notebookMounted,setNotebookMounted]=useState(false);
  const pendingHighlightThreads=useRef<Record<string,string>>({});
- const verbatimInserts=useRef(new Set<number>());
  const pendingHighlightNotes=useRef<Record<number,string>>({});
  const saveHighlightId=useRef<string|null>(null);
  const highlightUpdateQueues=useRef<Map<string,Promise<unknown>>>(new Map());
@@ -1267,11 +1245,6 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
      if(waiter){insertWaiters.current.delete(result.id);waiter(true);}
      if(result.noteId){
        setError('');
-       if(verbatimInserts.current.delete(result.id)){
-         const msg='当前未配置 AI 模型，已按原文溯源快速存入笔记';
-         setProviderNotice(msg);
-         window.setTimeout(()=>setProviderNotice(cur=>cur===msg?'':cur),4200);
-       }
        const linkedHighlight=pendingHighlightNotes.current[result.id];
        if(linkedHighlight){
          delete pendingHighlightNotes.current[result.id];
@@ -1809,10 +1782,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
      const entry:NotebookInsert={id:++noteInsertId.current,noteId:crypto.randomUUID(),
        title:title??blocks[0]?.replace(/^#{1,6}\s*/,'').trim().slice(0,120)??'未命名笔记',
        text,sources:resolvedSources};
-     if(verbatim){
-       verbatimInserts.current.add(entry.id);
-       if(verbatim.highlightId)pendingHighlightNotes.current[entry.id]=verbatim.highlightId;
-     }
+     if(verbatim?.highlightId)pendingHighlightNotes.current[entry.id]=verbatim.highlightId;
      void runDirectNoteInsert(entry);
      return entry;
    }catch(error){setError((error as Error).message);}
@@ -2030,6 +2000,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
    const existing=(savedDoc.current?docsRef.current.find(d=>d.id===savedDoc.current):undefined)??docsRef.current.find(isSampleDoc);
    if(existing){
      savedDoc.current=existing.id;
+     writeDraftBook(book=>migrateDraftsDocId(book,'sample',existing.id));
      setThreads(v=>v.map(t=>t.docId==='sample'?{...t,docId:existing.id}:t));
      setDocId(current=>current==='sample'?existing.id:current);
      return existing.id;
@@ -2045,6 +2016,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
        const result=await request<{id:string}>('/docs',{method:'POST',body:form});
        savedDoc.current=result.id;
        setDocs(v=>v.some(d=>d.id===result.id)?v:[...v,{...sample,id:result.id}]);
+       writeDraftBook(book=>migrateDraftsDocId(book,'sample',result.id));
        setThreads(v=>v.map(t=>t.docId==='sample'?{...t,docId:result.id}:t));
        setDocId(current=>current==='sample'?result.id:current);
        return result.id;
@@ -2882,8 +2854,9 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
  const activeDoc=reading?doc:undefined;
  const activeProject=home?homeProject:noteView.project;
  const currentCourse=activeDoc?.course??activeProject??'';
- const immersive=focusOpen&&reading;
- const toggleFocus=()=>{setLibrary(false);setFocusOpen(v=>!v);};
+ const immersive=reading&&(focusActive||immersiveFocus);
+ const toggleFocus=()=>setFocusOpen(v=>!v);
+ const toggleImmersiveFocus=()=>setImmersiveFocus(v=>!v);
 
  const [memoryInsights,setMemoryInsights]=useState<MemoryInsightsResponse|null>(null);
  const [insightsLoading,setInsightsLoading]=useState(true);
@@ -3129,7 +3102,10 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
  }
  const handleFlowChangeBudget=useCallback((nextBudget:AutoPilotBudgetMinutes)=>{
    setActiveFlowSession(prev=>{
-     if(!prev)return prev;
+     if(!prev?.execution)return prev;
+     const execution=prev.execution;
+     const completedCount=Math.min(prev.currentIndex,execution.queue.length);
+     const completed=execution.queue.slice(0,completedCount);
      const nextPlan=buildAutoPilotFlowPlan({
        insights:insightsOffline?null:memoryInsights,
        flashcards:flowFlashcards,
@@ -3138,24 +3114,63 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
        docIdScope:prev.plan.docIdScope,
        topicKeys:prev.topicKeys??null,
        budgetMinutes:nextBudget,
+       sessionExcludedKeys:new Set(completed.map(item=>item.learningItemKey)),
      });
-     if(nextPlan.steps.length===0)return prev;
-     return restoreFlowExecution({
+     const pending=execution.queue.slice(completedCount);
+     const preservedPending=pending.filter((item,index)=>index===0||item.retry);
+     const preservedKeys=new Set(preservedPending.map(item=>item.learningItemKey));
+     const replanned=nextPlan.steps
+       .filter(step=>!preservedKeys.has(flowLearningItemKey(step)))
+       .map((step,index)=>({
+         occurrenceId:`replan:${prev.startedAt}:${index}:${step.id}`,
+         learningItemKey:flowLearningItemKey(step),
+         step,
+         retry:false,
+       }));
+     const nextQueue=[...completed,...preservedPending,...replanned];
+     if(nextQueue.length===completed.length)return prev;
+     const planSteps=[...completed,...preservedPending,...replanned]
+       .map(item=>item.step)
+       .filter((step,index,steps)=>steps.findIndex(candidate=>candidate.id===step.id)===index);
+     const validOccurrenceIds=new Set(nextQueue.map(item=>item.occurrenceId));
+     const results=Object.fromEntries(
+       Object.entries(execution.results).filter(([occurrenceId])=>validOccurrenceIds.has(occurrenceId)),
+     );
+     const activePending=completedCount<execution.queue.length;
+     return {
        ...prev,
-       plan:nextPlan,
-       currentIndex:0,
-       execution:undefined,
-       startedAt:Date.now(),
-       ...(prev.topicKeys?{topicKeys:prev.topicKeys}:{}),
-     });
+       plan:{
+         ...nextPlan,
+         steps:planSteps,
+         totalEstimatedSeconds:planSteps.reduce((total,step)=>total+step.estimatedSeconds,0),
+       },
+       currentIndex:completed.length,
+       execution:{
+         ...execution,
+         queue:nextQueue,
+         results,
+         phase:activePending?execution.phase:'question',
+         sourceChecked:activePending?execution.sourceChecked:false,
+         completedAt:null,
+       },
+       startedAt:prev.startedAt,
+     };
    });
  },[insightsOffline,memoryInsights,flowFlashcards,docs]);
  const handleFlowComplete=useCallback(()=>{
    setActiveFlowSession(null);
-   showToast({tone:'success',message:t('今日心流已完成')});
+   showToast({
+     tone:'success',
+     message:t('今日心流已完成'),
+     actions:[{
+       id:'flow-digest',
+       label:locale === 'en' ? 'View today’s growth' : '查看今日成长',
+       slot:'custom',
+       onClick:()=>setDigestOpen(true),
+     }],
+   });
    void refreshInsights();
-   setDigestOpen(true);
- },[refreshInsights,t]);
+ },[locale,refreshInsights,t]);
  const currentDocPageHighlights=useMemo<readonly PageHighlightBadge[]>(
    ()=>(memoryInsights?.pageHighlights??[]).filter(item=>item.docId===doc.id),
    [memoryInsights,doc.id],
@@ -3273,10 +3288,6 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
      window.removeEventListener('pagewise:open-sync-toolbox', onOpenSyncToolbox);
    };
  }, [currentCourse, notebookProjects]);
- function openModelSource() {
-   window.dispatchEvent(new CustomEvent('pagewise:open-model-source'));
- }
-
  useEffect(() => {
    const onGlobalKey = (event: KeyboardEvent) => {
      if (event.defaultPrevented || event.isComposing) return;
@@ -3389,9 +3400,14 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
    el.style.height=`${next}px`;
    el.style.overflowY=el.scrollHeight>maxHeight?'auto':'hidden';
  },[question,active,tab,reading,mobilePanel]);
- const closeAvatarMenu = (target: EventTarget & HTMLButtonElement) => {
+ const closeAvatarMenu = (target: EventTarget & HTMLElement) => {
    const details = target.closest('details');
-   if (details) details.open = false;
+   if (!details) return;
+   details.dataset.closing = 'true';
+   window.setTimeout(() => {
+     details.open = false;
+     delete details.dataset.closing;
+   }, 120);
  };
  const handleBeforePersonalApiOpen = useCallback(() => {
    const menu = document.querySelector<HTMLDetailsElement>('details.bar-avatar-menu');
@@ -3400,6 +3416,12 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
    summary?.focus();
    return summary ?? null;
  }, []);
+ const openProviderDialog = useCallback((tab?: 'default' | 'personal' | 'vault') => {
+   window.dispatchEvent(new CustomEvent('pagewise:open-model-source', {
+     detail: tab ? { tab } : undefined,
+   }));
+ }, []);
+ const onOpenProviderSettings = openProviderDialog;
  const workspaceClasses = [
    'workspace',
    immersive ? 'is-immersive-focus' : '',
@@ -3422,7 +3444,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
      </a>
      <button type="button" className="bar-control bar-notes-graph" title={t('打开笔记与星图')} aria-label={t('打开笔记与星图')}
        aria-current={notebookOpen?'page':undefined} onMouseEnter={()=>{void loadNotebook();}}
-       onClick={()=>openNotebook(reading?doc.course:undefined,undefined,undefined,'document')}>
+       onClick={()=>openNotebook(reading && doc.id !== 'sample' ? doc.course : undefined,undefined,undefined,'document')}>
        <NotebookPen size={16} aria-hidden="true"/><span>{t('笔记与星图')}</span>
      </button>
    </nav>
@@ -3462,7 +3484,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
      </button>
      <details
        className="bar-avatar-menu"
-       onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))e.currentTarget.open=false;}}
+       onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))closeAvatarMenu(e.currentTarget);}}
        onKeyDown={e=>{if(e.key==='Escape'&&e.currentTarget.open){e.stopPropagation();e.currentTarget.open=false;e.currentTarget.querySelector('summary')?.focus();}}}
      >
        <summary aria-label={t('账户与菜单')} title={t('账户与菜单')} aria-haspopup="menu">
@@ -3493,7 +3515,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
            <CircleUserRound size={15} aria-hidden="true"/>
            <span>{t('我的账户与学习积分')}</span>
          </button>
-         <PersonalApiTrigger active={personal} onChange={chooseProfile} siteModelStatus={availability.status} onBeforeOpen={handleBeforePersonalApiOpen}/>
+         <PersonalApiTrigger onOpen={openProviderDialog}/>
          <button
            type="button"
            role="menuitem"
@@ -3570,10 +3592,33 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
            <Icon name="upload" size={15}/>
            <span>{t('导入讲义')}</span>
          </button>}
+         <button
+           type="button"
+           role="menuitem"
+           className="bar-menu-item"
+           aria-label={t('导出复习讲义')}
+           onClick={e=>{closeAvatarMenu(e.currentTarget);openExportGuide(reading ? doc.course : homeProject);}}
+         >
+           <Download size={15} aria-hidden="true"/>
+           <span>{t('导出复习讲义')}</span>
+         </button>
+         <form method="post" action="/api/auth/logout" className="bar-menu-form">
+           <button type="submit" role="menuitem" className="bar-menu-item" aria-label={t('退出登录')}>
+             <LogOut size={15} aria-hidden="true"/>
+             <span>{t('退出登录')}</span>
+           </button>
+         </form>
        </div>
      </details>
    </div>
  </header>
+ <PersonalApi
+   active={personal}
+   onChange={chooseProfile}
+   hideTrigger
+   onBeforeOpen={handleBeforePersonalApiOpen}
+   initialSiteModelStatus={availability.status === 'loading' ? undefined : availability.status}
+ />
  {reading&&readerHeaderHidden&&!immersive&&(
    <button
      type="button"
@@ -3585,7 +3630,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
    </button>
  )}
  <FocusModeCapsule course={currentCourse} docId={activeDoc?.id} page={activeDoc?page:undefined}
-   open={focusOpen} immersiveFocus={immersive} onToggleImmersiveFocus={reading?toggleFocus:undefined}
+   open={focusOpen||immersive} immersiveFocus={immersive} onToggleImmersiveFocus={reading?toggleImmersiveFocus:undefined}
    onActiveChange={setFocusActive} onOpenDigest={()=>setDigestOpen(true)}/>
  {panel&&<dialog ref={panelDialog} role="dialog" aria-modal="true" className={panel==='mcp'?'study-tool-dialog is-toolbox':'study-tool-dialog'} aria-label={t('学习工具')} onCancel={closeToolPanel}>
    <header className="study-tool-head">
@@ -3684,7 +3729,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
    setMemoryProject(current=>current===project?(target??null):current);
    memory.invalidate(project);
    if(target)memory.invalidate(target);
- }} insights={memoryInsights} onMemoryFeedback={handleMemoryFeedback} onStartTodayReview={handleStartTodayReview} onLaunchFlow={launchAutoPilotFlow} focusActive={focusActive} onOpenDigest={()=>setDigestOpen(true)} onOpenReviewList={course=>openDrawer({kind:'review-list',payload:{course:course??null}})} budgetLimit={reviewBudgetLimit} onMasteryDelta={handleMasteryDelta} onOpenMemory={openProjectMemory} onOpenNotebook={project=>openNotebook(project,undefined,undefined,'document')} onOpenNetwork={project=>openNotebook(project,undefined,undefined,'graph')} onExportGuide={project=>openExportGuide(project)} surfaceRequest={homeSurfaceReq} onDrillWeakness={drillWeakness} onMarkTopicMastered={markTopicMastered} memoryViews={memory.views} onMoveDoc={chooseMove} onPinDoc={item=>void organize(item,{pinned:!item.pinned})} onRemoveDoc={item=>setRemove({kind:'doc',id:item.id,name:item.name})} threads={threads} notes={notes} onOpenNote={id=>openNotebook(undefined,undefined,id,'document')} onPractice={openPracticeDraft} loadMemory={loadMemoryView} onOpenDoc={openDocument} onViewSource={viewSource} onImport={openImport} onDropFile={handleHomeDropFile} onSample={()=>{const existing=docs.find(isSampleDoc);openDocument(existing??sample,existing?undefined:1);}}/>:<section className="hub-loading" role="status">{libraryError||t("正在读取资料库…")}{libraryError&&<button onClick={()=>reloadLibrary(n=>n+1)}>{t("重试")}</button>}{libraryError.includes('登录')&&<a href="/login">{t("登录")}</a>}</section>}</div>
+ }} insights={memoryInsights} insightsLoading={insightsLoading} insightsOffline={insightsOffline} onMemoryFeedback={handleMemoryFeedback} onStartTodayReview={handleStartTodayReview} onLaunchFlow={launchAutoPilotFlow} focusActive={focusActive} onOpenDigest={()=>setDigestOpen(true)} onOpenReviewList={course=>openDrawer({kind:'review-list',payload:{course:course??null}})} budgetLimit={reviewBudgetLimit} onMasteryDelta={handleMasteryDelta} onOpenMemory={openProjectMemory} onOpenNotebook={project=>openNotebook(project,undefined,undefined,'document')} onOpenNetwork={project=>openNotebook(project,undefined,undefined,'graph')} onExportGuide={project=>openExportGuide(project)} surfaceRequest={homeSurfaceReq} onDrillWeakness={drillWeakness} onMarkTopicMastered={markTopicMastered} memoryViews={memory.views} onMoveDoc={chooseMove} onPinDoc={item=>void organize(item,{pinned:!item.pinned})} onRemoveDoc={item=>setRemove({kind:'doc',id:item.id,name:item.name})} threads={threads} notes={notes} onOpenNote={id=>openNotebook(undefined,undefined,id,'document')} onPractice={openPracticeDraft} loadMemory={loadMemoryView} onOpenDoc={openDocument} onViewSource={viewSource} onImport={openImport} onDropFile={handleHomeDropFile} onSample={()=>{const existing=docs.find(isSampleDoc);openDocument(existing??sample,existing?undefined:1);}}/>:<section className="hub-loading" role="status">{libraryError||t("正在读取资料库…")}{libraryError&&<button onClick={()=>reloadLibrary(n=>n+1)}>{t("重试")}</button>}{libraryError.includes('登录')&&<a href="/login">{t("登录")}</a>}</section>}</div>
  {notebookMounted&&<Suspense fallback={notebookOpen?<section className="hub-loading" role="status">{t("正在载入笔记本…")}</section>:null}><NotebookView visible={notebookOpen||reading&&tab==='note'} full={notebookOpen} panelHost={notePanelHost}
    docs={docs} threads={threads} projects={notebookProjects} currentSource={doc.id==='sample'?undefined:currentNoteSource(doc,thread)}
    view={noteView} inserts={inserts} retryInsertId={retryInsertId} onInsertResult={onNoteInsertResult} onNotesChange={onNotesChange}
@@ -3907,7 +3952,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
    creditsLoading={credits.loading}
    onRefreshCredits={()=>{void credits.refresh();}}
    insufficientCredits={insufficientCredits}
-   onOpenModelSource={openModelSource}
+   onOpenModelSource={onOpenProviderSettings}
    questionInput={questionInput}
    question={question}
    onQuestionChange={setQuestion}
@@ -4074,8 +4119,8 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
      requestAnimationFrame(() => questionInput.current?.focus({ preventScroll: true }));
    }}
    onOpenNote={id => openNotebook(undefined, undefined, id, 'document')}
-   onOpenNotebook={() => openNotebook(reading ? doc.course : undefined, undefined, undefined, 'document')}
-   onOpenNetwork={() => openNotebook(reading ? doc.course : undefined, undefined, undefined, 'graph')}
+   onOpenNotebook={() => openNotebook(reading && doc.id !== 'sample' ? doc.course : undefined, undefined, undefined, 'document')}
+   onOpenNetwork={() => openNotebook(reading && doc.id !== 'sample' ? doc.course : undefined, undefined, undefined, 'graph')}
    onOpenReview={() => launchAutoPilotFlow({ course: reading ? doc.course : homeProject })}
    onOpenImport={() => openImport(reading ? doc.course : undefined)}
    onOpenExport={() => openExportGuide(reading ? doc.course : null)}
@@ -4084,6 +4129,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
    onOpenToolbox={() => openStudyPanel('mcp')}
    onOpenToolTab={(toolTab: AcademicToolTab) => openStudyPanel('mcp', toolTab)}
    onOpenDigest={() => setDigestOpen(true)}
+   onOpenModelSource={onOpenProviderSettings}
    onOpenProject={proj => {
      setHomeSurfaceReq(prev => ({ version: prev.version + 1, surface: 'library', project: proj }));
      navigate(false);
@@ -4170,16 +4216,34 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
                </li>
              ))}
            </ul>
-           <button
-             type="button"
-             className="review-list-drawer__sprint"
-             onClick={() => launchAutoPilotFlow({
-               course: drawerCourse,
-               budgetMinutes: 'all',
-             })}
-           >
-             {t('冲刺刷完全部（{0} 项）', { 0: drawerReviewPlan.steps.length })}
-           </button>
+           <div className="review-list-drawer__footer">
+             <button
+               type="button"
+               className="review-list-drawer__sprint"
+               onClick={() => launchAutoPilotFlow({
+                 course: drawerCourse,
+                 budgetMinutes: 'all',
+               })}
+             >
+               {t('冲刺刷完全部（{0} 项）', { 0: drawerReviewPlan.steps.length })}
+             </button>
+             <button
+               type="button"
+               className="review-list-drawer__free"
+               onClick={() => {
+                 setDrawerState(null);
+                 setHomeSurfaceReq(prev => ({
+                   version: prev.version + 1,
+                   surface: 'review',
+                   reviewMode: 'flashcards',
+                   project: drawerCourse,
+                 }));
+                 navigate(false);
+               }}
+             >
+               {locale === 'en' ? 'Free flashcards' : '自由刷卡'}
+             </button>
+           </div>
          </>
        ) : (
          <p className="review-list-drawer__summary">{t('当前范围暂无待练步骤')}</p>
@@ -4207,6 +4271,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
      onFeedback={handleMemoryFeedback}
      onMasteryDelta={handleMasteryDelta}
      onComplete={handleFlowComplete}
+     onOpenDigest={() => { setActiveFlowSession(null); setDigestOpen(true); }}
      onClose={() => setActiveFlowSession(null)}
    />
  )}

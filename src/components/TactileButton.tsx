@@ -32,7 +32,17 @@ export function TactileButton({
       aria-busy={loading || undefined}
       onPointerDown={event => {
         onPointerDown?.(event);
-        if (event.defaultPrevented || event.button !== 0 || disabled || loading || prefersReducedMotion()) return;
+        const ariaDisabled = props['aria-disabled'];
+        if (
+          event.defaultPrevented
+          || !event.isPrimary
+          || event.button !== 0
+          || disabled
+          || loading
+          || ariaDisabled === true
+          || ariaDisabled === 'true'
+          || prefersReducedMotion()
+        ) return;
         const box = event.currentTarget.getBoundingClientRect();
         const x = event.clientX - box.left;
         const y = event.clientY - box.top;
@@ -49,7 +59,7 @@ export function TactileButton({
       {wave && (
         <span key={wave.id} className="pw-tactile-ripple" aria-hidden="true"
           style={{ left: wave.x, top: wave.y, width: wave.size, height: wave.size }}
-          onAnimationEnd={() => setWave(null)} />
+          onAnimationEnd={() => setWave(current => current?.id === wave.id ? null : current)} />
       )}
       <span className="sr-only" role="status">{statusLabel ?? labels[status]}</span>
     </Button>

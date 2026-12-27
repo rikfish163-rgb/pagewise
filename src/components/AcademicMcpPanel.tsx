@@ -292,7 +292,7 @@ function Tools({
             {en ? 'Check' : '开始验算'}
           </button>
           {result && <FormulaCard result={result} en={en} />}
-          <output aria-live="polite">{verifying ? (en ? 'Checking…' : '正在验算…') : message}</output>
+          <output className="pw-tool-status" data-tone={verifying ? 'info' : 'error'} aria-live="polite">{verifying ? (en ? 'Checking…' : '正在验算…') : message}</output>
         </section>
       )}
       <ToolPane active={activeTab === 'sync'}>

@@ -110,7 +110,9 @@ function LegendPanel({
       aria-hidden={isPresent ? undefined : true}
       initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
-      exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 6 }}
+      exit={reducedMotion
+        ? { opacity: 0, transition: { duration: 0 } }
+        : { opacity: 0, y: 6, transition: { duration: 0.12, ease: [0.4, 0, 1, 1] } }}
       transition={resolveMotionTransition(SPRING_DRAWER, reducedMotion)}
     >
       {children}
@@ -163,9 +165,14 @@ const NODE_H = 72;
 function splitNodeTitleLines(title: string, maxPerLine = 13): [string, string] {
   const clean = title.trim();
   if (clean.length <= maxPerLine) return [clean, ''];
-  const line1 = clean.slice(0, maxPerLine);
-  const rest = clean.slice(maxPerLine);
-  const line2 = rest.length > maxPerLine ? `${rest.slice(0, maxPerLine - 1)}…` : rest;
+  const isLatinOrAscii = /^[\x00-\x7F]+$/.test(clean);
+  const boundary = isLatinOrAscii
+    ? clean.slice(0, maxPerLine + 1).search(/\s(?=\S*$)/)
+    : -1;
+  const splitAt = boundary > 0 ? boundary : maxPerLine;
+  const line1 = clean.slice(0, splitAt).trim();
+  const rest = clean.slice(splitAt).trim();
+  const line2 = rest.length > maxPerLine ? `${rest.slice(0, maxPerLine - 1).trimEnd()}…` : rest;
   return [line1, line2];
 }
 
@@ -1436,10 +1443,6 @@ export default function NoteGraphView({
             onPointerCancel={onSvgPointerUp}
           >
             <defs>
-              <filter id="ng-node-shadow" x="-24%" y="-24%" width="148%" height="164%">
-                <feDropShadow dx="0" dy="6" stdDeviation="8" floodColor="rgb(24, 20, 16)" floodOpacity="0.11" />
-                <feDropShadow dx="0" dy="1" stdDeviation="2" floodColor="rgb(24, 20, 16)" floodOpacity="0.06" />
-              </filter>
               {/* userSpaceOnUse prevents zero-bbox collapse on purely horizontal or vertical curves */}
               <linearGradient id="ng-edge-accent" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2={stageSize.width} y2={stageSize.height}>
                 <stop offset="0%" stopColor="var(--accent)" stopOpacity="0.48" />
@@ -1628,7 +1631,6 @@ export default function NoteGraphView({
                       width={w}
                       height={h}
                       rx={13}
-                      filter="url(#ng-node-shadow)"
                     />
                     {/* 1px specular top bevel */}
                     <line
@@ -1961,7 +1963,11 @@ export default function NoteGraphView({
               onClick={() => setLegendOpen(v => !v)}
             >
               <HelpCircle size={13} aria-hidden="true" />
-              <span>{t('{0} 笔记 · {1} 关联', { 0: graph.nodes.length, 1: graph.edges.length })}</span>
+              <span className="ng-dock-summary">
+                {locale === 'en'
+                  ? `${graph.nodes.length} ${graph.nodes.length === 1 ? 'note' : 'notes'} · ${formatLinkCount(graph.edges.length, locale, t)}`
+                  : t('{0} 笔记 · {1} 关联', { 0: graph.nodes.length, 1: graph.edges.length })}
+              </span>
             </button>
             <AnimatePresence>
               {legendOpen && (

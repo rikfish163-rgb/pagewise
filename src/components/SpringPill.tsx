@@ -2,7 +2,7 @@
 
 import { useId, type CSSProperties, type ReactNode } from 'react';
 import { LayoutGroup, m, useReducedMotion } from 'motion/react';
-import { resolveMotionTransition, SPRING_SNAPPY } from '../lib/motion-tokens';
+import { SPRING_SNAPPY } from '../lib/motion-tokens';
 
 export type SpringLayoutGroupProps = {
   id?: string;
@@ -23,16 +23,16 @@ export type SpringIndicatorProps = {
 
 function SpringIndicator({ layoutId, className, style }: SpringIndicatorProps) {
   const reduced = Boolean(useReducedMotion());
-  const transition = resolveMotionTransition(SPRING_SNAPPY, reduced);
+  const indicatorProps = { 'aria-hidden': true, className, style } as const;
+
+  if (reduced) return <span {...indicatorProps} />;
 
   return (
     <m.span
-      aria-hidden="true"
+      {...indicatorProps}
       layoutId={layoutId}
       initial={false}
-      transition={transition}
-      className={className}
-      style={style}
+      transition={SPRING_SNAPPY}
     />
   );
 }

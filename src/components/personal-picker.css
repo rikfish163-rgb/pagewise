@@ -16,15 +16,46 @@
   justify-self: start;
   min-block-size: 32px;
   padding-inline: 8px;
-  border-radius: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control, 8px);
+  background: var(--surface);
   color: var(--ink-secondary);
+  font-weight: 500;
+  transition: background-color 140ms var(--ease-out), border-color 140ms var(--ease-out),
+    color 140ms var(--ease-out), transform 110ms var(--ease-out);
+}
+.personal-picker .composer-model-trigger:hover:not(:disabled) {
+  border-color: var(--line-strong);
+  background: var(--elevated);
+  color: var(--ink);
+}
+.personal-picker .composer-model-trigger:active:not(:disabled) {
+  transform: scale(0.98);
+}
+.personal-picker .composer-model-trigger:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
 }
 
 .personal-picker .composer-model-trigger[aria-expanded="true"] {
+  border-color: var(--line-strong);
   background: var(--wash-strong);
   color: var(--ink);
 }
 
+:root[data-theme="dark"] .personal-picker .composer-model-trigger {
+  box-shadow: inset 0 1px 0 var(--edge-highlight);
+}
+
 @media (pointer: coarse) {
   .personal-picker .composer-model-trigger { min-block-size: 44px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .personal-picker .composer-model-trigger {
+    transition: none;
+  }
+  .personal-picker .composer-model-trigger:active:not(:disabled) {
+    transform: none;
+  }
 }

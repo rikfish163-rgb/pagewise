@@ -2,7 +2,7 @@
 
 import { useToolRequest } from './useToolRequest';
 
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Check, Cloud, Copy, Download, Eye, FileCode2, FileText, ShieldCheck, Sparkles, Upload } from 'lucide-react';
 import MarkdownAnswer from '../MarkdownAnswer';
 import { SpringLayoutGroup, SpringPill } from '../SpringPill';
@@ -19,7 +19,12 @@ import {
   type PdfPurifyOptions,
 } from '../../lib/pdf-purify';
 import type { StandardHandoutDoc } from '../../lib/study-tools-contract';
-import type { ToolAiParams } from './FormulaOcrTool';
+import {
+  type ToolAiParams,
+  type ToolStatusTone,
+  ToolOverflowMenu,
+  useSafeTimeout,
+} from './FormulaOcrTool';
 
 export type ToolboxDocSummary = {
   id: string;
@@ -75,7 +80,13 @@ export function HandoutPurifierTool({
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<{ current: number; total: number }>();
   const [status, setStatus] = useState('');
+  const [statusTone, setStatusTone] = useState<ToolStatusTone>('info');
   const [copiedTex, setCopiedTex] = useState(false);
+  const scheduleCopyReset = useSafeTimeout();
+  const updateStatus = useCallback((msg: string, tone: ToolStatusTone = 'info') => {
+    setStatus(msg);
+    setStatusTone(tone);
+  }, []);
 
   const activeDoc = pdfDocs.find((d) => d.id === selectedDocId);
   const sourceName = localFile?.name ?? activeDoc?.name ?? '';
@@ -90,34 +101,35 @@ export function HandoutPurifierTool({
   const handleLocalUpload = async (file: File | undefined) => {
     if (!file) return;
     if (!file.name.toLowerCase().endsWith('.pdf')) {
-      setStatus(en ? 'Only PDF files are supported here.' : '仅支持 PDF 格式文件。');
+      updateStatus(en ? 'Only PDF files are supported here.' : '仅支持 PDF 格式文件。', 'error');
       return;
     }
     const bytes = new Uint8Array(await file.arrayBuffer());
     setLocalFile({ name: file.name, bytes });
     setPreview(null);
     setLatexTitle((prev) => prev || file.name.replace(/\.pdf$/i, ''));
-    setStatus(en ? `Loaded ${file.name}` : `已载入本地 PDF：${file.name}`);
+    updateStatus(en ? `Loaded ${file.name}` : `已载入本地 PDF：${file.name}`, 'success');
   };
 
   const handlePreview = async () => {
     if (!rightsConfirmed) {
-      setStatus(en ? 'Please confirm authorization before processing.' : '请先勾选确认您对该讲义拥有合法学习使用权限。');
+      updateStatus(en ? 'Please confirm authorization before processing.' : '请先勾选确认您对该讲义拥有合法学习使用权限。', 'error');
       return;
     }
     setBusy(true);
-    setStatus(en ? 'Rendering before/after preview locally…' : '正在浏览器本地生成去水印前后对比预览…');
+    updateStatus(en ? 'Rendering before/after preview locally…' : '正在浏览器本地生成去水印前后对比预览…', 'info');
     try {
       const { bytes } = await loadSourceBytes();
       const pair = await renderPurifyPagePreview(bytes, previewPage, options);
       setPreview(pair);
-      setStatus(
+      updateStatus(
         en
           ? `Preview ready (Page ${pair.pageNumber}${pair.wasDarkInverted ? ', dark slide inverted' : ''}).`
           : `第 ${pair.pageNumber} 页对比预览已就绪${pair.wasDarkInverted ? '（已自动识别黑底并白底省墨）' : ''}。`,
+        'success',
       );
     } catch (err) {
-      setStatus(err instanceof Error ? err.message : '预览生成失败。');
+      updateStatus(err instanceof Error ? err.message : '预览生成失败。', 'error');
     } finally {
       setBusy(false);
     }
@@ -125,12 +137,12 @@ export function HandoutPurifierTool({
 
   const handleLocalExport = async () => {
     if (!rightsConfirmed) {
-      setStatus(en ? 'Please confirm authorization before processing.' : '请先勾选确认您对该讲义拥有合法学习使用权限。');
+      updateStatus(en ? 'Please confirm authorization before processing.' : '请先勾选确认您对该讲义拥有合法学习使用权限。', 'error');
       return;
     }
     setBusy(true);
     setProgress(undefined);
-    setStatus(en ? 'Purifying PDF locally in browser…' : '正在浏览器本地执行去水印与打印净化…');
+    updateStatus(en ? 'Purifying PDF locally in browser…' : '正在浏览器本地执行去水印与打印净化…', 'info');
     try {
       const { bytes, name } = await loadSourceBytes();
       const pageNumbers = pageRangeInput.trim() ? parsePageRange(pageRangeInput, 2000) : undefined;
@@ -142,13 +154,14 @@ export function HandoutPurifierTool({
       const base = name.replace(/\.pdf$/i, '');
       const suffix = options.layout === '1up' ? '净化版' : `净化_${options.layout}`;
       triggerBlobDownload(result.pdfBytes, `${base}_${suffix}.pdf`, 'application/pdf');
-      setStatus(
+      updateStatus(
         en
           ? `Exported ${result.stats.outputPages} pages.`
           : `导出完成，共 ${result.stats.outputPages} 页。`,
+        'success',
       );
     } catch (err) {
-      setStatus(err instanceof Error ? err.message : 'PDF 净化导出失败。');
+      updateStatus(err instanceof Error ? err.message : 'PDF 净化导出失败。', 'error');
     } finally {
       setBusy(false);
       setProgress(undefined);
@@ -157,11 +170,11 @@ export function HandoutPurifierTool({
 
   const handleGenerateLatexHandout = async () => {
     if (!rightsConfirmed) {
-      setStatus(en ? 'Please confirm authorization first.' : '请先勾选权利确认。');
+      updateStatus(en ? 'Please confirm authorization first.' : '请先勾选权利确认。', 'error');
       return;
     }
     setBusy(true);
-    setStatus(en ? 'Pre-purifying slides and reconstructing into Standard LaTeX…' : '正在对选定页面预去水印并重构为标准版 LaTeX 讲义…');
+    updateStatus(en ? 'Pre-purifying slides and reconstructing into Standard LaTeX…' : '正在对选定页面预去水印并重构为标准版 LaTeX 讲义…', 'info');
     try {
       const { bytes, name } = await loadSourceBytes();
       const desiredPages = parsePageRange(latexRange || '1-6', 2000).slice(0, 10);
@@ -194,13 +207,14 @@ export function HandoutPurifierTool({
       }
       setLatexOutput(payload.data);
       onCreditsChanged?.();
-      setStatus(
+      updateStatus(
         en
           ? `Standard LaTeX handout ready (${payload.data.doc.sections.length} sections). Download PDF or .tex below.`
           : `标准版 LaTeX 讲义已生成（共 ${payload.data.doc.sections.length} 节），可直接下载 PDF 或 .tex 源码。`,
+        'success',
       );
     } catch (err) {
-      setStatus(err instanceof Error ? err.message : '讲义重构失败。');
+      updateStatus(err instanceof Error ? err.message : '讲义重构失败。', 'error');
     } finally {
       setBusy(false);
     }
@@ -209,13 +223,13 @@ export function HandoutPurifierTool({
   const handleDownloadLatexPdf = async () => {
     if (!latexOutput) return;
     setBusy(true);
-    setStatus(en ? 'Compiling Standard A4 PDF in browser…' : '正在浏览器本地渲染标准版 A4 学术讲义 PDF…');
+    updateStatus(en ? 'Compiling Standard A4 PDF in browser…' : '正在浏览器本地渲染标准版 A4 学术讲义 PDF…', 'info');
     try {
       const pdfBytes = await buildHandoutPdf(latexOutput.doc);
       triggerBlobDownload(pdfBytes, `${latexOutput.doc.title}_标准LaTeX讲义.pdf`, 'application/pdf');
-      setStatus(en ? 'Standard Handout PDF downloaded!' : '标准版 LaTeX 排版 A4 PDF 已下载！');
+      updateStatus(en ? 'Standard Handout PDF downloaded!' : '标准版 LaTeX 排版 A4 PDF 已下载！', 'success');
     } catch (err) {
-      setStatus(err instanceof Error ? err.message : 'PDF 构建失败。');
+      updateStatus(err instanceof Error ? err.message : 'PDF 构建失败。', 'error');
     } finally {
       setBusy(false);
     }
@@ -224,23 +238,25 @@ export function HandoutPurifierTool({
   const handleDownloadCloudXelatexPdf = async () => {
     if (!latexOutput) return;
     setBusy(true);
-    setStatus(
+    updateStatus(
       en
         ? 'Compiling vector PDF via Cloud XeLaTeX…'
         : '正在云端编译矢量 PDF…',
+      'info',
     );
     try {
       const res = await downloadCloudXelatexPdf(
         { kind: 'handout', doc: latexOutput.doc },
         `${latexOutput.doc.title}_XeLaTeX标准讲义.pdf`,
       );
-      setStatus(
+      updateStatus(
         en
           ? `Vector PDF downloaded (${(res.bytes / 1024).toFixed(0)} KB).`
           : `云端矢量 PDF 已下载（${(res.bytes / 1024).toFixed(0)} KB）。`,
+        'success',
       );
     } catch (err) {
-      setStatus(err instanceof Error ? err.message : '云端 XeLaTeX 编译失败，请使用本地即时 PDF 导出。');
+      updateStatus(err instanceof Error ? err.message : '云端 XeLaTeX 编译失败，请使用本地即时 PDF 导出。', 'error');
     } finally {
       setBusy(false);
     }
@@ -487,23 +503,33 @@ export function HandoutPurifierTool({
                   >
                     <Cloud size={14} /> {en ? 'Cloud XeLaTeX PDF' : '云端 XeLaTeX 精编 PDF'}
                   </button>
-                  <button type="button" onClick={handleDownloadTex}>
-                    <FileCode2 size={14} /> {en ? 'Download .tex' : '下载 .tex 源码'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await navigator.clipboard.writeText(latexOutput.tex);
-                      setCopiedTex(true);
-                      setTimeout(() => setCopiedTex(false), 1800);
-                    }}
-                  >
-                    {copiedTex ? <Check size={14} /> : <Copy size={14} />}
-                    {en ? 'Copy .tex' : '复制源码'}
-                  </button>
-                  <button type="button" onClick={() => setShowTex((v) => !v)}>
-                    {showTex ? (en ? 'Show Preview' : '看渲染预览') : en ? 'View .tex' : '查看 .tex'}
-                  </button>
+                  <ToolOverflowMenu label={en ? 'More export actions' : '更多导出操作'}>
+                    <button type="button" onClick={handleDownloadTex}>
+                      <FileCode2 size={14} /> {en ? 'Download .tex' : '下载 .tex 源码'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(latexOutput.tex);
+                          setCopiedTex(true);
+                          updateStatus(en ? 'Copied .tex source.' : '已复制 .tex 源码。', 'success');
+                          scheduleCopyReset(() => setCopiedTex(false), 1800);
+                        } catch (err) {
+                          updateStatus(
+                            err instanceof Error ? err.message : en ? 'Clipboard copy failed.' : '复制源码失败，请手动复制。',
+                            'error',
+                          );
+                        }
+                      }}
+                    >
+                      {copiedTex ? <Check size={14} /> : <Copy size={14} />}
+                      {en ? 'Copy .tex' : '复制源码'}
+                    </button>
+                    <button type="button" onClick={() => setShowTex((v) => !v)}>
+                      {showTex ? (en ? 'Show Preview' : '看渲染预览') : en ? 'View .tex' : '查看 .tex'}
+                    </button>
+                  </ToolOverflowMenu>
                 </div>
               </div>
 
@@ -552,7 +578,7 @@ export function HandoutPurifierTool({
         </>
       )}
 
-      {status && <output className="pw-tool-status" aria-live="polite">{status}</output>}
+      {status && <output className="pw-tool-status" data-tone={statusTone} aria-live="polite">{status}</output>}
     </div>
   );
 }

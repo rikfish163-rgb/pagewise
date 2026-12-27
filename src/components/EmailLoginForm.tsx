@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import Script from 'next/script';
 import { LoaderCircle, Mail } from 'lucide-react';
 import { turnstileErrorMessage } from '../lib/turnstile-errors';
@@ -16,6 +16,7 @@ export default function EmailLoginForm({ ready, siteKey, link, challenge, return
   beforeSubmit?: () => boolean;
 }) {
   const { t, locale } = useLocale();
+  const fieldId = useId();
   const widgetRef = useRef<HTMLDivElement>(null);
   const tokenRef = useRef<HTMLInputElement>(null);
   const widgetId = useRef<string | null>(null);
@@ -145,22 +146,24 @@ export default function EmailLoginForm({ ready, siteKey, link, challenge, return
         <input type="hidden" name="action" value={action} />
         {returnTo && <input type="hidden" name="return_to" value={returnTo} />}
         {link && <input type="hidden" name="intent" value="link" />}
-        <label className={styles.fieldLabel} htmlFor={`email-${action}`}>
-          <Mail size={16} aria-hidden="true" /> {t(challenge ? '邮箱验证码' : '邮箱地址')}
-        </label>
-        {challenge ? (
-          <input id={`email-${action}`} className={styles.codeInput} name="code" inputMode="numeric"
-            autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} placeholder="000000"
-            aria-label={t('邮箱验证码')}
-            required autoFocus readOnly={submitting} aria-describedby="email-help" />
-        ) : (
-          <input id={`email-${action}`} type="email" name="email" autoComplete="email" maxLength={254}
-            placeholder="name@example.com" aria-label={t('邮箱地址')} required disabled={!ready} readOnly={submitting}
-            aria-describedby="email-help" />
-        )}
-        <p id="email-help" className={styles.fieldHelp}>
-          {t(challenge ? '输入邮件中的 6 位验证码，10 分钟内有效。' : '我们会发送 6 位验证码。首次登录将自动创建账号。')}
-        </p>
+        <div className={styles.field}>
+          <label className={styles.fieldLabel} htmlFor={`${fieldId}-${action}`}>
+            <Mail size={16} aria-hidden="true" /> {t(challenge ? '邮箱验证码' : '邮箱地址')}
+          </label>
+          {challenge ? (
+            <input id={`${fieldId}-${action}`} className={styles.codeInput} name="code" dir="ltr" inputMode="numeric"
+              autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} placeholder="000000"
+              aria-label={t('邮箱验证码')}
+              required autoFocus readOnly={submitting} aria-describedby={`${fieldId}-help`} />
+          ) : (
+            <input id={`${fieldId}-${action}`} type="email" name="email" autoComplete="email" maxLength={254}
+              placeholder="name@example.com" aria-label={t('邮箱地址')} required disabled={!ready} readOnly={submitting}
+              aria-describedby={`${fieldId}-help`} />
+          )}
+          <p id={`${fieldId}-help`} className={styles.fieldHelp}>
+            {t(challenge ? '输入邮件中的 6 位验证码，10 分钟内有效。' : '我们会发送 6 位验证码。首次登录将自动创建账号。')}
+          </p>
+        </div>
         {ready && siteKey ? (
           <div className={styles.verification}>
             <div ref={widgetRef} className={styles.turnstile} />

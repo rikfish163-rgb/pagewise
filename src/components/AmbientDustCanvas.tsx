@@ -62,9 +62,17 @@ export default function AmbientDustCanvas({
     let cssHeight = 0;
     let backingWidth = 0;
     let backingHeight = 0;
+    let activeCount = 0;
     let inView = true;
+    let isDark = document.documentElement.dataset.theme === 'dark';
     let particles: DustParticle[] = [];
+    let renderedX = new Float32Array(0);
+    let renderedY = new Float32Array(0);
+    let nearbyIndices = new Int32Array(0);
     let prevPointer: PointerPoint | null = null;
+    let lastPointer: PointerPoint | null = null;
+    let pointerActive = false;
+    let pointerAlpha = 0;
 
     const setDustState = (state: AmbientDustState) => {
       canvas.dataset.dustState = state;
@@ -123,21 +131,30 @@ export default function AmbientDustCanvas({
         config.maxBackingArea,
       );
 
+      const effectiveCount = nextW < 560 ? Math.min(config.count, 20) : config.count;
       const resized =
         nextW !== cssWidth ||
         nextH !== cssHeight ||
         backing.backingWidth !== backingWidth ||
-        backing.backingHeight !== backingHeight;
+        backing.backingHeight !== backingHeight ||
+        effectiveCount !== activeCount;
 
       if (resized || particles.length === 0) {
         cssWidth = nextW;
         cssHeight = nextH;
         backingWidth = backing.backingWidth;
         backingHeight = backing.backingHeight;
+        activeCount = effectiveCount;
         canvas.width = backingWidth;
         canvas.height = backingHeight;
-        particles = createDustField(cssWidth, cssHeight, config.count, seed);
+        particles = createDustField(cssWidth, cssHeight, effectiveCount, seed);
+        renderedX = new Float32Array(particles.length);
+        renderedY = new Float32Array(particles.length);
+        nearbyIndices = new Int32Array(particles.length);
         prevPointer = null;
+        lastPointer = null;
+        pointerActive = false;
+        pointerAlpha = 0;
       }
 
       return true;
@@ -150,11 +167,9 @@ export default function AmbientDustCanvas({
       ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
       ctx.clearRect(0, 0, cssWidth, cssHeight);
 
-      const isDark = document.documentElement.dataset.theme === 'dark';
       const dotRgb = isDark ? '232, 236, 244' : '20, 20, 22';
       const animateDrift = !isStaticMode();
-      const pointer = prevPointer;
-      const rendered: Array<{ x: number; y: number }> = [];
+      const pointer = lastPointer;
 
       for (let i = 0; i < particles.length; i++) {
         const p = particles[i];
@@ -163,7 +178,8 @@ export default function AmbientDustCanvas({
         const driftY = animateDrift ? Math.cos(timeSec * 0.34 + phase * 1.13) * 4.4 : 0;
         const px = p.x + driftX;
         const py = p.y + driftY;
-        rendered.push({ x: px, y: py });
+        renderedX[i] = px;
+        renderedY[i] = py;
 
         // Normalize p.alpha (seeded in [0.14, 0.32]) into ultra-restrained monochrome budgets
         const normAlpha = Math.max(0, Math.min(1, (p.alpha - 0.14) / 0.18));
@@ -188,42 +204,48 @@ export default function AmbientDustCanvas({
       }
 
       // Razor-thin architectural hairlines strictly within 115px of an active pointer
-      if (animateDrift && pointer) {
+      if (animateDrift && pointer && pointerAlpha > 0.005) {
+        const easedPointerAlpha = pointerAlpha * (2 - pointerAlpha);
         const linkRadius = 115;
         const linkRadiusSq = linkRadius * linkRadius;
-        const nearby: Array<{ x: number; y: number }> = [];
+        let nearbyCount = 0;
         ctx.lineWidth = 0.6;
-        for (let i = 0; i < rendered.length; i++) {
-          const item = rendered[i];
-          const dx = item.x - pointer.x;
-          const dy = item.y - pointer.y;
+        for (let i = 0; i < particles.length; i++) {
+          const rx = renderedX[i];
+          const ry = renderedY[i];
+          const dx = rx - pointer.x;
+          const dy = ry - pointer.y;
           const distSq = dx * dx + dy * dy;
           if (distSq <= linkRadiusSq) {
             const dist = Math.sqrt(distSq);
-            nearby.push(item);
+            nearbyIndices[nearbyCount++] = i;
             const falloff = 1 - dist / linkRadius;
-            const lineAlpha = falloff * (isDark ? 0.14 : 0.095);
+            const lineAlpha = falloff * (isDark ? 0.14 : 0.095) * easedPointerAlpha;
             ctx.strokeStyle = `rgba(${dotRgb}, ${lineAlpha.toFixed(3)})`;
             ctx.beginPath();
             ctx.moveTo(pointer.x, pointer.y);
-            ctx.lineTo(item.x, item.y);
+            ctx.lineTo(rx, ry);
             ctx.stroke();
           }
         }
         const pairRadius = 86;
         const pairRadiusSq = pairRadius * pairRadius;
-        for (let i = 0; i < nearby.length; i++) {
-          for (let j = i + 1; j < nearby.length; j++) {
-            const dx = nearby[i].x - nearby[j].x;
-            const dy = nearby[i].y - nearby[j].y;
+        for (let i = 0; i < nearbyCount; i++) {
+          const idxA = nearbyIndices[i];
+          const ax = renderedX[idxA];
+          const ay = renderedY[idxA];
+          for (let j = i + 1; j < nearbyCount; j++) {
+            const idxB = nearbyIndices[j];
+            const dx = ax - renderedX[idxB];
+            const dy = ay - renderedY[idxB];
             const distSq = dx * dx + dy * dy;
             if (distSq < pairRadiusSq) {
               const dist = Math.sqrt(distSq);
-              const lineAlpha = (1 - dist / pairRadius) * (isDark ? 0.08 : 0.055);
+              const lineAlpha = (1 - dist / pairRadius) * (isDark ? 0.08 : 0.055) * easedPointerAlpha;
               ctx.strokeStyle = `rgba(${dotRgb}, ${lineAlpha.toFixed(3)})`;
               ctx.beginPath();
-              ctx.moveTo(nearby[i].x, nearby[i].y);
-              ctx.lineTo(nearby[j].x, nearby[j].y);
+              ctx.moveTo(ax, ay);
+              ctx.lineTo(renderedX[idxB], renderedY[idxB]);
               ctx.stroke();
             }
           }
@@ -232,9 +254,14 @@ export default function AmbientDustCanvas({
     };
 
     const syncEnvironment = () => {
+      isDark = document.documentElement.dataset.theme === 'dark';
+
       if (!isEligible()) {
         stopRaf();
         prevPointer = null;
+        lastPointer = null;
+        pointerActive = false;
+        pointerAlpha = 0;
         resetParticlesToRest();
         clearCanvas();
         setDustState('disabled');
@@ -250,6 +277,9 @@ export default function AmbientDustCanvas({
       if (isStaticMode()) {
         stopRaf();
         prevPointer = null;
+        lastPointer = null;
+        pointerActive = false;
+        pointerAlpha = 0;
         resetParticlesToRest();
         if (inView && document.visibilityState === 'visible') {
           drawFrame();
@@ -261,6 +291,9 @@ export default function AmbientDustCanvas({
       if (!inView || document.visibilityState !== 'visible') {
         stopRaf();
         prevPointer = null;
+        lastPointer = null;
+        pointerActive = false;
+        pointerAlpha = 0;
         resetParticlesToRest();
         setDustState('idle');
         return;
@@ -278,6 +311,9 @@ export default function AmbientDustCanvas({
       rafId = 0;
       if (!isEligible()) {
         prevPointer = null;
+        lastPointer = null;
+        pointerActive = false;
+        pointerAlpha = 0;
         resetParticlesToRest();
         clearCanvas();
         setDustState('disabled');
@@ -286,6 +322,9 @@ export default function AmbientDustCanvas({
 
       if (isStaticMode()) {
         prevPointer = null;
+        lastPointer = null;
+        pointerActive = false;
+        pointerAlpha = 0;
         resetParticlesToRest();
         drawFrame(0);
         setDustState('static');
@@ -294,6 +333,9 @@ export default function AmbientDustCanvas({
 
       if (!inView || document.visibilityState !== 'visible') {
         prevPointer = null;
+        lastPointer = null;
+        pointerActive = false;
+        pointerAlpha = 0;
         resetParticlesToRest();
         setDustState('idle');
         return;
@@ -301,6 +343,15 @@ export default function AmbientDustCanvas({
 
       const dtSec = Math.min(0.05, Math.max(0, (now - lastTime) / 1000));
       lastTime = now;
+
+      if (pointerActive) {
+        pointerAlpha = Math.min(1, pointerAlpha + dtSec / 0.14);
+      } else if (pointerAlpha > 0) {
+        pointerAlpha = Math.max(0, pointerAlpha - dtSec / 0.22);
+        if (pointerAlpha === 0) {
+          lastPointer = null;
+        }
+      }
 
       stepDustField(particles, dtSec, config);
       drawFrame(now / 1000);
@@ -313,7 +364,10 @@ export default function AmbientDustCanvas({
       if (event.pointerType === 'touch' || !isEligible() || isStaticMode()) return;
       if (!inView || document.visibilityState !== 'visible') return;
       const rect = container.getBoundingClientRect();
-      prevPointer = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+      const point: PointerPoint = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+      pointerActive = true;
+      prevPointer = point;
+      lastPointer = point;
     };
 
     const onPointerMove = (event: PointerEvent) => {
@@ -327,6 +381,7 @@ export default function AmbientDustCanvas({
         y: event.clientY - rect.top,
       };
 
+      pointerActive = true;
       const perturbed = applyPointerImpulse(
         particles,
         prevPointer,
@@ -335,6 +390,7 @@ export default function AmbientDustCanvas({
         config.maxImpulse,
       );
       prevPointer = nextPointer;
+      lastPointer = nextPointer;
 
       if (perturbed && !rafId) {
         setDustState('active');
@@ -344,6 +400,7 @@ export default function AmbientDustCanvas({
     };
 
     const onPointerReset = () => {
+      pointerActive = false;
       prevPointer = null;
     };
 

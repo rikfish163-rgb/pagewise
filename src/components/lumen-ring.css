@@ -45,6 +45,14 @@
 
 button.lumen-ring {
   cursor: pointer;
+  transition:
+    --lumen-arc var(--dur-slow, 420ms) cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 140ms var(--ease-state, ease),
+    transform var(--dur-fast, 160ms) cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+button.lumen-ring:hover:not(:active) {
+  background: var(--wash);
 }
 
 button.lumen-ring:focus-visible {
@@ -53,7 +61,7 @@ button.lumen-ring:focus-visible {
 }
 
 button.lumen-ring:active {
-  transform: scale(0.97);
+  transform: scale(0.98);
 }
 
 /* State -> Ink stroke mapping (never non-ink --lumen-* on stroke/border/outline) */
@@ -104,6 +112,24 @@ button.lumen-ring:active {
 .lumen-ring__track {
   fill: none;
   stroke: var(--lumen-ring-track);
+}
+
+.lumen-ring__tick {
+  fill: none;
+  stroke: var(--line-strong);
+  stroke-width: 1px;
+  stroke-linecap: round;
+  opacity: 0.72;
+}
+
+.lumen-ring__tick--datum {
+  stroke: var(--lumen-ring-stroke);
+  opacity: 0.9;
+}
+
+.lumen-ring[data-state='loading'] .lumen-ring__tick--datum,
+.lumen-ring[data-state='offline'] .lumen-ring__tick--datum {
+  stroke: var(--line-strong);
 }
 
 .lumen-ring__arc {

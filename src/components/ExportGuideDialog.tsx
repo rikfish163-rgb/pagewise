@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
-import { Check, Copy, Download, FileText, Printer, X } from 'lucide-react';
+import { AlertCircle, Check, Copy, Download, FileText, Loader2, Printer, X } from 'lucide-react';
 import { triggerBlobDownload } from '../lib/blob-download';
 import type { StudyHighlight } from '../lib/highlights-model';
 import type { ProjectMemoryView, TopicCard } from '../lib/learning-memory';
@@ -207,6 +207,14 @@ function ExportGuideContent({
 
   const enabled = availableCounts && availableGuideSections(availableCounts);
   const hasContent = !!exported?.stats.sectionCount;
+  const hasAnyAvailable = !!(enabled && (enabled.weaknesses || enabled.highlights || enabled.qa || enabled.notes));
+  const PREVIEW_LIMIT = 2400;
+  const isTruncated = !!(hasContent && exported && exported.markdown.length > PREVIEW_LIMIT);
+  const previewCut = isTruncated && exported
+    && exported.markdown.charCodeAt(PREVIEW_LIMIT - 1) >= 0xd800
+    && exported.markdown.charCodeAt(PREVIEW_LIMIT - 1) <= 0xdbff
+    ? PREVIEW_LIMIT - 1
+    : PREVIEW_LIMIT;
 
   async function copyMarkdown() {
     if (!hasContent || !exported) return;
@@ -321,7 +329,7 @@ function ExportGuideContent({
               checked={!!enabled?.weaknesses && sections.weaknesses}
               onChange={e => setSections(prev => ({ ...prev, weaknesses: e.target.checked }))}
             />
-            <span>
+            <span className="eg-toggle-item-label">
               {t('薄弱点诊断清单')}
               {availableCounts && <span className={`eg-toggle-count${enabled?.weaknesses && sections.weaknesses ? '' : ' is-unchecked'}`}>{` (${availableCounts.weaknessCount})`}</span>}
             </span>
@@ -333,7 +341,7 @@ function ExportGuideContent({
               checked={!!enabled?.highlights && sections.highlights}
               onChange={e => setSections(prev => ({ ...prev, highlights: e.target.checked }))}
             />
-            <span>
+            <span className="eg-toggle-item-label">
               {t('重点高亮与批注')}
               {availableCounts && <span className={`eg-toggle-count${enabled?.highlights && sections.highlights ? '' : ' is-unchecked'}`}>{` (${availableCounts.highlightCount})`}</span>}
             </span>
@@ -345,7 +353,7 @@ function ExportGuideContent({
               checked={!!enabled?.qa && sections.qa}
               onChange={e => setSections(prev => ({ ...prev, qa: e.target.checked }))}
             />
-            <span>
+            <span className="eg-toggle-item-label">
               {t('核心问答复盘')}
               {availableCounts && <span className={`eg-toggle-count${enabled?.qa && sections.qa ? '' : ' is-unchecked'}`}>{` (${availableCounts.qaCount})`}</span>}
             </span>
@@ -357,17 +365,17 @@ function ExportGuideContent({
               checked={!!enabled?.notes && sections.notes}
               onChange={e => setSections(prev => ({ ...prev, notes: e.target.checked }))}
             />
-            <span>
+            <span className="eg-toggle-item-label">
               {t('精选学习笔记')}
               {availableCounts && <span className={`eg-toggle-count${enabled?.notes && sections.notes ? '' : ' is-unchecked'}`}>{` (${availableCounts.noteCount})`}</span>}
             </span>
           </label>
         </div>
 
-        <div className="eg-toggle-grid">
+        <div className="eg-toggle-grid is-options" role="group" aria-label={locale === 'en' ? 'Export options' : '导出选项'}>
           <label className="eg-toggle-item">
             <input type="checkbox" checked={frontmatter} onChange={e => setFrontmatter(e.target.checked)} />
-            <span>
+            <span className="eg-toggle-item-label">
               {locale === 'en' ? 'Include course, date, and tag information' : '附带课程、日期和标签信息'}
               <small>
                 {locale === 'en'
@@ -378,25 +386,60 @@ function ExportGuideContent({
           </label>
           <label className="eg-toggle-item">
             <input type="checkbox" checked={deepLinks} onChange={e => setDeepLinks(e.target.checked)} />
-            {t('附上原页回跳链接')}
+            <span className="eg-toggle-item-label">{t('附上原页回跳链接')}</span>
           </label>
         </div>
-        {exportLoading && <p role="status">{t('正在同步资料…')}</p>}
-        {loadFailed && <div role="alert">
-          <p>{t('同步失败，请重试')}</p>
-          <button type="button" className="eg-btn" onClick={() => setRetry(value => value + 1)}>{t('重试')}</button>
-        </div>}
-        {exported && <div className="eg-preview-box">
-          <div className="eg-preview-meta">
-            <span>{t('Markdown 预览')} · {exported.filename}</span>
-            <span>{t('{0} 个章节 · {1} 字', { 0: exported.stats.sectionCount, 1: exported.stats.characters })}</span>
+        {exportLoading && (
+          <div className="eg-loading" role="status">
+            <Loader2 size={15} className="eg-spin" aria-hidden="true" />
+            <span>{t('正在同步资料…')}</span>
           </div>
-          <pre className="eg-preview-code">
-            {hasContent
-              ? exported.markdown.slice(0, 2400) + (exported.markdown.length > 2400 ? '\n…' : '')
-              : t('当前范围暂无可导出的复习内容，请先在讲义中提问、高亮或保存笔记。')}
-          </pre>
-        </div>}
+        )}
+        {loadFailed && (
+          <div className="eg-error-box" role="alert">
+            <span className="eg-error-text">
+              <AlertCircle size={15} aria-hidden="true" />
+              <span>{t('同步失败，请重试')}</span>
+            </span>
+            <button type="button" className="eg-btn" onClick={() => setRetry(value => value + 1)}>{t('重试')}</button>
+          </div>
+        )}
+        {exported && (
+          <section className="eg-preview-box" aria-labelledby="export-preview-title">
+            <div className="eg-preview-meta">
+              <div className="eg-preview-heading">
+                <span id="export-preview-title" className="eg-preview-title">{t('Markdown 预览')}</span>
+                <span className="eg-preview-file" title={exported.filename}>{exported.filename}</span>
+              </div>
+              <span className="eg-preview-stats">
+                {locale === 'en'
+                  ? `${exported.stats.sectionCount} ${exported.stats.sectionCount === 1 ? 'section' : 'sections'} · ${exported.stats.characters} ${exported.stats.characters === 1 ? 'char' : 'chars'}`
+                  : t('{0} 个章节 · {1} 字', { 0: exported.stats.sectionCount, 1: exported.stats.characters })}
+              </span>
+            </div>
+            <pre
+              className={`eg-preview-code${hasContent ? '' : ' is-empty'}`}
+              tabIndex={0}
+              role="region"
+              aria-label={t('Markdown 预览')}
+            >
+              {hasContent
+                ? exported.markdown.slice(0, previewCut) + (isTruncated ? '\n…' : '')
+                : hasAnyAvailable
+                  ? (locale === 'en'
+                    ? 'Select at least one section above to preview and export.'
+                    : '请至少勾选上方一个章节以预览和导出。')
+                  : t('当前范围暂无可导出的复习内容，请先在讲义中提问、高亮或保存笔记。')}
+            </pre>
+            {isTruncated && (
+              <p className="eg-preview-truncation">
+                {locale === 'en'
+                  ? `Previewing first ${previewCut.toLocaleString('en-US')} of ${exported.stats.characters.toLocaleString('en-US')} characters. Copy, print, and download include the full document.`
+                  : `仅预览前 ${previewCut.toLocaleString('zh-CN')} 字（共 ${exported.stats.characters.toLocaleString('zh-CN')} 字），复制、打印与下载包含完整内容。`}
+              </p>
+            )}
+          </section>
+        )}
       </div>
 
       {copied && (
@@ -411,7 +454,7 @@ function ExportGuideContent({
       )}
 
       <footer className="eg-actions">
-        <button type="button" className="eg-btn" onClick={onClose}>{t('取消')}</button>
+        <button type="button" className="eg-btn is-ghost eg-cancel" onClick={onClose}>{t('取消')}</button>
         <button type="button" className="eg-btn" disabled={!hasContent} onClick={() => { void copyMarkdown(); }}>
           {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
           {copied ? t('已复制 Markdown') : t('复制 Markdown')}

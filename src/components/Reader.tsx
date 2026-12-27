@@ -1472,7 +1472,7 @@ export default function Reader({
         ? 420
         : tools.dataset.formulaOpen === 'true'
           ? 388
-          : 280;
+          : 460;
       tools.style.maxWidth = Math.min(selectionAction ? selectionLimit : 360, beside ? side : right - left - 8) + 'px';
       tools.style.maxHeight = (beside ? bottom - top - 8 : Math.min(bottom - top - 8, Math.max(62, room))) + 'px';
       const pos = selectionMenuPosition(anchor, { top, left, right, bottom },
@@ -1756,10 +1756,10 @@ export default function Reader({
         lastCropImage={cropFeedback?.page===pageNumber?cropFeedback.image:lastCropImage?.page===pageNumber?lastCropImage.image:undefined}
         hasSelectionText={Boolean(selectionAction?.source.text?.trim())}/></div>)}</div>}
     </div>
-    {cropFeedback&&!selectionAction&&<div ref={cropTools} className="reader-crop-actions" role="status" aria-live="polite">
+    {cropFeedback&&!selectionAction&&<div ref={cropTools} className="reader-crop-actions" role="group" aria-label={locale === 'en' ? 'Crop actions' : '截图操作'}>
       <div className="reader-crop-actions-head">
         <div className="reader-crop-actions-title">
-          <strong>{cropFeedback.message}</strong>
+          <strong role="status" aria-live="polite">{cropFeedback.message}</strong>
           <span className="reader-crop-attachment-note">
             {cropFeedback.acceptedCaptureId
               ? (locale === 'en' ? 'Attached to the question draft.' : '已附在问题草稿中。')
@@ -1782,7 +1782,7 @@ export default function Reader({
         </button>
         <button type="button" className="reader-crop-cmd" disabled={!cropFeedback.image} onClick={saveCropImage}>
           <Download size={12} aria-hidden="true" />
-          {locale === 'en' ? 'Save screenshot' : '保存截图'}
+          {locale === 'en' ? 'Save' : '保存截图'}
         </button>
         {onCreateHighlight && (
           <button
@@ -1798,10 +1798,16 @@ export default function Reader({
             {t('批注')}
           </button>
         )}
-        <button type="button" className="reader-crop-cmd" onClick={dismissCropFeedback}>
-          <X size={12} aria-hidden="true" />
-          {t('关闭')}
-        </button>
+        {(onExtractFormula || onVerifyFormula || onCropPreset) && (
+          <button
+            type="button"
+            className="reader-crop-cmd reader-crop-more-toggle"
+            aria-expanded={cropMoreOpen}
+            onClick={() => setCropMoreOpen(value => !value)}
+          >
+            {cropMoreOpen ? '⌃' : '⌄'} {locale === 'en' ? 'More' : '更多'}
+          </button>
+        )}
       </div>
       {cropAnnotationOpen && (
         <div className="reader-crop-annotation-tools">
@@ -1813,56 +1819,46 @@ export default function Reader({
           )}
         </div>
       )}
-      {(onExtractFormula || onVerifyFormula || onCropPreset) && (
+      {(onExtractFormula || onVerifyFormula || onCropPreset) && cropMoreOpen && (
         <div className="reader-crop-more">
-          <button
-            type="button"
-            className="reader-crop-more-toggle"
-            aria-expanded={cropMoreOpen}
-            onClick={() => setCropMoreOpen(value => !value)}
-          >
-            {cropMoreOpen ? '⌃' : '⌄'} {locale === 'en' ? 'More' : '更多'}
-          </button>
-          {cropMoreOpen && (
-            <div className="reader-crop-more-body">
-              {onExtractFormula && acceptedCrop && (
-                <button type="button" className="reader-crop-cmd" onClick={() => {
-                  const p = acceptedCrop.page;
-                  exitCropMode();
-                  onExtractFormula(p);
-                }}>{t('提取公式 (图+TeX)')}</button>
-              )}
-              {onVerifyFormula && (
-                <button type="button" className="reader-crop-cmd" onClick={() => {
-                  const text = areaText(scroll.current, cropFeedback.page, cropFeedback.rect);
-                  exitCropMode();
-                  onVerifyFormula(text);
-                }}>{t('验算公式')}</button>
-              )}
-              {onCropPreset && acceptedCrop && MULTIMODAL_CROP_PRESETS
-                .filter(preset => preset.id !== 'explain_diagram')
-                .map(preset => (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    className="reader-crop-cmd"
-                    onClick={() => runCropPreset(preset.id, acceptedCrop)}
-                  >
-                    {preset.id === 'save_figure_card' && <BookOpen size={12} aria-hidden="true" />}
-                    {t(preset.shortLabel)}
-                  </button>
-                ))}
-              {onCreateHighlight && cropFeedback.rect.length === 4 && (
-                <button type="button" className="reader-crop-cmd" onClick={() => {
-                  setCropAnnotationOpen(true);
-                  setCropMoreOpen(false);
-                }}>{t('写页面批注')}</button>
-              )}
-              <button type="button" className="reader-crop-cmd" onClick={exitCropMode}>
-                <TextSelect size={12} aria-hidden="true" />{t('回到选文字')}
-              </button>
-            </div>
-          )}
+          <div className="reader-crop-more-body">
+            {onExtractFormula && acceptedCrop && (
+              <button type="button" className="reader-crop-cmd" onClick={() => {
+                const p = acceptedCrop.page;
+                exitCropMode();
+                onExtractFormula(p);
+              }}>{t('提取公式 (图+TeX)')}</button>
+            )}
+            {onVerifyFormula && (
+              <button type="button" className="reader-crop-cmd" onClick={() => {
+                const text = areaText(scroll.current, cropFeedback.page, cropFeedback.rect);
+                exitCropMode();
+                onVerifyFormula(text);
+              }}>{t('验算公式')}</button>
+            )}
+            {onCropPreset && acceptedCrop && MULTIMODAL_CROP_PRESETS
+              .filter(preset => preset.id !== 'explain_diagram')
+              .map(preset => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  className="reader-crop-cmd"
+                  onClick={() => runCropPreset(preset.id, acceptedCrop)}
+                >
+                  {preset.id === 'save_figure_card' && <BookOpen size={12} aria-hidden="true" />}
+                  {t(preset.shortLabel)}
+                </button>
+              ))}
+            {onCreateHighlight && cropFeedback.rect.length === 4 && (
+              <button type="button" className="reader-crop-cmd" onClick={() => {
+                setCropAnnotationOpen(true);
+                setCropMoreOpen(false);
+              }}>{t('写页面批注')}</button>
+            )}
+            <button type="button" className="reader-crop-cmd" onClick={exitCropMode}>
+              <TextSelect size={12} aria-hidden="true" />{t('回到选文字')}
+            </button>
+          </div>
         </div>
       )}
     </div>}
@@ -1876,6 +1872,7 @@ export default function Reader({
         canAppendToCurrent={canAppendToCurrent}
         canCreateHighlight={Boolean(onCreateHighlight)}
         hasFormula={containsFormula(selectionAction.source.text)}
+        activeColor={paletteColor}
         onHighlightColor={(chosenColor) => { void createTextAnnotation(chosenColor, false); }}
         onAsk={() => { finishSelection('ask'); }}
         onAddToCurrent={() => { finishSelection('add'); }}

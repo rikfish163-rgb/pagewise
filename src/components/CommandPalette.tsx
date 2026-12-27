@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type MutableRefObject } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type MutableRefObject, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import {
   AlertTriangle,
@@ -146,6 +146,28 @@ function getMobileSnapshot(): boolean {
   return window.matchMedia(MOBILE_QUERY).matches;
 }
 
+function subscribePlatform(): () => void {
+  return () => {};
+}
+
+function getMacSnapshot(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return /Mac|iPhone|iPad|iPod/.test(navigator.platform);
+}
+
+function highlightCommandMatches(text: string, query: string): ReactNode {
+  const needle = query.trim();
+  if (!needle) return text;
+  const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const matcher = new RegExp(`(${escaped})`, 'gi');
+  const normalizedNeedle = needle.toLocaleLowerCase();
+  return text.split(matcher).map((part, index) => (
+    part.toLocaleLowerCase() === normalizedNeedle
+      ? <mark key={`${part}-${index}`} className="cmd-match">{part}</mark>
+      : <span key={`${part}-${index}`}>{part}</span>
+  ));
+}
+
 function EntryIcon({ kind, resolvedTheme }: { kind: CommandPaletteEntry['icon']; resolvedTheme: 'light' | 'dark' }) {
   switch (kind) {
     case 'project': return <FolderOpen size={16} aria-hidden="true" />;
@@ -227,6 +249,8 @@ export function CommandPalette({
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const closingRef = useRef(false);
   const [closing, setClosing] = useState(false);
+  const [listScrolled, setListScrolled] = useState(false);
+  const isMac = useSyncExternalStore(subscribePlatform, getMacSnapshot, () => false);
   const [inputMode, setInputMode] = useState<'keyboard' | 'pointer'>('keyboard');
   const pointerRef = useRef<{x: number; y: number} | null>(null);
   const onClose = useCallback((mode: 'handoff' | 'cancel' = 'handoff') => {
@@ -252,7 +276,7 @@ export function CommandPalette({
     closingRef.current = true;
     setClosing(true);
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    closeTimerRef.current = setTimeout(finish, reduced ? 0 : 140);
+    closeTimerRef.current = setTimeout(finish, reduced ? 0 : 120);
   }, [onClosed]);
   useEffect(() => {
     if (controllerRef) controllerRef.current = {toggle: () => {
@@ -282,9 +306,14 @@ export function CommandPalette({
     const dialog = dialogRef.current;
     if (!dialog) return;
     if (open) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- Reset query & cursor each time the modal opens.
+      if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+      closingRef.current = false;
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- Clear stale exit state before a rapid reopen.
+      setClosing(false);
       setQuery('');
       setActiveIndex(0);
+      setListScrolled(false);
       if (!dialog.open) {
         openerRef.current = document.activeElement as HTMLElement | null;
         dialog.showModal();
@@ -297,6 +326,15 @@ export function CommandPalette({
       return () => cancelAnimationFrame(frame);
     }
     if (dialog.open) dialog.close();
+  }, [open]);
+
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    const updateScrollState = () => setListScrolled(list.scrollTop > 0);
+    updateScrollState();
+    list.addEventListener('scroll', updateScrollState, { passive: true });
+    return () => list.removeEventListener('scroll', updateScrollState);
   }, [open]);
 
   const indexedDocs = useMemo<StudyDoc[]>(() => {
@@ -812,7 +850,10 @@ export function CommandPalette({
             onChange={e => {
               setQuery(e.target.value);
               setActiveIndex(0);
-              if (listRef.current) listRef.current.scrollTop = 0;
+              if (listRef.current) {
+                listRef.current.scrollTop = 0;
+                setListScrolled(false);
+              }
             }}
             onKeyDown={e => {
               if (e.nativeEvent.isComposing || e.key === 'Process') return;
@@ -868,6 +909,7 @@ export function CommandPalette({
           ref={listRef}
           id={listboxId}
           className="cmd-list"
+          data-scrolled={listScrolled ? 'true' : undefined}
           role="listbox"
           aria-label={t('匹配结果与命令')}
           onClick={event => {
@@ -946,8 +988,8 @@ export function CommandPalette({
                 >
                   <EntryIcon kind={entry.icon} resolvedTheme={resolvedTheme} />
                   <span className="cmd-item-copy">
-                    <strong>{entry.title}</strong>
-                    {entry.subtitle && <small>{entry.subtitle}</small>}
+                    <strong>{highlightCommandMatches(entry.title, trimmedQuery)}</strong>
+                    {entry.subtitle && <small>{highlightCommandMatches(entry.subtitle, trimmedQuery)}</small>}
                   </span>
                   {entry.shortcut && (
                     <span className="cmd-item-kbd" aria-hidden="true">
@@ -967,7 +1009,10 @@ export function CommandPalette({
             <span><kbd className="cmd-kbd">↵</kbd> {t('执行')}</span>
             <span><kbd className="cmd-kbd">Esc</kbd> {t('关闭')}</span>
           </div>
-          <span>{reading ? t('输入 p12 可直接跳页 · ⌘K / Ctrl+K') : t('任意页面按 ⌘K / Ctrl+K 呼出')}</span>
+          <span>
+            {(reading ? t('输入 p12 可直接跳页 · ⌘K / Ctrl+K') : t('任意页面按 ⌘K / Ctrl+K 呼出'))
+              .replace('⌘K / Ctrl+K', isMac ? '⌘K' : 'Ctrl K')}
+          </span>
         </footer>
       </div>
     </dialog>

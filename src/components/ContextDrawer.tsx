@@ -186,6 +186,10 @@ function ContextDrawerPanel({
   }, []);
 
   const drawerTransition = resolveMotionTransition(SPRING_DRAWER, reducedMotion);
+  const drawerExitTransition = resolveMotionTransition(
+    { duration: 0.13, ease: [0.4, 0, 1, 1] as const },
+    reducedMotion,
+  );
   const backdropTransition = reducedMotion
     ? INSTANT_TRANSITION
     : { duration: 0.16, ease: 'easeOut' as const };
@@ -205,7 +209,7 @@ function ContextDrawerPanel({
         aria-hidden="true"
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
+        exit={{ opacity: 0, transition: drawerExitTransition }}
         transition={backdropTransition}
         onClick={onClose}
       />
@@ -221,7 +225,9 @@ function ContextDrawerPanel({
         style={isMobile ? drag.sheetStyle : undefined}
         initial={isMobile ? { y: '100%' } : { x: '100%' }}
         animate={isMobile ? { y: drag.isDragging ? drag.dragOffsetY : 0 } : { x: 0 }}
-        exit={isMobile ? { y: '100%' } : { x: '100%' }}
+        exit={isMobile
+          ? { y: '100%', transition: drawerExitTransition }
+          : { x: '100%', transition: drawerExitTransition }}
         transition={isMobile ? drag.sheetTransition : drawerTransition}
       >
         {isMobile && (

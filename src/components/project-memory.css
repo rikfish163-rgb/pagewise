@@ -721,7 +721,9 @@
   flex: 1 1 150px;
   min-width: 0;
   font-size: 13px;
+  height: 40px;
   min-height: 40px;
+  box-sizing: border-box;
 }
 
 .memory-sort {
@@ -733,6 +735,8 @@
   padding: 3px;
   gap: 2px;
   border-radius: 8px;
+  min-height: 40px;
+  box-sizing: border-box;
 }
 
 .memory-sort button {
@@ -1016,7 +1020,9 @@
   height: 7px;
   border-radius: 50%;
   background: var(--info, #265c91);
-  box-shadow: 0 0 0 3px var(--paper);
+  box-shadow:
+    0 0 0 3px var(--paper),
+    0 0 0 4px color-mix(in srgb, var(--line-strong) 62%, transparent);
 }
 
 .learning-evidence-item[data-kind="gap"]::before {

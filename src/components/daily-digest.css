@@ -1,9 +1,9 @@
 /* 640px single-column Editorial Daily Digest + Theme-Native Architectural Astrolabe.
  * Light Mode: warm-paper architectural astrolabe (var(--paper) surface, 1px hairline border,
  * var(--line-strong) orbits, semantic --lumen-*-ink nodes/edges, var(--ink)/var(--muted) copy).
- * Dark / OLED Mode: deep obsidian astrolabe strictly via CSS tokens (zero radial nebula blobs, zero raw hexes).
+ * Dark / OLED Mode: warm obsidian astrolabe anchored to semantic tokens with Fresnel inner rim.
  * Guardrails: tokenized --glass-*-filter only, zero non-ink --lumen-* on stroke/border/outline,
- * zero infinite animations (only one-shot 520ms constellation draw-in), integer font weights only.
+ * zero continuous animations (only one-shot 520ms constellation draw-in), integer font weights only.
  */
 
 @keyframes digest-constellation-draw {
@@ -17,32 +17,81 @@
   }
 }
 
+@keyframes digest-dialog-enter {
+  from {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
 .digest-dialog {
-  width: min(640px, 95vw);
-  max-height: 90dvh;
+  --digest-plot-surface: var(--paper);
+  width: min(640px, calc(100vw - 24px));
+  max-height: min(780px, calc(100dvh - 24px));
   margin: auto;
   padding: 0;
-  overflow: auto;
+  overflow: hidden;
   color: var(--ink);
   background: var(--paper);
   border: 1px solid var(--line-strong);
   border-radius: 16px;
-  box-shadow: var(--shadow-3);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.22),
+    inset 1px 0 0 0 rgba(255, 255, 255, 0.08),
+    0 20px 48px -12px rgb(var(--shadow-rgb) / 0.16),
+    0 4px 14px -2px rgb(var(--shadow-rgb) / 0.06);
   font: 400 14px/1.6 var(--font-sans);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
   overscroll-behavior: contain;
+  transition: opacity 120ms cubic-bezier(0.4, 0, 1, 1), transform 120ms cubic-bezier(0.4, 0, 1, 1);
+}
+
+:root[data-theme="dark"] .digest-dialog {
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.12),
+    inset 1px 0 0 0 rgba(255, 255, 255, 0.05),
+    0 20px 48px -12px rgb(0 0 0 / 0.56),
+    0 4px 14px -2px rgb(0 0 0 / 0.34);
+}
+
+:root[data-background="black"] .digest-dialog {
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.10),
+    inset 1px 0 0 0 rgba(255, 255, 255, 0.04);
 }
 
 .digest-dialog[open] {
   display: flex;
   flex-direction: column;
-  min-height: min(440px, 72dvh);
+  animation: digest-dialog-enter 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.digest-dialog[data-closing="true"] {
+  opacity: 0;
+  transform: scale(0.985);
+  pointer-events: none;
 }
 
 .digest-dialog::backdrop {
   background: var(--backdrop);
   -webkit-backdrop-filter: var(--glass-1-filter);
   backdrop-filter: var(--glass-1-filter);
+  transition: opacity 120ms cubic-bezier(0.4, 0, 1, 1);
+}
+
+.digest-dialog[data-closing="true"]::backdrop {
+  opacity: 0;
+}
+
+.digest-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
 }
 
 .digest-header {
@@ -50,9 +99,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  position: sticky;
-  top: 0;
-  z-index: 2;
+  flex-shrink: 0;
   padding: 14px 20px;
   background: var(--paper);
   border-bottom: 1px solid var(--line);
@@ -69,6 +116,9 @@
   font: 600 19px/1.3 var(--font-serif);
   margin: 0;
   letter-spacing: -0.015em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .digest-date-pill {
@@ -79,7 +129,8 @@
   padding: 0;
   border: 0;
   border-radius: 0;
-  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .digest-header-actions {
@@ -106,6 +157,14 @@
   transition: background-color 140ms var(--ease-state), border-color 140ms var(--ease-state), color 140ms var(--ease-state);
 }
 
+.digest-dialog button:focus-visible,
+.digest-item-link:focus-visible,
+.digest-history summary:focus-visible,
+.digest-gmail-fold summary:focus-visible {
+  outline: 2px solid var(--accent-ink);
+  outline-offset: 2px;
+}
+
 .digest-dialog button:hover:not(:disabled),
 .digest-dialog button[aria-pressed="true"] {
   color: var(--ink);
@@ -113,7 +172,7 @@
 }
 
 .digest-dialog button:active:not(:disabled) {
-  transform: scale(0.97);
+  transform: scale(0.985);
 }
 
 .digest-dialog .digest-copy-btn {
@@ -133,6 +192,7 @@
   padding: 8px 20px;
   font-size: 13px;
   border-bottom: 1px solid var(--line);
+  flex-shrink: 0;
 }
 
 .digest-dialog [role="alert"] {
@@ -146,7 +206,6 @@
   flex-direction: column;
   gap: 18px;
   overflow-wrap: anywhere;
-  animation: pw-panel-enter 200ms var(--ease-out);
 }
 
 /* ==================== Theme-Native Architectural Astrolabe ==================== */
@@ -154,19 +213,19 @@
 .digest-constellation {
   border: 1px solid var(--line);
   border-radius: 12px;
-  background: var(--paper);
+  background: var(--digest-plot-surface, var(--paper));
   overflow: hidden;
   box-shadow: none;
 }
 
 .digest-constellation-stage {
   position: relative;
-  min-height: 196px;
+  min-height: 192px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  background: var(--paper);
+  background: var(--digest-plot-surface, var(--paper));
 }
 
 .digest-constellation-svg {
@@ -178,6 +237,7 @@
 
 .digest-dust-dot {
   fill: var(--line-strong);
+  opacity: 0.45;
 }
 
 .digest-sky-orbit {
@@ -247,35 +307,27 @@
 }
 
 .digest-star-halo {
-  transition: transform 180ms var(--ease-out), opacity 180ms ease;
-  opacity: 0.9;
+  transition: opacity 160ms ease;
+  opacity: 0.85;
 }
 
 .digest-star-hover-ring {
   fill: none;
   stroke: var(--ink-secondary);
-  stroke-width: 1.1;
+  stroke-width: 1.35;
   opacity: 0;
-  transform: scale(0.86);
-  transition: opacity 160ms ease, transform 180ms var(--ease-out);
+  transition: opacity 140ms ease;
 }
 
 .digest-star-core {
-  stroke: var(--paper);
+  stroke: var(--digest-plot-surface, var(--paper));
   stroke-width: 1.25;
-  transition: transform 160ms var(--ease-out);
-}
-
-.digest-star:hover .digest-star-core,
-.digest-star:focus-visible .digest-star-core,
-.digest-star.is-active .digest-star-core {
-  transform: scale(1.2);
+  transition: opacity 140ms ease;
 }
 
 .digest-star:hover .digest-star-halo,
 .digest-star:focus-visible .digest-star-halo,
 .digest-star.is-active .digest-star-halo {
-  transform: scale(1.25);
   opacity: 1;
 }
 
@@ -283,7 +335,11 @@
 .digest-star:focus-visible .digest-star-hover-ring,
 .digest-star.is-active .digest-star-hover-ring {
   opacity: 1;
-  transform: scale(1.04);
+}
+
+.digest-star:focus-visible .digest-star-hover-ring {
+  stroke: var(--accent-ink);
+  stroke-width: 1.75;
 }
 
 .digest-star--course .digest-star-core {
@@ -305,7 +361,7 @@
 
 .digest-star-spark {
   fill: var(--lumen-aurora-ink);
-  opacity: 0.65;
+  opacity: 0.48;
   pointer-events: none;
 }
 
@@ -328,6 +384,10 @@
 .digest-star-label {
   fill: var(--ink);
   font: 500 10.5px var(--font-sans);
+  paint-order: stroke;
+  stroke: var(--digest-plot-surface, var(--paper));
+  stroke-width: 2.5px;
+  stroke-linejoin: round;
   pointer-events: none;
 }
 
@@ -367,25 +427,32 @@
   max-width: 440px;
 }
 
-/* Floating star inspection tag */
-.digest-star-tag {
-  position: absolute;
-  left: 12px;
-  bottom: 10px;
-  max-width: calc(100% - 24px);
-  display: inline-flex;
+/* Dedicated footer inspection slot (never overlaps SVG stars) */
+.digest-star-slot {
+  min-height: 24px;
+  width: 100%;
+  display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 4px 10px;
-  border-radius: 6px;
-  background: var(--elevated);
-  border: 1px solid var(--line-strong);
+  padding-bottom: 7px;
+  border-bottom: 1px solid var(--line);
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.digest-star-slot-hint {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.digest-star-tag {
+  min-width: 0;
+  max-width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
   color: var(--muted);
   font-size: 12px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  pointer-events: none;
+  line-height: 1.4;
 }
 
 .digest-star-tag strong {
@@ -393,12 +460,15 @@
   font-weight: 600;
 }
 
+.digest-star-tag-meta {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
 .digest-constellation-footer {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
   padding: 9px 14px;
   border-top: 1px solid var(--line);
   background: var(--surface);
@@ -437,25 +507,23 @@
   font-size: 11px;
 }
 
-/* Deep midnight astrolabe reserved strictly for dark paper mode; pure black OLED uses --desk */
-:root[data-theme="dark"]:not([data-background="white"]):not([data-background="black"]) .digest-constellation,
-:root[data-theme="dark"]:not([data-background="white"]):not([data-background="black"]) .digest-constellation-stage {
+/* Warm obsidian astrolabe anchored to semantic --surface/--desk tokens with subtle Fresnel inner rim */
+:root[data-theme="dark"]:not([data-background="white"]):not([data-background="black"]) .digest-dialog {
+  --digest-plot-surface: color-mix(in srgb, var(--surface) 90%, #111626);
+}
+
+:root[data-theme="dark"]:not([data-background="white"]):not([data-background="black"]) .digest-constellation {
   border-color: var(--line-strong);
-  background: #111626;
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.06);
 }
 
-:root[data-theme="dark"]:not([data-background="white"]):not([data-background="black"]) .digest-star-core {
-  stroke: #111626;
+:root[data-background="black"] .digest-dialog {
+  --digest-plot-surface: var(--desk);
 }
 
-:root[data-background="black"] .digest-constellation,
-:root[data-background="black"] .digest-constellation-stage {
+:root[data-background="black"] .digest-constellation {
   border-color: var(--line-strong);
-  background: var(--desk);
-}
-
-:root[data-background="black"] .digest-star-core {
-  stroke: var(--desk);
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.05);
 }
 
 :root:is([data-theme="dark"]:not([data-background="white"]), [data-background="black"]) .digest-constellation-footer {
@@ -464,8 +532,6 @@
 }
 
 :root:is([data-theme="dark"]:not([data-background="white"]), [data-background="black"]) .digest-star-tag {
-  background: var(--elevated);
-  border-color: var(--line-strong);
   color: var(--ink-secondary);
 }
 
@@ -473,24 +539,30 @@
 
 .digest-reflection {
   margin: 0;
-  font: 400 14.5px/1.65 var(--font-serif);
+  font: 400 15px/1.65 var(--font-serif);
   color: var(--ink);
+  max-width: 58ch;
 }
 
 .digest-metrics {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
+  gap: 0;
   margin: 0;
+  border-block: 1px solid var(--line);
 }
 
 .digest-metrics div {
-  padding: 10px 8px;
+  padding: 12px 8px;
   text-align: center;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 12px;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
   box-shadow: none;
+}
+
+.digest-metrics div + div {
+  border-inline-start: 1px solid var(--line);
 }
 
 .digest-metrics dt {
@@ -500,39 +572,48 @@
 }
 
 .digest-metrics dd {
-  font-size: 20px;
-  font-weight: 600;
-  margin: 2px 0 0;
+  font: 600 22px/1.2 var(--font-code);
+  margin: 4px 0 0;
   color: var(--ink);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
-.digest-metric-aurora {
+.digest-metrics dd.digest-metric-aurora {
   color: var(--lumen-aurora-ink);
 }
 
+/* De-boxed inline metadata (zero pill soup) */
 .digest-course-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  align-items: baseline;
+  gap: 4px 0;
+  font-size: 12.5px;
+  color: var(--muted);
 }
 
 .digest-course-chip {
   display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 9px;
-  border-radius: 6px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  font-size: 12px;
+  align-items: baseline;
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: 12.5px;
   color: var(--ink-secondary);
 }
 
-.digest-course-chip small {
+.digest-course-chip + .digest-course-chip::before {
+  content: '·';
+  color: var(--line-strong);
+  margin-inline: 8px 6px;
+}
+
+.digest-course-time {
   color: var(--muted);
-  font-size: 11.5px;
-  font-variant-numeric: tabular-nums;
+  font: 400 11.5px/1.4 var(--font-code);
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 /* Tomorrow Auto-Pilot Warmup Card */
@@ -567,15 +648,16 @@
   color: var(--ink-secondary);
 }
 
-/* Quiet-day single gentle guidance card */
+/* Quiet-day single gentle guidance band */
 .digest-quiet-card {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 16px 18px;
-  border-radius: 12px;
-  background: var(--surface);
-  border: 1px solid var(--line);
+  padding: 16px 0 4px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
 }
 
 .digest-quiet-copy h4 {
@@ -644,14 +726,13 @@
 }
 
 .digest-section-count {
-  font-size: 11.5px;
+  font: 500 12px/1.4 var(--font-code);
   color: var(--muted);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  padding: 0 6px;
-  line-height: 1.5;
-  font-variant-numeric: tabular-nums;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .digest-dialog a {
@@ -684,6 +765,7 @@
 
 .digest-item-link strong {
   color: var(--ink);
+  font: 600 14.5px/1.45 var(--font-sans);
 }
 
 .digest-item-link small {
@@ -729,10 +811,8 @@
 
 .digest-drawer-panel {
   padding: 20px 24px 28px;
-  flex: 1;
-  min-height: 320px;
+  min-height: 260px;
   overflow-wrap: anywhere;
-  animation: pw-panel-enter 200ms var(--ease-out);
 }
 
 .digest-drawer-top {
@@ -947,10 +1027,11 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .digest-ritual-body,
-  .digest-drawer-panel {
+  .digest-dialog[open] {
     animation: none;
   }
+  .digest-dialog,
+  .digest-dialog::backdrop,
   .digest-dialog button,
   .digest-item-link,
   .digest-page svg,
@@ -959,25 +1040,59 @@
   .digest-star-hover-ring {
     transition: none;
   }
+  .digest-dialog[data-closing="true"] {
+    transform: none;
+  }
   .digest-dialog button:is(:hover, :active) {
     transform: none;
   }
 }
 
+@media (pointer: coarse) {
+  .digest-star-hit {
+    r: 22px;
+  }
+}
+
 @media (max-width: 680px) {
   .digest-header {
-    padding: 10px 14px;
-    flex-wrap: wrap;
+    padding: 10px 12px;
+    gap: 6px;
+    flex-wrap: nowrap;
+  }
+  .digest-heading-group {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1px;
   }
   .digest-dialog h2 {
     font-size: 17px;
+  }
+  .digest-date-pill {
+    font-size: 11.5px;
   }
   .digest-ritual-body,
   .digest-drawer-panel {
     padding: 16px;
   }
+  .digest-constellation-svg {
+    max-height: 240px;
+  }
+  .digest-star-label {
+    font-size: 13.5px;
+    stroke-width: 3px;
+  }
+  .digest-guiding-label {
+    font-size: 14.5px;
+  }
   .digest-metrics {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .digest-metrics div:nth-child(3) {
+    border-inline-start: 0;
+  }
+  .digest-metrics div:nth-child(n + 3) {
+    border-top: 1px solid var(--line);
   }
   .digest-tomorrow-card {
     flex-direction: column;
@@ -990,5 +1105,22 @@
   .digest-settings-form select {
     min-height: 44px;
     min-width: 44px;
+  }
+  .digest-header-actions {
+    gap: 2px;
+  }
+  .digest-header-actions button:not(.digest-copy-btn) {
+    padding: 0;
+  }
+}
+
+@media (max-width: 480px) {
+  .digest-copy-btn span {
+    display: none;
+  }
+  .digest-dialog .digest-copy-btn {
+    width: 44px;
+    min-width: 44px;
+    padding: 0;
   }
 }

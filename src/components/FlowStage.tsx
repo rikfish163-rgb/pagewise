@@ -91,6 +91,9 @@ const STEP_STAGE_META: Readonly<Record<AutoPilotStepKind, StepStageMeta>> = {
 
 const BUDGET_OPTIONS: readonly AutoPilotBudgetMinutes[] = [3, 10, 25];
 const L2_COOLDOWN_MS = 60_000;
+const FLOW_EXIT_EASE = [0.4, 0, 1, 1] as const;
+
+type FlowKeyboardPulse = 'complete' | 'reveal' | 'continue' | 'again' | 'good';
 
 function deriveStepRingState(step: AutoPilotFlowStep | undefined, offline: boolean): LumenState {
   if (offline) return 'offline';
@@ -228,7 +231,13 @@ export default function FlowStage({
   const lastL2AtRef = useRef<number>(0);
   const warmTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const settleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const keyboardPulseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const menuRef = useRef<HTMLDetailsElement | null>(null);
+  const actionButtonRef = useRef<HTMLButtonElement | null>(null);
+  const completeButtonRef = useRef<HTMLButtonElement | null>(null);
+  const againButtonRef = useRef<HTMLButtonElement | null>(null);
+  const goodButtonRef = useRef<HTMLButtonElement | null>(null);
+  const [keyboardPulse, setKeyboardPulse] = useState<FlowKeyboardPulse | null>(null);
 
   useEffect(() => {
     if (!open || execution?.completedAt) return;
@@ -245,6 +254,10 @@ export default function FlowStage({
       if (settleTimerRef.current) {
         clearTimeout(settleTimerRef.current);
         settleTimerRef.current = null;
+      }
+      if (keyboardPulseTimerRef.current) {
+        clearTimeout(keyboardPulseTimerRef.current);
+        keyboardPulseTimerRef.current = null;
       }
     };
   }, []);
@@ -402,6 +415,19 @@ export default function FlowStage({
     else onAdvance(clampedIndex + 1);
   }, [clampedIndex, onAdvance, onAction]);
 
+  const triggerKeyboardPulse = useCallback((
+    pulse: FlowKeyboardPulse,
+    target: { current: HTMLButtonElement | null },
+  ) => {
+    setKeyboardPulse(pulse);
+    target.current?.focus();
+    if (keyboardPulseTimerRef.current) clearTimeout(keyboardPulseTimerRef.current);
+    keyboardPulseTimerRef.current = setTimeout(() => {
+      setKeyboardPulse(null);
+      keyboardPulseTimerRef.current = null;
+    }, 120);
+  }, []);
+
   const handleEscapeFeedback = useCallback(
     (action: MemoryFeedbackAction | 'skip') => {
       if (!activeStep) return;
@@ -447,12 +473,18 @@ export default function FlowStage({
       }
       if (event.key === 'Escape') {
         event.preventDefault();
+        if (menuRef.current?.open) {
+          menuRef.current.open = false;
+          menuRef.current.querySelector('summary')?.focus();
+          return;
+        }
         onClose();
         return;
       }
       if (isComplete) {
         if (event.key === 'Enter') {
           event.preventDefault();
+          triggerKeyboardPulse('complete', completeButtonRef);
           onComplete();
         }
         return;
@@ -462,6 +494,7 @@ export default function FlowStage({
       if (showingRemediation) {
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault();
+          triggerKeyboardPulse('continue', actionButtonRef);
           handleContinueAfterRemediation();
         }
         return;
@@ -470,6 +503,7 @@ export default function FlowStage({
       if (!revealed) {
         if (event.key === ' ' || event.key === 'Enter') {
           event.preventDefault();
+          triggerKeyboardPulse('reveal', actionButtonRef);
           handleReveal();
         }
         return;
@@ -479,15 +513,19 @@ export default function FlowStage({
       // 1 = again (还没稳), 2 = hard (吃力), 3 / Enter = good (拿下了), 4 = easy (轻松)
       if (event.key === '1') {
         event.preventDefault();
+        triggerKeyboardPulse('again', againButtonRef);
         handleNotYet();
       } else if (event.key === '2') {
         event.preventDefault();
+        triggerKeyboardPulse('again', againButtonRef);
         handlePositiveRating('hard');
       } else if (event.key === '3' || event.key === 'Enter') {
         event.preventDefault();
+        triggerKeyboardPulse('good', goodButtonRef);
         handlePositiveRating('good');
       } else if (event.key === '4') {
         event.preventDefault();
+        triggerKeyboardPulse('good', goodButtonRef);
         handlePositiveRating('easy');
       }
     };
@@ -505,6 +543,7 @@ export default function FlowStage({
     open,
     revealed,
     showingRemediation,
+    triggerKeyboardPulse,
   ]);
 
   if (!open) return null;
@@ -512,7 +551,7 @@ export default function FlowStage({
   const cardTransition = resolveMotionTransition(SPRING_GENTLE, reducedMotion);
   const exitTransition = reducedMotion
     ? { duration: 0 }
-    : { duration: 0.16, ease: EASE_GALLERY };
+    : { duration: 0.12, ease: FLOW_EXIT_EASE };
   const ceremonyTransition = reducedMotion
     ? { duration: 0 }
     : { duration: 0.42, ease: EASE_GALLERY };
@@ -553,9 +592,19 @@ export default function FlowStage({
       data-complete={isComplete ? 'true' : undefined}
       initial={false}
       animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
+      exit={{ opacity: 0, transition: reducedMotion ? { duration: 0 } : { duration: 0.12, ease: [0.4, 0, 1, 1] } }}
       transition={resolveMotionTransition(SPRING_SNAPPY, reducedMotion)}
     >
+      <div
+        className="fs-progress-rail"
+        role="progressbar"
+        aria-label={locale === 'en' ? 'Flow progress' : '心流进度'}
+        aria-valuenow={Math.round(progressFraction * 100)}
+        aria-valuemin={0}
+        aria-valuemax={100}
+      >
+        <span style={{ transform: `scaleX(${progressFraction})` }} />
+      </div>
       {/* Whisper-quiet architectural surface wash (hidden on pure white/black, zero infinite loops) */}
       <div className="fs-haze" aria-hidden="true" />
 
@@ -715,9 +764,10 @@ export default function FlowStage({
               </ul>
               <div className="fs-ceremony-actions">
                 <button
+                  ref={completeButtonRef}
                   type="button"
-                  className="fs-primary-btn"
-                  onClick={onClose}
+                  className={`fs-primary-btn${keyboardPulse === 'complete' ? ' is-keyboard-pressed' : ''}`}
+                  onClick={onComplete}
                 >
                   {t('合上书')}
                 </button>
@@ -856,18 +906,21 @@ export default function FlowStage({
                 <footer className="fs-card-footer">
                   {!revealed ? (
                     <button
+                      ref={actionButtonRef}
                       type="button"
-                      className="fs-reveal-btn"
+                      className={`fs-reveal-btn${keyboardPulse === 'reveal' ? ' is-keyboard-pressed' : ''}`}
                       onClick={handleReveal}
                     >
                       <RotateCw size={15} aria-hidden="true" />
                       <span>{t('翻面查看解析')}</span>
                       <kbd aria-hidden="true">Space</kbd>
+                      <kbd aria-hidden="true">Enter</kbd>
                     </button>
                   ) : showingRemediation ? (
                     <button
+                      ref={actionButtonRef}
                       type="button"
-                      className="fs-reveal-btn"
+                      className={`fs-reveal-btn${keyboardPulse === 'continue' ? ' is-keyboard-pressed' : ''}`}
                       onClick={handleContinueAfterRemediation}
                     >
                       <span>{t('继续下一步')}</span>
@@ -876,20 +929,28 @@ export default function FlowStage({
                   ) : canRate ? (
                     <div className="fs-tier-actions">
                       <button
+                        ref={againButtonRef}
                         type="button"
-                        className="fs-tier-btn is-not-yet"
+                        className={`fs-tier-btn is-not-yet${keyboardPulse === 'again' ? ' is-keyboard-pressed' : ''}`}
                         onClick={handleNotYet}
                       >
                         <span>{t('还没稳')}</span>
-                        <kbd aria-hidden="true">1</kbd>
+                        <span className="fs-keycaps" aria-hidden="true">
+                          <kbd>1</kbd>
+                          <kbd>2</kbd>
+                        </span>
                       </button>
                       <button
+                        ref={goodButtonRef}
                         type="button"
-                        className="fs-tier-btn is-got-it"
+                        className={`fs-tier-btn is-got-it${keyboardPulse === 'good' ? ' is-keyboard-pressed' : ''}`}
                         onClick={handleGotIt}
                       >
                         <span>{t('拿下了')}</span>
-                        <kbd aria-hidden="true">3</kbd>
+                        <span className="fs-keycaps" aria-hidden="true">
+                          <kbd>3</kbd>
+                          <kbd>4</kbd>
+                        </span>
                       </button>
                     </div>
                   ) : (

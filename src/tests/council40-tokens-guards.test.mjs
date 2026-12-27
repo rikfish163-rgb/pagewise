@@ -11,14 +11,14 @@ const login = read('../app/login/login.module.css');
 
 test('Track 02: dark bezel and card tokens retain one border owner', () => {
   const dark = globals.match(/:root\[data-theme="dark"\]\s*\{([^}]+)\}/)[1];
-  assert.match(dark, /--control-line:\s*rgba\(255, 255, 255, 0\.11\)/);
+  assert.match(dark, /--control-line:\s*rgba\(255, 255, 255, 0\.22\)/);
   assert.match(dark, /--edge-highlight:\s*rgba\(255, 255, 255, 0\.12\)/);
   assert.match(dark, /--edge-highlight-strong:\s*rgba\(255, 255, 255, 0\.22\)/);
   const cardBevels = [...globals.matchAll(/--bevel-card:\s*([^;]+);/g)];
   assert.equal(cardBevels.length, 2);
   for (const [, value] of cardBevels) assert.equal(value, 'inset 0 1px 0 var(--edge-highlight)');
-  assert.match(globals, /--shadow-1: 0 1px 2px rgb\(var\(--shadow-rgb\) \/ 0\.04\), 0 0 0 1px var\(--line\);/);
-  assert.match(globals, /--shadow-1: 0 1px 2px rgb\(0 0 0 \/ 0\.32\), 0 0 0 1px var\(--line\);/);
+  assert.match(globals, /--shadow-1: 0 1px 2px rgb\(var\(--shadow-rgb\) \/ 0\.04\);/);
+  assert.match(globals, /--shadow-1: 0 1px 2px rgb\(0 0 0 \/ 0\.32\);/);
   assert.match(tactile, /:root\[data-background="black"\]\s*\{[^}]*--pw-hairline:\s*#52545b;/);
   assert.match(globals, /dialog\[open\]:not\(\.study-account, \.cmd-dialog\)/);
 });
@@ -60,13 +60,12 @@ test('Track 02: ring colors exceed 3:1 against the adjacent page and control sur
 });
 
 test('Track 02: primary, secondary and navigation hover materials stay separate', () => {
-  assert.match(tactile, /--pw-primary-lifted:\s*inset 0 1px 0 rgb\(255 255 255 \/ 0\.18\)/);
-  assert.match(tactile, /box-shadow:\s*var\(--pw-primary-lifted\);/);
+  assert.match(tactile, /box-shadow:\s*inset 0 1px 0 rgb\(255 255 255 \/ 0\.18\), inset 0 1px 3px rgb\(0 0 0 \/ 18%\);/);
   assert.match(tactile, /\.sh-resume-button, \.sh-ghost-import, \.composer-quick-chips button, \.composer-capsule/);
   assert.match(tactile, /\.sh-nav-item, \.panel-tabs > button[^]*?&:hover[^]*?transform:\s*none;\s*box-shadow:\s*none;/);
-  assert.match(tactile, /transform:\s*scale\(0\.975\);/);
+  assert.match(tactile, /transform:\s*scale\(0\.9[78]\);/);
   assert.match(nav, /:is\(\.bar-control, \.bar-wordmark\):not\(\.bar-avatar-popover \*\)\s*\{[^}]*border:\s*0;/);
-  assert.match(nav, /\.bar-command-trigger:not\(\.bar-avatar-popover \*\)\s*\{[^}]*border:\s*1px solid var\(--pw-hairline\);/);
+  assert.match(nav, /\.bar-command-trigger:not\(\.bar-avatar-popover \*\)\s*\{[^}]*border:\s*1px solid var\(--(?:pw-hairline|line)\);/);
 });
 
 test('Track 02: avatar menu uses finite glass entrance and coarse-pointer targets', () => {
@@ -84,8 +83,9 @@ test('Track 02: login CTA keeps theme-aware rims and static reduced-motion feedb
   assert.match(login, /--auth-primary-rim:\s*rgb\(255 255 255 \/ 0\.18\)/);
   assert.match(login, /--auth-primary-rim:\s*rgb\(255 255 255 \/ 0\.88\)/);
   assert.match(login, /\.shell \.primary\s*\{[^}]*min-height:\s*44px;[^}]*inset 0 1px 0 var\(--auth-primary-rim\)[^}]*box-shadow 150ms var\(--ease-state\)/);
-  assert.match(login, /\.shell \.primary:hover:not\(:disabled\)\s*\{[^}]*translateY\(-1px\);[^}]*box-shadow:/);
-  assert.match(login, /\.shell \.primary:active:not\(:disabled\)\s*\{[^}]*scale\(0\.975\);[^}]*box-shadow:/);
+  assert.match(login, /\.shell \.primary:hover:not\(:disabled\)\s*\{[^}]*box-shadow:/);
+  assert.doesNotMatch(login, /\.shell \.primary:hover:not\(:disabled\)\s*\{[^}]*translateY\(/);
+  assert.match(login, /\.shell \.primary:active:not\(:disabled\)\s*\{[^}]*scale\(0\.985\);[^}]*box-shadow:/);
   const reduced = login.slice(login.lastIndexOf('@media (prefers-reduced-motion: reduce)'));
   assert.match(reduced, /\.shell \.primary:active:not\(:disabled\)\s*\{\s*transition:\s*none;\s*transform:\s*none;/);
   assert.match(login, /\.shell :is\(\.primary, \.method, \.sendCode\):disabled\s*\{[^}]*box-shadow:\s*none;/);

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import MarkdownAnswer from '../MarkdownAnswer';
+import type { ToolStatusTone } from './FormulaOcrTool';
 
 type Question = {
   id: string;
@@ -23,9 +24,11 @@ export function DiagnosticQuiz({ course, en, invoke }: {
   const [grades, setGrades] = useState<Record<string, Grade>>({});
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
+  const [noticeTone, setNoticeTone] = useState<ToolStatusTone>('info');
   async function submit(q?: Question) {
     setBusy(true);
     setNotice('');
+    setNoticeTone('info');
     try {
       const common = { course, locale: en ? 'en' : 'zh-CN' };
       if (!q) {
@@ -33,14 +36,18 @@ export function DiagnosticQuiz({ course, en, invoke }: {
         setQuestions(data.questions);
         setAnswers({});
         setGrades({});
-        if (data.questions.length < 3) setNotice(en
-          ? 'Only ' + data.questions.length + ' questions available. Add page-linked notes or discussions for more.'
-          : '现有资料可出 ' + data.questions.length + ' 题。可在讲义中提问或保存关联页码的笔记来补充题源。');
+        if (data.questions.length < 3) {
+          setNoticeTone('info');
+          setNotice(en
+            ? 'Only ' + data.questions.length + ' questions available. Add page-linked notes or discussions for more.'
+            : '现有资料可出 ' + data.questions.length + ' 题。可在讲义中提问或保存关联页码的笔记来补充题源。');
+        }
       } else {
         const grade = await invoke<Grade>('exam_diagnostic_grade', {...common, questionId:q.id, answer:answers[q.id]});
         setGrades(previous => ({...previous, [q.id]: grade}));
       }
     } catch (error) {
+      setNoticeTone('error');
       setNotice(error instanceof Error ? error.message : en ? 'Quiz failed.' : '自测失败。');
     } finally {
       setBusy(false);
@@ -66,6 +73,12 @@ export function DiagnosticQuiz({ course, en, invoke }: {
         <small>{q.rubric.map(r => r.step + ' (' + r.points + ')').join(' · ')}</small>
         <textarea aria-label={(en ? 'Answer ' : '作答 ') + (index + 1)} maxLength={8000}
           value={answers[q.id] ?? ''} readOnly={busy || !!result}
+          onKeyDown={event => {
+            if ((event.metaKey || event.ctrlKey) && event.key === 'Enter' && !busy && !result && answers[q.id]?.trim()) {
+              event.preventDefault();
+              void submit(q);
+            }
+          }}
           onChange={event => setAnswers({...answers, [q.id]: event.target.value})}/>
         {result ? <section aria-live="polite">
           <strong>{result.score} / 100</strong>
@@ -75,6 +88,6 @@ export function DiagnosticQuiz({ course, en, invoke }: {
         </button>}
       </article>;
     })}
-    <output aria-live="polite">{busy ? (en ? 'Working…' : '处理中…') : notice}</output>
+    <output className="pw-tool-status" data-tone={busy ? 'info' : noticeTone} aria-live="polite">{busy ? (en ? 'Working…' : '处理中…') : notice}</output>
   </fieldset>;
 }

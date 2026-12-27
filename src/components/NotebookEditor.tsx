@@ -3,7 +3,7 @@ import { useLocale } from './LocaleProvider';
 import {createPortal, flushSync} from 'react-dom';
 import NoteWikiPreviewCard, { type WikiNote } from './NoteWikiPreviewCard';
 import {useCallback,useId,useEffect,useMemo,useRef,useState,type CSSProperties,type KeyboardEvent as ReactKeyboardEvent,type MouseEvent as ReactMouseEvent} from 'react';
-import { Bold, Check, ChevronDown, ChevronLeft, ChevronRight, Columns2, Ellipsis, Eye, Type, Link2, List, Maximize2, PencilLine, Sigma, SpellCheck, SplitSquareVertical } from 'lucide-react';
+import { Bold, Check, ChevronDown, ChevronLeft, ChevronRight, Columns2, Ellipsis, Eye, Italic, Type, Link2, List, Maximize2, PencilLine, Sigma, SpellCheck, SplitSquareVertical } from 'lucide-react';
 import {DropdownMenu} from 'radix-ui';
 import 'katex/dist/katex.min.css';
 import './markdown-answer.css';
@@ -63,31 +63,78 @@ export function switchNotebookMode(update: () => void) {
   document.startViewTransition(() => flushSync(update));
 }
 
-export function NotebookDivider() {
+export function NotebookDivider({
+  storageKey = 'pagewise:nb-split-ratio:v1',
+  minPanePx = 200,
+}: {
+  storageKey?: string;
+  minPanePx?: number;
+} = {}) {
   const { t } = useLocale();
-  function resize(handle: HTMLDivElement, value: number) {
-    const percent = Math.max(25, Math.min(75, value));
-    handle.parentElement!.style.setProperty('--nb-left', percent + '%');
-    handle.setAttribute('aria-valuenow', String(Math.round(percent)));
-  }
-  return <div className="nb-divider" role="separator" tabIndex={0} aria-orientation="vertical"
+  const ref = useRef<HTMLDivElement>(null);
+  const clampPercent = useCallback((value: number, hostWidth: number) => {
+    let min = 25;
+    let max = 75;
+    if (hostWidth > 0) {
+      const bound = Math.ceil(((minPanePx + 6) / hostWidth) * 100);
+      min = Math.max(25, Math.min(50, bound));
+      max = Math.min(75, Math.max(50, 100 - bound));
+    }
+    return Math.max(min, Math.min(max, value));
+  }, [minPanePx]);
+  const applyWidth = useCallback((handle: HTMLDivElement, raw: number, persist: boolean) => {
+    const parent = handle.parentElement;
+    if (!parent) return;
+    const percent = clampPercent(raw, parent.getBoundingClientRect().width);
+    const rounded = Math.round(percent);
+    parent.style.setProperty('--nb-left', `${percent}%`);
+    handle.setAttribute('aria-valuenow', String(rounded));
+    handle.setAttribute('aria-valuetext', `${rounded}% / ${100 - rounded}%`);
+    if (persist) {
+      try { localStorage.setItem(storageKey, String(rounded)); } catch {}
+    }
+  }, [clampPercent, storageKey]);
+  useEffect(() => {
+    const handle = ref.current;
+    if (!handle) return;
+    try {
+      const saved = Number(localStorage.getItem(storageKey));
+      if (Number.isFinite(saved) && saved >= 25 && saved <= 75) {
+        applyWidth(handle, saved, false);
+      }
+    } catch {}
+  }, [applyWidth, storageKey]);
+  return <div ref={ref} className="nb-divider" role="separator" tabIndex={0} aria-orientation="vertical"
     aria-label={t('调整分屏宽度')} aria-valuemin={25} aria-valuemax={75} aria-valuenow={50}
+    aria-valuetext="50% / 50%"
     onPointerDown={event => {
-      if (event.button === 0) event.currentTarget.setPointerCapture(event.pointerId);
+      if (event.button === 0) {
+        event.currentTarget.dataset.dragging = 'true';
+        event.currentTarget.setPointerCapture(event.pointerId);
+      }
     }}
     onPointerMove={event => {
       const handle = event.currentTarget;
       if (!handle.hasPointerCapture(event.pointerId)) return;
-      const rect = handle.parentElement!.getBoundingClientRect();
-      resize(handle, 100 * (event.clientX - rect.left) / rect.width);
+      const rect = handle.parentElement?.getBoundingClientRect();
+      if (!rect || rect.width <= 0) return;
+      applyWidth(handle, 100 * (event.clientX - rect.left) / rect.width, false);
     }}
-    onDoubleClick={event => resize(event.currentTarget, 50)}
+    onPointerUp={event => {
+      const handle = event.currentTarget;
+      delete handle.dataset.dragging;
+      const val = Number(handle.getAttribute('aria-valuenow'));
+      if (Number.isFinite(val)) applyWidth(handle, val, true);
+    }}
+    onPointerCancel={event => { delete event.currentTarget.dataset.dragging; }}
+    onLostPointerCapture={event => { delete event.currentTarget.dataset.dragging; }}
+    onDoubleClick={event => applyWidth(event.currentTarget, 50, true)}
     onKeyDown={event => {
       const handle = event.currentTarget;
       const value = Number(handle.getAttribute('aria-valuenow'));
-      if (event.key === 'ArrowLeft') resize(handle, value - 5);
-      else if (event.key === 'ArrowRight') resize(handle, value + 5);
-      else if (event.key === 'Home' || event.key === 'Enter') resize(handle, 50);
+      if (event.key === 'ArrowLeft') applyWidth(handle, value - 5, true);
+      else if (event.key === 'ArrowRight') applyWidth(handle, value + 5, true);
+      else if (event.key === 'Home' || event.key === 'Enter') applyWidth(handle, 50, true);
       else return;
       event.preventDefault();
     }}
@@ -183,12 +230,20 @@ export default function NotebookEditor({body,title,number,status,blocked,saving,
  const [localMode,setLocalMode]=useState<NotebookEditorMode>('edit');
  const isControlledMode=controlledEditorMode!==undefined;
  const isControlledPreview=!isControlledMode&&controlledPreview!==undefined;
+ const [narrowViewport, setNarrowViewport] = useState(false);
+ useEffect(() => {
+  const mq = window.matchMedia('(max-width: 767px)');
+  const sync = () => setNarrowViewport(mq.matches);
+  sync();
+  mq.addEventListener('change', sync);
+  return () => mq.removeEventListener('change', sync);
+ }, []);
  const rawMode:NotebookEditorMode=isControlledMode
   ?controlledEditorMode
   :isControlledPreview
    ?(controlledPreview?'preview':'edit')
    :localMode;
- const editorMode:NotebookEditorMode=!allowSplit&&rawMode==='split'?'edit':rawMode;
+ const editorMode:NotebookEditorMode=(!allowSplit||narrowViewport)&&rawMode==='split'?'edit':rawMode;
  const showEditor=editorMode==='edit'||editorMode==='split';
  const showPreview=editorMode==='preview'||editorMode==='split';
  const changeMode=useCallback((next:NotebookEditorMode)=>{
@@ -275,10 +330,48 @@ export default function NotebookEditor({body,title,number,status,blocked,saving,
  }
  function editorKey(event:ReactKeyboardEvent<HTMLTextAreaElement>) {
    if (event.nativeEvent.isComposing) return;
-   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'b') {
-     event.preventDefault();
-     wrap('**', '**');
-     return;
+   if (event.ctrlKey || event.metaKey) {
+     const key = event.key.toLowerCase();
+     if (key === 'b') {
+       event.preventDefault();
+       wrap('**', '**');
+       return;
+     }
+     if (key === 'i') {
+       event.preventDefault();
+       wrap('*', '*');
+       return;
+     }
+     if (key === 'k') {
+       event.preventDefault();
+       const el = area.current;
+       if (!el || reloading) return;
+       const start = el.selectionStart;
+       const end = el.selectionEnd;
+       const selected = body.slice(start, end);
+       const token = selected ? `[[${selected}]]` : '[[#]]';
+       const cursor = selected ? start + token.length : start + 3;
+       setBody(body.slice(0, start) + token + body.slice(end));
+       requestAnimationFrame(() => {
+         const current = area.current;
+         if (!current) return;
+         current.focus();
+         current.setSelectionRange(cursor, cursor);
+         updateWiki(current);
+       });
+       return;
+     }
+     if (event.key === '\\') {
+       event.preventDefault();
+       const canSplit = allowSplit && !narrowViewport;
+       const next: NotebookEditorMode = editorMode === 'edit'
+         ? (canSplit ? 'split' : 'preview')
+         : editorMode === 'split'
+           ? 'preview'
+           : 'edit';
+       switchNotebookMode(() => changeMode(next));
+       return;
+     }
    }
    if (!wiki || !suggestions.length) return;
    if (event.key === 'Escape') setWiki(null);
@@ -457,6 +550,7 @@ export default function NotebookEditor({body,title,number,status,blocked,saving,
      {showEditor&&<fieldset className="nb-format" aria-label={t("Markdown 格式")}>
        <select aria-label={t("插入标题")} value="" onChange={e=>wrap('#'.repeat(Number(e.target.value))+' ','',true)}><option value="" disabled>{t("标题")}</option>{[1,2,3,4,5,6].map(n=><option value={n} key={n}>H{n}</option>)}</select>
        <FormatTool label="加粗" Icon={Bold} onAction={()=>wrap('**','**')}/>
+       <FormatTool label={locale === 'en' ? 'Italic' : '斜体'} Icon={Italic} onAction={()=>wrap('*','*')}/>
        <div className="nb-hl-palette" role="group" aria-label={t("五色语义高亮")}>
          {NOTE_SEMANTIC_HIGHLIGHTS.map(item=>(
            <button
@@ -474,10 +568,10 @@ export default function NotebookEditor({body,title,number,status,blocked,saving,
          ))}
        </div>
        <FormatTool label="公式" Icon={Sigma} onAction={()=>wrap('$','$')}/><FormatTool label="列表" Icon={List} onAction={()=>wrap('- ','',true)}/><FormatTool label="插入幻灯片分页线" Icon={SplitSquareVertical} onAction={()=>wrap('\n\n---\n\n','')}/><FormatTool label="规范排版" Icon={SpellCheck} onAction={normalize}/>
-       {quickInsertNotes&&quickInsertNotes.length>0?<select className="nb-wiki-select" aria-label={t("引用其他笔记")} value="" onChange={e=>{if(e.target.value)wrap(`[[#${String(Number(e.target.value)).padStart(3,'0')}]]`,'');}}><option value="" disabled>{t("引用笔记")}</option>{quickInsertNotes.slice(0,30).map(item=><option key={item.id} value={item.number}>{`#${String(item.number).padStart(3,'0')} ${(item.title||t('未命名笔记')).slice(0,20)}`}</option>)}</select>:<FormatTool label="插入双链引用" Icon={Link2} onAction={()=>wrap('[[#',']]')}/>}
+       {quickInsertNotes&&quickInsertNotes.length>0?<select className="nb-wiki-select" aria-label={t("引用其他笔记")} value="" onChange={e=>{if(e.target.value)wrap(`[[#${String(Number(e.target.value)).padStart(3,'0')}]]`,'');}}><option value="" disabled>{t("引用笔记")}</option>{quickInsertNotes.slice(0,30).map(item=>{const label=item.title||t('未命名笔记');return <option key={item.id} value={item.number}>{`#${String(item.number).padStart(3,'0')} ${label.length>20?label.slice(0,20)+'…':label}`}</option>;})}</select>:<FormatTool label="插入双链引用" Icon={Link2} onAction={()=>wrap('[[#',']]')}/>}
        {editorMode==='split'&&<span className="nb-split-tools">{outline()}</span>}
      </fieldset>}
-     {editorMode==='preview'&&<div className="nb-layout"><label>{t("版式 ")}<select value={prefs.layout} aria-label={t("预览版式")} onChange={e=>{setPage(0);preference({layout:e.target.value as Layout})}}><option value="continuous">{t("连续文档")}</option><option value="standard">{t("标准幻灯片 · 4:3")}</option><option value="wide">{t("宽屏幻灯片 · 16:9")}</option></select></label>{outline()}{slide&&navigation()}</div>}
+     {editorMode==='preview'&&<div className="nb-layout"><label>{locale === 'en' ? 'Layout' : '版式'}<select value={prefs.layout} aria-label={t("预览版式")} onChange={e=>{setPage(0);preference({layout:e.target.value as Layout})}}><option value="continuous">{t("连续文档")}</option><option value="standard">{t("标准幻灯片 · 4:3")}</option><option value="wide">{t("宽屏幻灯片 · 16:9")}</option></select></label>{outline()}{slide&&navigation()}</div>}
      {editorMode==='split'?(
        <div className="nb-split-body">
          {editArea}
@@ -492,7 +586,7 @@ export default function NotebookEditor({body,title,number,status,blocked,saving,
    </div>
    {importError&&<p className="nb-import-error" role="alert">{t(importError)}</p>}
    {blocked&&<section className="nb-conflict" role="alert"><p>{t("笔记已在其他位置更新。导出当前编辑后，可重新读取已保存版本。")}</p><button type="button" onClick={download}>{t("导出当前编辑")}</button><button type="button" disabled={reloading} onClick={onReload}>{reloading?t("正在读取…"):t("用已保存版本替换当前编辑")}</button></section>}
-   <footer className="nb-status"><span role="status" className={status==='已同步'?'nb-status-saved':''}>{status==='已同步'&&<Check size={13}/>} {t(status)}</span><span>{t("{0} 字符", { 0: body.length.toLocaleString() })}</span></footer>
+   <footer className="nb-status">{(()=>{const isError=blocked||status==='保存失败'||status==='需要合并'||(!saving&&status!=='已同步'&&status!=='待保存'&&status!=='保存中…');return <span role={isError?'alert':'status'} className={isError?'nb-status-error':status==='已同步'?'nb-status-saved':''}>{status==='已同步'&&<Check size={13}/>} {t(status)}</span>;})()}<span>{t("{0} 字符", { 0: body.length.toLocaleString() })}</span></footer>
    <dialog ref={node=>{stage.current=node;if(node)setDialogPortal(node)}} className="nb-dialog" onClose={()=>setExpanded(false)}><header><strong>{title||t("未命名笔记")}</strong>{expanded&&outline(true)}{slide&&navigation()}<button aria-label={t("关闭放大预览")} onClick={()=>stage.current?.close()}>{t("关闭")}</button></header>{expanded&&<div ref={node=>{expandedPreviewHost.current=node;setExpandedPreviewElement(node)}} className={'nb-preview'+(slide?' paper-stage':'')}
      tabIndex={0} role="region" aria-label={t("放大的笔记预览")} onKeyDown={scrollPreview}>{previewContent()}</div>}</dialog>
  </section>

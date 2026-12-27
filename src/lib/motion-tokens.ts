@@ -14,6 +14,23 @@ export const SPRING_GENTLE = {
 } as const;
 
 export const EASE_GALLERY: MotionEaseTuple = [0.22, 1, 0.36, 1] as const;
+export const EASE_EXIT: MotionEaseTuple = [0.4, 0, 1, 1] as const;
+
+export const DUR = {
+  instant: 0.065,
+  exit: 0.12,
+  hover: 0.15,
+  fast: 0.16,
+  panel: 0.2,
+  dialog: 0.22,
+  base: 0.24,
+  slow: 0.42,
+} as const;
+
+export const EXIT_TRANSITION = {
+  duration: DUR.exit,
+  ease: EASE_EXIT,
+} as const;
 
 export const INSTANT_TRANSITION = {
   duration: 0,

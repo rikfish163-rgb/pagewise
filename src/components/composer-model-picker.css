@@ -5,8 +5,8 @@
   gap: 4px;
   min-inline-size: 0;
   max-inline-size: 100%;
-  min-block-size: 30px;
-  padding: 3px 5px;
+  min-block-size: 36px;
+  padding: 6px 8px;
   border: 0;
   border-radius: 7px;
   background: transparent;
@@ -47,16 +47,18 @@
   transform-origin: var(--transform-origin);
   transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
   box-sizing: border-box;
-  inline-size: min(18rem, var(--available-width));
+  inline-size: min(20rem, var(--available-width));
   max-block-size: min(18rem, var(--available-height));
   overflow: auto;
   overscroll-behavior: contain;
   padding: 4px;
   scroll-padding-block: 4px;
   border: 1px solid var(--line-strong);
-  border-radius: 12px;
-  background: var(--elevated);
-  box-shadow: var(--shadow-2);
+  border-radius: var(--radius-card);
+  background: var(--glass-2-bg, var(--elevated));
+  -webkit-backdrop-filter: var(--glass-2-filter);
+  backdrop-filter: var(--glass-2-filter);
+  box-shadow: inset 0 1px 0 var(--edge-highlight), var(--shadow-2);
   color: var(--ink);
   font: 13px/1.45 var(--font-sans);
   scrollbar-width: thin;
@@ -69,16 +71,29 @@
 }
 .composer-model-option {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 15px;
+  grid-template-columns: minmax(0, 1fr) 16px;
   align-items: center;
   gap: 8px;
-  min-block-size: 36px;
-  padding: 8px;
+  min-block-size: 38px;
+  padding: 6px 8px;
   border-radius: var(--radius-control);
   cursor: pointer;
 }
 
-.composer-model-copy { display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 8px; overflow-wrap: anywhere; }
+.composer-model-copy {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.composer-model-copy > span,
+.composer-model-copy small {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .composer-model-copy small { color: var(--muted); font-size: 12px; }
 .composer-model-check { display: flex; color: var(--accent-ink); }
 .composer-model-option[aria-selected="true"] { background: var(--accent-soft); }
@@ -87,6 +102,7 @@
 .composer-model-option:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 
 @media (pointer: coarse) {
+  .composer-model-trigger { min-block-size: 44px; }
   .composer-model-option { min-block-size: 44px; }
 }
 

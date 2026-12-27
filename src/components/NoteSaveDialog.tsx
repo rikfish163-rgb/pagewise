@@ -476,7 +476,7 @@ export default function NoteSaveDialog({
               ))}
             </div>
             <div className="nsd-refine-bar">
-              <div className="nsd-refine-meta">
+              <div className="nsd-refine-meta" role={cachedAiDraft ? 'status' : undefined}>
                 <span>{cachedAiDraft ? t("已整理并关联原页") : routeBadgeLabel}</span>
                 {cachedAiDraft && routeBadgeLabel && <span>· {routeBadgeLabel}</span>}
               </div>
@@ -528,7 +528,7 @@ export default function NoteSaveDialog({
             {aiError && (
               <div className="nsd-refine-error-row" role="alert">
                 <p className="nsd-refine-error">{t(aiError)}</p>
-                <button type="button" className="nsd-refine-fallback-btn" disabled={lockDestination || aiBusy} onClick={commitRawSave}>
+                <button type="button" className="nsd-refine-fallback-btn" disabled={busy || saved || aiBusy || (mode === 'append' && !target && !retrying)} onClick={commitRawSave}>
                   {t("直接原文保存")}
                 </button>
               </div>
@@ -635,7 +635,7 @@ export default function NoteSaveDialog({
               {busy ? t("保存中…") : t("重试保存")}
             </button>}
             {receipt?.status !== 'error' && <button type="button" className="nsd-primary" disabled={!canConfirm} onClick={confirm}>
-              {aiSaving ? t("AI 整理并保存中…") : busy ? t("保存中…") : targetLabel}
+              <span className="nsd-primary-label">{aiSaving ? t("AI 整理并保存中…") : busy ? t("保存中…") : targetLabel}</span>
             </button>}
           </>}
       </footer>

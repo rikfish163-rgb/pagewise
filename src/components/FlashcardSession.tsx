@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { m, useReducedMotion } from 'motion/react';
 import {
   AlertCircle,
@@ -10,6 +10,7 @@ import {
   Flame,
   Lightbulb,
   MessageSquareText,
+  MoreHorizontal,
   NotebookPen,
   RotateCcw,
   Sparkles,
@@ -142,6 +143,12 @@ function cardConceptLabel(card: StudyFlashcard): string {
   return extractCleanTopic(card.front, card.anchorExcerpt, card.back, card.page);
 }
 
+function formatMilestoneBadge(card: StudyFlashcard, locale: string): string {
+  const storedRound = card.milestoneBadge.match(/(?:day|第)\s*(\d+)/i)?.[1];
+  const round = storedRound ?? String(Math.max(1, card.schedule.ebbinghausStep || 1));
+  return locale === 'en' ? `Day ${round}` : `第 ${round} 轮`;
+}
+
 export default function FlashcardSession(props: FlashcardSessionProps) {
   const { accountKey, project, cardLimit, budgetLimit, budgetMinutes, topicKeys } = props;
   const scope = JSON.stringify([accountKey, project, cardLimit, budgetLimit, budgetMinutes, topicKeys]);
@@ -197,6 +204,8 @@ function Session({
   const [recordedCorrectionIds, setRecordedCorrectionIds] = useState<string[]>([]);
   const [recording, setRecording] = useState(false);
   const [correctionError, setCorrectionError] = useState('');
+  const [keyboardRatingPulse, setKeyboardRatingPulse] = useState<FlashcardRating | null>(null);
+  const keyboardRatingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [latestDelta, setLatestDelta] = useState<MasteryDeltaNotice | null>(null);
   const [sessionStats, setSessionStats] = useState({ good: 0, hard: 0, again: 0, easy: 0 });
@@ -205,6 +214,7 @@ function Session({
   const [offline, setOffline] = useState(false);
   const [ratingPending, setRatingPending] = useState(false);
   const ratingInFlight = useRef(false);
+  const [swipeOffset, setSwipeOffset] = useState(0);
   const pendingWrites = useRef(Promise.resolve());
   const accountScope = useRef<AbortSignal | null>(null);
   const masteryInFlight = useRef(new Set<string>());
@@ -218,6 +228,19 @@ function Session({
     onMasteryDeltaRef.current = onMasteryDelta;
   }, [onMasteryDelta]);
   const [masteryFailures, setMasteryFailures] = useState<ReadonlyMap<string, MasteryTarget>>(() => new Map());
+
+  const triggerKeyboardRatingPulse = useCallback((rating: FlashcardRating) => {
+    setKeyboardRatingPulse(rating);
+    if (keyboardRatingTimerRef.current) clearTimeout(keyboardRatingTimerRef.current);
+    keyboardRatingTimerRef.current = setTimeout(() => {
+      setKeyboardRatingPulse(null);
+      keyboardRatingTimerRef.current = null;
+    }, 120);
+  }, []);
+
+  useEffect(() => () => {
+    if (keyboardRatingTimerRef.current) clearTimeout(keyboardRatingTimerRef.current);
+  }, []);
 
   const emitMasteryDelta = useCallback((
     delta: TopicMasteryDelta | null | undefined,
@@ -591,12 +614,13 @@ function Session({
       const grade = fourTierGrades[Number(event.key) - 1];
       if (grade) {
         event.preventDefault();
+        triggerKeyboardRatingPulse(grade[0]);
         void rateCard(grade[0]);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [active, disabled, currentCard, revealed, activeCorrection, shortcutsDisabled, revealCurrentCard, rateCard]);
+  }, [active, disabled, currentCard, revealed, activeCorrection, shortcutsDisabled, revealCurrentCard, rateCard, triggerKeyboardRatingPulse]);
 
   const retryCount = queue.filter(card => requeueIds.includes(card.id) && !card.due).length;
   const activeCorrectionDoc = activeCorrection?.docId
@@ -777,7 +801,9 @@ function Session({
               event.currentTarget.querySelector('summary')?.focus();
             }
           }}>
-            <summary aria-label={t('评分模式切换')}>⋯</summary>
+            <summary aria-label={t('评分模式切换')}>
+              <MoreHorizontal size={16} aria-hidden="true" />
+            </summary>
             <div className="fc-mode-toggle" onClick={event => {
               const menu = event.currentTarget.closest('details')!;
               menu.open = false;
@@ -890,9 +916,7 @@ function Session({
               ) : (
                 <>
                   <span className="fc-badge fc-anchor">
-                    {locale === 'en'
-                      ? currentCard.milestoneBadge
-                      : `第 ${Math.max(1, currentCard.schedule.ebbinghausStep || 1)} 轮`}
+                    {formatMilestoneBadge(currentCard, locale)}
                   </span>
                   {Math.round(currentCard.forgettingRisk * 100) > 0 && (
                     <span className="fc-badge fc-risk">{t('遗忘风险')} {Math.round(currentCard.forgettingRisk * 100)}%</span>
@@ -923,25 +947,37 @@ function Session({
             onPointerDown={event => {
               if (disabled || activeCorrection || !event.isPrimary || event.button !== 0 || (event.target as Element).closest('button, a')) return;
               swipe.current = { x: event.clientX, y: event.clientY };
+              setSwipeOffset(0);
               event.currentTarget.setPointerCapture(event.pointerId);
             }}
             onPointerMove={event => {
               if (!swipe.current || !event.isPrimary) return;
-              event.currentTarget.classList.toggle('is-dragging', Math.abs(event.clientX - swipe.current.x) > 8);
+              const dx = event.clientX - swipe.current.x;
+              event.currentTarget.classList.toggle('is-dragging', Math.abs(dx) > 8);
+              setSwipeOffset(Math.max(-84, Math.min(84, dx * 0.35)));
             }}
             onLostPointerCapture={event => {
               swipe.current = null;
+              setSwipeOffset(0);
               event.currentTarget.classList.remove('is-dragging');
             }}
             onPointerUp={event => {
               if (!swipe.current || !event.isPrimary) return;
               const dx = event.clientX - swipe.current.x;
-              if (Math.abs(dx) < Math.max(64, Math.abs(event.clientY - swipe.current.y) * 2)) return;
+              const threshold = Math.max(64, Math.abs(event.clientY - swipe.current.y) * 2);
+              swipe.current = null;
+              setSwipeOffset(0);
+              event.currentTarget.classList.remove('is-dragging');
+              if (Math.abs(dx) < threshold) return;
               if (!revealed) revealCurrentCard();
               else void rateCard(dx > 0 ? 'good' : 'again');
             }}
           >
-            <div className="fc-flip" data-revealed={revealed}>
+            <div
+              className="fc-flip"
+              data-revealed={revealed}
+              style={{ '--fc-swipe-x': `${swipeOffset}px` } as CSSProperties}
+            >
               <div className="fc-face-front" inert={revealed} aria-hidden={revealed}>
                 <span className="fc-prompt-label">{t('先在脑中回想答案')}</span>
                 {currentCard.image && (
@@ -1024,7 +1060,13 @@ function Session({
                       key={grade}
                       ref={index === 0 ? firstRateBtnRef : undefined}
                       type="button"
-                      className="fc-rate-btn"
+                      className={`fc-rate-btn${
+                        keyboardRatingPulse === grade
+                        || (keyboardRatingPulse === 'hard' && grade === 'again')
+                        || (keyboardRatingPulse === 'easy' && grade === 'good')
+                          ? ' is-keyboard-pressed'
+                          : ''
+                      }`}
                       aria-keyshortcuts={shortcutsDisabled ? undefined : String(fourTierGrades.findIndex(([key]) => key === grade) + 1)}
                       data-rating={grade}
                       disabled={disabled}

@@ -22,7 +22,7 @@
 .ng-kind-chip[aria-pressed="true"] {
   background: var(--elevated);
   color: var(--ink);
-  box-shadow: 0 1px 2px rgb(0 0 0 / .12), 0 0 0 1px var(--line);
+  border: 1px solid var(--line);
   font-weight: 600;
 }
 
@@ -218,7 +218,7 @@
   align-items: center;
   gap: 4px;
   padding: 2px 7px;
-  border-radius: 999px;
+  border-radius: 4px;
   font: 500 11px/1.2 var(--font-sans);
   background: var(--wash);
   color: var(--ink-secondary);
@@ -228,7 +228,7 @@
   align-items: center;
   gap: 4px;
   padding: 2px 7px;
-  border-radius: 999px;
+  border-radius: 4px;
   font: 500 11px/1.2 var(--font-sans);
 }
 .ng-mastery-badge[data-mastery="weak"] {
@@ -344,7 +344,7 @@
   align-items: center;
   gap: 4px;
   padding: 2px 7px;
-  border-radius: 999px;
+  border-radius: 4px;
   font: 600 11px/1.2 var(--font-sans);
   white-space: nowrap;
   flex-shrink: 0;
@@ -493,7 +493,7 @@
   border-radius: 8px;
   background: var(--accent-soft);
   color: var(--accent-ink);
-  font: 550 12px/1 var(--font-sans);
+  font: 600 12px/1 var(--font-sans);
   cursor: pointer;
 }
 .ng-cluster-practice-btn:hover {

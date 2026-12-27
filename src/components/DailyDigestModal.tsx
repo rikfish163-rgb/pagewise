@@ -2,7 +2,8 @@
 
 import { useLocale } from './LocaleProvider';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, m, useReducedMotion } from 'motion/react';
 import { ArrowLeft, ArrowUpRight, BookOpen, Copy, History, Mail, Settings, Sparkles, X } from 'lucide-react';
 import {
   buildDigestReflection,
@@ -44,6 +45,9 @@ const TRANSPORT_ORDER: DigestTransport[] = ['auto', 'gmail_api', 'resend', 'loca
 const status = { sent: '已发送', failed: '发送失败', queued: '等待发送' };
 const HAS_MATH_RE = /(?<!\\)\$|\\\(|\\\[/;
 const COUNT_UP_DURATION_MS = 480;
+const EXIT_DURATION_MS = 120;
+const PANEL_ENTER_TRANSITION = { duration: 0.16, ease: [0.22, 1, 0.36, 1] as const };
+const PANEL_EXIT_TRANSITION = { duration: 0.12, ease: [0.4, 0, 1, 1] as const };
 
 function renderTransportLabel(kind: DigestTransport, locale: string, t: (key: string) => string): string {
   if (kind === 'auto') return t('自动选择');
@@ -138,7 +142,11 @@ function DigestDialog({
   onLaunchFlow,
 }: DailyDigestModalProps) {
   const { t, locale } = useLocale();
+  const reducedMotion = useReducedMotion();
   const dialog = useRef<HTMLDialogElement>(null);
+  const scrollPane = useRef<HTMLDivElement>(null);
+  const closeTimer = useRef<number | null>(null);
+  const [closing, setClosing] = useState(false);
   const [overview, setOverview] = useState<Overview>();
   const [view, setView] = useState<DrawerView>('preview');
   const [settings, setSettings] = useState<DigestSettings>();
@@ -146,28 +154,59 @@ function DigestDialog({
   const [clear, setClear] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [loadFailed, setLoadFailed] = useState(false);
   const [message, setMessage] = useState('');
   const [revision, setRevision] = useState(0);
+
+  const requestClose = useCallback((after?: () => void) => {
+    if (closing) return;
+    const prefersReduced =
+      reducedMotion ||
+      (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+    if (prefersReduced) {
+      after?.();
+      onClose();
+      return;
+    }
+    setClosing(true);
+    closeTimer.current = window.setTimeout(() => {
+      closeTimer.current = null;
+      after?.();
+      onClose();
+    }, EXIT_DURATION_MS);
+  }, [closing, onClose, reducedMotion]);
 
   useEffect(() => {
     const node = dialog.current!;
     node.showModal();
     const unsubscribe = subscribeClientClock(() => setRevision((n) => n + 1));
     return () => {
+      if (closeTimer.current !== null) {
+        window.clearTimeout(closeTimer.current);
+        closeTimer.current = null;
+      }
       node.close();
       unsubscribe();
     };
   }, []);
 
   useEffect(() => {
+    if (scrollPane.current) scrollPane.current.scrollTop = 0;
+  }, [view]);
+
+  useEffect(() => {
     const controller = new AbortController();
     digestRequest<Overview>('', undefined, controller.signal)
       .then((result) => {
         setOverview(result);
+        setLoadFailed(false);
         setSettings((s) => s ?? result.settings);
       })
       .catch(() => {
-        if (!controller.signal.aborted) setError('日报读取失败，请重试');
+        if (!controller.signal.aborted) {
+          setLoadFailed(true);
+          setError('日报读取失败，请重试');
+        }
       });
     return () => controller.abort();
   }, [revision]);
@@ -177,6 +216,7 @@ function DigestDialog({
     setBusy(true);
     setMessage('');
     setError('');
+    setLoadFailed(false);
     try {
       const saved = await digestRequest<{ settings: DigestSettings }>('/settings', {
         ...settings,
@@ -189,7 +229,7 @@ function DigestDialog({
         const { delivery } = await digestRequest<{ delivery: DigestDelivery }>('/send', {});
         setMessage(
           delivery.transport === 'local_eml'
-            ? '已生成本地邮件文件 (.eml)。'
+            ? (locale === 'en' ? 'Generated local email file (.eml).' : '已生成本地邮件文件 (.eml)。')
             : t('{provider} 已接收邮件', { provider: renderTransportLabel(delivery.transport, locale, t) }),
         );
         setView('history');
@@ -246,19 +286,23 @@ function DigestDialog({
     if (!onNavigateDeepLink) return;
     const route = parseWorkspaceRoute(new URL(item.deepLink, window.location.origin).search);
     if (!route.document || !route.page) return;
-    onNavigateDeepLink(route.document, route.page, route.discussion, route.highlight);
-    onClose();
+    requestClose(() => onNavigateDeepLink(route.document!, route.page!, route.discussion, route.highlight));
   }
 
   async function copyMarkdown() {
     if (!d) return;
     setMessage('');
     setError('');
+    setLoadFailed(false);
     try {
       await navigator.clipboard.writeText(digestMarkdown(d));
-      setMessage('已复制 Markdown，含原页链接');
+      setMessage(locale === 'en' ? 'Copied Markdown with source links' : '已复制 Markdown，含原页链接');
     } catch {
-      setError('无法复制，请允许浏览器访问剪贴板后重试');
+      setError(
+        locale === 'en'
+          ? 'Could not copy. Allow clipboard access and try again.'
+          : '无法复制，请允许浏览器访问剪贴板后重试',
+      );
     }
   }
 
@@ -331,16 +375,35 @@ function DigestDialog({
     : '';
 
   return (
-    <dialog ref={dialog} className="digest-dialog" aria-labelledby="digest-title" onCancel={onClose}>
+    <dialog
+      ref={dialog}
+      className="digest-dialog"
+      data-closing={closing ? 'true' : undefined}
+      aria-labelledby="digest-title"
+      onCancel={(e) => {
+        e.preventDefault();
+        requestClose();
+      }}
+    >
       <header className="digest-header">
         <div className="digest-heading-group">
           <h2 id="digest-title">{t('今日成长')}</h2>
-          {d && <span className="digest-date-pill">{d.digestDate}</span>}
+          {d && (
+            <time className="digest-date-pill" dateTime={d.digestDate}>
+              {d.digestDate}
+            </time>
+          )}
         </div>
         <div className="digest-header-actions">
           {d && view === 'preview' && (
-            <button type="button" className="digest-copy-btn" onClick={copyMarkdown}>
-              <Copy size={14} />
+            <button
+              type="button"
+              className="digest-copy-btn"
+              aria-label={t('复制 Markdown')}
+              title={t('复制 Markdown')}
+              onClick={copyMarkdown}
+            >
+              <Copy size={14} aria-hidden="true" />
               <span>{t('复制 Markdown')}</span>
             </button>
           )}
@@ -351,7 +414,7 @@ function DigestDialog({
             title={t('发送记录')}
             onClick={() => setView((prev) => (prev === 'history' ? 'preview' : 'history'))}
           >
-            <History size={16} />
+            <History size={16} aria-hidden="true" />
           </button>
           <button
             type="button"
@@ -360,26 +423,32 @@ function DigestDialog({
             title={t('发送设置')}
             onClick={() => setView((prev) => (prev === 'settings' ? 'preview' : 'settings'))}
           >
-            <Settings size={16} />
+            <Settings size={16} aria-hidden="true" />
           </button>
-          <button type="button" aria-label={t('关闭')} onClick={onClose}>
-            <X size={18} />
+          <button type="button" aria-label={t('关闭')} title={t('关闭')} onClick={() => requestClose()}>
+            <X size={18} aria-hidden="true" />
           </button>
         </div>
       </header>
 
       {error && (
         <p className="digest-banner" role="alert">
-          {t(error)}{' '}
-          <button
-            type="button"
-            onClick={() => {
-              setError('');
-              setRevision((n) => n + 1);
-            }}
-          >
-            {t('刷新')}
-          </button>
+          {t(error)}
+          {loadFailed && (
+            <>
+              {' '}
+              <button
+                type="button"
+                onClick={() => {
+                  setError('');
+                  setLoadFailed(false);
+                  setRevision((n) => n + 1);
+                }}
+              >
+                {t('刷新')}
+              </button>
+            </>
+          )}
         </p>
       )}
       {message && (
@@ -393,8 +462,16 @@ function DigestDialog({
         </p>
       )}
 
-      {view === 'history' && overview && (
-        <div className="digest-drawer-panel digest-history">
+      <div ref={scrollPane} className="digest-scroll">
+        <AnimatePresence mode="wait" initial={false}>
+          {view === 'history' && overview && (
+            <m.div
+              key="history"
+              className="digest-drawer-panel digest-history"
+              initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0, transition: reducedMotion ? { duration: 0 } : PANEL_ENTER_TRANSITION }}
+              exit={reducedMotion ? { opacity: 0, transition: { duration: 0 } } : { opacity: 0, y: -3, transition: PANEL_EXIT_TRANSITION }}
+            >
           <div className="digest-drawer-top">
             <h3>{t('发送记录')}</h3>
             <button type="button" className="digest-back-btn" onClick={() => setView('preview')}>
@@ -444,11 +521,17 @@ function DigestDialog({
               <DigestPreview html={receipt.htmlBody} subject={receipt.subject} />
             </details>
           ))}
-        </div>
-      )}
+            </m.div>
+          )}
 
-      {view === 'settings' && overview && settings && (
-        <div className="digest-drawer-panel">
+          {view === 'settings' && overview && settings && (
+            <m.div
+              key="settings"
+              className="digest-drawer-panel"
+              initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0, transition: reducedMotion ? { duration: 0 } : PANEL_ENTER_TRANSITION }}
+              exit={reducedMotion ? { opacity: 0, transition: { duration: 0 } } : { opacity: 0, y: -3, transition: PANEL_EXIT_TRANSITION }}
+            >
           <div className="digest-drawer-top">
             <h3>{t('发送设置')}</h3>
             <button type="button" className="digest-back-btn" onClick={() => setView('preview')}>
@@ -559,11 +642,17 @@ function DigestDialog({
               )}
             </fieldset>
           </form>
-        </div>
-      )}
+            </m.div>
+          )}
 
-      {view === 'preview' && d && (
-        <article className="digest-ritual-body">
+          {view === 'preview' && d && (
+            <m.article
+              key="preview"
+              className="digest-ritual-body"
+              initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0, transition: reducedMotion ? { duration: 0 } : PANEL_ENTER_TRANSITION }}
+              exit={reducedMotion ? { opacity: 0, transition: { duration: 0 } } : { opacity: 0, y: -3, transition: PANEL_EXIT_TRANSITION }}
+            >
           <GrowthConstellationHero
             focusByCourse={d.focusByCourse}
             pagesReadCount={d.pagesReadCount}
@@ -608,7 +697,9 @@ function DigestDialog({
               {d.focusByCourse.map(({ course, activeSeconds }) => (
                 <span key={course || '__free__'} className="digest-course-chip">
                   <span>{course || t('自由学习')}</span>
-                  <small>{t('{n} 分 {s} 秒', { n: Math.floor(activeSeconds / 60), s: activeSeconds % 60 })}</small>
+                  <span className="digest-course-time">
+                    {t('{n} 分 {s} 秒', { n: Math.floor(activeSeconds / 60), s: activeSeconds % 60 })}
+                  </span>
                 </span>
               ))}
             </div>
@@ -634,10 +725,7 @@ function DigestDialog({
                 <button
                   type="button"
                   className="digest-launch-flow"
-                  onClick={() => {
-                    onLaunchFlow(warmupLaunchRequest);
-                    onClose();
-                  }}
+                  onClick={() => requestClose(() => onLaunchFlow(warmupLaunchRequest))}
                 >
                   {locale === 'en' ? 'Start this round' : '开始这一轮'}
                 </button>
@@ -666,8 +754,7 @@ function DigestDialog({
                         const route = parseWorkspaceRoute(new URL(e.currentTarget.href).search);
                         if (!route.document || !route.page) return;
                         e.preventDefault();
-                        onNavigateDeepLink(route.document, route.page, route.discussion, route.highlight);
-                        onClose();
+                        requestClose(() => onNavigateDeepLink(route.document!, route.page!, route.discussion, route.highlight));
                       }}
                     >
                       {titleHasMath ? (
@@ -717,13 +804,10 @@ function DigestDialog({
                   <button
                     type="button"
                     className="digest-launch-flow"
-                    onClick={() => {
-                      onLaunchFlow({
-                        course: insights?.course ?? null,
-                        budgetMinutes: 3,
-                      });
-                      onClose();
-                    }}
+                    onClick={() => requestClose(() => onLaunchFlow({
+                      course: insights?.course ?? null,
+                      budgetMinutes: 3,
+                    }))}
                   >
                     <Sparkles size={14} aria-hidden="true" />
                     {t('开始 3 分钟热身')}
@@ -736,7 +820,7 @@ function DigestDialog({
                     if (lastLectureItem && onNavigateDeepLink) {
                       openItemDeepLink(lastLectureItem);
                     } else {
-                      onClose();
+                      requestClose();
                     }
                   }}
                 >
@@ -748,8 +832,10 @@ function DigestDialog({
               </div>
             </section>
           )}
-        </article>
-      )}
+            </m.article>
+          )}
+        </AnimatePresence>
+      </div>
     </dialog>
   );
 }

@@ -1115,7 +1115,16 @@ export default function MarginPanel({
       <div className="note-panel-slot" ref={setNotePanelHost} hidden={tab !== 'note'} />
       <AnimatePresence initial={false} mode="wait">
       {tab === 'note' ? null : (
-        <m.div key={tab} className="margin-panel-stage" initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={resolveMotionTransition(SPRING_GENTLE, reducedMotion)}>
+        <m.div
+          key={tab}
+          className="margin-panel-stage"
+          initial={reducedMotion ? false : { opacity: 0, y: 4 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={reducedMotion
+            ? { opacity: 0, transition: { duration: 0 } }
+            : { opacity: 0, y: -3, transition: { duration: 0.12, ease: [0.4, 0, 1, 1] } }}
+          transition={resolveMotionTransition(SPRING_GENTLE, reducedMotion)}
+        >
           {tab === 'memory' ? (
             <Suspense fallback={<p className="nl-loading" role="status">{t("正在载入项目记忆…")}</p>}>
               <ProjectMemory key={memoryProps.course} {...memoryProps} />
@@ -1145,7 +1154,7 @@ export default function MarginPanel({
                     role="status"
                     initial={reducedMotion ? false : { opacity: 0, y: -4 }}
                     animate={{ opacity: 1, y: 0 }}
-                    exit={reducedMotion ? { opacity: 0, transition: { duration: 0 } } : { opacity: 0, y: -4, transition: { duration: 0.14 } }}
+                    exit={reducedMotion ? { opacity: 0, transition: { duration: 0 } } : { opacity: 0, y: -4, transition: { duration: 0.12, ease: [0.4, 0, 1, 1] } }}
                     transition={resolveMotionTransition(SPRING_GENTLE, reducedMotion)}
                   >
                     <strong><Sparkles size={13} aria-hidden="true" />{t("变式自测")}</strong>
@@ -1260,7 +1269,7 @@ export default function MarginPanel({
                       {msg.role === 'assistant' ? (
                         <>
                           <div onMouseUp={e => onSelectAnswerQuote(e.currentTarget, i)}>
-                            <Suspense fallback={<div className="markdown-answer">{msg.content}</div>}>
+                            <Suspense fallback={<div className="markdown-answer markdown-answer--raw">{msg.content}</div>}>
                               <MarkdownAnswer content={msg.content} reveal={shouldReveal} />
                             </Suspense>
                           </div>
@@ -1595,7 +1604,6 @@ export default function MarginPanel({
                       >
                         <BookOpen size={13} aria-hidden="true" />
                         <span>{locale === 'en' ? `Reference: page ${scopePageNumber}` : `参考：第 ${scopePageNumber} 页`}</span>
-                        <span className="sr-only">P.{scopePageNumber}</span>
                         {handPicked > 0 && <small className="composer-capsule-badge">+{handPicked}</small>}
                         <ChevronDown size={12} aria-hidden="true" />
                       </button>
@@ -1706,6 +1714,7 @@ export default function MarginPanel({
                             </div>
 
                             <div className="composer-vibe-section composer-vibe-model">
+                              <span className="composer-vibe-model-label">{locale === 'en' ? 'Model' : '模型'}</span>
                               {personal && personalModel ? (
                                 <PersonalModelPicker
                                   profile={personal}

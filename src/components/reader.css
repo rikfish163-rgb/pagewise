@@ -363,7 +363,7 @@
 
 .reader-crop-actions-title strong {
   color: var(--ink);
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .reader-crop-attachment-note {
@@ -382,7 +382,7 @@
   display: grid;
   gap: 6px;
   padding: 7px 0;
-  border-block: 1px solid var(--lumen-cool-ink);
+  border-block: 1px solid var(--line);
 }
 
 .reader-crop-color-option,
@@ -429,7 +429,7 @@
   gap: 4px;
   margin-top: 5px;
   padding: 6px;
-  border: 1px solid var(--lumen-cool-ink);
+  border: 1px solid var(--line-strong);
   border-radius: 10px;
   background: var(--elevated);
   box-shadow: var(--shadow-2);
@@ -958,7 +958,7 @@
   white-space: pre;
 }
 
-.pptx-text-overlay span::selection { background: #da775655; }
+.pptx-text-overlay span::selection { background: color-mix(in srgb, var(--accent) 26%, transparent); }
 
 .document-reader .reader-selection-actions[role=group] {
   width: max-content;
@@ -978,8 +978,8 @@
   z-index: 7;
   display: grid;
   padding: 24px;
-  background: rgb(255 255 255 / 88%);
-  color: #5a5a5a;
+  background: color-mix(in srgb, var(--paper) 92%, transparent);
+  color: var(--muted);
   font-size: .9rem;
   line-height: 1.6;
   text-align: center;
@@ -992,8 +992,9 @@
   display: block;
   padding: 6px 10px;
   border-radius: 8px;
-  background: rgb(255 255 255 / 94%);
-  box-shadow: 0 1px 4px rgb(0 0 0 / 12%);
+  background: color-mix(in srgb, var(--paper) 94%, transparent);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-1);
   font-size: .78rem;
 }
 
@@ -1403,6 +1404,9 @@
     gap: 8px;
   }
   .reader-pagination input { min-height: 44px; }
+  .workspace .reader-column > .reader-hint.has-active-banner:has(.reader-draft-entry, .reader-return-inline) {
+    padding-block: 1px;
+  }
 }
 @media (max-width: 650px) {
   .document-reader > .reader-crop-actions {
@@ -1426,12 +1430,15 @@
   .reader-crop-primary-row {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
+    overflow: hidden;
   }
 
   .reader-crop-primary-row .reader-crop-cmd {
     min-width: 0;
     padding-inline: 5px;
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .reader-crop-annotation-tools {

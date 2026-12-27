@@ -11,7 +11,11 @@
   border: 1px solid var(--line-strong);
   border-radius: 14px;
   background: var(--elevated);
-  box-shadow: 0 20px 48px -12px rgb(var(--shadow-rgb) / 0.18), 0 4px 14px -2px rgb(var(--shadow-rgb) / 0.08);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    inset 1px 0 0 rgba(255, 255, 255, 0.07),
+    0 20px 48px -12px rgb(var(--shadow-rgb) / 0.18),
+    0 4px 14px -2px rgb(var(--shadow-rgb) / 0.08);
   color: var(--ink);
   overflow: hidden;
   font-variant-numeric: tabular-nums lining-nums;
@@ -23,8 +27,8 @@
   .cmd-dialog,
   .cmd-kbd-dialog {
     background: var(--glass-3-bg);
-    -webkit-backdrop-filter: var(--glass-3-filter);
-    backdrop-filter: var(--glass-3-filter);
+    -webkit-backdrop-filter: var(--glass-2-filter);
+    backdrop-filter: var(--glass-2-filter);
   }
 }
 
@@ -120,6 +124,8 @@
 }
 
 .cmd-item {
+  position: relative;
+  isolation: isolate;
   width: 100%;
   display: flex;
   align-items: center;
@@ -134,9 +140,35 @@
   min-height: 40px;
   scroll-margin-block: 6px;
 }
+.cmd-item::before {
+  content: "";
+  position: absolute;
+  z-index: 0;
+  left: 3px;
+  top: 8px;
+  bottom: 8px;
+  width: 2px;
+  border-radius: 999px;
+  background: var(--accent-ink);
+  opacity: 0;
+  transform: scaleY(0.25);
+  transform-origin: center;
+  transition: opacity 140ms var(--ease-out), transform 180ms var(--ease-out);
+}
+.cmd-item > * {
+  position: relative;
+  z-index: 1;
+}
 .cmd-dialog .cmd-item.is-active {
   background: var(--wash-strong);
   color: var(--ink);
+}
+.cmd-dialog .cmd-item.is-active::before {
+  opacity: 1;
+  transform: scaleY(1);
+}
+.cmd-dialog .cmd-item.is-active > svg {
+  color: var(--accent-ink);
 }
 .cmd-item-copy {
   display: flex;
@@ -178,6 +210,14 @@
   color: var(--muted);
   font: 500 11px/1 var(--font-code, monospace);
   font-variant-numeric: tabular-nums lining-nums;
+  box-shadow: inset 0 -1px 0 var(--line-strong);
+}
+
+.cmd-match {
+  padding: 0 1px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: inherit;
 }
 
 .cmd-empty-wrap {
@@ -367,10 +407,12 @@
 }
 .cmd-input-row:focus-within {
   border-bottom-color: var(--accent);
-  box-shadow: inset 0 -1px 0 var(--accent);
   background: transparent;
 }
 .cmd-list {
+  mask-image: none;
+}
+.cmd-list[data-scrolled="true"] {
   mask-image: linear-gradient(to bottom, transparent, black 8px, black calc(100% - 8px), transparent);
 }
 .cmd-input-row .icon-button:hover {
@@ -378,7 +420,7 @@
 }
 dialog.cmd-dialog[open][data-closing="true"] {
   pointer-events: none;
-  animation: cmd-palette-out 130ms var(--ease-out) both;
+  animation: cmd-palette-out 120ms var(--ease-exit) both;
 }
 @keyframes cmd-palette-in {
   from { opacity: 0; transform: translateY(-6px) scale(0.965); }
@@ -389,7 +431,10 @@ dialog.cmd-dialog[open][data-closing="true"] {
   to { opacity: 1; transform: translateY(0); }
 }
 @keyframes cmd-palette-out {
-  to { opacity: 0; }
+  to { opacity: 0; transform: translateY(-4px) scale(0.98); }
+}
+@keyframes cmd-sheet-out {
+  to { opacity: 0; transform: translateY(100%); }
 }
 @media (min-width: 768px) {
   dialog.cmd-dialog[open] {
@@ -399,6 +444,9 @@ dialog.cmd-dialog[open][data-closing="true"] {
 @media (max-width: 767px) {
   dialog.cmd-dialog--sheet[open] {
     animation: cmd-sheet-in 180ms var(--ease-out);
+  }
+  dialog.cmd-dialog--sheet[open][data-closing="true"] {
+    animation: cmd-sheet-out 120ms var(--ease-exit) both;
   }
 }
 @media (prefers-reduced-motion: reduce) {

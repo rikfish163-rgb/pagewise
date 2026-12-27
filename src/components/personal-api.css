@@ -52,15 +52,25 @@
   height: 34px;
   border-radius: var(--radius-control);
   border: 1px solid transparent;
-  font-size: 24px;
   line-height: 1;
   color: var(--muted);
   padding: 0;
   flex-shrink: 0;
-  transition: background-color var(--dur-hover) var(--ease-state), border-color var(--dur-hover) var(--ease-state), color var(--dur-hover) var(--ease-state), box-shadow var(--dur-hover) var(--ease-state);
+  transition: background-color var(--dur-hover) var(--ease-state), border-color var(--dur-hover) var(--ease-state), color var(--dur-hover) var(--ease-state);
   display: grid;
   place-items: center;
   background: transparent;
+}
+.personal-busy-hint {
+  margin: -6px 24px 10px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+  flex-shrink: 0;
 }
 .personal-close:hover:not(:disabled) {
   background: var(--wash);
@@ -122,7 +132,7 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
-  padding: 24px 24px 0;
+  padding: 18px 24px 0;
 }
 .personal-dialog button {
   font: inherit;
@@ -1013,7 +1023,7 @@
 .preset-tile-name {
   flex: 1;
   min-width: 0;
-  font-weight: 550;
+  font-weight: 600;
   line-height: 1.3;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1343,7 +1353,9 @@
   border-color: var(--accent-ink);
 }
 .personal-chip-check {
-  font: 14px var(--font-sans);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
 }
 .personal-model-chip small {
@@ -1445,6 +1457,13 @@
   color: var(--muted);
   margin: 3px 0 0;
   overflow-wrap: anywhere;
+}
+.personal-results .personal-result-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 2px;
+  flex-shrink: 0;
 }
 .personal-results .is-ok > span {
   color: var(--success);
@@ -1572,30 +1591,43 @@
   background: color-mix(in srgb, var(--error) 9%, var(--paper)) !important;
 }
 
-/* Sculpted Site Default Spotlight */
+/* Taut Linear Settings Site Default Card */
 .personal-site-default {
-  margin: 6px 0 28px;
-  padding: 24px;
+  margin: 0 0 20px;
+  padding: 18px 20px;
   max-width: none;
   border: 1px solid var(--line);
-  border-radius: 16px;
-  background: var(--paper);
-  box-shadow: var(--bevel-card), var(--shadow-1);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: none;
+}
+:root[data-theme="dark"] .personal-site-default,
+:root[data-theme="dark"] .vault-row-card,
+:root[data-theme="dark"] .pw-vault,
+:root[data-theme="dark"] .pw-routing {
+  box-shadow: inset 0 1px 0 var(--edge-highlight);
 }
 .personal-site-default > span {
   font-size: 12px;
   color: var(--accent-ink);
 }
 .personal-site-default h3 {
-  font: 600 21px/1.4 var(--font-display, var(--font-serif));
+  font: 600 18px/1.35 var(--font-display, var(--font-sans));
   letter-spacing: -0.02em;
-  margin: 0 0 8px;
+  margin: 0 0 6px;
+}
+.personal-site-default > strong {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+  margin: 0 0 4px;
 }
 .personal-site-default p {
-  font-size: 14px;
+  font-size: 13.5px;
   color: var(--muted);
-  line-height: 1.8;
-  margin: 0 0 20px;
+  line-height: 1.65;
+  margin: 0 0 12px;
 }
 .personal-site-empty-note {
   padding: 12px 14px;
@@ -1612,10 +1644,56 @@
   flex-wrap: wrap;
   gap: 10px;
 }
-.personal-loading {
+.personal-loading-skeleton {
+  display: grid;
+  gap: 10px;
+  padding: 2px 0 22px;
+}
+.personal-loading-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
   color: var(--muted);
-  padding: 20px 0 40px;
-  font-size: 14px;
+  font-size: 13px;
+}
+.personal-loading-spinner {
+  color: var(--accent-ink);
+  animation: pw-spin 0.9s linear infinite;
+}
+.personal-skeleton-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 74px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.personal-skeleton-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--wash);
+  flex-shrink: 0;
+}
+.personal-skeleton-lines {
+  display: grid;
+  gap: 7px;
+  flex: 1;
+  min-width: 0;
+}
+.personal-skeleton-line {
+  display: block;
+  height: 10px;
+  border-radius: 5px;
+  background: var(--wash);
+}
+.personal-skeleton-line.is-title {
+  width: 38%;
+}
+.personal-skeleton-line.is-meta {
+  width: 62%;
 }
 .personal-retry {
   margin-bottom: 24px;
@@ -1627,7 +1705,7 @@
   background: color-mix(in oklab, var(--accent-soft) 80%, var(--paper));
   border: 1px solid color-mix(in oklab, var(--accent) 22%, transparent);
   color: var(--accent-ink);
-  font: 550 11px/1.5 var(--font-code);
+  font: 600 11px/1.5 var(--font-code);
 }
 .cc-tag.is-muted {
   background: var(--wash);
@@ -1747,10 +1825,17 @@
   .vault-row-card {
     flex-wrap: wrap;
     gap: 10px;
+    padding: 12px;
   }
   .vault-card-actions {
     width: 100%;
+    padding-top: 8px;
+    border-top: 1px solid var(--line);
     justify-content: flex-end;
+    gap: 6px;
+  }
+  .personal-busy-hint {
+    margin-inline: 16px;
   }
   .preset-selected-bar {
     flex-wrap: wrap;
@@ -1871,8 +1956,8 @@
 }
 .personal-quote, .personal-cloud-head { justify-content: space-between; }
 .personal-quote {
-  margin-block: 14px;
-  padding-block: 12px;
+  margin-block: 10px 12px;
+  padding-block: 10px;
   border-block: 1px solid var(--line);
 }
 .personal-quote .personal-link { display: inline-flex; align-items: center; }
@@ -1896,7 +1981,7 @@
 .personal-sample { display: block; overflow-wrap: anywhere; margin-top: 4px; }
 .personal-dialog .vault-card-actions { flex-wrap: wrap; }
 .preset-counts { line-height: 1.5; margin-top: 3px; }
-.personal-cloud-head span { font-weight: 550; }
+.personal-cloud-head span { font-weight: 500; }
 .personal-data-flow {
   display: grid;
   grid-template-columns: auto 1fr;
@@ -1968,12 +2053,14 @@
   }
   .personal-dialog :is(.personal-ratios, .personal-connection, .personal-boundaries)[open]::details-content { block-size: auto; opacity: 1; }
 }
-.personal-primary, .personal-secondary-btn {
-  box-shadow: inset 0 1px 0 var(--edge-highlight), var(--shadow-1);
-  transition: transform 140ms var(--ease-state), box-shadow 140ms var(--ease-state);
+.personal-ratios-help {
+  color: var(--muted);
+  flex-shrink: 0;
 }
-.personal-primary:hover:enabled, .personal-secondary-btn:hover:enabled { transform: translateY(-1px); }
-.personal-dialog .personal-primary:active:enabled, .personal-dialog .personal-secondary-btn:active:enabled { transform: scale(0.975); }
+.personal-primary, .personal-secondary-btn {
+  transition: transform 120ms var(--ease-out), background-color 140ms var(--ease-state), border-color 140ms var(--ease-state);
+}
+.personal-dialog .personal-primary:active:enabled, .personal-dialog .personal-secondary-btn:active:enabled { transform: scale(0.98); }
 .bar-avatar-popover .bar-control.source-trigger {
   border: none;
   justify-content: flex-start;
@@ -1987,7 +2074,7 @@
   .personal-dialog .personal-primary:is(:hover, :active):enabled,
   .personal-dialog .personal-secondary-btn:is(:hover, :active):enabled { transform: none; }
 }
-.personal-ratios, .personal-connection { margin-bottom: 16px; }
+.personal-ratios, .personal-connection { margin-bottom: 12px; }
 .personal-connection[open] summary { margin-bottom: 8px; }
 .personal-dialog .personal-trust { color: var(--ink-secondary); font: 12px/1.6 var(--font-code); }
 .personal-strength-bars { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }

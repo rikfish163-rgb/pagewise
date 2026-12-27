@@ -5,8 +5,8 @@ import { translate, type Locale } from '../lib/i18n';
 import {lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {
-  BookOpen, ChevronLeft, Columns2, Download, FileText, Link2, MessageSquare, Network,
-  NotebookPen, Pencil, Plus, Search, Tag, Trash2, X,
+  BookOpen, ChevronDown, ChevronLeft, Columns2, Download, FileText, Link2, ListTree, MessageSquare, Network,
+  NotebookPen, Pencil, Plus, Search, Sparkles, Tag, Trash2, X,
 } from 'lucide-react';
 import type { TopicCard } from '../lib/learning-memory';
 import type { MemoryInsightsResponse } from '../lib/v4-memory-contract';
@@ -38,8 +38,6 @@ const loadNoteGraph = () => import('./NoteGraphView');
 const NoteGraphView = lazy(loadNoteGraph);
 const NoteLocalGraphDrawer = lazy(() => loadNoteGraph().then((m) => ({ default: m.NoteLocalGraphDrawer })));
 import NotebookEditor, { NotebookDivider, switchNotebookMode, type NotebookEditorMode } from './NotebookEditor';
-import AmbientDustCanvas from './AmbientDustCanvas';
-import PointerSpotlight from './PointerSpotlight';
 import { SpringLayoutGroup, SpringPill } from './SpringPill';
 import './notebook-library.css';
 
@@ -787,7 +785,7 @@ export default function Notebook({
           }}>
           <span className="nl-note-heading"><span className="nl-number">{noteNumber(item.number)}</span><strong>{item.title || t("未命名笔记")}</strong>
             {item.origin === 'auto_refined' && <span className="nl-origin-pill">{t("精炼")}</span>}
-            {store[item.id].status !== 'saved' && <span className="nl-unsaved" aria-label={t(saveLabels[store[item.id].status])}/>}</span>
+            {store[item.id].status !== 'saved' && <span className="nl-unsaved" data-status={store[item.id].status} aria-label={t(saveLabels[store[item.id].status])}/>}</span>
           <span className="nl-note-excerpt">{item.summary || noteExcerpt(item.body) || t("还没有正文")}</span>
           <small>{[...new Set(item.sources.map(source => source.project))].join('、') || t("独立笔记")}
             {discussions > 0 && t(" · {0} 个对话", {0: discussions})}</small>
@@ -816,12 +814,25 @@ export default function Notebook({
     if (!entry || !note) {
       return full && loaded ? (
         <div className="nl-document-empty">
-          <AmbientDustCanvas seed={216} count={34} paused={!visible || !full} />
-          <PointerSpotlight />
-          <figure className="nl-empty-art" aria-hidden="true">
-            {/* eslint-disable-next-line @next/next/no-img-element -- Pre-sized gallery empty-state vignette */}
-            <img src="/art/study-empty.webp" width={1200} height={900} alt="" loading="lazy"/>
-          </figure>
+          <div className="nl-empty-art" aria-hidden="true">
+            <svg viewBox="0 0 220 132" width="220" height="132" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <rect x="0.5" y="0.5" width="219" height="131" rx="9.5" stroke="currentColor" strokeOpacity="0.14"/>
+              <line x1="68" y1="0" x2="68" y2="132" stroke="currentColor" strokeOpacity="0.1"/>
+              <line x1="16" y1="26" x2="52" y2="26" stroke="currentColor" strokeOpacity="0.22" strokeWidth="1.5"/>
+              <line x1="16" y1="42" x2="46" y2="42" stroke="currentColor" strokeOpacity="0.14"/>
+              <line x1="16" y1="56" x2="50" y2="56" stroke="currentColor" strokeOpacity="0.14"/>
+              <line x1="16" y1="70" x2="40" y2="70" stroke="currentColor" strokeOpacity="0.12"/>
+              <circle cx="20" cy="96" r="2.5" className="nl-empty-accent"/>
+              <line x1="28" y1="96" x2="52" y2="96" stroke="currentColor" strokeOpacity="0.16"/>
+              <line x1="88" y1="30" x2="142" y2="30" stroke="currentColor" strokeOpacity="0.32" strokeWidth="2"/>
+              <line x1="88" y1="48" x2="196" y2="48" stroke="currentColor" strokeOpacity="0.16"/>
+              <line x1="88" y1="62" x2="184" y2="62" stroke="currentColor" strokeOpacity="0.16"/>
+              <line x1="88" y1="76" x2="160" y2="76" stroke="currentColor" strokeOpacity="0.14"/>
+              <line x1="88" y1="96" x2="196" y2="96" stroke="currentColor" strokeOpacity="0.08"/>
+              <rect x="88" y="106" width="38" height="10" rx="2" stroke="currentColor" strokeOpacity="0.18"/>
+              <rect x="134" y="106" width="46" height="10" rx="2" stroke="currentColor" strokeOpacity="0.12"/>
+            </svg>
+          </div>
           <h2>{t("把思考留在笔记里")}</h2>
           <p>{t("选择一条笔记继续写，或点击上方「新建笔记」。")}<br/>{t("笔记可以关联来自不同项目的对话。")}</p>
         </div>
@@ -837,7 +848,7 @@ export default function Notebook({
             setWikiHistory(history => history.slice(0, history.lastIndexOf(previousWikiNote.id)));
             selectNoteId(previousWikiNote.id);
           }}>
-          <ChevronLeft size={14}/><span>{noteNumber(previousWikiNote.number)} {previousWikiNote.title}</span>
+          <ChevronLeft size={14}/><span>{noteNumber(previousWikiNote.number)} {previousWikiNote.title || t("未命名笔记")}</span>
         </button>}
         <NoteNumberField key={`${note.id}:${note.number}`} number={note.number} onSave={number => edit({number})}/>
         {note.origin === 'auto_refined' && <span className="nl-origin-pill is-header">{t("精炼笔记")}</span>}
@@ -877,17 +888,21 @@ export default function Notebook({
             onChange={e => setTagDraft(e.target.value)}
             onKeyDown={e => {
               if (e.nativeEvent.isComposing) return;
+              if (e.key === 'Escape') {
+                setTagDraft('');
+                e.currentTarget.blur();
+                return;
+              }
               if (e.key === 'Enter' || e.key === ',') {
                 e.preventDefault();
                 addTag(tagDraft);
               }
             }}
-            onBlur={() => { if (tagDraft.trim()) addTag(tagDraft); }}
           />
         </div>
         <div className="nl-sources">
           <button className="nl-source-toggle" type="button" aria-expanded={sourcesOpen} aria-controls={sourcesId} onClick={() => setSourcesOpen(!sourcesOpen)}>
-            <Link2 size={14}/>{t("关联来源")} · {displaySources.length}<ChevronLeft size={14} aria-hidden="true"/>
+            <Link2 size={14}/>{t("关联来源")} · {displaySources.length}<ChevronDown size={14} aria-hidden="true"/>
           </button>
           <div id={sourcesId} hidden={!sourcesOpen}>
             {displaySources.length > 0 && <ul>{displaySources.map(source => {
@@ -943,7 +958,7 @@ export default function Notebook({
             <div
               className="nl-view-switch"
               role="group"
-              aria-label={locale === 'en' ? 'Notebook layout with Notes + Graph' : '笔记本布局，笔记 + 星图'}
+              aria-label={locale === 'en' ? 'Notebook view' : '笔记本视图'}
             >
               <button type="button" aria-pressed={surfaceMode === 'document'} onClick={() => switchNotebookMode(() => setSurfaceMode('document'))}>
                 {surfaceMode === 'document' && <SpringPill layoutId={`${viewSwitchGroupId}-pill`} className="nl-view-pill" />}
@@ -1041,7 +1056,7 @@ export default function Notebook({
               />
             </Suspense>
           </div>
-          <NotebookDivider/>
+          <NotebookDivider storageKey="pagewise:nb-graph-split-ratio:v1" minPanePx={320}/>
           <div className="nl-split-editor">
             {renderNoteDocument()}
           </div>
@@ -1062,7 +1077,8 @@ export default function Notebook({
         </>
       )}
     </div>
-    <dialog className="nl-dialog" ref={sourceDialog} aria-modal="true" aria-labelledby="note-source-title">
+    <dialog className="nl-dialog" ref={sourceDialog} aria-modal="true" aria-labelledby="note-source-title"
+      onClick={e => { if (e.target === e.currentTarget) sourceDialog.current?.close(); }}>
       <form onSubmit={addSource}><h2 id="note-source-title">{t("关联项目或对话")}</h2><p>{t("选择来源，同一条笔记可以关联多个项目。")}</p>
         <label>{t("项目")}<select required value={sourceProject} onChange={event => {setSourceProject(event.target.value); setSourceDoc(''); setSourceThread('');}}>
           <option value="" disabled>{t("选择项目")}</option>{projects.map(name => <option key={name} value={name}>{name}</option>)}</select></label>
@@ -1073,7 +1089,9 @@ export default function Notebook({
         <div className="nl-dialog-actions"><button type="button" onClick={() => sourceDialog.current?.close()}>{t("取消")}</button><button type="submit" disabled={!sourceProject}><Link2 size={15}/>{t("添加关联")}</button></div>
       </form>
     </dialog>
-    <dialog className="nl-dialog" ref={connectDialog} aria-modal="true" aria-labelledby="note-connect-title">
+    <dialog className="nl-dialog" ref={connectDialog} aria-modal="true" aria-labelledby="note-connect-title"
+      onCancel={e => { if (connectBusy) e.preventDefault(); }}
+      onClick={e => { if (e.target === e.currentTarget && !connectBusy) connectDialog.current?.close(); }}>
       <form onSubmit={submitQuickConnect}>
         <h2 id="note-connect-title">{t("关联其他笔记")}</h2>
         <p>{t("为当前笔记建立明确的语义连接，它会立即呈现在知识网络中。")}</p>
@@ -1102,7 +1120,9 @@ export default function Notebook({
         </div>
       </form>
     </dialog>
-    <dialog className="nl-dialog" ref={synthDialog} aria-modal="true" aria-labelledby="note-synth-title">
+    <dialog className="nl-dialog" ref={synthDialog} aria-modal="true" aria-labelledby="note-synth-title"
+      onCancel={e => { if (synthBusy) e.preventDefault(); }}
+      onClick={e => { if (e.target === e.currentTarget && !synthBusy) synthDialog.current?.close(); }}>
       <form onSubmit={e => { e.preventDefault(); void runSynthesis('ai'); }}>
         <h2 id="note-synth-title">{t("提炼精炼笔记")}</h2>
         <p>{t("把讨论、高亮和薄弱点整理为一篇结构化笔记，并关联原文页码。")}</p>
@@ -1134,16 +1154,18 @@ export default function Notebook({
         <div className="nl-dialog-actions nl-synth-actions">
           <button type="button" disabled={synthBusy} onClick={() => synthDialog.current?.close()}>{t("取消")}</button>
           <button type="button" disabled={synthBusy} onClick={() => { void runSynthesis('deterministic'); }}>
-            <FileText size={15} aria-hidden="true"/>{t("零成本结构化整理")}
+            <ListTree size={15} aria-hidden="true"/>{t("零成本结构化整理")}
           </button>
           <button type="submit" disabled={synthBusy}>
-            <FileText size={14} aria-hidden="true"/>{synthBusy ? t("正在提炼…") : t("AI 精炼笔记")}
+            <Sparkles size={14} aria-hidden="true"/>{synthBusy ? t("正在提炼…") : t("AI 精炼笔记")}
           </button>
         </div>
       </form>
     </dialog>
-    <dialog className="nl-dialog" ref={deleteDialog} aria-modal="true" aria-labelledby="note-delete-title" onCancel={event => {if (deleting) event.preventDefault();}}>
-      <form onSubmit={deleteNote}><h2 id="note-delete-title">{t("删除笔记")}</h2><p>{t("确认删除 {0}？", { 0: removing ? `${noteNumber(removing.number)}「${removing.title}」` : '这条笔记' })}</p><p>{t("删除后无法恢复，来源项目和对话会保留。")}</p>
+    <dialog className="nl-dialog" ref={deleteDialog} aria-modal="true" aria-labelledby="note-delete-title"
+      onCancel={event => {if (deleting) event.preventDefault();}}
+      onClick={e => { if (e.target === e.currentTarget && !deleting) deleteDialog.current?.close(); }}>
+      <form onSubmit={deleteNote}><h2 id="note-delete-title">{t("删除笔记")}</h2><p>{t("确认删除 {0}？", { 0: removing ? `${noteNumber(removing.number)}「${removing.title || t('未命名笔记')}」` : (locale === 'en' ? 'this note' : '这条笔记') })}</p><p>{t("删除后无法恢复，来源项目和对话会保留。")}</p>
         {operationError && <p className="nl-error" role="alert">{operationError}</p>}
         <div className="nl-dialog-actions"><button type="button" disabled={deleting} onClick={() => deleteDialog.current?.close()}>{t("取消")}</button><button type="submit" className="nl-danger" disabled={deleting}>{deleting ? t("删除中…") : t("删除笔记")}</button></div>
       </form>

@@ -11,7 +11,12 @@ import { triggerBlobDownload } from '../../lib/blob-download';
 import { downloadCloudXelatexPdf } from '../../lib/cloud-latex-client';
 import { extractPdfPagesForAi, parsePageRange } from '../../lib/pdf-purify';
 import { examCoverage, type ExamSourcePage, type ExamPreset, type StoredExamPaper, type StoredExamPaperSummary } from '../../lib/study-tools-contract';
-import type { ToolAiParams } from './FormulaOcrTool';
+import {
+  type ToolAiParams,
+  type ToolStatusTone,
+  ToolOverflowMenu,
+  useSafeTimeout,
+} from './FormulaOcrTool';
 import { fetchPdfBytes, type ToolboxDocSummary } from './HandoutPurifierTool';
 
 type SmartExamToolProps = {
@@ -65,7 +70,13 @@ export function SmartExamTool({
   const postTool = useToolRequest();
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
+  const [statusTone, setStatusTone] = useState<ToolStatusTone>('info');
   const [copiedTex, setCopiedTex] = useState(false);
+  const scheduleCopyReset = useSafeTimeout();
+  const updateStatus = useCallback((msg: string, tone: ToolStatusTone = 'info') => {
+    setStatus(msg);
+    setStatusTone(tone);
+  }, []);
 
   const totalQuestions =
     counts.single + counts.blank + counts.calculation + counts.short + counts.proof;
@@ -102,26 +113,26 @@ export function SmartExamTool({
   const handleLocalUpload = async (file: File | undefined) => {
     if (!file) return;
     if (!file.name.toLowerCase().endsWith('.pdf')) {
-      setStatus(en ? 'Please upload a PDF document.' : '请上传 PDF 格式课程资料。');
+      updateStatus(en ? 'Please upload a PDF document.' : '请上传 PDF 格式课程资料。', 'error');
       return;
     }
     const bytes = new Uint8Array(await file.arrayBuffer());
     setLocalPdf({ name: file.name, bytes });
-    setStatus(en ? `Attached local PDF: ${file.name}` : `已添加本地资料：${file.name}`);
+    updateStatus(en ? `Attached local PDF: ${file.name}` : `已添加本地资料：${file.name}`, 'success');
   };
 
   const handleGenerate = async () => {
     if (selectedDocIds.length === 0 && !localPdf) {
-      setStatus(en ? 'Select at least one uploaded course PDF or attach a local PDF.' : '请至少勾选一份已上传课程资料或附加本地 PDF。');
+      updateStatus(en ? 'Select at least one uploaded course PDF or attach a local PDF.' : '请至少勾选一份已上传课程资料或附加本地 PDF。', 'error');
       return;
     }
     if (totalQuestions < 1 || totalQuestions > 35) {
-      setStatus(en ? 'Total questions must be between 1 and 35.' : '总题数须在 1 到 35 题之间。');
+      updateStatus(en ? 'Total questions must be between 1 and 35.' : '总题数须在 1 到 35 题之间。', 'error');
       return;
     }
 
     setBusy(true);
-    setStatus(en ? 'Extracting course materials and drafting exam paper…' : '正在解析所选上传资料并智能命制标准模拟试卷…');
+    updateStatus(en ? 'Extracting course materials and drafting exam paper…' : '正在解析所选上传资料并智能命制标准模拟试卷…', 'info');
     try {
       const aggregatedPages: ExamSourcePage[] = [];
       const requested = parsePageRange(pageRange, 2000);
@@ -199,13 +210,14 @@ export function SmartExamTool({
       setViewMode('blank');
       onCreditsChanged?.();
       void refreshHistory();
-      setStatus(
+      updateStatus(
         en
           ? `Practice exam ready (${payload.exam.questionCount} questions, ${payload.exam.totalPoints} pts).`
           : `模拟试卷已生成（共 ${payload.exam.questionCount} 题，满分 ${payload.exam.totalPoints} 分）。`,
+        'success',
       );
     } catch (err) {
-      setStatus(err instanceof Error ? err.message : '组卷失败。');
+      updateStatus(err instanceof Error ? err.message : '组卷失败。', 'error');
     } finally {
       setBusy(false);
     }
@@ -218,9 +230,9 @@ export function SmartExamTool({
       const data = (await res.json()) as { exam?: StoredExamPaper; error?: string };
       if (!res.ok || !data.exam) throw new Error(data.error || '加载试卷失败');
       setActiveExam(data.exam);
-      setStatus(en ? 'Loaded saved exam.' : '已载入历史试卷。');
+      updateStatus(en ? 'Loaded saved exam.' : '已载入历史试卷。', 'success');
     } catch (err) {
-      setStatus(err instanceof Error ? err.message : '加载失败');
+      updateStatus(err instanceof Error ? err.message : '加载失败', 'error');
     } finally {
       setBusy(false);
     }
@@ -234,7 +246,7 @@ export function SmartExamTool({
       if (activeExam?.id === id) setActiveExam(null);
       setHistory(items => items.filter(item => item.id !== id));
     } catch (error) {
-      setStatus(String(error));
+      updateStatus(error instanceof Error ? error.message : String(error), 'error');
     } finally {
       setBusy(false);
     }
@@ -243,22 +255,24 @@ export function SmartExamTool({
   const downloadPdf = async (mode: 'blank' | 'solution') => {
     if (!activeExam) return;
     setBusy(true);
-    setStatus(
+    updateStatus(
       mode === 'blank'
         ? en ? 'Rendering Blank Standard Exam PDF…' : '正在本地渲染空白标准试卷 A4 PDF…'
         : en ? 'Rendering Solutions & Rubric PDF…' : '正在本地渲染独立答案与评分解析 A4 PDF…',
+      'info',
     );
     try {
       const bytes = await buildExamPdf(activeExam.paper, mode);
       const suffix = en ? mode + '_' + activeExam.paper.paperCode : mode === 'blank' ? `模拟试卷_${activeExam.paper.paperCode}卷` : `参考答案与解析_${activeExam.paper.paperCode}卷`;
       triggerBlobDownload(bytes, `${activeExam.title}_${suffix}.pdf`, 'application/pdf');
-      setStatus(
+      updateStatus(
         mode === 'blank'
           ? en ? 'Blank Exam PDF downloaded.' : '空白模拟卷 PDF 已下载。'
           : en ? 'Solutions & Grading Rubric PDF downloaded.' : '参考答案与解析 PDF 已下载。',
+        'success',
       );
     } catch (err) {
-      setStatus(err instanceof Error ? err.message : 'PDF 导出失败。');
+      updateStatus(err instanceof Error ? err.message : 'PDF 导出失败。', 'error');
     } finally {
       setBusy(false);
     }
@@ -267,7 +281,7 @@ export function SmartExamTool({
   const downloadCloudPdf = async (mode: 'blank' | 'solution') => {
     if (!activeExam) return;
     setBusy(true);
-    setStatus(
+    updateStatus(
       mode === 'blank'
         ? en
           ? 'Compiling Blank Exam vector PDF…'
@@ -275,6 +289,7 @@ export function SmartExamTool({
         : en
           ? 'Compiling Solutions vector PDF…'
           : '正在云端编译答案解析矢量 PDF…',
+      'info',
     );
     try {
       const suffix = en ? mode + '_' + activeExam.paper.paperCode : mode === 'blank' ? `XeLaTeX模拟试卷_${activeExam.paper.paperCode}卷` : `XeLaTeX答案解析_${activeExam.paper.paperCode}卷`;
@@ -284,7 +299,7 @@ export function SmartExamTool({
           : { kind: 'exam_doc', paper: activeExam.paper, mode },
         `${activeExam.title}_${suffix}.pdf`,
       );
-      setStatus(
+      updateStatus(
         mode === 'blank'
           ? en
             ? `Blank Exam vector PDF downloaded (${(res.bytes / 1024).toFixed(0)} KB).`
@@ -292,9 +307,10 @@ export function SmartExamTool({
           : en
             ? `Solutions vector PDF downloaded (${(res.bytes / 1024).toFixed(0)} KB).`
             : `云端答案解析 PDF 已下载（${(res.bytes / 1024).toFixed(0)} KB）。`,
+        'success',
       );
     } catch (err) {
-      setStatus(err instanceof Error ? err.message : '云端 XeLaTeX 编译失败，请先使用本地即时 PDF 导出。');
+      updateStatus(err instanceof Error ? err.message : '云端 XeLaTeX 编译失败，请先使用本地即时 PDF 导出。', 'error');
     } finally {
       setBusy(false);
     }
@@ -513,23 +529,33 @@ export function SmartExamTool({
               >
                 <Cloud size={14} /> {en ? 'Cloud XeLaTeX Solutions' : '云端 XeLaTeX 解析卷'}
               </button>
-              <button type="button" onClick={() => downloadTex('blank')}>
-                <FileCode2 size={14} /> {en ? 'Blank .tex' : '空白卷 .tex'}
-              </button>
-              <button type="button" onClick={() => downloadTex('solution')}>
-                <FileCode2 size={14} /> {en ? 'Solutions .tex' : '解析卷 .tex'}
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  await navigator.clipboard.writeText(activeExam.texBlank);
-                  setCopiedTex(true);
-                  setTimeout(() => setCopiedTex(false), 1800);
-                }}
-              >
-                {copiedTex ? <Check size={14} /> : <Copy size={14} />}
-                {en ? 'Copy .tex' : '复制 .tex'}
-              </button>
+              <ToolOverflowMenu label={en ? 'More export actions' : '更多导出操作'}>
+                <button type="button" onClick={() => downloadTex('blank')}>
+                  <FileCode2 size={14} /> {en ? 'Blank .tex' : '空白卷 .tex'}
+                </button>
+                <button type="button" onClick={() => downloadTex('solution')}>
+                  <FileCode2 size={14} /> {en ? 'Solutions .tex' : '解析卷 .tex'}
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(activeExam.texBlank);
+                      setCopiedTex(true);
+                      updateStatus(en ? 'Copied .tex source.' : '已复制 .tex 源码。', 'success');
+                      scheduleCopyReset(() => setCopiedTex(false), 1800);
+                    } catch (err) {
+                      updateStatus(
+                        err instanceof Error ? err.message : en ? 'Clipboard copy failed.' : '复制 .tex 失败，请手动复制。',
+                        'error',
+                      );
+                    }
+                  }}
+                >
+                  {copiedTex ? <Check size={14} /> : <Copy size={14} />}
+                  {en ? 'Copy .tex' : '复制 .tex'}
+                </button>
+              </ToolOverflowMenu>
             </div>
           </div>
 
@@ -607,7 +633,7 @@ export function SmartExamTool({
         </div>
       )}
 
-      {status && <output className="pw-tool-status" aria-live="polite">{status}</output>}
+      {status && <output className="pw-tool-status" data-tone={statusTone} aria-live="polite">{status}</output>}
     </div>
   );
 }

@@ -113,6 +113,7 @@ export default function FocusModeCapsule({
   const [mode, setMode] = useState<FocusModeKind>(() => readStoredFocusPrefs()?.mode ?? 'pomodoro');
   const [target, setTarget] = useState<number>(() => readStoredFocusPrefs()?.target ?? 25);
   const [popoverOpen, setPopoverOpen] = useState(false);
+  const [popoverClosing, setPopoverClosing] = useState(false);
   const [showPolicyInfo, setShowPolicyInfo] = useState(false);
   const [justCompleted, setJustCompleted] = useState(false);
   const [lastManualKeepAliveAt, setLastManualKeepAliveAt] = useState(-Infinity);
@@ -129,6 +130,36 @@ export default function FocusModeCapsule({
   const modeGroupId = useId();
   const dragged = useRef(false);
   const drag = useRef<{ x: number; y: number } | null>(null);
+  const popoverCloseTimer = useRef<number | null>(null);
+
+  const openPopover = useCallback(() => {
+    if (popoverCloseTimer.current !== null) {
+      window.clearTimeout(popoverCloseTimer.current);
+      popoverCloseTimer.current = null;
+    }
+    setPopoverClosing(false);
+    setPopoverOpen(true);
+  }, []);
+
+  const closePopover = useCallback(() => {
+    if (!popoverOpen) return;
+    if (popoverCloseTimer.current !== null) window.clearTimeout(popoverCloseTimer.current);
+    setPopoverClosing(true);
+    popoverCloseTimer.current = window.setTimeout(() => {
+      setPopoverOpen(false);
+      setPopoverClosing(false);
+      popoverCloseTimer.current = null;
+    }, 120);
+  }, [popoverOpen]);
+
+  const togglePopover = useCallback(() => {
+    if (popoverOpen && !popoverClosing) closePopover();
+    else openPopover();
+  }, [closePopover, openPopover, popoverClosing, popoverOpen]);
+
+  useEffect(() => () => {
+    if (popoverCloseTimer.current !== null) window.clearTimeout(popoverCloseTimer.current);
+  }, []);
 
   const updateMode = useCallback((nextMode: FocusModeKind) => {
     setMode(nextMode);
@@ -236,7 +267,7 @@ export default function FocusModeCapsule({
       if (popoverOpen) {
         e.preventDefault();
         e.stopPropagation();
-        setPopoverOpen(false);
+        closePopover();
         timerTriggerRef.current?.focus({ preventScroll: true });
         return;
       }
@@ -246,19 +277,19 @@ export default function FocusModeCapsule({
     };
     window.addEventListener('keydown', onKeyDown, popoverOpen);
     return () => window.removeEventListener('keydown', onKeyDown, popoverOpen);
-  }, [immersiveFocus, onToggleImmersiveFocus, popoverOpen]);
+  }, [closePopover, immersiveFocus, onToggleImmersiveFocus, popoverOpen]);
 
   // Close popover on outside pointerdown.
   useEffect(() => {
     if (!popoverOpen) return;
     const onPointerDown = (e: PointerEvent) => {
       if (capsule.current && e.target instanceof Node && !capsule.current.contains(e.target)) {
-        setPopoverOpen(false);
+        closePopover();
       }
     };
     window.addEventListener('pointerdown', onPointerDown);
     return () => window.removeEventListener('pointerdown', onPointerDown);
-  }, [popoverOpen]);
+  }, [closePopover, popoverOpen]);
 
   const running = session && session.status !== 'completed' ? session : null;
   const isRunning = Boolean(running);
@@ -373,7 +404,7 @@ export default function FocusModeCapsule({
   };
 
   const handleStart = (enterSanctuary: boolean) => {
-    setPopoverOpen(false);
+    closePopover();
     request('start', { course, docId, page, mode, targetMinutes: target, afkThresholdMs });
     if (enterSanctuary && !immersiveFocus && onToggleImmersiveFocus) {
       onToggleImmersiveFocus();
@@ -493,7 +524,7 @@ export default function FocusModeCapsule({
               aria-haspopup="dialog"
               aria-label={timerSettingsLabel}
               title={timerSettingsLabel}
-              onClick={() => setPopoverOpen((prev) => !prev)}
+              onClick={togglePopover}
             >
               <strong role="timer">{mmss(seconds)}</strong>
               {!live && <ChevronDown size={13} className="focus-caret" aria-hidden="true" />}
@@ -577,7 +608,7 @@ export default function FocusModeCapsule({
       {popoverOpen && (
         <div
           ref={popoverRef}
-          className="focus-popover pw-glass-3"
+          className={`focus-popover pw-glass-3${popoverClosing ? ' is-exiting' : ''}`}
           role="dialog"
           aria-label={t('专注结界设置')}
           tabIndex={-1}

@@ -21,6 +21,25 @@
   isolation: isolate;
 }
 
+.fs-progress-rail {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 4;
+  height: 2px;
+  overflow: hidden;
+  background: var(--line);
+  pointer-events: none;
+}
+
+.fs-progress-rail span {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-origin: left center;
+  background: var(--accent-ink);
+  transition: transform 240ms var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
 .fs-sr-only {
   position: absolute;
   width: 1px;
@@ -571,6 +590,7 @@
 }
 
 .fs-reveal-btn {
+  --fs-press-ink: var(--lumen-cool-ink);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -610,6 +630,12 @@
   opacity: 0.78;
 }
 
+.fs-keycaps {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .fs-tier-actions {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -617,6 +643,7 @@
 }
 
 .fs-tier-btn {
+  --fs-press-ink: var(--lumen-cool-ink);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -636,6 +663,7 @@
 
 /* Non-punitive neutral outline for "not yet" — zero red, zero shake */
 .fs-tier-btn.is-not-yet {
+  --fs-press-ink: var(--lumen-warm-ink);
   border: 1px solid var(--control-line);
   background: var(--elevated);
   color: var(--ink);
@@ -647,6 +675,7 @@
 }
 
 .fs-tier-btn.is-got-it {
+  --fs-press-ink: var(--lumen-aurora-ink);
   border: 1px solid var(--primary-border);
   background: var(--primary-fill);
   color: var(--accent-foreground);
@@ -654,6 +683,30 @@
 
 .fs-tier-btn.is-got-it:hover {
   opacity: 0.92;
+}
+
+.fs-primary-btn {
+  --fs-press-ink: var(--lumen-aurora-ink);
+}
+
+.fs-reveal-btn.is-keyboard-pressed,
+.fs-tier-btn.is-keyboard-pressed,
+.fs-primary-btn.is-keyboard-pressed {
+  border-color: var(--fs-press-ink) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--fs-press-ink) 24%, transparent);
+  animation: fs-keyboard-press 120ms var(--ease-exit, cubic-bezier(0.4, 0, 1, 1)) 1;
+}
+
+@keyframes fs-keyboard-press {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(0.985);
+  }
+  100% {
+    transform: scale(1);
+  }
 }
 
 /* L3 Completion Ceremony */
@@ -843,6 +896,26 @@
   }
 }
 
+@media (max-width: 390px) {
+  .fs-ceremony-metrics[data-columns='4'] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 0;
+  }
+
+  .fs-ceremony-metrics[data-columns='4'] li + li {
+    border-inline-start: 0;
+  }
+
+  .fs-ceremony-metrics[data-columns='4'] li:nth-child(even) {
+    border-inline-start: 1px solid var(--line);
+  }
+
+  .fs-ceremony-metrics[data-columns='4'] li:nth-child(n + 3) {
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .fs-ring-wrap.is-settling::after {
     animation: none;
@@ -857,5 +930,15 @@
   .fs-primary-btn,
   .fs-secondary-btn {
     transition: none;
+  }
+  .fs-progress-rail span {
+    transition: none;
+  }
+  .fs-reveal-btn.is-keyboard-pressed,
+  .fs-tier-btn.is-keyboard-pressed,
+  .fs-primary-btn.is-keyboard-pressed {
+    animation: none;
+    transform: none;
+    box-shadow: none;
   }
 }

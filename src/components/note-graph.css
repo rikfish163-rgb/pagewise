@@ -109,7 +109,7 @@
   appearance: none;
   -webkit-appearance: none;
   -moz-appearance: none;
-  max-width: 168px;
+  max-width: 148px;
   border: 1px solid transparent;
   background-color: transparent;
   color: var(--ink-secondary);
@@ -117,7 +117,7 @@
   cursor: pointer;
   min-height: 34px;
   border-radius: 8px;
-  padding: 4px 29px 4px 9px;
+  padding: 4px 24px 4px 9px;
   font: 500 13px/1.45 var(--font-sans);
   transition: background-color 140ms var(--ease-out), border-color 140ms var(--ease-out), color 140ms var(--ease-out);
   background-position: right 9px center;
@@ -192,13 +192,14 @@
   flex: 1 0 100%;
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
   padding-top: 8px;
   margin-top: 2px;
   border-top: 1px solid var(--line);
 }
 .ng-toolbar-filters > .ng-select {
+  max-width: 148px;
   border: 1px solid var(--line);
   background-color: var(--surface);
 }
@@ -208,15 +209,16 @@
 }
 .ng-filter-actions {
   display: flex;
-  flex: 1 0 100%;
+  flex: 0 0 auto;
   align-items: center;
   justify-content: flex-end;
   gap: 6px;
   padding-top: 6px;
-  border-top: 1px solid var(--line);
+  margin-left: auto;
 }
 .ng-filter-kinds {
-  flex: 1 0 100%;
+  flex: 1 1 auto;
+  min-width: 0;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -379,6 +381,9 @@
   transition: fill 140ms var(--ease-out), stroke 140ms var(--ease-out);
   filter: drop-shadow(0 1px 2px rgb(var(--shadow-rgb) / .08));
 }
+:root[data-background="black"] .ng-node-card {
+  filter: none;
+}
 .ng-node-specular {
   stroke: var(--edge-highlight, rgb(255 255 255 / 0.8));
   stroke-width: 1px;
@@ -515,9 +520,10 @@
   border: 1px solid var(--line-strong, var(--line));
   scrollbar-width: thin;
   background: var(--paper);
-  box-shadow: 0 20px 48px -12px rgb(var(--shadow-rgb) / 0.16), 0 4px 14px -2px rgb(var(--shadow-rgb) / 0.06);
+  box-shadow: inset 0 1px 0 var(--edge-highlight), 0 20px 48px -12px rgb(var(--shadow-rgb) / 0.16), 0 4px 14px -2px rgb(var(--shadow-rgb) / 0.06);
   padding: 16px;
   border-radius: 14px;
+  transition: top 180ms var(--ease-out);
 }
 .ng-preview-head {
   display: flex;
@@ -1213,11 +1219,13 @@
 }
 /* De-emphasize structure without reducing text contrast. */
 
-.ng-node.is-dimmed:not(:hover):not(:focus-visible):not(.is-selected) .ng-node-card { fill: var(--surface); filter: none; }
+.ng-node.is-dimmed:not(:hover):not(:focus-visible):not(.is-selected) .ng-node-card { fill: var(--surface); }
+.ng-node.is-dimmed .ng-node-card { filter: none; }
 
 .ng-node.is-dimmed:not(:hover):not(:focus-visible):not(.is-selected) :is(.ng-node-title, .ng-node-num) { fill: var(--ink-secondary); }
 
 .ng-node.is-dimmed .ng-node-halo { opacity: .3; }
+.ng-node.is-dimmed:not(:hover):not(:focus-visible):not(.is-selected) .ng-node-jewel { opacity: .35; filter: saturate(.35); }
 
 .ng-node:focus-visible .ng-node-card { stroke: var(--ring, var(--accent)); stroke-width: 3px; }
 
@@ -1247,7 +1255,7 @@
     border-bottom: 1px solid var(--line);
     border-radius: 0;
     box-shadow: none;
-    padding: 8px 10px;
+    padding: 8px 12px;
     gap: 6px;
   }
   .ng-toolbar .ng-search {
@@ -1255,7 +1263,7 @@
     width: 100%;
     min-width: 0;
     max-width: none;
-    min-height: 38px;
+    min-height: 44px;
     gap: 6px;
     padding-inline: 10px;
   }
@@ -1275,61 +1283,77 @@
     text-align: center;
     font-variant-numeric: tabular-nums;
   }
-  .ng-toolbar-spacer { flex-wrap: nowrap; gap: 4px; }
+  .ng-toolbar-spacer {
+    flex: 1 0 100%;
+    width: 100%;
+    min-width: 0;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
   .ng-toolbar :is(.ng-filter-toggle, .ng-toolbar-spacer > button) {
-    min-height: 36px;
+    min-height: 44px;
     padding-inline: 6px;
     font-size: 12px;
   }
   .ng-toolbar-spacer > button > svg { flex: none; }
-  .ng-toolbar-spacer .ng-manual-connect { width: 36px; justify-content: center; }
+  .ng-toolbar-spacer .ng-manual-connect { width: 44px; min-width: 44px; justify-content: center; }
   .ng-toolbar-spacer .ng-manual-connect > span { display: none; }
   .ng-toolbar-spacer .is-primary > span { max-width: 30vw; overflow: hidden; text-overflow: ellipsis; }
   .ng-toolbar-filters { display: none; }
   .ng-toolbar-filters.is-open {
     order: 1;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
     gap: 6px;
     flex: 1 0 100%;
     width: 100%;
-    max-height: min(46dvh, 340px);
+    min-width: 0;
+    max-height: min(34dvh, 340px);
     overflow-y: auto;
+    overflow-x: hidden;
     overscroll-behavior: contain;
     padding: 8px 2px 2px;
     border-top: 1px solid var(--line);
   }
   .ng-toolbar-filters.is-open > .ng-select {
-    flex: 1 1 calc(50% - 6px);
-    width: auto;
-    min-width: min(148px, calc(50% - 6px));
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    padding-right: 24px;
+    font-size: 12.5px;
   }
   .ng-toolbar-filters > .ng-chip-btn {
-    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
     justify-content: center;
     border: 1px solid var(--pw-hairline, var(--control-line));
     white-space: normal;
   }
   .ng-toolbar-filters .ng-filter-kinds {
-    flex: 1 0 100%;
+    grid-column: 1 / -1;
+    width: 100%;
     align-items: center;
     gap: 5px;
     padding-top: 6px;
   }
   .ng-toolbar-filters .ng-kind-chip {
-    flex: 0 1 auto;
-    min-height: 34px;
+    min-width: 0;
+    min-height: 44px;
     padding-inline: 7px;
+    white-space: normal;
   }
   .ng-toolbar-filters .ng-filter-actions {
+    grid-column: 1 / -1;
     position: sticky;
     bottom: -2px;
     z-index: 1;
-    flex: 1 0 100%;
+    width: 100%;
+    min-width: 0;
     justify-content: space-between;
     margin-top: 2px;
     padding: 8px 0 2px;
+    border-top: 1px solid var(--line);
     background: var(--paper);
   }
   .ng-empty { padding: 36px 20px; }
@@ -1372,7 +1396,7 @@
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
     border-radius: 14px;
-    box-shadow: 0 20px 48px -12px rgb(var(--shadow-rgb) / 0.18), 0 4px 14px -2px rgb(var(--shadow-rgb) / 0.08);
+    box-shadow: inset 0 1px 0 var(--edge-highlight), 0 20px 48px -12px rgb(var(--shadow-rgb) / 0.18), 0 4px 14px -2px rgb(var(--shadow-rgb) / 0.08);
   }
   .ng-preview-actions {
     margin-top: 10px;
@@ -1383,52 +1407,27 @@
     width: 100%;
     height: 104px;
   }
-  .ng-segmented button {
-    min-height: 38px;
-    padding: 0 11px;
-  }
-  .ng-zoom-bar button {
-    min-width: 38px;
-    height: 38px;
-  }
-  .ng-preview-close {
-    min-width: 36px;
-    min-height: 36px;
-  }
-  .ng-chip-btn {
-    min-height: 38px;
-  }
   .ng-local-link-btn {
-    min-height: 36px;
     padding: 4px 10px;
-  }
-  .ng-local-neighbor {
-    min-height: 40px;
   }
 }
 
 @media (pointer: coarse) {
-  .ng-segmented button {
-    min-height: 40px;
-    padding: 0 11px;
-  }
-  .ng-zoom-bar button {
-    min-width: 40px;
-    height: 40px;
-  }
-  .ng-preview-close {
-    min-width: 38px;
-    min-height: 38px;
-  }
-  .ng-chip-btn {
-    min-height: 40px;
-  }
-  .ng-local-link-btn {
-    min-height: 38px;
-    padding: 4px 10px;
-  }
+  .ng-search,
+  .ng-search input,
+  .ng-select,
+  .ng-chip-btn,
+  .ng-segmented button,
+  .ng-connect-panel :is(input, select),
+  .ng-preview-actions :is(button, a),
+  .ng-local-link-btn,
   .ng-local-neighbor {
-    min-height: 40px;
+    min-height: 44px;
+  }
+  .ng-zoom-bar button,
+  .ng-preview-close {
+    min-width: 44px;
+    min-height: 44px;
   }
 }
 
@@ -1441,8 +1440,6 @@
     animation: none !important;
   }
 }
-
-@media (pointer: coarse) { .ng-search, .ng-search input, .ng-select, .ng-chip-btn, .ng-segmented button, .ng-connect-panel :is(input, select), .ng-preview-actions button, .ng-local-link-btn, .ng-local-neighbor { min-height: 44px; } .ng-zoom-bar button, .ng-preview-close { min-width: 44px; min-height: 44px; } }
 
 @media (prefers-reduced-motion: reduce) { .ng-chip-btn:active:not(:disabled), .ng-preview-actions button:active:not(:disabled), .ng-preview-neighbors button.ng-neighbor-jump:hover, .ng-list-card:hover { transform: none; } }
 
@@ -1460,9 +1457,9 @@
   .workspace .ng-shell .ng-toolbar-filters > .ng-select {
     max-width: none;
     min-width: 0;
-    width: auto;
-    flex: 1 1 calc(50% - 6px);
-    min-width: min(148px, calc(50% - 6px));
+    width: 100%;
+    flex: none;
+    grid-column: auto;
     border: 1px solid var(--line);
     background-color: var(--surface);
   }

@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useSyncExternalStore, type MouseEvent } from 'react';
 import { studyRequest } from './useToolRequest';
+import type { ToolStatusTone } from './FormulaOcrTool';
 import { triggerBlobDownload } from '../../lib/blob-download';
 import type { StudyNote } from '../../lib/notebook-model';
 import { exportObsidianMarkdown, refreshObsidianMarkdown, contentHash, parseObsidianMarkdownUpdate } from '../../lib/external-sync-mcp';
@@ -96,6 +97,7 @@ export function SyncTool({ course, en, active, initialSyncNotice }: {
   const count = independent ? counts?.standalone : counts?.course;
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState(initialSyncNotice ?? '');
+  const [messageTone, setMessageTone] = useState<ToolStatusTone>('info');
   const [vaultDir, setVaultDir] = useState<FileSystemDirectoryHandle>();
   const vault = vaultDir?.name;
   const [files, setFiles] = useState<BundleFile[]>([]);
@@ -114,7 +116,12 @@ export function SyncTool({ course, en, active, initialSyncNotice }: {
   useEffect(() => {
     if (!active || busy) return;
     let alive = true;
-    const failed = (e: Error) => { if (alive) setMessage(e.message); };
+    const failed = (e: Error) => {
+      if (alive) {
+        setMessageTone('error');
+        setMessage(e.message);
+      }
+    };
     void studyRequest<{notes: StudyNote[]}>('notes').then(({notes}) => {
       if (alive) setCounts({
         standalone: notes.filter(n => !n.sources.length).length,
@@ -143,21 +150,27 @@ export function SyncTool({ course, en, active, initialSyncNotice }: {
   async function run(work: () => Promise<string | void>) {
     setBusy(true);
     setMessage('');
+    setMessageTone('info');
     try {
       const notice = await work();
+      setMessageTone('success');
       setMessage(notice || '');
     } catch (e) {
       const error = e instanceof Error ? e.message : '';
-      if (e instanceof Error && e.name === 'AbortError')
+      if (e instanceof Error && e.name === 'AbortError') {
+        setMessageTone('info');
         setMessage(en ? 'Folder selection canceled.' : '已取消选择文件夹。');
-      else if (/Notion/.test(error))
-        setMessage(error);
-      else if (/collision|changed|conflict|duplicate|preserved/i.test(error))
-        setMessage(en ? 'The source changed. Reload and review before retrying.' : '来源或版本已变化，请刷新并核对内容后再试。');
-      else if (e instanceof SyntaxError || /Obsidian|Markdown|metadata|note title|bundle/i.test(error))
-        setMessage(en ? 'Choose a valid Pagewise Markdown file or JSON bundle.' : '请选择有效的 Pagewise Markdown 文件或 JSON 文件包，请保留页首信息和正文标记。');
-      else if (/No notes|暂无笔记/.test(error)) setMessage(error);
-      else setMessage(en ? 'Could not complete the request. Check your input and connection.' : '操作未完成，请检查输入内容和网络连接。');
+      } else {
+        setMessageTone('error');
+        if (/Notion/.test(error))
+          setMessage(error);
+        else if (/collision|changed|conflict|duplicate|preserved/i.test(error))
+          setMessage(en ? 'The source changed. Reload and review before retrying.' : '来源或版本已变化，请刷新并核对内容后再试。');
+        else if (e instanceof SyntaxError || /Obsidian|Markdown|metadata|note title|bundle/i.test(error))
+          setMessage(en ? 'Choose a valid Pagewise Markdown file or JSON bundle.' : '请选择有效的 Pagewise Markdown 文件或 JSON 文件包，请保留页首信息和正文标记。');
+        else if (/No notes|暂无笔记/.test(error)) setMessage(error);
+        else setMessage(en ? 'Could not complete the request. Check your input and connection.' : '操作未完成，请检查输入内容和网络连接。');
+      }
     } finally {
       setBusy(false);
     }
@@ -205,16 +218,6 @@ export function SyncTool({ course, en, active, initialSyncNotice }: {
           <a href="?document=sample">{en ? 'Open sample' : '打开示例讲义'}</a>
         </div>
       </aside>}
-      <details>
-        <summary>{en ? 'Preview export template' : '预览导出模板'}</summary>
-        <pre className="pw-code-preview">{exportObsidianMarkdown({
-          id: 'example', course: syncCourse, revision: 1, filename: 'Pagewise-002.md',
-          title: en ? 'Example note' : '示例笔记', body: '[[#001]]', page: 0, deepLink: '/#notebook',
-        }, ['Pagewise-001|#001'], [], '…')}</pre>
-      </details>
-      <small>{en
-        ? '[[#001]] stays in the body. Matching notes in this scope get a file link above it, not a block anchor. Keep pagewise_note_id when renaming.'
-        : '正文保留 [[#001]]，同范围内的目标会在正文上方映射为文件双链（非块锚点）。改名时保留 pagewise_note_id，用它识别同一篇笔记。'}</small>
       <div className="pw-sync-grid">
         <section className="pw-sync-card" aria-label="Obsidian">
           <header className="pw-sync-card-head">
@@ -529,7 +532,17 @@ export function SyncTool({ course, en, active, initialSyncNotice }: {
           )}
         </section>
       </div>
-      <output aria-live="polite">{busy ? (en ? 'Working…' : '处理中…') : message}</output>
+      <details>
+        <summary>{en ? 'Preview export template' : '预览导出模板'}</summary>
+        <pre className="pw-code-preview">{exportObsidianMarkdown({
+          id: 'example', course: syncCourse, revision: 1, filename: 'Pagewise-002.md',
+          title: en ? 'Example note' : '示例笔记', body: '[[#001]]', page: 0, deepLink: '/#notebook',
+        }, ['Pagewise-001|#001'], [], '…')}</pre>
+      </details>
+      <small>{en
+        ? '[[#001]] stays in the body. Matching notes in this scope get a file link above it, not a block anchor. Keep pagewise_note_id when renaming.'
+        : '正文保留 [[#001]]，同范围内的目标会在正文上方映射为文件双链（非块锚点）。改名时保留 pagewise_note_id，用它识别同一篇笔记。'}</small>
+      <output className="pw-tool-status" data-tone={busy ? 'info' : messageTone} aria-live="polite">{busy ? (en ? 'Working…' : '处理中…') : message}</output>
     </section>
   );
 }

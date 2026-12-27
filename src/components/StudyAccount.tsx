@@ -2,6 +2,7 @@
 
 import { useLocale } from './LocaleProvider';
 import { useEffect, useId, useRef, useState } from 'react';
+import { X } from 'lucide-react';
 import { creditNumber, hasPricing, type Pricing } from './useStudyCredits';
 import './study-account.css';
 
@@ -174,6 +175,9 @@ export default function StudyAccount({ onClose, showAdmin = false }: {
   const closeButton = useRef<HTMLButtonElement>(null);
   const ledgerHeading = useRef<HTMLHeadingElement>(null);
   const request = useRef<AbortController | null>(null);
+  const closeTimerRef = useRef<number | null>(null);
+  const closingRef = useRef(false);
+  const [closing, setClosing] = useState(false);
   const titleId = useId(), descriptionId = useId(), rulesId = useId(), ledgerId = useId(), pricingId = useId();
   const [account, setAccount] = useState<Account | null>(null);
   // Only successful navigation changes the cursor stack, so retry never skips records.
@@ -181,6 +185,21 @@ export default function StudyAccount({ onClose, showAdmin = false }: {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [retryCursors, setRetryCursors] = useState<(string | null)[]>([null]);
+
+  function requestClose() {
+    if (closingRef.current) return;
+    const reduced = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (reduced) {
+      onClose();
+      return;
+    }
+    closingRef.current = true;
+    setClosing(true);
+    closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = null;
+      onClose();
+    }, 130);
+  }
   async function load(target: (string | null)[] = [null], focusLedger = false) {
     request.current?.abort();
     const controller = new AbortController();
@@ -222,6 +241,7 @@ export default function StudyAccount({ onClose, showAdmin = false }: {
     const initialLoad = window.setTimeout(() => void load(), 0);
     return () => {
       window.clearTimeout(initialLoad);
+      if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current);
       request.current?.abort();
       element?.close();
       document.body.style.overflow = previousOverflow;
@@ -229,15 +249,15 @@ export default function StudyAccount({ onClose, showAdmin = false }: {
     };
   }, []);
 
-  return <dialog ref={dialog} className="study-account" aria-labelledby={titleId} aria-describedby={descriptionId}
-    onCancel={event => { event.preventDefault(); onClose(); }}
+  return <dialog ref={dialog} className="study-account" data-closing={closing || undefined} aria-labelledby={titleId} aria-describedby={descriptionId}
+    onCancel={event => { event.preventDefault(); requestClose(); }}
     onClick={event => { if (event.target === event.currentTarget) {
       const rect = event.currentTarget.getBoundingClientRect();
-      if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) onClose();
+      if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) requestClose();
     } }}>
     <header className="study-account__header">
       <div><h2 id={titleId}>{account?.displayName || t("个人账户")}</h2><p id={descriptionId}>{t("积分余额、收支与使用规则")}</p></div>
-      <button ref={closeButton} type="button" className="study-account__close" aria-label={t("关闭个人账户")} onClick={onClose}><span aria-hidden="true">×</span></button>
+      <button ref={closeButton} type="button" className="study-account__close" aria-label={t("关闭个人账户")} onClick={requestClose}><X size={18} aria-hidden="true" /></button>
     </header>
     <div className="study-account__scroll">
       <nav className="study-account__auth" aria-label={t("账户操作")}>
@@ -272,7 +292,7 @@ export default function StudyAccount({ onClose, showAdmin = false }: {
         <section className="study-account__ledger" aria-labelledby={ledgerId}>
           <div className="study-account__section-heading"><h3 id={ledgerId} ref={ledgerHeading} tabIndex={-1}>{t("收支明细")}</h3><span>{t("按时间倒序（本地时间）")}</span></div>
           {account.ledger.length ? <ol key={cursors[cursors.length - 1] || 'latest'}>
-            {account.ledger.map(entry => <LedgerRow key={entry.id} entry={entry} timestamp={timestamp} onClose={onClose} />)}
+            {account.ledger.map(entry => <LedgerRow key={entry.id} entry={entry} timestamp={timestamp} onClose={requestClose} />)}
           </ol> : <div className="study-account__empty"><p>{cursors.length > 1 ? t("这一页没有记录") : t("还没有收支记录")}</p><p>{cursors.length > 1 ? t("返回上一页，或刷新至最新记录。") : t("参与讲义问答或整理笔记后，学习奖励会记录在这里。")}</p></div>}
           <nav className="study-account__pagination" aria-label={t("收支明细分页")}>
             <button type="button" disabled={loading || cursors.length === 1} onClick={() => void load(cursors.slice(0, -1), true)}>{t("上一页")}</button>
@@ -302,6 +322,6 @@ export default function StudyAccount({ onClose, showAdmin = false }: {
         </details>
       </div>}
     </div>
-    <footer className="study-account__footer"><button type="button" onClick={onClose}>{t("返回学习")}</button></footer>
+    <footer className="study-account__footer"><button type="button" onClick={requestClose}>{t("返回学习")}</button></footer>
   </dialog>;
 }

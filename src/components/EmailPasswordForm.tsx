@@ -280,7 +280,7 @@ export default function EmailPasswordForm({ mode, ready, siteKey, returnTo, hasA
       {mode !== 'login' && <div className={styles.field}>
         <label htmlFor={`${id}-code`}>{t('邮箱验证码')}</label>
         <div className={styles.codeField}>
-          <Input id={`${id}-code`} className={styles.codeInput} name="code" inputMode="numeric"
+          <Input id={`${id}-code`} className={styles.codeInput} name="code" dir="ltr" inputMode="numeric"
             autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} placeholder={t('6 位验证码')}
             aria-label={t('邮箱验证码')} required disabled={!ready} readOnly={busy} aria-invalid={fieldError?.field === 'code'}
             aria-describedby={`${id}-code-help ${id}-code-error`} onChange={() => clearFieldError('code')} />

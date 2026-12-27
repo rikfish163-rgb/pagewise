@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from 'react';
 import { AnimatePresence, m } from 'motion/react';
-import { SPRING_GENTLE } from '../lib/motion-tokens';
 import { useLocale } from './LocaleProvider';
 import PagewiseLogo from './PagewiseLogo';
 
@@ -39,13 +38,16 @@ export default function PagewiseThinking({ modelLabel, onStop }: PagewiseThinkin
       aria-live="polite"
       initial={false}
       animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: -4 }}
-      transition={SPRING_GENTLE}
+      exit={{
+        opacity: 0,
+        y: -4,
+        transition: { duration: 0.12, ease: [0.4, 0, 1, 1] },
+      }}
+      transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
     >
       <span className="pw-thinking-rail" aria-hidden="true" />
       <div className="pw-thinking-head">
         <span className="pw-thinking-emblem" aria-hidden="true">
-          <span className="pw-thinking-halo" />
           <PagewiseLogo size={19} animated />
         </span>
         <span className="pw-thinking-brand">Pagewise</span>
@@ -56,8 +58,8 @@ export default function PagewiseThinking({ modelLabel, onStop }: PagewiseThinkin
             className="pw-thinking-phase"
             initial={{ opacity: 0, y: 3 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -3 }}
-            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+            exit={{ opacity: 0, y: -3, transition: { duration: 0.12, ease: [0.4, 0, 1, 1] } }}
+            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
           >
             {phaseLabel}
           </m.span>

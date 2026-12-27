@@ -2,7 +2,7 @@
 
 import { useLocale } from './LocaleProvider';
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { AlertTriangle, ArrowRight, BookOpen, ChevronDown, ChevronRight, CircleCheck, Clock, Download, FileText, Flag, FolderOpen, GitBranch, History, Layers, MessageSquareText, MoreHorizontal, Network, NotebookPen, PencilLine, Plus, Sparkles, Target, X } from 'lucide-react';
+import { AlertTriangle, ArrowRight, BookOpen, ChevronDown, ChevronRight, CircleCheck, Clock, Download, FileText, Flag, FolderOpen, GitBranch, History, Layers, MessageSquareText, MoreHorizontal, Network, NotebookPen, PencilLine, Pin, Plus, Sparkles, Target, X } from 'lucide-react';
 import type { Discussion, StudyDoc } from '../lib/workspace-model';
 import type { StudyNote } from '../lib/notebook-model';
 import { noteExcerpt, noteNumber } from '../lib/notebook-model';
@@ -37,7 +37,6 @@ import { AnimatePresence, m, useReducedMotion } from 'motion/react';
 import MarkdownAnswer from './MarkdownAnswer';
 import FlashcardSession from './FlashcardSession';
 import MotionProvider from './MotionProvider';
-import PointerSpotlight from './PointerSpotlight';
 import { SpringLayoutGroup, SpringPill } from './SpringPill';
 import { SPRING_GENTLE, SPRING_SNAPPY, resolveMotionTransition } from '../lib/motion-tokens';
 import { buildFlashcards, indexFlashcardTopics, loadFlashcardStore, mergeRemoteSchedules, migrateLegacyFlashcardSchedules, type CourseTopicCard } from '../lib/flashcards-model';
@@ -80,6 +79,8 @@ export type StudyHomeProps = StudyHomeV4Props & {
   onOpenNotebook?: (project?:string) => void;
   onOpenNetwork?: (project?:string) => void;
   onExportGuide?: (project?: string | null) => void;
+  insightsLoading?: boolean;
+  insightsOffline?: boolean;
   surfaceRequest?: { version: number; surface: 'library' | 'review'; reviewMode?: 'flashcards' | 'list'; project?: string | null };
   loading?: boolean;
   error?: string;
@@ -438,20 +439,43 @@ export type StudyResumeCardProps = {
   onOpen: () => void;
 };
 
+function StudyIntakeSpot() {
+  return (
+    <svg
+      className="sh-intake-spot"
+      width="136"
+      height="98"
+      viewBox="0 0 136 98"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path className="sh-spot-guide" d="M12 28v-7h7m98 52h7v-7M14 81h108" />
+      <path className="sh-spot-back" d="M44 23h58v50H44z" />
+      <path className="sh-spot-front" d="M30 12h45l12 12v50H30z" />
+      <path className="sh-spot-fold" d="M75 12v12h12" />
+      <path className="sh-spot-type" d="M40 30h22m-22 8h33m-33 7h27" />
+      <path className="sh-spot-margin" d="M40 58h16m10 0h9m-9 6h9M60 54v14" />
+    </svg>
+  );
+}
+
 export function StudyResumeCard({ doc, page, showCourse, onWarm, onOpen }: StudyResumeCardProps) {
   const { t } = useLocale();
+  const resumeMeta = [
+    showCourse && doc.course,
+    page ? t('上次读到第 {0} 页', { 0: page }) : null,
+  ].filter(Boolean).join(' · ');
   return (
     <section className="sh-resume" aria-labelledby="sh-resume-title">
-      <PointerSpotlight />
+      <span className="spotlight-layer" aria-hidden="true"></span>
       <div className="sh-resume-body">
         <div className="sh-resume-label">
           <History size={13} aria-hidden="true" />
           {t('继续学习')}
         </div>
         <h2 id="sh-resume-title">{title(doc)}</h2>
-        <p className="sh-resume-date">
-          {[showCourse && doc.course, t('上次读到第 {0} 页', { 0: page })].filter(Boolean).join(' · ')}
-        </p>
+        {resumeMeta && <p className="sh-resume-date">{resumeMeta}</p>}
       </div>
       <button
         type="button"
@@ -467,8 +491,9 @@ export function StudyResumeCard({ doc, page, showCourse, onWarm, onOpen }: Study
   );
 }
 
-function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, clockOffset, docs, savedProjects = [], onCreateProject, onManageProject, onMoveDoc, onPinDoc, onRemoveDoc, active, backgroundPaused, threads = [], notes = [], onOpenDoc, onViewSource = onOpenDoc, onOpenNote, onPractice, onDrillWeakness, onMarkTopicMastered, loadMemory, memoryViews, onImport, onDropFile, onSample, onOpenMemory, onOpenNotebook, onOpenNetwork, onExportGuide, surfaceRequest, loading = false, error, insights, onMemoryFeedback, onStartTodayReview, onLaunchFlow, focusActive = false, onOpenDigest, onOpenReviewList, budgetLimit, onMasteryDelta }: StudyHomeProps) {
+function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, clockOffset, docs, savedProjects = [], onCreateProject, onManageProject, onMoveDoc, onPinDoc, onRemoveDoc, active, backgroundPaused, threads = [], notes = [], onOpenDoc, onViewSource = onOpenDoc, onOpenNote, onPractice, onDrillWeakness, onMarkTopicMastered, loadMemory, memoryViews, onImport, onDropFile, onSample, onOpenMemory, onOpenNotebook, onOpenNetwork, onExportGuide, surfaceRequest, loading = false, error, insights, insightsLoading = false, insightsOffline = false, onMemoryFeedback, onStartTodayReview, onLaunchFlow, focusActive = false, onOpenDigest, onOpenReviewList, budgetLimit, onMasteryDelta }: StudyHomeProps) {
   const { t, locale } = useLocale();
+  const localize = (zh: string, en: string) => locale === 'en' ? en : zh;
   const dueFlashcardsLabel = (count: number) => locale === 'en' && count === 1
     ? '1 card due'
     : t('{0} 张到期闪卡', { 0: count });
@@ -498,7 +523,37 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, c
     } catch { /* Ignore storage errors. */ }
   }, [hasUploadedDoc, samplePreference]);
   const sampleHidden = sampleDismissed || storedSampleHidden || hasUploadedDoc;
+  const rootRef = useRef<HTMLElement>(null);
   const importButton = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!active) return;
+    function handleOutsidePointerDown(event: PointerEvent) {
+      const root = rootRef.current;
+      if (!root) return;
+      const target = event.target as Node | null;
+      const openMenus = root.querySelectorAll<HTMLDetailsElement>(
+        'details.sh-item-overflow[open], details.sh-project-menu[open]',
+      );
+      for (const menu of openMenus) {
+        if (!target || !menu.contains(target)) {
+          menu.removeAttribute('open');
+        }
+      }
+    }
+    document.addEventListener('pointerdown', handleOutsidePointerDown);
+    return () => document.removeEventListener('pointerdown', handleOutsidePointerDown);
+  }, [active]);
+
+  function handleMenuKeyDown(event: React.KeyboardEvent<HTMLDetailsElement>) {
+    if (event.key !== 'Escape') return;
+    const details = event.currentTarget;
+    if (!details.open) return;
+    event.preventDefault();
+    event.stopPropagation();
+    details.removeAttribute('open');
+    details.querySelector<HTMLElement>('summary')?.focus();
+  }
   const [project, setProject] = useState<string | null>(() => surfaceRequest?.project ?? null);
   const [surface, setSurface] = useState<'library' | 'review'>(() => surfaceRequest?.surface ?? 'library');
   const [reviewMode, setReviewMode] = useState<'flashcards' | 'list'>(() => surfaceRequest?.reviewMode ?? 'flashcards');
@@ -809,9 +864,10 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, c
     if (activeProject && onOpenMemory) onOpenMemory(activeProject);
   }
 
+  const insightsForPlan = insightsOffline ? null : insights;
   const todayPlan = useMemo(
     () => buildTodayActionPlan({
-      insights,
+      insights: insightsForPlan,
       topicCatalog,
       activeProject,
       dueCount: due,
@@ -820,7 +876,7 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, c
       hasReviewHistory: threads.length > 0 || notes.length > 0,
       locale,
     }),
-    [insights, topicCatalog, activeProject, due, reviewBudget, dismissedTodayKeys, threads.length, notes.length, locale],
+    [insightsForPlan, topicCatalog, activeProject, due, reviewBudget, dismissedTodayKeys, threads.length, notes.length, locale],
   );
 
   function openDeepLink(deepLink?: string, fallbackCourse?: string) {
@@ -845,35 +901,55 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, c
 
   const autoFlowPlan = useMemo(
     () => buildAutoPilotFlowPlan({
-      insights: queue?.offline ? null : insights,
+      insights: queue?.offline || insightsOffline ? null : insights,
       flashcards: localDueFlashcards,
       docs: ordered,
       courseScope: activeProject,
       budgetMinutes: flowBudget,
       sessionExcludedKeys: dismissedTodayKeys,
     }),
-    [queue?.offline, insights, localDueFlashcards, ordered, activeProject, flowBudget, dismissedTodayKeys],
+    [queue?.offline, insights, insightsOffline, localDueFlashcards, ordered, activeProject, flowBudget, dismissedTodayKeys],
+  );
+  const fullAutoFlowPlan = useMemo(
+    () => buildAutoPilotFlowPlan({
+      insights: queue?.offline || insightsOffline ? null : insights,
+      flashcards: localDueFlashcards,
+      docs: ordered,
+      courseScope: activeProject,
+      budgetMinutes: 'all',
+      sessionExcludedKeys: dismissedTodayKeys,
+    }),
+    [queue?.offline, insights, insightsOffline, localDueFlashcards, ordered, activeProject, dismissedTodayKeys],
   );
 
   const lumenState: LumenState = useMemo(() => {
-    if (docs.length === 0) return 'empty_onboarding';
-    if (queue?.offline || insights === null) return 'offline';
-    if (insights === undefined) {
+    if (visible.length === 0) return 'empty_onboarding';
+    if (insightsLoading && insights === null) return 'loading';
+    if (insightsOffline || queue?.offline || insightsForPlan === null) return 'offline';
+    const hasExecutableReview =
+      localDueFlashcards.length > 0
+      || todayPlan.dueFlashcardsCount > 0
+      || todayPlan.items.length > 0;
+    if (hasExecutableReview) {
+      const hasRepair = todayPlan.items.some(item => item.taskKind === 'repair' || item.band === 'weak');
+      return hasRepair ? 'needs_repair' : 'due_retain';
+    }
+    if (insightsForPlan === undefined) {
       if (todayPlan.items.length > 0) return 'needs_repair';
       if (todayPlan.dueFlashcardsCount > 0) return 'due_retain';
       if (todayPlan.allCaughtUp) return 'all_caught_up';
       return 'loading';
     }
-    if (todayPlan.items.length === 0 && todayPlan.allCaughtUp && insights.summary.hasStudyHistory !== false) {
+    if (todayPlan.items.length === 0 && todayPlan.allCaughtUp && insightsForPlan.summary.hasStudyHistory !== false) {
       return 'all_caught_up';
     }
     return deriveLumenState({
-      docsCount: docs.length,
-      insights,
+      docsCount: visible.length,
+      insights: insightsForPlan,
       loading: false,
       offline: false,
     });
-  }, [docs.length, queue?.offline, insights, todayPlan]);
+  }, [visible.length, insightsLoading, insights, insightsOffline, queue?.offline, insightsForPlan, localDueFlashcards.length, todayPlan]);
 
   const docGapSet = useMemo(() => {
     const ids = new Set<string>();
@@ -955,6 +1031,10 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, c
       }
       return;
     }
+    if (autoFlowPlan.steps.length === 0 && readingDoc) {
+      onOpenDoc(readingDoc, checkpoints.get(readingDoc.id));
+      return;
+    }
     launchFlow();
   }
 
@@ -1002,9 +1082,12 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, c
     });
   }
 
-  const ringDisplayMinutes = todayPlan.items.length > 0
-    ? todayPlan.totalEstimatedMinutes
-    : Math.max(1, Math.round(autoFlowPlan.totalEstimatedSeconds / 60) || flowBudget);
+  const hasColdStartReadingOnly = lumenState === 'cold_start_probe' && autoFlowPlan.steps.length === 0;
+  const ringDisplayMinutes = autoFlowPlan.steps.length > 0
+    ? Math.max(1, Math.ceil(autoFlowPlan.totalEstimatedSeconds / 60))
+    : lumenState === 'cold_start_probe'
+      ? flowBudget
+      : 1;
   const ringProgress = lumenState === 'all_caught_up'
     ? 1
     : lumenState === 'cold_start_probe'
@@ -1014,29 +1097,39 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, c
         : 0.35;
   const ringLabel = lumenState === 'all_caught_up'
     ? '✓'
-    : lumenState === 'cold_start_probe'
-      ? `${flowBudget}m`
-      : `${ringDisplayMinutes}m`;
+    : hasColdStartReadingOnly
+      ? localize('阅读', 'Read')
+      : lumenState === 'cold_start_probe'
+        ? `${flowBudget}m`
+        : `${ringDisplayMinutes}m`;
   const ringSublabel = lumenState === 'all_caught_up'
-    ? t('今日成长')
-    : lumenState === 'cold_start_probe'
-      ? t('新课摸底')
-      : t('今日心流');
-  const fullReviewCount =
-    todayPlan.allItems.length + todayPlan.remainingCount + todayPlan.dueFlashcardsCount;
+    ? localize('学习记录', 'Study record')
+    : hasColdStartReadingOnly
+      ? localize('新课讲义', 'New lecture')
+      : lumenState === 'cold_start_probe'
+        ? t('新课摸底')
+        : localize('今日复习', 'Today’s review');
+  const fullReviewCount = fullAutoFlowPlan.steps.length;
+  const showBudgetSelector =
+    fullAutoFlowPlan.totalEstimatedSeconds > 60
+    || (insights === undefined && !insightsLoading && !insightsOffline);
+  const compactHero = todayPlan.items.length === 0;
+  const readingDoc = recent ?? visible[0];
+  const resumeCardShowsReadingDoc = surface === 'library' && Boolean(recent && readingDoc && recent.id === readingDoc.id);
 
-  const weaknessBanner = docs.length > 0 && (
+  const weaknessBanner = visible.length > 0 && (
     <section
       className="sh-weakness-banner"
       data-hub="today"
       data-lumen-state={lumenState}
-      data-caught-up={todayPlan.items.length === 0 && todayPlan.allCaughtUp ? 'true' : undefined}
+      data-compact={compactHero ? 'true' : undefined}
+      data-caught-up={lumenState === 'all_caught_up' ? 'true' : undefined}
       aria-label={t('薄弱点诊断')}
     >
       <div className="sh-atelier-hero-grid">
         <div className="sh-ring-dock">
           <LumenRing
-            size={108}
+            size={compactHero ? 88 : 108}
             state={lumenState}
             progress={ringProgress}
             label={ringLabel}
@@ -1046,33 +1139,38 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, c
             ariaLabel={
               lumenState === 'all_caught_up'
                 ? t('点击查看今日成长星图')
-                : t('开始今天的复习')
+                : hasColdStartReadingOnly
+                  ? localize('打开讲义开始阅读', 'Open lecture to start reading')
+                  : t('开始今天的复习')
             }
             onActivate={handleRingActivate}
           />
-          <SpringLayoutGroup id={viewsGroupId}>
-            <div className="sh-views" role="group" aria-label={t('复习时间预算')}>
-              {([
-                [3, t('3 分钟')],
-                [10, t('10 分钟')],
-                [25, t('25 分钟')],
-              ] as const).map(([mins, label]) => (
-                <button
-                  key={mins}
-                  type="button"
-                  aria-pressed={flowBudget === mins}
-                  onClick={() => selectFlowBudget(mins)}
-                >
-                  {flowBudget === mins && <SpringPill layoutId={`${viewsGroupId}-pill`} className="sh-view-pill" />}
-                  <span className="sh-view-label">{label}</span>
-                </button>
-              ))}
-            </div>
-          </SpringLayoutGroup>
+          {showBudgetSelector && (
+            <SpringLayoutGroup id={viewsGroupId}>
+              <div className="sh-views" role="group" aria-label={t('复习时间预算')}>
+                {([
+                  [3, localize('3 分钟', '3 min'), localize('最多 3 分钟', 'Up to 3 minutes')],
+                  [10, localize('10 分钟', '10 min'), localize('最多 10 分钟', 'Up to 10 minutes')],
+                  [25, localize('25 分钟', '25 min'), localize('最多 25 分钟', 'Up to 25 minutes')],
+                ] as const).map(([mins, shortLabel, fullLabel]) => (
+                  <button
+                    key={mins}
+                    type="button"
+                    aria-label={fullLabel}
+                    aria-pressed={flowBudget === mins}
+                    onClick={() => selectFlowBudget(mins)}
+                  >
+                    {flowBudget === mins && <SpringPill layoutId={`${viewsGroupId}-pill`} className="sh-view-pill" />}
+                    <span className="sh-view-label">{shortLabel}</span>
+                  </button>
+                ))}
+              </div>
+            </SpringLayoutGroup>
+          )}
           <div className="sh-ring-links">
-            <span className="sh-scope-tag">
-              {activeProject ?? t('全部课程')}
-            </span>
+            {activeProject === null && (
+              <span className="sh-scope-tag">{t('全部课程')}</span>
+            )}
             {fullReviewCount > 0 && (
               <button
                 type="button"
@@ -1086,16 +1184,19 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, c
                   }
                 }}
               >
-                {t('全部清单 ({0})', { 0: fullReviewCount })}
+                <span>{t('全部清单 ({0})', { 0: fullReviewCount })}</span>
                 <ChevronRight size={13} aria-hidden="true" />
               </button>
             )}
-            {onOpenDigest && (
+            {onOpenDigest && lumenState !== 'all_caught_up' && (
               <button type="button" className="sh-ring-link" onClick={onOpenDigest}>
-                {t('今日成长')}
+                <span>{t('今日成长')}</span>
               </button>
             )}
           </div>
+          {lumenState === 'loading' && (
+            <p className="sh-offline-note">{localize('正在准备今日练习…', 'Preparing today’s practice…')}</p>
+          )}
           {lumenState === 'offline' && (
             <p className="sh-offline-note">
               {localDueFlashcards.length > 0
@@ -1106,7 +1207,16 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, c
         </div>
 
         <div className="sh-today-hub">
-          {todayPlan.items.length > 0 ? (
+          {lumenState === 'loading' ? (
+            <div className="sh-today-caught-up" role="status">
+              <div className="sh-caught-up-copy">
+                <div className="sh-weakness-kicker is-cool">
+                  <Clock size={14} aria-hidden="true" />
+                  <span>{localize('正在准备今日练习…', 'Preparing today’s practice…')}</span>
+                </div>
+              </div>
+            </div>
+          ) : todayPlan.items.length > 0 ? (
             <>
               <div className="sh-today-head">
                 <div className="sh-today-title-group">
@@ -1145,7 +1255,10 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, c
                       layout="position"
                       initial={{ opacity: 0, y: 6 }}
                       animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -4 }}
+                      exit={{
+                        opacity: 0,
+                        transition: reduced ? { duration: 0 } : { duration: 0.12, ease: [0.4, 0, 1, 1] as const },
+                      }}
                       transition={resolveMotionTransition(SPRING_SNAPPY, reduced)}
                       className="sh-today-item"
                       data-band={item.band}
@@ -1190,7 +1303,7 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, c
                             <Target size={14} aria-hidden="true" />
                             {t('针对性巩固')}
                           </button>
-                          <details className="sh-item-overflow" name="sh-today-overflow">
+                          <details className="sh-item-overflow" name="sh-today-overflow" onKeyDown={handleMenuKeyDown}>
                             <summary aria-label={t('更多操作')}>
                               <MoreHorizontal size={15} aria-hidden="true" />
                             </summary>
@@ -1279,7 +1392,7 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, c
                 <p className="sh-today-notice" role="status" aria-live="polite">{hubFeedbackNotice}</p>
               )}
             </>
-          ) : todayPlan.allCaughtUp ? (
+          ) : lumenState === 'all_caught_up' ? (
             <div className="sh-today-caught-up">
               <div className="sh-caught-up-copy">
                 <div className="sh-caught-up-badge">
@@ -1289,6 +1402,15 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, c
                 <p>{t('当前没有到期闪卡或急需补强的薄弱点，可以轻松继续阅读新讲义。')}</p>
               </div>
               <div className="sh-weakness-actions">
+                {onOpenDigest && (
+                  <button
+                    type="button"
+                    className="sh-memory-link"
+                    onClick={onOpenDigest}
+                  >
+                    {t('今日成长')}
+                  </button>
+                )}
                 <button
                   type="button"
                   className="sh-memory-link"
@@ -1297,11 +1419,6 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, c
                   <Sparkles size={14} aria-hidden="true" />
                   {t('再自测 3 分钟')}
                 </button>
-                {onOpenDigest && (
-                  <button type="button" className="sh-memory-link" onClick={onOpenDigest}>
-                    {t('今日成长')}
-                  </button>
-                )}
               </div>
               {hubFeedbackNotice && (
                 <p className="sh-today-notice" role="status" aria-live="polite">{hubFeedbackNotice}</p>
@@ -1334,20 +1451,26 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, c
               <div className="sh-caught-up-copy">
                 <div className="sh-weakness-kicker is-cool">
                   <Sparkles size={14} aria-hidden="true" />
-                  <span>{t('新讲义热身准备好了')}</span>
+                  <span>{localize('从阅读开始', 'Start with reading')}</span>
                 </div>
-                <p>{t('按讲义章节或最近线索，花 3 分钟快速摸底热身。')}</p>
+                <p>
+                  {resumeCardShowsReadingDoc
+                    ? localize('在讲义旁提问或划选重点后，系统会自动为你生成复习队列。', 'Ask questions or highlight passages in the lecture to build your review queue.')
+                    : localize('打开讲义，先从当前资料开始。', 'Open a lecture and start with the material in scope.')}
+                </p>
               </div>
-              <div className="sh-weakness-actions">
-                <button
-                  type="button"
-                  className="sh-primary sh-today-start"
-                  onClick={() => launchFlow({ budgetMinutes: 3 })}
-                >
-                  <Sparkles size={15} aria-hidden="true" />
-                  {t('开始 3 分钟热身')}
-                </button>
-              </div>
+              {!resumeCardShowsReadingDoc && readingDoc && (
+                <div className="sh-weakness-actions">
+                  <button
+                    type="button"
+                    className="sh-primary sh-today-start"
+                    onClick={() => onOpenDoc(readingDoc, checkpoints.get(readingDoc.id))}
+                  >
+                    <BookOpen size={15} aria-hidden="true" />
+                    {recent ? t('继续阅读') : localize('打开讲义开始阅读', 'Open lecture to start reading')}
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -1404,8 +1527,13 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, c
 
   function reviewSurface(){
     if(reviewEmpty && !memoryLoading && !memoryError && !preloadError) return <div className="sh-review-empty">
-      <h2>{t("还没有可复习的内容")}</h2>
-      <p>{t("导入你的课件或打开示例讲义，在原文旁提问或存下笔记后，系统会自动整理今日待补薄弱点与主动回忆闪卡。")}</p>
+      <div className="sh-empty-hero">
+        <div className="sh-empty-brief">
+          <h2>{t("还没有可复习的内容")}</h2>
+          <p>{t("导入你的课件或打开示例讲义，在原文旁提问或存下笔记后，系统会自动整理今日待补薄弱点与主动回忆闪卡。")}</p>
+        </div>
+        <StudyIntakeSpot />
+      </div>
       <ol className="sh-review-guide-steps">
         <li><span>1</span>{t("导入 PDF / PPTX 讲义，或先打开内置示例讲义")}</li>
         <li><span>2</span>{t("在页边对难点提问，或划选重点存入笔记")}</li>
@@ -1546,7 +1674,7 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, c
               <span className="sh-project-name">{projectName||t("未分类项目")}</span>
               <small className="sh-project-count">{docs.filter(doc=>doc.course===projectName).length}</small>
             </button>
-            {projectName&&<details className="sh-project-menu" name="study-project-actions">
+            {projectName&&<details className="sh-project-menu" name="study-project-actions" onKeyDown={handleMenuKeyDown}>
               <summary aria-label={t("管理项目 {0}", { 0: projectName })}><MoreHorizontal size={17} aria-hidden="true"/></summary>
               <div className="sh-project-actions">
                 <button type="button" onClick={event=>openManage('rename',projectName,event)}>{t("重命名")}</button>
@@ -1589,13 +1717,16 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, c
         }
       }}
     >
-      <div className="sh-import">
-        <h2>{activeProject === null ? t("添加课程资料") : t("这个项目还没有资料")}</h2>
-        <p className="sh-onboarding-lead">{t("拖入 PDF 或 PPTX 到此处即可开始阅读")}</p>
-        <button type="button" ref={importButton} className="sh-primary" onClick={()=>onImport(activeProject??undefined)}>
-          <Plus size={17} aria-hidden="true"/>{docs.length === 0 ? t("导入我的资料") : t("导入资料")}
-        </button>
-        <small>{t("支持 .pdf、.pptx · 最多 50 MB")}</small>
+      <div className="sh-import-grid">
+        <div className="sh-import">
+          <h2>{activeProject === null ? t("添加课程资料") : t("这个项目还没有资料")}</h2>
+          <p className="sh-onboarding-lead">{t("拖入 PDF 或 PPTX 到此处即可开始阅读")}</p>
+          <button type="button" ref={importButton} className="sh-primary" onClick={()=>onImport(activeProject??undefined)}>
+            <Plus size={17} aria-hidden="true"/>{docs.length === 0 ? t("导入我的资料") : t("导入资料")}
+          </button>
+          <small>{t("支持 .pdf、.pptx · 最多 50 MB")}</small>
+        </div>
+        <StudyIntakeSpot />
       </div>
       {showSampleCard && <div className="sh-example-card">
         <button type="button" className="sh-example" onClick={onSample}>
@@ -1622,7 +1753,7 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, c
     </section>
   );
 
-  return <section className="study-home" aria-label={t("学习项目首页")} aria-busy={loading}>
+  return <section ref={rootRef} className="study-home" aria-label={t("学习项目首页")} aria-busy={loading}>
     {active && <div className="sh-lumen-haze" aria-hidden="true" />}
     <PaperLeaves active={active&&activeProject===null&&surface==='library'&&docs.length>0} paused={backgroundPaused||mobileProjects||resolved.motion==='off'||focusActive}/>
     {!isMobile && <aside className="sh-sidebar" aria-label={t("项目导航")}>
@@ -1834,14 +1965,21 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, c
               <span className="sh-document-copy">
                 <strong>{title(doc)}</strong>
                 <span className="sh-document-meta">
+                  {Boolean(doc.pinned) && (
+                    <span className="sh-meta-chip is-pinned">
+                      <Pin size={11} aria-hidden="true" />
+                      {localize('已置顶', 'Pinned')}
+                    </span>
+                  )}
                   {doc.course && <span className="sh-meta-chip">{doc.course}</span>}
                   {docPage && <span className="sh-meta-chip is-page">{t("第 {0} 页", { 0: docPage })}</span>}
-                  <time>{dateLabel(doc.visited, locale)}</time>
+                  {((doc.visited && Number.isFinite(doc.visited)) || !docPage) && (
+                    <time>{dateLabel(doc.visited, locale)}</time>
+                  )}
                 </span>
               </span>
-              <ChevronRight size={15} aria-hidden="true"/>
             </button>
-            <details className="sh-project-menu" name="study-material-actions">
+            <details className="sh-project-menu" name="study-material-actions" onKeyDown={handleMenuKeyDown}>
               <summary aria-label={t("整理 {0}", { 0: doc.name })}><MoreHorizontal size={17} aria-hidden="true"/></summary>
               <div className="sh-project-actions">
                 <button type="button" onClick={event=>{event.currentTarget.closest('details')?.removeAttribute('open');onMoveDoc(doc);}}>{t("移动到项目")}</button>

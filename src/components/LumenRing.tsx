@@ -141,6 +141,30 @@ export function LumenRing({
             </mask>
           </defs>
         )}
+        {size >= 88 && (
+          <g className="lumen-ring__ticks" aria-hidden="true">
+            <path
+              className="lumen-ring__tick lumen-ring__tick--datum"
+              d={`M${center} 1.5v3`}
+              vectorEffect="non-scaling-stroke"
+            />
+            <path
+              className="lumen-ring__tick"
+              d={`M${size - 4} ${center}h2.5`}
+              vectorEffect="non-scaling-stroke"
+            />
+            <path
+              className="lumen-ring__tick"
+              d={`M${center} ${size - 4}v2.5`}
+              vectorEffect="non-scaling-stroke"
+            />
+            <path
+              className="lumen-ring__tick"
+              d={`M1.5 ${center}h2.5`}
+              vectorEffect="non-scaling-stroke"
+            />
+          </g>
+        )}
         <circle
           className="lumen-ring__track"
           cx={center}

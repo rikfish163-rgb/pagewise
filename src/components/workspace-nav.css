@@ -154,9 +154,9 @@
     transform 150ms var(--ease-out);
 }
 :root .workspace .workspace-bar .bar-command-trigger:not(.bar-avatar-popover *) {
-  border: 1px solid var(--pw-hairline);
-  background: var(--pw-control-rest);
-  box-shadow: var(--pw-raised);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: none;
 }
 .workspace-bar .bar-control > svg,
 .pw-warm-icon {
@@ -194,8 +194,9 @@
   font: 500 10.5px/1.2 var(--font-code, monospace);
 }
 .bar-focus[aria-pressed="true"] {
-  border-color: var(--lumen-cool-ink);
-  color: var(--ink);
+  border: 1px solid var(--lumen-cool-ink);
+  background: color-mix(in srgb, var(--lumen-cool-ink) 10%, var(--surface));
+  color: var(--accent-ink);
 }
 
 /* Avatar Menu (Anchor 5): native disclosure popover, glass-3 surface (solid fallback in OLED black & @supports) */
@@ -238,20 +239,23 @@
 }
 .bar-avatar-byok-dot {
   position: absolute;
-  top: 3px;
-  right: 3px;
+  top: 2px;
+  right: 2px;
   width: 6px;
   height: 6px;
   border-radius: 999px;
   background: var(--success);
+  box-shadow:
+    0 0 0 2px var(--paper),
+    0 0 0 3px var(--lumen-aurora-ink);
 }
 .bar-avatar-popover {
   position: absolute;
   top: calc(100% + 8px);
   right: 0;
   z-index: 60;
-  width: 224px;
-  min-width: 0;
+  width: 236px;
+  min-width: 236px;
   max-width: min(280px, calc(100vw - 24px));
   max-height: calc(100dvh - var(--masthead-h, 48px) - 24px - env(safe-area-inset-bottom));
   overflow-y: auto;
@@ -268,9 +272,19 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
+  opacity: 0;
+  transform: translateY(-4px) scale(0.96);
+  transition: opacity 120ms var(--ease-exit), transform 120ms var(--ease-exit);
 }
 .bar-avatar-menu[open] > .bar-avatar-popover {
   animation: bar-avatar-enter 160ms var(--ease-out);
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+.bar-avatar-menu[open][data-closing] > .bar-avatar-popover {
+  opacity: 0;
+  transform: translateY(-4px) scale(0.96);
+  pointer-events: none;
 }
 @keyframes bar-avatar-enter {
   from { opacity: 0; transform: translateY(-6px) scale(0.96); }
@@ -333,8 +347,9 @@
   font-weight: 600;
 }
 :root .workspace .workspace-bar .bar-command-trigger:not(.bar-avatar-popover *):hover:not(:disabled) {
-  border: 1px solid var(--pw-hairline);
-  box-shadow: var(--pw-raised);
+  border-color: var(--line-strong);
+  background: var(--elevated);
+  box-shadow: none;
 }
 .workspace-bar :is(.bar-control, .bar-wordmark):active:not(:disabled) { transform: scale(.97); }
 :root .workspace .workspace-bar :is(.bar-control, .bar-wordmark, .bar-avatar-menu > summary, .bar-menu-item):focus-visible {
@@ -468,10 +483,15 @@
 .review-list-drawer__go:hover {
   background: var(--wash);
 }
+@media (pointer: coarse) {
+  .review-list-drawer__go,
+  .review-list-drawer__sprint,
+  .review-list-drawer__free {
+    min-height: 44px;
+  }
+}
 .review-list-drawer__sprint {
-  position: sticky;
-  bottom: 0;
-  width: 100%;
+  flex: 1 1 auto;
   min-height: 40px;
   padding: 0 14px;
   border-radius: 10px;
@@ -482,6 +502,30 @@
 .review-list-drawer__sprint:hover {
   background: var(--accent-hover);
   color: var(--accent-foreground);
+}
+.review-list-drawer__footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  gap: 8px;
+  margin-top: 2px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  background: var(--paper);
+}
+.review-list-drawer__free {
+  flex: 0 0 auto;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--elevated);
+  color: var(--ink);
+  font: 500 13px/1 var(--font-sans);
+}
+.review-list-drawer__free:hover {
+  background: var(--wash);
 }
 
 /* Breakpoints: 1024px single-row 48px 0-wrap, 390px single-row 48px 0-wrap */
@@ -517,14 +561,68 @@
   .bar-nav, .bar-tools { gap: 4px; }
   .bar-reader-context { display: none; }
   :root .workspace .workspace-bar :is(.bar-control, .bar-wordmark):not(.bar-avatar-popover *) {
-    min-width: 36px;
-    min-height: 36px;
-    height: 36px;
-    padding-inline: 6px;
+    position: relative;
+    width: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  :root .workspace .workspace-bar :is(.bar-control, .bar-wordmark):not(.bar-avatar-popover *)::before {
+    content: "";
+    position: absolute;
+    inset: 5px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface);
+    box-shadow: 0 1px 2px rgb(var(--shadow-rgb) / 0.08);
+  }
+  :root .workspace .workspace-bar :is(.bar-control, .bar-wordmark):not(.bar-avatar-popover *) > svg,
+  :root .workspace .workspace-bar .bar-wordmark > .pw-leaf-logo {
+    position: relative;
+    z-index: 1;
+  }
+  :root .workspace .workspace-bar .bar-focus[aria-pressed="true"] {
+    background: transparent;
+    border: 0;
+    color: var(--accent-ink);
+  }
+  :root .workspace .workspace-bar .bar-focus[aria-pressed="true"]::before {
+    border-color: var(--lumen-cool-ink);
+    background: color-mix(in srgb, var(--lumen-cool-ink) 10%, var(--surface));
   }
   .bar-avatar-menu > summary {
+    position: relative;
     width: 44px;
     height: 44px;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  .bar-avatar-menu > summary:hover,
+  .bar-avatar-menu[open] > summary {
+    background: transparent;
+    border-color: transparent;
+  }
+  .bar-avatar-menu > summary::before {
+    content: "";
+    position: absolute;
+    inset: 5px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--surface);
+    box-shadow: 0 1px 2px rgb(var(--shadow-rgb) / 0.08);
+  }
+  .bar-avatar-menu > summary > svg {
+    position: relative;
+    z-index: 1;
+  }
+  .bar-avatar-menu > summary > .bar-avatar-byok-dot {
+    position: absolute;
+    z-index: 1;
   }
   .workspace-bar .bar-wordmark > span,
   .workspace-bar .bar-notes-graph > span,
@@ -539,6 +637,10 @@
     height: 44px;
     min-width: 44px;
     min-height: 44px;
+  }
+  .bar-avatar-byok-dot {
+    top: 4px;
+    right: 4px;
   }
   :root .workspace .workspace-bar .bar-avatar-popover :is(.bar-menu-item, .source-trigger) {
     min-height: 44px;

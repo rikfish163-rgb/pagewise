@@ -15,9 +15,8 @@ import {
 } from 'lucide-react';
 import { AnimatePresence, m, useReducedMotion, useScroll, useSpring } from 'motion/react';
 import Link from 'next/link';
-import { useEffect, useId, useRef, useState } from 'react';
-import { EASE_GALLERY, SPRING_GENTLE, SPRING_SNAPPY, resolveMotionTransition } from '../lib/motion-tokens';
-import AmbientDustCanvas from './AmbientDustCanvas';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { EASE_GALLERY, SPRING_GENTLE, resolveMotionTransition } from '../lib/motion-tokens';
 import LanguageSwitcher from './LanguageSwitcher';
 import { useLocale } from './LocaleProvider';
 import LumenRing from './LumenRing';
@@ -30,6 +29,43 @@ import styles from './landing-page.module.css';
 const signalY = (x: number) => 72 - 38 * Math.sin((x - 20) * Math.PI / 68);
 const waveform = Array.from({ length: 273 }, (_, i) => `${i === 0 ? 'M' : 'L'}${i + 20} ${signalY(i + 20).toFixed(2)}`).join(' ');
 const samples = Array.from({ length: 17 }, (_, i) => 20 + i * 17);
+
+const heroSampleY = (x: number) => 25 - 14 * Math.sin((x - 8) * Math.PI / 44);
+const heroWavePath = Array.from(
+  { length: 159 },
+  (_, i) => `${i === 0 ? 'M' : 'L'}${i + 8} ${heroSampleY(i + 8).toFixed(2)}`,
+).join(' ');
+
+const EASE_EXIT = [0.4, 0, 1, 1] as const;
+
+type LandingChapter = 'preview' | 'workflow' | 'features';
+const LANDING_CHAPTERS: readonly LandingChapter[] = ['preview', 'workflow', 'features'];
+
+function handleRovingKeyDown<T extends string>(
+  event: React.KeyboardEvent<HTMLButtonElement>,
+  items: readonly T[],
+  current: T,
+  onSelect: (next: T) => void,
+) {
+  const idx = items.indexOf(current);
+  if (idx < 0) return;
+  let nextIdx = idx;
+  if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+    nextIdx = (idx + 1) % items.length;
+  } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+    nextIdx = (idx - 1 + items.length) % items.length;
+  } else if (event.key === 'Home') {
+    nextIdx = 0;
+  } else if (event.key === 'End') {
+    nextIdx = items.length - 1;
+  } else {
+    return;
+  }
+  event.preventDefault();
+  onSelect(items[nextIdx]);
+  const buttons = event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"],[role="radio"]');
+  buttons?.[nextIdx]?.focus();
+}
 
 export type DemoPromptId = 'spectrum' | 'boundary' | 'filter';
 export type DemoRegion = 'chart' | 'theorem';
@@ -130,8 +166,10 @@ function LandingPageContent() {
   const reduced = Boolean(useReducedMotion());
 
   const [scrolled, setScrolled] = useState(false);
+  const [activeChapter, setActiveChapter] = useState<LandingChapter | null>(null);
   const [heroVideoReady, setHeroVideoReady] = useState(false);
   const [allowMotion, setAllowMotion] = useState(false);
+  const [allowVideo, setAllowVideo] = useState(false);
   const [heroMode, setHeroMode] = useState<HeroSpecimenMode>('margin');
 
   const [activePromptId, setActivePromptId] = useState<DemoPromptId>('spectrum');
@@ -151,6 +189,10 @@ function LandingPageContent() {
   const modelGroupId = useId();
   const heroRef = useRef<HTMLElement>(null);
   const theaterRef = useRef<HTMLDivElement>(null);
+  const theaterRafRef = useRef<number>(0);
+  const theaterPointRef = useRef<{ nx: number; ny: number } | null>(null);
+  const chartHotspotRef = useRef<HTMLButtonElement>(null);
+  const theoremHotspotRef = useRef<HTMLButtonElement>(null);
 
   const activeScenario = LANDING_DEMO_SCENARIOS.find(item => item.id === activePromptId) ?? LANDING_DEMO_SCENARIOS[0];
   const activeRegion = activeScenario.region;
@@ -159,36 +201,63 @@ function LandingPageContent() {
   const fastSwapTransition = reduced
     ? { duration: 0 }
     : { duration: 0.16, ease: EASE_GALLERY };
+  const previewSwapTransition = reduced
+    ? { duration: 0 }
+    : { duration: 0.18, ease: EASE_GALLERY };
 
   const sectionLiftProps = {
     initial: { opacity: 0, y: 24 },
     whileInView: { opacity: 1, y: 0 },
-    viewport: { once: true, amount: 0.14 },
+    viewport: { once: true, amount: 'some' as const },
     transition: gallerySpring,
   };
 
-  const handleTheaterMove = (event: React.PointerEvent<HTMLDivElement>) => {
+  const applyTheaterTilt = useCallback(() => {
+    theaterRafRef.current = 0;
+    const node = theaterRef.current;
+    const point = theaterPointRef.current;
+    if (!node || !point) return;
+    node.dataset.tilting = 'true';
+    node.style.setProperty('--tilt-x', `${(-(point.ny - 0.5) * 13).toFixed(2)}deg`);
+    node.style.setProperty('--tilt-y', `${((point.nx - 0.5) * 15).toFixed(2)}deg`);
+    node.style.setProperty('--sheen-x', `${(point.nx * 100).toFixed(1)}%`);
+    node.style.setProperty('--sheen-y', `${(point.ny * 100).toFixed(1)}%`);
+    node.style.setProperty('--sheen-opacity', '1');
+  }, []);
+
+  const handleTheaterLeave = useCallback(() => {
+    if (theaterRafRef.current) {
+      window.cancelAnimationFrame(theaterRafRef.current);
+      theaterRafRef.current = 0;
+    }
+    theaterPointRef.current = null;
+    const node = theaterRef.current;
+    if (!node) return;
+    node.dataset.tilting = 'false';
+    node.style.setProperty('--tilt-x', '0deg');
+    node.style.setProperty('--tilt-y', '0deg');
+    node.style.setProperty('--sheen-x', '50%');
+    node.style.setProperty('--sheen-y', '50%');
+    node.style.setProperty('--sheen-opacity', '0');
+  }, []);
+
+  const handleTheaterMove = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
     if (!allowMotion || reduced || event.pointerType !== 'mouse') return;
     const node = theaterRef.current;
     if (!node) return;
+    if ((event.target as Element).closest('[role="tab"]')) {
+      handleTheaterLeave();
+      return;
+    }
     const rect = node.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
-    const nx = (event.clientX - rect.left) / rect.width;
-    const ny = (event.clientY - rect.top) / rect.height;
-    node.style.setProperty('--tilt-x', `${(-(ny - 0.5) * 18).toFixed(2)}deg`);
-    node.style.setProperty('--tilt-y', `${((nx - 0.5) * 20).toFixed(2)}deg`);
-    node.style.setProperty('--sheen-x', `${(nx * 100).toFixed(1)}%`);
-    node.style.setProperty('--sheen-y', `${(ny * 100).toFixed(1)}%`);
-    node.style.setProperty('--sheen-opacity', '1');
-  };
-
-  const handleTheaterLeave = () => {
-    const node = theaterRef.current;
-    if (!node) return;
-    node.style.setProperty('--tilt-x', '0deg');
-    node.style.setProperty('--tilt-y', '0deg');
-    node.style.setProperty('--sheen-opacity', '0');
-  };
+    const nx = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+    const ny = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
+    theaterPointRef.current = { nx, ny };
+    if (!theaterRafRef.current) {
+      theaterRafRef.current = window.requestAnimationFrame(applyTheaterTilt);
+    }
+  }, [allowMotion, reduced, applyTheaterTilt, handleTheaterLeave]);
 
   const scrollToPreview = () => {
     const target = document.getElementById('preview');
@@ -197,9 +266,21 @@ function LandingPageContent() {
     }
   };
 
+  const focusActiveSource = () => {
+    const target = activeRegion === 'chart' ? chartHotspotRef.current : theoremHotspotRef.current;
+    if (!target) return;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'nearest' });
+  };
+
   useEffect(() => {
     const media = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const syncMotion = () => setAllowMotion(!media.matches);
+    const syncMotion = () => {
+      const enabled = !media.matches;
+      setAllowMotion(enabled);
+      const saveData = Boolean((navigator as { connection?: { saveData?: boolean } }).connection?.saveData);
+      setAllowVideo(enabled && !saveData);
+    };
     syncMotion();
     media.addEventListener('change', syncMotion);
 
@@ -210,12 +291,25 @@ function LandingPageContent() {
         const clamped = Math.min(y, 900);
         heroRef.current.style.setProperty('--scroll-shift', `${(clamped * 0.06).toFixed(1)}px`);
       }
+      let nextChapter: LandingChapter | null = null;
+      const offset = 120;
+      for (const id of LANDING_CHAPTERS) {
+        const el = document.getElementById(id);
+        if (el && el.getBoundingClientRect().top <= offset) {
+          nextChapter = id;
+        }
+      }
+      setActiveChapter(prev => (prev === nextChapter ? prev : nextChapter));
     };
     onScroll();
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => {
       media.removeEventListener('change', syncMotion);
       window.removeEventListener('scroll', onScroll);
+      if (theaterRafRef.current) {
+        window.cancelAnimationFrame(theaterRafRef.current);
+        theaterRafRef.current = 0;
+      }
     };
   }, []);
 
@@ -357,8 +451,12 @@ function LandingPageContent() {
     { id: 'oled', label: copy('纯黑 OLED', 'Pure OLED'), meta: '#000000' },
   ];
 
+  const heroModeIds = heroModes.map(mode => mode.id);
+  const modelIds = modelSpecs.map(spec => spec.id);
+  const surfaceIds = surfaceOptions.map(surface => surface.id);
+
   return (
-    <div className={styles.shell}>
+    <div id="landing-top" className={styles.shell}>
       <header className={styles.header} data-scrolled={scrolled ? 'true' : 'false'}>
         <div className={styles.headerInner}>
           <Link className={styles.brand} href="/" prefetch={false} aria-label={t('页边首页')}>
@@ -371,13 +469,25 @@ function LandingPageContent() {
             </span>
           </Link>
           <nav className={styles.nav} aria-label={t('页边导航')}>
-            <a className={`${styles.navLink} ${styles.sectionLink}`} href="#preview">
+            <a
+              className={`${styles.navLink} ${styles.sectionLink}`}
+              href="#preview"
+              aria-current={activeChapter === 'preview' ? 'location' : undefined}
+            >
               {copy('工作区', 'Workspace')}
             </a>
-            <a className={`${styles.navLink} ${styles.sectionLink}`} href="#workflow">
+            <a
+              className={`${styles.navLink} ${styles.sectionLink}`}
+              href="#workflow"
+              aria-current={activeChapter === 'workflow' ? 'location' : undefined}
+            >
               {copy('使用流程', 'Workflow')}
             </a>
-            <a className={`${styles.navLink} ${styles.sectionLink}`} href="#features">
+            <a
+              className={`${styles.navLink} ${styles.sectionLink}`}
+              href="#features"
+              aria-current={activeChapter === 'features' ? 'location' : undefined}
+            >
               {copy('产品能力', 'Features')}
             </a>
             <span className={styles.navDivider} aria-hidden="true" />
@@ -401,7 +511,7 @@ function LandingPageContent() {
               alt=""
               fetchPriority="high"
             />
-            {allowMotion && (
+            {allowVideo && (
               <video
                 className={`${styles.heroVideo} ${heroVideoReady ? styles.heroVideoReady : ''}`}
                 src="/art/hero-study-loop.mp4"
@@ -427,8 +537,7 @@ function LandingPageContent() {
           <div className={styles.heroInner}>
             <div className={styles.heroCopy}>
               <div className={styles.heroEyebrow}>
-                <span className={styles.eyebrowIndex}>01</span>
-                <span className={styles.eyebrowSep} aria-hidden="true">·</span>
+                <span className={styles.eyebrowDot} aria-hidden="true" />
                 <span>{copy('原文旁追问与无感记忆', 'Margin inquiry & effortless recall')}</span>
               </div>
               <h1 id="landing-title">
@@ -463,10 +572,12 @@ function LandingPageContent() {
               ref={theaterRef}
               className={styles.heroLiveStage}
               data-hero-stage="live-theater"
+              data-tilting="false"
               role="region"
               aria-label={copy('页边实时工作区标本', 'Pagewise live workspace specimen')}
               onPointerMove={handleTheaterMove}
               onPointerLeave={handleTheaterLeave}
+              onPointerCancel={handleTheaterLeave}
             >
               <div className={styles.heroTheaterWindow}>
                 <span className={styles.heroTheaterSheen} aria-hidden="true" />
@@ -489,14 +600,18 @@ function LandingPageContent() {
                       return (
                         <button
                           key={mode.id}
+                          id={`${heroTabGroupId}-tab-${mode.id}`}
                           type="button"
                           role="tab"
                           aria-selected={selected}
+                          aria-controls={`${heroTabGroupId}-panel`}
+                          tabIndex={selected ? 0 : -1}
                           className={styles.heroModeTab}
                           onClick={(event) => {
                             event.stopPropagation();
                             setHeroMode(mode.id);
                           }}
+                          onKeyDown={(event) => handleRovingKeyDown(event, heroModeIds, heroMode, setHeroMode)}
                         >
                           {selected && (
                             <SpringPill layoutId={`${heroTabGroupId}-pill`} className={styles.heroModePill} />
@@ -508,12 +623,17 @@ function LandingPageContent() {
                   </div>
                 </SpringLayoutGroup>
 
-                <button
-                  type="button"
-                  className={styles.heroTheaterSurface}
-                  aria-label={copy('前往 30 秒互动工作区体验', 'Jump to 30-second interactive workspace demo')}
-                  onClick={scrollToPreview}
+                <div
+                  role="tabpanel"
+                  id={`${heroTabGroupId}-panel`}
+                  aria-labelledby={`${heroTabGroupId}-tab-${heroMode}`}
                 >
+                  <button
+                    type="button"
+                    className={styles.heroTheaterSurface}
+                    aria-label={copy('前往 30 秒互动工作区体验', 'Jump to 30-second interactive workspace demo')}
+                    onClick={scrollToPreview}
+                  >
                   <AnimatePresence initial={false} mode="wait">
                     {heroMode === 'margin' && (
                       <m.div
@@ -521,7 +641,7 @@ function LandingPageContent() {
                         className={styles.heroTheaterBody}
                         initial={reduced ? { opacity: 1 } : { opacity: 0, y: 5 }}
                         animate={{ opacity: 1, y: 0 }}
-                        exit={reduced ? { opacity: 0 } : { opacity: 0, y: -4 }}
+                        exit={reduced ? { opacity: 0 } : { opacity: 0, y: -3, transition: { duration: 0.12, ease: EASE_EXIT } }}
                         transition={fastSwapTransition}
                       >
                         <div className={styles.heroMiniPaper}>
@@ -535,25 +655,26 @@ function LandingPageContent() {
                             </span>
                           </div>
                           <svg className={styles.heroMiniWave} viewBox="0 0 172 48" fill="none" aria-hidden="true">
-                            <path d="M6 25 H166" stroke="#dce4f0" strokeWidth="1" />
+                            <path d="M6 25 H166" className={styles.heroMiniWaveAxis} />
                             <path
-                              d="M8 25 Q 30 5, 52 25 T 96 25 T 140 25 T 166 19"
-                              stroke="#141416"
+                              d={heroWavePath}
+                              stroke="currentColor"
                               strokeWidth="1.5"
                               strokeLinecap="round"
                             />
                             {HERO_SAMPLE_X.map((x, idx) => {
-                              const cy = Number((25 - Math.sin((x - 8) * Math.PI / 44) * 14).toFixed(2));
+                              const cy = Number(heroSampleY(x).toFixed(2));
                               return (
                                 <g key={x}>
-                                  <line x1={x} y1="25" x2={x} y2={cy} stroke="#1c54b2" strokeOpacity="0.45" strokeWidth="1" />
+                                  <line x1={x} y1="25" x2={x} y2={cy} className={styles.heroMiniWaveStem} />
                                   <m.circle
                                     cx={x}
                                     cy={cy}
-                                    r="2.2"
-                                    fill="#1c54b2"
-                                    animate={allowMotion && !reduced ? { r: [2.1, 3.3, 2.1], opacity: [0.72, 1, 0.72] } : undefined}
-                                    transition={allowMotion && !reduced ? { duration: 2.4, delay: idx * 0.2, repeat: Infinity, ease: 'easeInOut' } : undefined}
+                                    r="2.4"
+                                    className={styles.heroMiniWaveDot}
+                                    initial={allowMotion && !reduced ? { opacity: 0, scale: 0.6 } : false}
+                                    animate={{ opacity: 1, scale: 1 }}
+                                    transition={allowMotion && !reduced ? { duration: 0.28, delay: 0.22 + idx * 0.045, ease: EASE_GALLERY } : { duration: 0 }}
                                   />
                                 </g>
                               );
@@ -585,7 +706,7 @@ function LandingPageContent() {
                         className={styles.heroTheaterBody}
                         initial={reduced ? { opacity: 1 } : { opacity: 0, y: 5 }}
                         animate={{ opacity: 1, y: 0 }}
-                        exit={reduced ? { opacity: 0 } : { opacity: 0, y: -4 }}
+                        exit={reduced ? { opacity: 0 } : { opacity: 0, y: -3, transition: { duration: 0.12, ease: EASE_EXIT } }}
                         transition={fastSwapTransition}
                       >
                         <div className={styles.heroRecallChart}>
@@ -643,7 +764,7 @@ function LandingPageContent() {
                         className={styles.heroTheaterBody}
                         initial={reduced ? { opacity: 1 } : { opacity: 0, y: 5 }}
                         animate={{ opacity: 1, y: 0 }}
-                        exit={reduced ? { opacity: 0 } : { opacity: 0, y: -4 }}
+                        exit={reduced ? { opacity: 0 } : { opacity: 0, y: -3, transition: { duration: 0.12, ease: EASE_EXIT } }}
                         transition={fastSwapTransition}
                       >
                         <div className={styles.heroConstellationStage}>
@@ -681,18 +802,22 @@ function LandingPageContent() {
                       </m.div>
                     )}
                   </AnimatePresence>
+                  <span className={styles.heroSurfaceHint} aria-hidden="true">
+                    {copy('体验互动工作区', 'Try live demo')}
+                    <ArrowRight size={11} />
+                  </span>
                 </button>
+                </div>
               </div>
 
-              <m.button
+              <button
                 type="button"
                 className={`${styles.heroReviewBadge} pw-glass-2`}
                 onClick={scrollToPreview}
                 aria-label={copy('3 天后自动复测，点击体验 30 秒互动工作区', 'Auto-retest in 3d, jump to 30s interactive demo')}
-                animate={allowMotion && !reduced ? { y: [0, -5, 0] } : undefined}
-                transition={allowMotion && !reduced ? { duration: 4.4, repeat: Infinity, ease: 'easeInOut' } : undefined}
               >
                 <LumenRing
+                  quiet
                   size={36}
                   state="due_retain"
                   progress={0.74}
@@ -703,7 +828,7 @@ function LandingPageContent() {
                   <strong>{copy('3 天后自动复测', 'Auto-retest in 3d')}</strong>
                   <span>{copy('点击纸面体验 30 秒工作区', 'Click specimen for 30s demo')}</span>
                 </div>
-              </m.button>
+              </button>
             </div>
           </div>
         </section>
@@ -754,6 +879,7 @@ function LandingPageContent() {
                       </p>
                       <div className={styles.cropSelection} data-highlighted={activeRegion === 'chart' ? 'true' : 'false'}>
                         <button
+                          ref={chartHotspotRef}
                           type="button"
                           className={styles.demoHotspot}
                           aria-pressed={activeRegion === 'chart'}
@@ -808,6 +934,7 @@ function LandingPageContent() {
                         </div>
                       </div>
                       <button
+                        ref={theoremHotspotRef}
                         type="button"
                         className={styles.theoremButton}
                         data-highlighted={activeRegion === 'theorem' ? 'true' : 'false'}
@@ -823,12 +950,23 @@ function LandingPageContent() {
                           <span className={styles.formula}>f<sub>s</sub> &gt; 2f<sub>max</sub></span>
                         </span>
                       </button>
-                      {demoNoteSaved && (
-                        <p className={styles.demoNoteToast} role="status">
-                          <CheckCircle2 size={13} aria-hidden="true" />
-                          {copy('已锚定第 1 页来源', 'Anchored to page 1')}
-                        </p>
-                      )}
+                      <div className={styles.demoNoteSlot} role="status" aria-live="polite">
+                        <AnimatePresence initial={false}>
+                          {demoNoteSaved && (
+                            <m.p
+                              key="demo-note-toast"
+                              className={styles.demoNoteToast}
+                              initial={reduced ? false : { opacity: 0, y: 3 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              exit={reduced ? { opacity: 0 } : { opacity: 0, y: -2, transition: { duration: 0.12, ease: EASE_EXIT } }}
+                              transition={{ duration: 0.16, ease: EASE_GALLERY }}
+                            >
+                              <CheckCircle2 size={13} aria-hidden="true" />
+                              {copy('已锚定第 1 页来源', 'Anchored to page 1')}
+                            </m.p>
+                          )}
+                        </AnimatePresence>
+                      </div>
                       <div className={styles.sheetFooter}>
                         <span>{copy('采样定理', 'Sampling theorem')}</span>
                         <span className={styles.monoNum}>01</span>
@@ -879,16 +1017,20 @@ function LandingPageContent() {
                           <m.div
                             key={submittedCustomQuestion ? `custom-${activeScenario.id}-${submittedCustomQuestion}` : activeScenario.id}
                             className={styles.explanation}
-                            initial={reduced ? { opacity: 1 } : { opacity: 0, y: 6 }}
+                            initial={reduced ? { opacity: 1 } : { opacity: 0, y: 5 }}
                             animate={{ opacity: 1, y: 0 }}
-                            exit={reduced ? { opacity: 0 } : { opacity: 0, y: -3, transition: { duration: 0.12 } }}
-                            transition={resolveMotionTransition(SPRING_SNAPPY, reduced)}
+                            exit={reduced ? { opacity: 0 } : { opacity: 0, y: -3, transition: { duration: 0.12, ease: EASE_EXIT } }}
+                            transition={previewSwapTransition}
                           >
                             <div className={styles.explanationHeader}>
                               <span className={styles.answerLabel}><PagewiseLogo size={15} />Pagewise</span>
-                              <span className={styles.explanationSourceChip}>
+                              <button
+                                type="button"
+                                className={styles.explanationSourceChip}
+                                onClick={focusActiveSource}
+                              >
                                 [P.01] · {copy(activeScenario.sourceZh, activeScenario.sourceEn)}
-                              </span>
+                              </button>
                             </div>
                             <p>
                               <strong>{copy(activeScenario.leadZh, activeScenario.leadEn)}</strong>{' '}
@@ -917,11 +1059,22 @@ function LandingPageContent() {
                         <div className={styles.demoFlipStage}>
                           <div className={styles.demoFlipInner} data-flipped={flashcardFlipped ? 'true' : 'false'}>
                             <div className={styles.demoFlipFace} aria-hidden={flashcardFlipped}>
+                              <div className={styles.demoFaceMeta}>
+                                <span>Q / 01</span>
+                                <span>{copy('主动回忆', 'Active recall')}</span>
+                              </div>
                               <p className={styles.demoFlashcardBody}>
                                 {copy('若信号最高频率为 4 kHz，以 6 kHz 采样会出现什么现象？', 'If a signal peaks at 4 kHz and is sampled at 6 kHz, what happens?')}
                               </p>
+                              <span className={styles.demoFaceCue}>
+                                {copy('点击右上角翻转核对解析', 'Flip to check the explanation')}
+                              </span>
                             </div>
                             <div className={`${styles.demoFlipFace} ${styles.demoFlipBack}`} aria-hidden={!flashcardFlipped}>
+                              <div className={styles.demoFaceMeta}>
+                                <span>A / P.01</span>
+                                <span>{copy('奈奎斯特准则', 'Nyquist criterion')}</span>
+                              </div>
                               <div className={styles.demoFlashcardAnswer}>
                                 <p>
                                   {copy(
@@ -949,30 +1102,37 @@ function LandingPageContent() {
                                     {copy('拿下了', 'Got it')}
                                   </button>
                                 </div>
-                                {flashcardRating && (
-                                  <div
-                                    className={styles.demoRatingNote}
-                                    data-rating={flashcardRating}
-                                    role="status"
-                                  >
-                                    <div className={styles.demoScheduleTrack} aria-hidden="true">
-                                      <span className={styles.demoScheduleNode}>{copy('今日', 'Today')}</span>
-                                      <span className={styles.demoScheduleLine}>
-                                        <span className={styles.demoScheduleBeam} />
-                                      </span>
-                                      <span className={styles.demoScheduleTarget}>
+                                <AnimatePresence initial={false} mode="wait">
+                                  {flashcardRating && (
+                                    <m.div
+                                      key={flashcardRating}
+                                      className={styles.demoRatingNote}
+                                      data-rating={flashcardRating}
+                                      role="status"
+                                      initial={reduced ? false : { opacity: 0, y: 4 }}
+                                      animate={{ opacity: 1, y: 0 }}
+                                      exit={reduced ? { opacity: 0 } : { opacity: 0, y: -2, transition: { duration: 0.12, ease: EASE_EXIT } }}
+                                      transition={{ duration: 0.16, ease: EASE_GALLERY }}
+                                    >
+                                      <div className={styles.demoScheduleTrack} aria-hidden="true">
+                                        <span className={styles.demoScheduleNode}>{copy('今日', 'Today')}</span>
+                                        <span className={styles.demoScheduleLine}>
+                                          <span key={flashcardRating} className={styles.demoScheduleBeam} />
+                                        </span>
+                                        <span className={styles.demoScheduleTarget}>
+                                          {flashcardRating === 'forgot'
+                                            ? copy('10 分钟后复测', '10m retry')
+                                            : copy('3 天后自动复测', '3d auto-retest')}
+                                        </span>
+                                      </div>
+                                      <p>
                                         {flashcardRating === 'forgot'
-                                          ? copy('10 分钟后复测', '10m retry')
-                                          : copy('3 天后自动复测', '3d auto-retest')}
-                                      </span>
-                                    </div>
-                                    <p>
-                                      {flashcardRating === 'forgot'
-                                        ? copy('已排入 10 分钟后复测', 'Scheduled for a 10-minute retry')
-                                        : copy('已掌握 · 3 天后自动复测', 'Mastered · Auto-retest in 3 days')}
-                                    </p>
-                                  </div>
-                                )}
+                                          ? copy('已排入 10 分钟后复测', 'Scheduled for a 10-minute retry')
+                                          : copy('已掌握 · 3 天后自动复测', 'Mastered · Auto-retest in 3 days')}
+                                      </p>
+                                    </m.div>
+                                  )}
+                                </AnimatePresence>
                               </div>
                             </div>
                           </div>
@@ -1006,6 +1166,7 @@ function LandingPageContent() {
                           <button
                             type="submit"
                             className={styles.composerSend}
+                            disabled={!customQuestion.trim()}
                             aria-label={copy('发送演示问题', 'Send demo question')}
                           >
                             <ArrowUp size={15} aria-hidden="true" />
@@ -1029,8 +1190,11 @@ function LandingPageContent() {
               <h2 id="workflow-title">{copy('从读到懂，再到复习。', 'From reading to review.')}</h2>
             </m.div>
             <ol className={styles.steps} role="list">
-              {workflowSteps.map((step, idx) => (
+              {workflowSteps.map((step, idx) => {
+                const stepAnchorIds = ['step-import', 'step-ask', 'step-review'] as const;
+                return (
                 <m.li
+                  id={stepAnchorIds[idx]}
                   className={styles.stepCard}
                   key={step.index}
                   initial={{ opacity: 0, y: 22 }}
@@ -1098,7 +1262,8 @@ function LandingPageContent() {
                   <h3>{step.title}</h3>
                   <p>{step.text}</p>
                 </m.li>
-              ))}
+                );
+              })}
             </ol>
           </section>
 
@@ -1119,6 +1284,7 @@ function LandingPageContent() {
             <div className={styles.features}>
               {/* Bento 1 (Span 7): 图表与公式框选 */}
               <m.article
+                id="feature-crop"
                 className={`${styles.featureCard} ${styles.bentoSpan7}`}
                 initial={{ opacity: 0, y: 24 }}
                 whileInView={{ opacity: 1, y: 0 }}
@@ -1183,6 +1349,7 @@ function LandingPageContent() {
 
               {/* Bento 2 (Span 5): 知识网络 (Interactive 3-node graph) */}
               <m.article
+                id="feature-graph"
                 className={`${styles.featureCard} ${styles.bentoSpan5}`}
                 initial={{ opacity: 0, y: 24 }}
                 whileInView={{ opacity: 1, y: 0 }}
@@ -1191,28 +1358,37 @@ function LandingPageContent() {
               >
                 <div className={styles.bentoSpecimen}>
                   <div className={styles.bentoGraphStage}>
-                    <svg viewBox="0 0 280 132" fill="none" className={styles.bentoGraphSvg} aria-hidden="true">
+                    <svg
+                      viewBox="0 0 100 100"
+                      preserveAspectRatio="none"
+                      fill="none"
+                      className={styles.bentoGraphSvg}
+                      aria-hidden="true"
+                    >
                       <line
-                        x1="64"
-                        y1="36"
-                        x2="140"
-                        y2="88"
+                        x1="23"
+                        y1="28"
+                        x2="50"
+                        y2="70"
+                        vectorEffect="non-scaling-stroke"
                         className={styles.bentoEdge}
                         data-active={graphNodes[activeGraphNode].edges.includes('spectrum-nyquist') ? 'cool' : 'idle'}
                       />
                       <line
-                        x1="140"
-                        y1="88"
-                        x2="218"
-                        y2="36"
+                        x1="50"
+                        y1="70"
+                        x2="77"
+                        y2="28"
+                        vectorEffect="non-scaling-stroke"
                         className={styles.bentoEdge}
                         data-active={graphNodes[activeGraphNode].edges.includes('nyquist-filter') ? 'aurora' : 'idle'}
                       />
                       <line
-                        x1="64"
-                        y1="36"
-                        x2="218"
-                        y2="36"
+                        x1="23"
+                        y1="28"
+                        x2="77"
+                        y2="28"
+                        vectorEffect="non-scaling-stroke"
                         className={styles.bentoEdge}
                         strokeDasharray="4 4"
                         data-active={graphNodes[activeGraphNode].edges.includes('spectrum-filter') ? 'cool' : 'idle'}
@@ -1223,7 +1399,6 @@ function LandingPageContent() {
                       className={`${styles.bentoGraphNode} ${styles.graphNodeLeft}`}
                       aria-pressed={activeGraphNode === 'spectrum'}
                       onClick={() => setActiveGraphNode('spectrum')}
-                      onFocus={() => setActiveGraphNode('spectrum')}
                     >
                       <span className={styles.graphNodeDot} />
                       <span>{graphNodes.spectrum.label}</span>
@@ -1233,7 +1408,6 @@ function LandingPageContent() {
                       className={`${styles.bentoGraphNode} ${styles.graphNodeCenter}`}
                       aria-pressed={activeGraphNode === 'nyquist'}
                       onClick={() => setActiveGraphNode('nyquist')}
-                      onFocus={() => setActiveGraphNode('nyquist')}
                     >
                       <span className={styles.graphNodeDot} />
                       <span>{graphNodes.nyquist.label}</span>
@@ -1243,7 +1417,6 @@ function LandingPageContent() {
                       className={`${styles.bentoGraphNode} ${styles.graphNodeRight}`}
                       aria-pressed={activeGraphNode === 'filter'}
                       onClick={() => setActiveGraphNode('filter')}
-                      onFocus={() => setActiveGraphNode('filter')}
                     >
                       <span className={styles.graphNodeDot} />
                       <span>{graphNodes.filter.label}</span>
@@ -1268,6 +1441,7 @@ function LandingPageContent() {
 
               {/* Bento 3 (Span 5): 可溯源笔记 */}
               <m.article
+                id="feature-notes"
                 className={`${styles.featureCard} ${styles.bentoSpan5}`}
                 initial={{ opacity: 0, y: 24 }}
                 whileInView={{ opacity: 1, y: 0 }}
@@ -1316,6 +1490,7 @@ function LandingPageContent() {
 
               {/* Bento 4 (Span 7): 项目记忆与复习 */}
               <m.article
+                id="feature-review"
                 className={`${styles.featureCard} ${styles.bentoSpan7}`}
                 initial={{ opacity: 0, y: 24 }}
                 whileInView={{ opacity: 1, y: 0 }}
@@ -1387,6 +1562,7 @@ function LandingPageContent() {
 
               {/* Bento 5 (Span 6): 模型切换与个人 API (Interactive segmented switcher) */}
               <m.article
+                id="feature-model"
                 className={`${styles.featureCard} ${styles.bentoSpan6}`}
                 initial={{ opacity: 0, y: 24 }}
                 whileInView={{ opacity: 1, y: 0 }}
@@ -1406,11 +1582,15 @@ function LandingPageContent() {
                           return (
                             <button
                               key={item.id}
+                              id={`${modelGroupId}-tab-${item.id}`}
                               type="button"
                               role="tab"
                               aria-selected={selected}
+                              aria-controls={`${modelGroupId}-panel`}
+                              tabIndex={selected ? 0 : -1}
                               className={styles.bentoSegBtn}
                               onClick={() => setActiveModel(item.id)}
+                              onKeyDown={(event) => handleRovingKeyDown(event, modelIds, activeModel, setActiveModel)}
                             >
                               {selected && (
                                 <SpringPill layoutId={`${modelGroupId}-pill`} className={styles.bentoSegPill} />
@@ -1421,7 +1601,13 @@ function LandingPageContent() {
                         })}
                       </div>
                     </SpringLayoutGroup>
-                    <div className={styles.bentoModelStatus} aria-live="polite">
+                    <div
+                      id={`${modelGroupId}-panel`}
+                      role="tabpanel"
+                      aria-labelledby={`${modelGroupId}-tab-${activeModel}`}
+                      className={styles.bentoModelStatus}
+                      aria-live="polite"
+                    >
                       <div className={styles.bentoModelStatusTop}>
                         <span className={styles.bentoModelBadge}>
                           <Cpu size={12} aria-hidden="true" />
@@ -1449,6 +1635,7 @@ function LandingPageContent() {
 
               {/* Bento 6 (Span 6): 明暗阅读主题 (LIVE Interactive 4-Surface Switcher) */}
               <m.article
+                id="feature-themes"
                 className={`${styles.featureCard} ${styles.bentoSpan6}`}
                 initial={{ opacity: 0, y: 24 }}
                 whileInView={{ opacity: 1, y: 0 }}
@@ -1470,8 +1657,10 @@ function LandingPageContent() {
                             type="button"
                             role="radio"
                             aria-checked={selected}
+                            tabIndex={selected ? 0 : -1}
                             className={styles.bentoSwatchBtn}
                             onClick={() => setActiveSurface(surface.id)}
+                            onKeyDown={(event) => handleRovingKeyDown(event, surfaceIds, activeSurface, setActiveSurface)}
                           >
                             <span
                               className={styles.bentoSwatchDot}
@@ -1521,26 +1710,33 @@ function LandingPageContent() {
           </section>
 
           <section className={styles.closing} aria-labelledby="closing-title">
-            <AmbientDustCanvas seed={42} count={28} />
-            <div className={styles.closingContent}>
-              <span className={styles.sectionIndex}>
-                {copy('04 / 从下一页开始', '04 / START WITH THE NEXT PAGE')}
-              </span>
-              <h2 id="closing-title">{copy('从下一页开始。', 'Start with the next page.')}</h2>
-              <p className={styles.closingSub}>
-                {copy(
-                  '导入你的第一份讲义，在原文旁建立真正经得起遗忘考验的理解。',
-                  'Bring your first lecture and build understanding beside the page that actually lasts.',
-                )}
-              </p>
-              <div className={styles.closingActions}>
-                <a className={styles.primaryBtn} href="/login?mode=register">
-                  <span>{t('创建账号')}</span>
-                  <ArrowRight size={15} className={styles.ctaArrow} aria-hidden="true" />
-                </a>
-                <a className={styles.secondaryBtn} href="/login">
-                  {copy('打开工作区', 'Open workspace')}
-                </a>
+            <div className={styles.closingOpticalGrid} aria-hidden="true" />
+            <div className={styles.closingGrid}>
+              <div className={styles.closingContent}>
+                <span className={styles.sectionIndex}>
+                  {copy('04 / 从下一页开始', '04 / START WITH THE NEXT PAGE')}
+                </span>
+                <h2 id="closing-title">{copy('从下一页开始。', 'Start with the next page.')}</h2>
+                <p className={styles.closingSub}>
+                  {copy(
+                    '导入你的第一份讲义，在原文旁建立真正经得起遗忘考验的理解。',
+                    'Bring your first lecture and build understanding beside the page that actually lasts.',
+                  )}
+                </p>
+              </div>
+              <div className={styles.closingActionCol}>
+                <div className={styles.closingActions}>
+                  <a className={styles.primaryBtn} href="/login?mode=register">
+                    <span>{t('创建账号')}</span>
+                    <ArrowRight size={15} className={styles.ctaArrow} aria-hidden="true" />
+                  </a>
+                  <a className={styles.closingTextLink} href="/login">
+                    {copy('已有账号？打开工作区', 'Already have an account? Open workspace')}
+                  </a>
+                </div>
+                <p className={styles.closingFootnote}>
+                  {copy('PDF · PPTX 原版排版 · 支持自有 API Key', 'Native PDF & PPTX · BYOK supported')}
+                </p>
               </div>
             </div>
           </section>
@@ -1551,12 +1747,12 @@ function LandingPageContent() {
         <div className={styles.footerInner}>
           <div className={styles.footerGrid}>
             <div className={styles.footerBrandCol}>
-              <div className={styles.footerBrandLockup}>
+              <a href="#landing-top" className={styles.footerBrandLockup}>
                 <span className={styles.brandMark} aria-hidden="true">
                   <PagewiseLogo size={15} />
                 </span>
                 <strong>{copy('页边 Pagewise', 'Pagewise')}</strong>
-              </div>
+              </a>
               <p className={styles.footerStatement}>
                 {copy(
                   '面向深度学习者的沉浸式讲义阅读器：原文旁追问，静默接管遗忘排期与跨页知识星图。',
@@ -1569,10 +1765,10 @@ function LandingPageContent() {
             <div className={styles.footerCol}>
               <span className={styles.footerColTitle}>{copy('产品能力', 'Features')}</span>
               <ul className={styles.footerLinkList}>
-                <li><a href="#features">{copy('图表与公式框选', 'Visual selections')}</a></li>
-                <li><a href="#features">{copy('知识网络', 'Knowledge Network')}</a></li>
-                <li><a href="#features">{copy('可溯源笔记', 'Source-anchored notes')}</a></li>
-                <li><a href="#features">{copy('明暗阅读主题', 'Reading themes')}</a></li>
+                <li><a href="#feature-crop">{copy('图表与公式框选', 'Visual selections')}</a></li>
+                <li><a href="#feature-graph">{copy('知识网络', 'Knowledge Network')}</a></li>
+                <li><a href="#feature-notes">{copy('可溯源笔记', 'Source-anchored notes')}</a></li>
+                <li><a href="#feature-themes">{copy('明暗阅读主题', 'Reading themes')}</a></li>
               </ul>
             </div>
 
@@ -1580,9 +1776,9 @@ function LandingPageContent() {
               <span className={styles.footerColTitle}>{copy('使用流程', 'Workflow')}</span>
               <ul className={styles.footerLinkList}>
                 <li><a href="#preview">{copy('30 秒工作区试玩', '30s interactive demo')}</a></li>
-                <li><a href="#workflow">{copy('导入讲义资料', 'Import lectures')}</a></li>
-                <li><a href="#workflow">{copy('在原文旁提问', 'Ask beside the source')}</a></li>
-                <li><a href="#workflow">{copy('连起笔记与复习', 'Connect & review')}</a></li>
+                <li><a href="#step-import">{copy('导入讲义资料', 'Import lectures')}</a></li>
+                <li><a href="#step-ask">{copy('在原文旁提问', 'Ask beside the source')}</a></li>
+                <li><a href="#step-review">{copy('连起笔记与复习', 'Connect & review')}</a></li>
               </ul>
             </div>
 
@@ -1594,6 +1790,19 @@ function LandingPageContent() {
                 <li><a href="#preview">{copy('查看示例讲义', 'Inspect sample slide')}</a></li>
               </ul>
             </div>
+          </div>
+
+          <div className={styles.footerColophon}>
+            <span className={styles.footerColophonMeta}>
+              <span className={styles.colophonDot} aria-hidden="true" />
+              <span className={styles.monoNum}>EDITORIAL ATELIER</span>
+              <span aria-hidden="true">·</span>
+              <span>{copy('浅色石膏 · 纯白 · 暗夜墨石 · 纯黑 OLED', 'Stone · White · Obsidian · OLED')}</span>
+            </span>
+            <a className={styles.footerTopLink} href="#landing-top">
+              {copy('回到顶部', 'Back to top')}
+              <ArrowUp size={12} aria-hidden="true" />
+            </a>
           </div>
 
           <div className={styles.footerWatermark} aria-hidden="true">

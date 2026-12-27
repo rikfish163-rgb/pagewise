@@ -1,6 +1,6 @@
 /* Easing fallbacks before hydration and for browsers without linear(). */
 :root {
-  --pw-spring-tactile: 155ms var(--ease-out);
+  --pw-spring-tactile: 120ms var(--ease-out);
   --pw-spring-drawer: 240ms var(--ease-out);
   --pw-spring-spotlight: 420ms var(--ease-out);
   --pw-spring-checkmark: 240ms var(--ease-out);
@@ -8,15 +8,12 @@
   --pw-control-rest: var(--elevated);
   --pw-control-hover: color-mix(in srgb, var(--ink) 5%, var(--elevated));
   --pw-raised: inset 0 1px 0 var(--edge-highlight), 0 1px 2px rgb(0 0 0 / 9%);
-  --pw-lifted: inset 0 1px 0 var(--edge-highlight-strong), 0 1px 2px rgb(0 0 0 / 9%),
-    0 3px 7px -3px rgb(0 0 0 / 26%);
-  --pw-primary-lifted: inset 0 1px 0 rgb(255 255 255 / 0.18), 0 4px 10px -4px rgb(0 0 0 / 0.28);
 }
 
 :root[data-background="black"] {
   --pw-hairline: #52545b;
   --control-line: #52545b;
-  --pw-control-rest: #101012;
+  --pw-control-rest: var(--elevated);
   --pw-control-hover: #212126;
 }
 
@@ -82,7 +79,7 @@
   &:active:not(:disabled, [aria-disabled="true"]) {
     scale: none;
     transform: scale(0.97);
-    transition-duration: 65ms;
+    transition-duration: 120ms;
     box-shadow: inset 0 1px 3px rgb(0 0 0 / 18%);
   }
 
@@ -110,13 +107,11 @@
   }
   @media (hover: hover) and (prefers-reduced-motion: no-preference) {
     &:hover:not(:disabled, [aria-disabled="true"], :active) {
-      transform: translateY(-1.5px);
-      box-shadow: var(--pw-primary-lifted);
       &::after { transform: translateX(125%); }
     }
   }
   &:active:not(:disabled, [aria-disabled="true"]) {
-    transform: scale(0.965);
+    transform: scale(0.98);
     box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.18), inset 0 1px 3px rgb(0 0 0 / 18%);
   }
   @media (prefers-reduced-motion: reduce) {
@@ -124,7 +119,7 @@
   }
 }
 
-/* Secondary actions lift with a layered bezel; flat navigation & reading toolbar never do. */
+/* Secondary actions keep their existing plane; flat navigation & reading toolbar never lift. */
 :root :is(
   .pw-button:not([data-variant="default"], [data-variant="ghost"], [data-variant="link"]),
   .ws-action, .pw-reader-tool, .reader-selection-bar button, .sh-tab, .pw-nav-btn,
@@ -139,12 +134,12 @@
 ) {
   @media (hover: hover) and (prefers-reduced-motion: no-preference) {
     &:hover:not(:disabled, [aria-disabled="true"], :active) {
-      transform: translateY(-1px);
-      box-shadow: var(--pw-lifted);
+      transform: none;
+      box-shadow: none;
     }
   }
   &:active:not(:disabled, [aria-disabled="true"]) {
-    transform: scale(0.975);
+    transform: scale(0.98);
     box-shadow: inset 0 1px 0 var(--edge-highlight), inset 0 1px 3px rgb(0 0 0 / 18%);
   }
 }

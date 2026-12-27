@@ -476,7 +476,7 @@ test('v5 T2: MarginPanel renders 2-tab companion header, dual bottom capsules, 1
   assert.match(html, />笔记</);
   assert.doesNotMatch(html, />项目记忆</);
   // Dual bottom capsules
-  assert.match(html, />P\.5</);
+  assert.match(html, />参考：第 5 页</);
   assert.match(html, />助教 · 直觉</);
   // Inline 1-Q verification button when memorySources exist
   assert.match(html, />1 题验真</);

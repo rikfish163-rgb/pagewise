@@ -139,4 +139,7 @@ export const enW4: Readonly<Record<string, string>> = {
   "一般": "Fair",
   "良好": "Good",
   "很强": "Strong",
+
+  // Track 14 Provider Modal & StudyAccount polish
+  "当前操作进行中，请稍候完成后再关闭。": "An operation is in progress. Please wait before closing.",
 };

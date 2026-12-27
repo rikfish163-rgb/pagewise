@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useState, useSyncExternalStore, type Ref } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type Ref } from 'react';
 import {
   BookmarkPlus,
   Calculator,
@@ -14,6 +14,7 @@ import {
   HIGHLIGHT_COLORS,
   HIGHLIGHT_COLOR_LABELS,
   type HighlightColor,
+  type HighlightPaletteColor,
 } from '../lib/highlights-model';
 import { FormulaCard, type FormulaResult } from './tools/FormulaCard';
 import { useLocale } from './LocaleProvider';
@@ -44,6 +45,7 @@ export type SelectionMagicBarProps = {
   canAppendToCurrent?: boolean;
   canCreateHighlight: boolean;
   hasFormula: boolean;
+  activeColor?: HighlightPaletteColor;
   onHighlightColor: (color: HighlightColor) => void;
   onAsk: () => void;
   onAddToCurrent: () => void;
@@ -67,6 +69,7 @@ export default function SelectionMagicBar({
   canAppendToCurrent = false,
   canCreateHighlight,
   hasFormula,
+  activeColor = 'amber',
   onHighlightColor,
   onAsk,
   onAddToCurrent,
@@ -81,10 +84,21 @@ export default function SelectionMagicBar({
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [formulaOpen, setFormulaOpen] = useState(false);
   const [formulaState, setFormulaState] = useState<FormulaVerifyState>({ status: 'idle' });
+  const formulaAbortRef = useRef<AbortController | null>(null);
+
+  const abortFormulaVerify = useCallback(() => {
+    formulaAbortRef.current?.abort();
+    formulaAbortRef.current = null;
+  }, []);
+
+  useEffect(() => () => abortFormulaVerify(), [abortFormulaVerify, selectedText]);
 
   const runFormulaVerify = useCallback(async () => {
     const trimmed = selectedText.trim();
     if (!trimmed) return;
+    abortFormulaVerify();
+    const controller = new AbortController();
+    formulaAbortRef.current = controller;
     setFormulaOpen(true);
     setFormulaState({ status: 'loading' });
     try {
@@ -95,17 +109,22 @@ export default function SelectionMagicBar({
           tool: 'formula_verifier_check',
           arguments: { expression: trimmed.slice(0, 512), mode: 'identity' },
         }),
+        signal: controller.signal,
       });
       const payload = (await response.json()) as { data?: FormulaResult; error?: string };
       if (!response.ok || !payload.data) {
         throw new Error(payload.error || response.statusText || t('公式验算暂不可用'));
       }
+      if (controller.signal.aborted) return;
       setFormulaState({ status: 'done', result: payload.data });
     } catch (error) {
+      if (error instanceof Error && error.name === 'AbortError') return;
       const msg = error instanceof Error && error.message ? error.message : t('公式验算失败，可送往助教或完整验算器查看');
       setFormulaState({ status: 'error', message: msg });
+    } finally {
+      if (formulaAbortRef.current === controller) formulaAbortRef.current = null;
     }
-  }, [selectedText, t]);
+  }, [abortFormulaVerify, selectedText, t]);
 
   const surfaceClass = isMobile ? 'reader-magic-bar--mobile' : 'pw-glass-2';
 
@@ -126,7 +145,7 @@ export default function SelectionMagicBar({
             <button
               type="button"
               className="reader-magic-orb"
-              data-color="amber"
+              data-color={activeColor}
               aria-label={t('高亮颜色')}
               aria-expanded={paletteOpen}
               title={t('选择高亮颜色')}
@@ -212,6 +231,7 @@ export default function SelectionMagicBar({
             title={t('就地验算选中公式')}
             onClick={() => {
               if (formulaOpen && formulaState.status !== 'idle') {
+                abortFormulaVerify();
                 setFormulaOpen(false);
               } else {
                 void runFormulaVerify();
@@ -227,7 +247,10 @@ export default function SelectionMagicBar({
           className="reader-selection-close reader-magic-icon-btn"
           aria-label={t('取消选区操作')}
           title={t('取消')}
-          onClick={onClose}
+          onClick={() => {
+            abortFormulaVerify();
+            onClose();
+          }}
         >
           <X size={14} aria-hidden="true" />
         </button>
@@ -245,7 +268,10 @@ export default function SelectionMagicBar({
               type="button"
               className="reader-formula-card-close"
               aria-label={t('关闭公式验算')}
-              onClick={() => setFormulaOpen(false)}
+              onClick={() => {
+                abortFormulaVerify();
+                setFormulaOpen(false);
+              }}
             >
               <X size={13} aria-hidden="true" />
             </button>
@@ -292,6 +318,7 @@ export default function SelectionMagicBar({
                 type="button"
                 className="reader-formula-action"
                 onClick={() => {
+                  abortFormulaVerify();
                   onClose();
                   onOpenFullFormulaVerifier(selectedText);
                 }}

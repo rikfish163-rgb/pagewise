@@ -2,7 +2,7 @@
 
 import { useToolRequest } from './useToolRequest';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Camera,
   Check,
@@ -10,6 +10,7 @@ import {
   Copy,
   Download,
   Image as ImageIcon,
+  MoreHorizontal,
   NotebookPen,
   Sparkles,
   Upload,
@@ -24,6 +25,53 @@ import {
 } from '../../lib/formula-render';
 import { triggerBlobDownload } from '../../lib/blob-download';
 import type { FormulaOcrItem } from '../../lib/study-tools-contract';
+
+export type ToolStatusTone = 'info' | 'success' | 'error';
+
+export function useSafeTimeout() {
+  const timerRef = useRef<number | null>(null);
+  const clear = useCallback(() => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  }, []);
+  useEffect(() => clear, [clear]);
+  return useCallback(
+    (fn: () => void, ms: number) => {
+      clear();
+      timerRef.current = window.setTimeout(() => {
+        timerRef.current = null;
+        fn();
+      }, ms);
+    },
+    [clear],
+  );
+}
+
+export function ToolOverflowMenu({ label, children }: { label: string; children: ReactNode }) {
+  const detailsRef = useRef<HTMLDetailsElement>(null);
+  const summaryRef = useRef<HTMLElement>(null);
+  return (
+    <details
+      ref={detailsRef}
+      className="pw-formula-more"
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && detailsRef.current?.open) {
+          e.preventDefault();
+          e.stopPropagation();
+          detailsRef.current.open = false;
+          summaryRef.current?.focus();
+        }
+      }}
+    >
+      <summary ref={summaryRef} aria-label={label}>
+        <MoreHorizontal size={16} aria-hidden="true" />
+      </summary>
+      <div className="pw-export-group">{children}</div>
+    </details>
+  );
+}
 
 export type ToolAiParams = {
   source?: 'personal';
@@ -94,6 +142,12 @@ export function FormulaOcrTool({
   const postTool = useToolRequest();
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
+  const [statusTone, setStatusTone] = useState<ToolStatusTone>('info');
+  const scheduleCopyReset = useSafeTimeout();
+  const updateStatus = useCallback((msg: string, tone: ToolStatusTone = 'info') => {
+    setStatus(msg);
+    setStatusTone(tone);
+  }, []);
   const [formulas, setFormulas] = useState<FormulaOcrItem[]>([
     {
       id: 'manual-1',
@@ -131,20 +185,20 @@ export function FormulaOcrTool({
 
   const flashCopied = (key: string, msg: string) => {
     setCopiedKey(key);
-    setStatus(msg);
-    window.setTimeout(() => setCopiedKey((cur) => (cur === key ? '' : cur)), 2000);
+    updateStatus(msg, 'success');
+    scheduleCopyReset(() => setCopiedKey((cur) => (cur === key ? '' : cur)), 2000);
   };
 
   const recognize = useCallback(
     async (source: string | File) => {
       if (recognizing.current) return;
       if (!source) {
-        setStatus(en ? 'Upload, paste, or capture a formula image first.' : '请先拍照、粘贴截图或从讲义框选公式图片。');
+        updateStatus(en ? 'Upload, paste, or capture a formula image first.' : '请先拍照、粘贴截图或从讲义框选公式图片。', 'error');
         return;
       }
       recognizing.current = true;
       setBusy(true);
-      setStatus(en ? 'Recognizing formula into LaTeX…' : '正在识别公式并生成 TeX 源码…');
+      updateStatus(en ? 'Recognizing formula into LaTeX…' : '正在识别公式并生成 TeX 源码…', 'info');
       try {
         const targetImage = typeof source === 'string' ? source : await fileToCompressedDataUrl(source);
         setImage(targetImage);
@@ -167,19 +221,20 @@ export function FormulaOcrTool({
         setActiveId(payload.data.formulas[0].id);
         setFormulaIsSample(false);
         onCreditsChanged?.();
-        setStatus(
+        updateStatus(
           en
             ? `Recognized ${payload.data.formulas.length} formula(s).`
             : `已识别 ${payload.data.formulas.length} 条公式，可复制图片或 TeX 源码。`,
+          'success',
         );
       } catch (err) {
-        setStatus(err instanceof Error ? err.message : en ? 'Recognition failed.' : '识别未完成，请重试。');
+        updateStatus(err instanceof Error ? err.message : en ? 'Recognition failed.' : '识别未完成，请重试。', 'error');
       } finally {
         recognizing.current = false;
         setBusy(false);
       }
     },
-    [en, getAiParams, hint, onCreditsChanged, postTool],
+    [en, getAiParams, hint, onCreditsChanged, postTool, updateStatus],
   );
 
   useEffect(() => {
@@ -191,9 +246,9 @@ export function FormulaOcrTool({
   }, [active, busy, initialImage, autoRunKey, onConsumeAutoRun, recognize]);
 
   const openCamera = async () => {
-    setStatus('');
+    updateStatus('', 'info');
     if (!navigator.mediaDevices?.getUserMedia) {
-      setStatus(en ? 'Camera unavailable; use photo upload instead.' : '当前浏览器不支持网页实时取景，请点「拍照 / 选图」调用系统相机。');
+      updateStatus(en ? 'Camera unavailable; use photo upload instead.' : '当前浏览器不支持网页实时取景，请点「拍照 / 选图」调用系统相机。', 'error');
       return;
     }
     try {
@@ -215,7 +270,7 @@ export function FormulaOcrTool({
         }
       });
     } catch {
-      setStatus(en ? 'Camera permission denied. Use photo upload instead.' : '未获取摄像头权限，可使用「拍照 / 选图」上传照片。');
+      updateStatus(en ? 'Camera permission denied. Use photo upload instead.' : '未获取摄像头权限，可使用「拍照 / 选图」上传照片。', 'error');
     }
   };
 
@@ -227,7 +282,7 @@ export function FormulaOcrTool({
     canvas.height = video.videoHeight;
     const ctx = canvas.getContext('2d');
     if (!ctx) {
-      setStatus(en ? 'Camera capture unavailable.' : '当前浏览器无法拍摄。');
+      updateStatus(en ? 'Camera capture unavailable.' : '当前浏览器无法拍摄。', 'error');
       return;
     }
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
@@ -266,7 +321,7 @@ export function FormulaOcrTool({
           : `已复制 ${res.width}×${res.height} 超清公式图片（可直接粘贴至 Word / PPT / 微信）`,
       );
     } catch (err) {
-      setStatus(err instanceof Error ? err.message : '复制图片失败，请尝试下载 PNG。');
+      updateStatus(err instanceof Error ? err.message : '复制图片失败，请尝试下载 PNG。', 'error');
     }
   };
 
@@ -280,7 +335,7 @@ export function FormulaOcrTool({
       triggerBlobDownload(res.blob, `pagewise-formula-${pngBg}.png`, 'image/png');
       flashCopied('dl-png', en ? 'Downloaded 3× PNG.' : '已下载 3× 超清公式 PNG。');
     } catch (err) {
-      setStatus(err instanceof Error ? err.message : '导出 PNG 失败。');
+      updateStatus(err instanceof Error ? err.message : '导出 PNG 失败。', 'error');
     }
   };
 
@@ -294,7 +349,7 @@ export function FormulaOcrTool({
       triggerBlobDownload(new Blob([res.svg], { type: 'image/svg+xml;charset=utf-8' }), 'pagewise-formula.svg', 'image/svg+xml');
       flashCopied('dl-svg', en ? 'Downloaded vector SVG.' : '已下载矢量公式 SVG。');
     } catch (err) {
-      setStatus(err instanceof Error ? err.message : '导出 SVG 失败。');
+      updateStatus(err instanceof Error ? err.message : '导出 SVG 失败。', 'error');
     }
   };
 
@@ -304,7 +359,7 @@ export function FormulaOcrTool({
     try {
       await navigator.clipboard.writeText(out);
     } catch (error) {
-      setStatus(String(error));
+      updateStatus(error instanceof Error ? error.message : en ? 'Clipboard copy failed.' : '复制 LaTeX 失败，请手动复制。', 'error');
       return;
     }
     flashCopied(`tex-${wrap}`, en ? 'Copied LaTeX source.' : `已复制 ${wrap === 'raw' ? 'TeX 源码' : wrap === 'inline' ? '行内公式' : '块级公式'}。`);
@@ -315,23 +370,29 @@ export function FormulaOcrTool({
       await copyFormulaWordMathML(activeFormula.latex, activeFormula.display);
       flashCopied('word', en ? 'Copied editable Word MathML equation.' : '已复制 Word / WPS 可编辑公式（Ctrl+V 直接粘贴）。');
     } catch (err) {
-      setStatus(err instanceof Error ? err.message : 'Word 公式复制失败。');
+      updateStatus(err instanceof Error ? err.message : 'Word 公式复制失败。', 'error');
     }
   };
 
   const handleSendVerify = () => {
     const bridge = latexToVerifierExpression(activeFormula.latex);
     if (!bridge.ok) {
-      setStatus(bridge.reason);
+      updateStatus(bridge.reason, 'error');
       return;
     }
     onSendToVerifier(bridge.expression);
   };
 
   return (
-    <div className="pw-tool-pane" aria-busy={busy} onPaste={(e) => void handlePaste(e)}>
+    <div className="pw-tool-pane pw-tool-pane--formula-ocr" aria-busy={busy} onPaste={(e) => void handlePaste(e)}>
       <div className="pw-tool-banner">
         <strong>{en ? 'Formula Capture (PNG + TeX)' : '拍照 / 框选公式转图与 TeX'}</strong>
+        {(course || page) && (
+          <small className="pw-tool-meta">
+            {course}
+            {page ? `${course ? ' · ' : ''}P.${page}` : ''}
+          </small>
+        )}
       </div>
 
       {busy && <span className="pw-light-rail" aria-hidden="true" />}
@@ -476,12 +537,12 @@ export function FormulaOcrTool({
                   `### ${title}${pageTag}\n\n$$\n${activeFormula.latex}\n$$\n\n\`\`\`latex\n${activeFormula.latex}\n\`\`\`\n`,
                 );
                 if (ok === false) {
-                  setStatus(en ? 'Failed to save note. Please retry.' : '写入笔记失败，请稍后重试。');
+                  updateStatus(en ? 'Failed to save note. Please retry.' : '写入笔记失败，请稍后重试。', 'error');
                 } else {
                   flashCopied('note', en ? 'Saved formula to course notes.' : '已写入当前课程笔记。');
                 }
               } catch (error) {
-                setStatus(String(error));
+                updateStatus(error instanceof Error ? error.message : String(error), 'error');
               } finally {
                 setSaving(false);
               }
@@ -491,40 +552,37 @@ export function FormulaOcrTool({
           </button>
         )}
 
-        <details className="pw-formula-more">
-          <summary aria-label={en ? 'More formula actions' : '更多公式操作'}>⋯</summary>
-          <div className="pw-export-group">
-            <label className="pw-inline-toggle">
-              <span>{en ? 'Image BG:' : '图片底色：'}</span>
-              <select value={pngBg} onChange={(e) => setPngBg(e.target.value as 'white' | 'transparent')}>
-                <option value="white">{en ? 'White paper' : '纯白论文底'}</option>
-                <option value="transparent">{en ? 'Transparent (PPT)' : '透明背景（PPT 推荐）'}</option>
-              </select>
-            </label>
-            <button type="button" onClick={() => void handleDownloadPng()}>
-              <Download size={14} /> PNG
-            </button>
-            <button type="button" onClick={() => void handleDownloadSvg()}>
-              <Download size={14} /> SVG
-            </button>
-            <button type="button" onClick={() => void handleCopyTex('inline')}>
-              $...$
-            </button>
-            <button type="button" onClick={() => void handleCopyTex('block')}>
-              $$...$$
-            </button>
-            <button type="button" onClick={() => void handleCopyWord()}>
-              {copiedKey === 'word' ? <Check size={14} /> : <Clipboard size={14} />}
-              {en ? 'Copy for Word' : '复制 Word 公式'}
-            </button>
-            <button type="button" onClick={handleSendVerify}>
-              <Wand2 size={14} /> {en ? 'Verify' : '送去验算'}
-            </button>
-          </div>
-        </details>
+        <ToolOverflowMenu label={en ? 'More formula actions' : '更多公式操作'}>
+          <label className="pw-inline-toggle">
+            <span>{en ? 'Image BG:' : '图片底色：'}</span>
+            <select value={pngBg} onChange={(e) => setPngBg(e.target.value as 'white' | 'transparent')}>
+              <option value="white">{en ? 'White paper' : '纯白论文底'}</option>
+              <option value="transparent">{en ? 'Transparent (PPT)' : '透明背景（PPT 推荐）'}</option>
+            </select>
+          </label>
+          <button type="button" onClick={() => void handleDownloadPng()}>
+            <Download size={14} /> PNG
+          </button>
+          <button type="button" onClick={() => void handleDownloadSvg()}>
+            <Download size={14} /> SVG
+          </button>
+          <button type="button" onClick={() => void handleCopyTex('inline')}>
+            $...$
+          </button>
+          <button type="button" onClick={() => void handleCopyTex('block')}>
+            $$...$$
+          </button>
+          <button type="button" onClick={() => void handleCopyWord()}>
+            {copiedKey === 'word' ? <Check size={14} /> : <Clipboard size={14} />}
+            {en ? 'Copy for Word' : '复制 Word 公式'}
+          </button>
+          <button type="button" onClick={handleSendVerify}>
+            <Wand2 size={14} /> {en ? 'Verify' : '送去验算'}
+          </button>
+        </ToolOverflowMenu>
       </div>
 
-      {status && <output className="pw-tool-status" aria-live="polite">{status}</output>}
+      {status && <output className="pw-tool-status" data-tone={statusTone} aria-live="polite">{status}</output>}
     </div>
   );
 }

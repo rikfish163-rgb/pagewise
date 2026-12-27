@@ -23,6 +23,11 @@ import {
   Sparkles,
   Plus,
   Check,
+  X,
+  Eye as EyeIcon,
+  EyeOff,
+  Loader2,
+  CircleHelp,
   Trash2,
   Search,
   SlidersHorizontal,
@@ -150,7 +155,10 @@ export function SiteDefaultPanel({
           <strong>{t('思考强度与输出预算')}</strong>
           <p>{t('需要更细的推导时，可以调高思考强度。回答可能更长，积分按实际用量和费率结算。')}</p>
           <details className="personal-ratios">
-            <summary>{t('倍率明细')} <span aria-hidden="true">?</span></summary>
+            <summary>
+              {t('倍率明细')}
+              <CircleHelp size={13} className="personal-ratios-help" aria-hidden="true" />
+            </summary>
             <dl className="personal-efforts">
               {REASONING_EFFORTS.map(effort => (
                 <div key={effort}>
@@ -294,12 +302,10 @@ export async function restorePersonalSelection(signal?: AbortSignal) {
 }
 
 function Eye({ visible }: { visible: boolean }) {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
-      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
-      <circle cx="12" cy="12" r="3" />
-      {visible && <path d="m3 3 18 18" />}
-    </svg>
+  return visible ? (
+    <EyeOff size={16} strokeWidth={1.75} aria-hidden="true" />
+  ) : (
+    <EyeIcon size={16} strokeWidth={1.75} aria-hidden="true" />
   );
 }
 
@@ -805,7 +811,7 @@ export function PersonalApiEditor({
                 aria-label={t('清除搜索')}
                 onClick={() => setPresetQuery('')}
               >
-                ×
+                <X size={14} aria-hidden="true" />
               </button>
             )}
             {(activePreset || base) && (
@@ -1248,7 +1254,11 @@ export function PersonalApiEditor({
                             onClick={() => toggle(id)}
                           >
                             <span className="personal-chip-check" aria-hidden="true">
-                              {selected.includes(id) ? '✓' : '+'}
+                              {selected.includes(id) ? (
+                                <Check size={12} strokeWidth={2.4} />
+                              ) : (
+                                <Plus size={12} strokeWidth={2.2} />
+                              )}
                             </span>
                             <span>{id}</span>
                             {id === model && <small>{t('默认')}</small>}
@@ -1310,7 +1320,9 @@ export function PersonalApiEditor({
                   <h3>{t('检测结果')}</h3>
                   {results.map((result, index) => (
                     <div key={index} className={result.ok ? 'is-ok' : 'is-failed'}>
-                      <span aria-hidden="true">{result.ok ? '✓' : '×'}</span>
+                      <span className="personal-result-icon" aria-hidden="true">
+                        {result.ok ? <Check size={14} strokeWidth={2.4} /> : <X size={14} strokeWidth={2.4} />}
+                      </span>
                       <div>
                         <strong>
                           {t(result.label)} <small>{result.protocol}</small>
@@ -1548,6 +1560,7 @@ export default function PersonalApi({
   initialSiteModelStatus,
   onBeforeOpen,
   triggerClassName = 'bar-control source-trigger',
+  hideTrigger = false,
 }: {
   active: PublicProfile | null;
   onChange: (profile: PublicProfile | null) => void;
@@ -1556,6 +1569,7 @@ export default function PersonalApi({
   initialSiteModelStatus?: SiteModelStatus;
   onBeforeOpen?: () => HTMLElement | null;
   triggerClassName?: string;
+  hideTrigger?: boolean;
 }) {
   const { t } = useLocale();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -1574,11 +1588,18 @@ export default function PersonalApi({
   const [siteModelStatus, setSiteModelStatus] = useState<SiteModelStatus>(initialSiteModelStatus ?? 'loading');
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [busyCloseHint, setBusyCloseHint] = useState(false);
   const [error, setError] = useState('');
   const [opened, setOpened] = useState(false);
   const [showCredits, setShowCredits] = useState(false);
   const loadingRequest = useRef<AbortController | null>(null);
   const openHandlerRef = useRef<(requestedTab?: DialogTab) => Promise<void>>(async () => {});
+
+  useEffect(() => {
+    if (!busyCloseHint) return;
+    const timer = window.setTimeout(() => setBusyCloseHint(false), 2600);
+    return () => window.clearTimeout(timer);
+  }, [busyCloseHint]);
 
   const autoOpenedRef = useRef(false);
   useEffect(() => () => {
@@ -1792,35 +1813,58 @@ export default function PersonalApi({
 
   return (
     <>
-      <button
-        className={triggerClassName}
-        aria-haspopup="dialog"
-        type="button"
-        aria-label={t('模型来源')}
-        title={t('模型来源')}
-        onClick={() => void open()}
-      >
-        <Sparkles size={15} className="pw-warm-icon" />
-        {activeSourceLabel ? (
-          <span className="source-trigger-active">
-            <i className="source-trigger-dot" aria-hidden="true" />
-            {activeSourceLabel}
-          </span>
-        ) : (
-          <span>{t('模型来源')}</span>
-        )}
-      </button>
+      {!hideTrigger && (
+        <button
+          className={triggerClassName}
+          aria-haspopup="dialog"
+          type="button"
+          aria-label={t('模型来源')}
+          title={t('模型来源')}
+          onClick={() => void open()}
+        >
+          <Sparkles size={15} className="pw-warm-icon" />
+          {activeSourceLabel ? (
+            <span className="source-trigger-active">
+              <i className="source-trigger-dot" aria-hidden="true" />
+              {activeSourceLabel}
+            </span>
+          ) : (
+            <span>{t('模型来源')}</span>
+          )}
+        </button>
+      )}
 
       <dialog
         ref={dialog}
         className={`personal-dialog${showCredits ? ' is-recessed' : ''}`}
         aria-labelledby="personal-title"
         onCancel={(event) => {
-          if (busy) event.preventDefault();
+          if (busy) {
+            event.preventDefault();
+            setBusyCloseHint(true);
+          }
+        }}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) {
+            const rect = event.currentTarget.getBoundingClientRect();
+            if (
+              event.clientX < rect.left ||
+              event.clientX > rect.right ||
+              event.clientY < rect.top ||
+              event.clientY > rect.bottom
+            ) {
+              if (busy) {
+                setBusyCloseHint(true);
+              } else {
+                close();
+              }
+            }
+          }
         }}
         onClose={() => {
           setOpened(false);
           setSaved(null);
+          setBusyCloseHint(false);
           loadingRequest.current?.abort();
           const target = returnFocusRef.current;
           requestAnimationFrame(() => {
@@ -1840,9 +1884,14 @@ export default function PersonalApi({
             disabled={busy}
             onClick={close}
           >
-            ×
+            <X size={18} aria-hidden="true" />
           </button>
         </header>
+        {busy && busyCloseHint && (
+          <p className="personal-busy-hint" role="status">
+            {t('当前操作进行中，请稍候完成后再关闭。')}
+          </p>
+        )}
 
         <div
           className="personal-tabs"
@@ -1910,9 +1959,26 @@ export default function PersonalApi({
             ) : (
               <section id="personal-panel-personal" role="tabpanel" aria-labelledby="personal-tab-personal">
                 {loading ? (
-                  <p className="personal-loading" role="status">
-                    {t('正在读取此账户的配置…')}
-                  </p>
+                  <div className="personal-loading-skeleton" role="status">
+                    <div className="personal-loading-head">
+                      <Loader2 size={14} className="personal-loading-spinner" aria-hidden="true" />
+                      <span>{t('正在读取此账户的配置…')}</span>
+                    </div>
+                    <div className="personal-skeleton-row" aria-hidden="true">
+                      <span className="personal-skeleton-icon" />
+                      <div className="personal-skeleton-lines">
+                        <span className="personal-skeleton-line is-title" />
+                        <span className="personal-skeleton-line is-meta" />
+                      </div>
+                    </div>
+                    <div className="personal-skeleton-row" aria-hidden="true">
+                      <span className="personal-skeleton-icon" />
+                      <div className="personal-skeleton-lines">
+                        <span className="personal-skeleton-line is-title" />
+                        <span className="personal-skeleton-line is-meta" />
+                      </div>
+                    </div>
+                  </div>
                 ) : error && !profiles.length && !saved ? (
                   <button type="button" className="personal-retry" onClick={() => void open()}>
                     {t('重新读取配置')}

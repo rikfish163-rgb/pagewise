@@ -27,17 +27,24 @@
 }
 
 .gentle-toast {
+  --gentle-toast-exit: 120ms var(--ease-exit);
   pointer-events: auto;
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 10px 12px;
   border-radius: var(--radius-card, 12px);
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-strong);
   box-shadow: var(--shadow-2, var(--shadow-3));
   color: var(--ink);
   font-size: 13px;
+  font-weight: 400;
   line-height: 1.4;
+  transition: opacity var(--gentle-toast-exit), transform var(--gentle-toast-exit);
+}
+
+.gentle-toast.pw-glass-1 {
+  box-shadow: var(--glass-inner-rim), var(--shadow-2, var(--shadow-3));
 }
 
 .gentle-toast--solid {
@@ -45,11 +52,11 @@
 }
 
 .gentle-toast[data-tone='success'] {
-  border-color: color-mix(in srgb, var(--success) 32%, var(--line));
+  border-color: color-mix(in srgb, var(--success) 32%, var(--line-strong));
 }
 
 .gentle-toast[data-tone='error'] {
-  border-color: color-mix(in srgb, var(--error) 45%, var(--line));
+  border-color: color-mix(in srgb, var(--error) 45%, var(--line-strong));
 }
 
 .gentle-toast__icon {
@@ -102,8 +109,8 @@
   padding: 4px 8px;
   cursor: pointer;
   transition:
-    background-color var(--dur-fast, 160ms) ease,
-    border-color var(--dur-fast, 160ms) ease;
+    background-color var(--dur-fast, 160ms) var(--ease-state),
+    border-color var(--dur-fast, 160ms) var(--ease-state);
 }
 
 .gentle-toast__action:hover {
@@ -130,8 +137,8 @@
   cursor: pointer;
   flex-shrink: 0;
   transition:
-    background-color var(--dur-fast, 160ms) ease,
-    color var(--dur-fast, 160ms) ease;
+    background-color var(--dur-fast, 160ms) var(--ease-state),
+    color var(--dur-fast, 160ms) var(--ease-state);
 }
 
 .gentle-toast__dismiss:hover {
