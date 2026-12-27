@@ -56,3 +56,11 @@ test('Google Sans variable font is loaded for the --type-google font stack', () 
   const googleStack = families(rootVariable('--type-google'));
   assert.equal(googleStack[0], 'Google Sans Variable');
 });
+
+test('Source Han Serif (Noto Serif SC Variable) is the default font stack across UI, display, and serif tokens', () => {
+  assert.match(layout, /import\s+['"]@fontsource-variable\/noto-serif-sc\/index\.css['"];/);
+  for (const token of ['--type-song', '--font-sans', '--font-display', '--font-serif']) {
+    const stack = families(rootVariable(token));
+    assert.equal(stack[0], 'Noto Serif SC Variable', `${token} should resolve to Noto Serif SC Variable first`);
+  }
+});

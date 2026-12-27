@@ -27,7 +27,7 @@
   --auth-error: #a41d32;
   --auth-success: #146348;
   --ring: var(--auth-focus);
-  --font-sans: var(--type-sans);
+  --font-sans: var(--type-song);
   --ease-state: cubic-bezier(0.22, 1, 0.36, 1);
   position: relative;
   z-index: 1;

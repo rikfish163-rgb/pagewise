@@ -594,7 +594,7 @@ export function buildPrintableStudyGuideHtml(title: string, markdown: string, lo
   <style>
     @page { margin: 18mm 16mm; }
     body {
-      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans CJK SC", "Segoe UI", sans-serif;
+      font-family: "Noto Serif SC Variable", "Noto Serif SC", "Source Han Serif SC", "Source Han Serif CN", "Noto Serif CJK SC", "Songti SC", SimSun, serif;
       color: #171714;
       line-height: 1.72;
       font-size: 13.5px;

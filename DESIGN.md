@@ -66,8 +66,8 @@
 ## 3. 排版、字重与留白节律（Typography & Spacing）
 
 - **字族分工**：
-  - 界面与主标题：`--font-sans`（Inter + PingFang SC / Hiragino Sans GB / Noto Sans CJK SC）
-  - 学术引文、原页摘录与编辑部点睛：`--font-serif`（Noto Serif SC / Source Serif 4）
+  - 全站默认界面、主标题与学术正文：`--font-sans` / `--font-display` / `--font-serif` 统一默认使用思源宋体（`Noto Serif SC Variable` + `Source Han Serif SC` + `Source Serif 4`）
+  - 可选无衬线切换（笔记排版选项）：`--type-sans`（Inter + PingFang SC / Noto Sans CJK SC）
   - 页码索引、公式变量、快捷键、计数：`--font-code`（JetBrains Mono）+ `font-variant-numeric: tabular-nums lining-nums`
 - **中文字重铁律（Integer Weights Only）**：
   - **严格仅允许整数标准字重 `400 / 500 / 600 / 700`**。禁止 `450 / 550 / 620 / 640 / 650` 等小数/非标字重，防止 PingFang SC / 微软雅黑出现相邻按钮字重跳变。

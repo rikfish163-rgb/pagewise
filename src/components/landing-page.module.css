@@ -16,7 +16,7 @@
   overflow-x: clip;
   background: var(--paper, #fcfbf9);
   color: var(--ink, #141416);
-  font-family: var(--font-sans, var(--type-sans));
+  font-family: var(--font-sans, var(--type-song));
   -webkit-font-smoothing: antialiased;
 }
 

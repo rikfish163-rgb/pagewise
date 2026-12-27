@@ -44,13 +44,6 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
       suppressHydrationWarning
     >
       <head>
-        <link
-          rel="preload"
-          href="/fonts/inter/InterVariable.woff2"
-          as="font"
-          type="font/woff2"
-          crossOrigin="anonymous"
-        />
         <script dangerouslySetInnerHTML={{ __html: initializeTheme }} />
       </head>
       <body>

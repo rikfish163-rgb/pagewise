@@ -10,12 +10,12 @@
   /* The 732-glyph UI subset comes first; the full repertoire catches every other hanzi so user titles never fall back glyph by glyph. */
   --wenkai: "Pagewise WenKai", "WenKai Common", "WenKai Extended", "Kaiti SC", KaiTi, STKaiti;
   --type-sans: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Microsoft YaHei", "Segoe UI", sans-serif;
-  --type-song: "Noto Serif SC Variable", "Source Serif 4", "Songti SC", SimSun, serif;
+  --type-song: "Noto Serif SC Variable", "Source Han Serif SC", "Source Han Serif CN", "Noto Serif CJK SC", "Source Serif 4", "Songti SC", SimSun, serif;
   --type-google: "Google Sans Variable", var(--type-sans);
   --type-figtree: "Figtree", var(--type-sans);
   --type-kai: var(--wenkai), "Source Serif 4", serif;
-  --font-sans: var(--type-sans);
-  --font-display: var(--font-sans);
+  --font-sans: var(--type-song);
+  --font-display: var(--type-song);
   --font-serif: var(--type-song);
   --font-code: "JetBrains Mono", ui-monospace, monospace;
   --foreground: var(--ink);
