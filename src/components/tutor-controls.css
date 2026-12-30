@@ -81,10 +81,10 @@
 .tutor-settings-panel .tutor-model-status {
   padding-top: 8px;
   border-top: 1px solid var(--line);
-  font-size: 11.5px;
+  font-size: var(--text-meta, 12px);
 }
 .tutor-settings-panel label { display: grid; gap: 4px; min-width: 0; }
-.tutor-settings-panel label > span, .tutor-settings-panel small { color: var(--muted); font-size: 11.5px; }
+.tutor-settings-panel label > span, .tutor-settings-panel small { color: var(--muted); font-size: var(--text-meta, 12px); }
 .tutor-settings-panel select {
   width: 100%;
   min-height: 36px;

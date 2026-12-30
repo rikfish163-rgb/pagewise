@@ -286,11 +286,12 @@ test('StudyHome renders single Today 3-Point Hub without BKT/FSRS jargon, caught
 
   const hubHtml = render(React.createElement(StudyHome, { ...baseProps, insights }), 'zh-CN');
   assert.doesNotMatch(hubHtml, /class="sh-review-strip"/);
-  assert.match(hubHtml, /class="sh-weakness-banner" data-hub="today"/);
+  assert.doesNotMatch(hubHtml, /class="sh-views"/);
+  assert.doesNotMatch(hubHtml, /约 5 分钟/);
+  assert.match(hubHtml, /class="sh-weakness-banner" data-hub="today" data-layout="strip"/);
   assert.match(hubHtml, /今天先补这 2 个点/);
-  assert.match(hubHtml, /约 5 分钟/);
-  assert.match(hubHtml, /3 分钟/);
-  assert.match(hubHtml, /10 分钟/);
+  assert.match(hubHtml, /3 张到期闪卡/);
+  assert.match(hubHtml, /今日已学 0 分钟/);
   assert.match(hubHtml, /先修根因/);
   assert.match(hubHtml, /周期频谱搬移/);
   assert.match(hubHtml, /开始今天的复习/);

@@ -113,7 +113,7 @@
 }
 
 .digest-dialog h2 {
-  font: 600 19px/1.3 var(--font-serif);
+  font: 600 var(--text-section, 18px)/1.3 var(--font-serif);
   margin: 0;
   letter-spacing: -0.015em;
   white-space: nowrap;
@@ -383,7 +383,7 @@
 
 .digest-star-label {
   fill: var(--ink);
-  font: 500 10.5px var(--font-sans);
+  font: 500 var(--text-meta, 12px) var(--font-sans);
   paint-order: stroke;
   stroke: var(--digest-plot-surface, var(--paper));
   stroke-width: 2.5px;
@@ -414,7 +414,7 @@
 
 .digest-guiding-label {
   fill: var(--ink);
-  font: 500 11.5px var(--font-sans);
+  font: 500 var(--text-meta, 12px) var(--font-sans);
 }
 
 .digest-astrolabe-hint {
@@ -439,7 +439,7 @@
 }
 
 .digest-star-slot-hint {
-  font-size: 11.5px;
+  font-size: var(--text-meta, 12px);
   color: var(--muted);
 }
 
@@ -472,7 +472,7 @@
   padding: 9px 14px;
   border-top: 1px solid var(--line);
   background: var(--surface);
-  font-size: 11.5px;
+  font-size: var(--text-meta, 12px);
   color: var(--muted);
 }
 
@@ -504,7 +504,7 @@
 
 .digest-constellation-tip {
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--text-meta, 12px);
 }
 
 /* Warm obsidian astrolabe anchored to semantic --surface/--desk tokens with subtle Fresnel inner rim */
@@ -567,7 +567,7 @@
 
 .digest-metrics dt {
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: var(--text-meta, 12px);
   font-weight: 400;
 }
 
@@ -588,7 +588,7 @@
   flex-wrap: wrap;
   align-items: baseline;
   gap: 4px 0;
-  font-size: 12.5px;
+  font-size: var(--text-control, 13px);
   color: var(--muted);
 }
 
@@ -600,7 +600,7 @@
   border: 0;
   border-radius: 0;
   background: transparent;
-  font-size: 12.5px;
+  font-size: var(--text-control, 13px);
   color: var(--ink-secondary);
 }
 
@@ -612,7 +612,7 @@
 
 .digest-course-time {
   color: var(--muted);
-  font: 400 11.5px/1.4 var(--font-code);
+  font: 400 var(--text-meta, 12px)/1.4 var(--font-code);
   font-variant-numeric: tabular-nums lining-nums;
 }
 
@@ -637,14 +637,14 @@
   align-items: center;
   gap: 6px;
   margin: 0 0 4px;
-  font-size: 13.5px;
+  font-size: var(--text-base, 14px);
   font-weight: 600;
   color: var(--ink);
 }
 
 .digest-tomorrow-copy p {
   margin: 0;
-  font-size: 12.5px;
+  font-size: var(--text-control, 13px);
   color: var(--ink-secondary);
 }
 
@@ -687,7 +687,7 @@
   border-color: var(--primary-border);
   padding: 7px 14px;
   border-radius: 6px;
-  font-size: 12.5px;
+  font-size: var(--text-control, 13px);
   font-weight: 600;
 }
 
@@ -703,7 +703,7 @@
   color: var(--ink);
   padding: 7px 14px;
   border-radius: 6px;
-  font-size: 12.5px;
+  font-size: var(--text-control, 13px);
 }
 
 /* Traceable Sections */
@@ -765,16 +765,16 @@
 
 .digest-item-link strong {
   color: var(--ink);
-  font: 600 14.5px/1.45 var(--font-sans);
+  font: 600 var(--text-body, 15px)/1.45 var(--font-sans);
 }
 
 .digest-item-link small {
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--text-control, 13px);
 }
 
 .digest-item-source {
-  font-size: 12.5px;
+  font-size: var(--text-control, 13px);
   color: var(--accent-ink);
 }
 
@@ -791,7 +791,7 @@
 }
 
 .digest-detail .markdown-answer {
-  font: 400 12.5px/1.55 var(--font-sans);
+  font: 400 var(--text-control, 13px)/1.55 var(--font-sans);
   color: var(--muted);
   max-width: none;
 }
@@ -980,7 +980,7 @@
   align-items: center;
   gap: 6px;
   cursor: pointer;
-  font-size: 12.5px;
+  font-size: var(--text-control, 13px);
   color: var(--muted);
   padding-block: 4px;
 }
@@ -1066,10 +1066,10 @@
     gap: 1px;
   }
   .digest-dialog h2 {
-    font-size: 17px;
+    font-size: var(--text-section, 18px);
   }
   .digest-date-pill {
-    font-size: 11.5px;
+    font-size: var(--text-meta, 12px);
   }
   .digest-ritual-body,
   .digest-drawer-panel {
@@ -1079,11 +1079,11 @@
     max-height: 240px;
   }
   .digest-star-label {
-    font-size: 13.5px;
+    font-size: var(--text-base, 14px);
     stroke-width: 3px;
   }
   .digest-guiding-label {
-    font-size: 14.5px;
+    font-size: var(--text-body, 15px);
   }
   .digest-metrics {
     grid-template-columns: repeat(2, minmax(0, 1fr));

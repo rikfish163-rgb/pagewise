@@ -21,6 +21,7 @@ import type {
 } from '../lib/v4-memory-contract';
 import { deriveLumenState } from '../lib/lumen-state';
 import { buildAutoPilotFlowPlan } from '../lib/auto-pilot-flow';
+import { formatRealStudyDuration } from '../lib/real-study-time';
 import LumenRing from './LumenRing';
 import './study-home.css';
 import { readProgress, subscribeReadingProgress } from './reading-progress';
@@ -491,7 +492,7 @@ export function StudyResumeCard({ doc, page, showCourse, onWarm, onOpen }: Study
   );
 }
 
-function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, clockOffset, docs, savedProjects = [], onCreateProject, onManageProject, onMoveDoc, onPinDoc, onRemoveDoc, active, backgroundPaused, threads = [], notes = [], onOpenDoc, onViewSource = onOpenDoc, onOpenNote, onPractice, onDrillWeakness, onMarkTopicMastered, loadMemory, memoryViews, onImport, onDropFile, onSample, onOpenMemory, onOpenNotebook, onOpenNetwork, onExportGuide, surfaceRequest, loading = false, error, insights, insightsLoading = false, insightsOffline = false, onMemoryFeedback, onStartTodayReview, onLaunchFlow, focusActive = false, onOpenDigest, onOpenReviewList, budgetLimit, onMasteryDelta }: StudyHomeProps) {
+function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, clockOffset, docs, savedProjects = [], onCreateProject, onManageProject, onMoveDoc, onPinDoc, onRemoveDoc, active, backgroundPaused, threads = [], notes = [], onOpenDoc, onViewSource = onOpenDoc, onOpenNote, onPractice, onDrillWeakness, onMarkTopicMastered, loadMemory, memoryViews, onImport, onDropFile, onSample, onOpenMemory, onOpenNotebook, onOpenNetwork, onExportGuide, surfaceRequest, loading = false, error, insights, insightsLoading = false, insightsOffline = false, onMemoryFeedback, onStartTodayReview, onLaunchFlow, focusActive = false, todayStudySeconds = 0, onOpenDigest, onOpenReviewList, budgetLimit, onMasteryDelta }: StudyHomeProps) {
   const { t, locale } = useLocale();
   const localize = (zh: string, en: string) => locale === 'en' ? en : zh;
   const dueFlashcardsLabel = (count: number) => locale === 'en' && count === 1
@@ -594,23 +595,17 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, c
   const [sort, setSort] = useState<'recent' | 'name'>('recent');
   const [reviewSort, setReviewSort] = useState<'weakness' | 'document'>('weakness');
   const [markingTopic, setMarkingTopic] = useState<string | null>(null);
-  const [flowBudget, setFlowBudget] = useState<AutoPilotBudgetMinutes>(10);
-  const [reviewBudget, setReviewBudget] = useState<ReviewBudget>('10m');
+  const flowBudget: AutoPilotBudgetMinutes = 10;
+  const reviewBudget: ReviewBudget = '10m';
   const [dragActive, setDragActive] = useState(false);
   const [dismissedTodayKeys, setDismissedTodayKeys] = useState<ReadonlySet<string>>(() => new Set());
   const [expandedEvidenceKeys, setExpandedEvidenceKeys] = useState<ReadonlySet<string>>(() => new Set());
   const [hubFeedbackNotice, setHubFeedbackNotice] = useState('');
   const [hubFeedbackBusy, setHubFeedbackBusy] = useState<string | null>(null);
-  const viewsGroupId = useId();
   const reviewModeGroupId = useId();
   const docSortGroupId = useId();
   const reviewSortGroupId = useId();
   const navGroupId = useId();
-
-  function selectFlowBudget(minutes: AutoPilotBudgetMinutes) {
-    setFlowBudget(minutes);
-    setReviewBudget(minutes === 3 ? '3m' : minutes === 10 ? '10m' : 'all');
-  }
   const [name,setName]=useState('');
   const [creating,setCreating]=useState(false);
   const [createError,setCreateError]=useState('');
@@ -688,7 +683,6 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, c
   }));
   useEffect(()=>onProjectChange?.(activeProject),[activeProject,onProjectChange]);
   const visible = ordered.filter(doc=>activeProject===null||doc.course===activeProject);
-  const recent = visible.find(doc=>checkpoints.has(doc.id));
   const recentDocs = showAllRecent ? ordered : ordered.slice(0, 5);
   const sortedVisible = sort === 'name'
     ? [...visible].sort((a, b) => a.name.localeCompare(b.name, locale, { numeric: true, sensitivity: 'base' }) || a.id.localeCompare(b.id))
@@ -922,7 +916,7 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, c
     [queue?.offline, insights, insightsOffline, localDueFlashcards, ordered, activeProject, dismissedTodayKeys],
   );
 
-  const lumenState: LumenState = useMemo(() => {
+  const lumenState: LumenState = (() => {
     if (visible.length === 0) return 'empty_onboarding';
     if (insightsLoading && insights === null) return 'loading';
     if (insightsOffline || queue?.offline || insightsForPlan === null) return 'offline';
@@ -949,7 +943,7 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, c
       loading: false,
       offline: false,
     });
-  }, [visible.length, insightsLoading, insights, insightsOffline, queue?.offline, insightsForPlan, localDueFlashcards.length, todayPlan]);
+  })();
 
   const docGapSet = useMemo(() => {
     const ids = new Set<string>();
@@ -1022,22 +1016,6 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, c
     selectReviewMode('flashcards');
   }
 
-  function handleRingActivate() {
-    if (lumenState === 'all_caught_up') {
-      if (onOpenDigest) {
-        onOpenDigest();
-      } else {
-        launchFlow({ budgetMinutes: 3 });
-      }
-      return;
-    }
-    if (autoFlowPlan.steps.length === 0 && readingDoc) {
-      onOpenDoc(readingDoc, checkpoints.get(readingDoc.id));
-      return;
-    }
-    launchFlow();
-  }
-
   async function submitTodayFeedback(item: TodayReviewItem, action: MemoryFeedbackAction) {
     const key = `${item.course}::${item.topicKey}`;
     if (hubFeedbackBusy) return;
@@ -1082,410 +1060,273 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, c
     });
   }
 
-  const hasColdStartReadingOnly = lumenState === 'cold_start_probe' && autoFlowPlan.steps.length === 0;
-  const ringDisplayMinutes = autoFlowPlan.steps.length > 0
-    ? Math.max(1, Math.ceil(autoFlowPlan.totalEstimatedSeconds / 60))
-    : lumenState === 'cold_start_probe'
-      ? flowBudget
-      : 1;
+  const dueCardCount = todayPlan.dueFlashcardsCount || localDueFlashcards.length;
+  const dueTaskTotal = todayPlan.items.length > 0 ? todayPlan.items.length : dueCardCount;
+  const hasDueReview = todayPlan.items.length > 0 || dueCardCount > 0;
+  const realStudyLabel = formatRealStudyDuration(todayStudySeconds, locale);
   const ringProgress = lumenState === 'all_caught_up'
     ? 1
-    : lumenState === 'cold_start_probe'
-      ? 1
-      : todayPlan.overallMasteryPct > 0
-        ? Math.max(0.18, Math.min(0.95, todayPlan.overallMasteryPct / 100))
-        : 0.35;
+    : todayPlan.overallMasteryPct > 0
+      ? Math.max(0.16, Math.min(0.95, todayPlan.overallMasteryPct / 100))
+      : 0.16;
   const ringLabel = lumenState === 'all_caught_up'
     ? '✓'
-    : hasColdStartReadingOnly
-      ? localize('阅读', 'Read')
-      : lumenState === 'cold_start_probe'
-        ? `${flowBudget}m`
-        : `${ringDisplayMinutes}m`;
-  const ringSublabel = lumenState === 'all_caught_up'
-    ? localize('学习记录', 'Study record')
-    : hasColdStartReadingOnly
-      ? localize('新课讲义', 'New lecture')
-      : lumenState === 'cold_start_probe'
-        ? t('新课摸底')
-        : localize('今日复习', 'Today’s review');
+    : dueTaskTotal > 0
+      ? String(dueTaskTotal)
+      : '0';
   const fullReviewCount = fullAutoFlowPlan.steps.length;
-  const showBudgetSelector =
-    fullAutoFlowPlan.totalEstimatedSeconds > 60
-    || (insights === undefined && !insightsLoading && !insightsOffline);
-  const compactHero = todayPlan.items.length === 0;
-  const readingDoc = recent ?? visible[0];
-  const resumeCardShowsReadingDoc = surface === 'library' && Boolean(recent && readingDoc && recent.id === readingDoc.id);
+  const showReviewBanner = visible.length > 0 && (
+    hasDueReview
+    || lumenState === 'all_caught_up'
+    || lumenState === 'offline'
+  );
 
-  const weaknessBanner = visible.length > 0 && (
+  const weaknessBanner = showReviewBanner && (
     <section
       className="sh-weakness-banner"
       data-hub="today"
+      data-layout="strip"
       data-lumen-state={lumenState}
-      data-compact={compactHero ? 'true' : undefined}
       data-caught-up={lumenState === 'all_caught_up' ? 'true' : undefined}
-      aria-label={t('薄弱点诊断')}
+      aria-label={t('今日复习提醒')}
     >
-      <div className="sh-atelier-hero-grid">
-        <div className="sh-ring-dock">
-          <LumenRing
-            size={compactHero ? 88 : 108}
-            state={lumenState}
-            progress={ringProgress}
-            label={ringLabel}
-            sublabel={ringSublabel}
-            quiet={focusActive}
-            layoutId="lumen-ring-hero"
-            ariaLabel={
-              lumenState === 'all_caught_up'
-                ? t('点击查看今日成长星图')
-                : hasColdStartReadingOnly
-                  ? localize('打开讲义开始阅读', 'Open lecture to start reading')
-                  : t('开始今天的复习')
-            }
-            onActivate={handleRingActivate}
-          />
-          {showBudgetSelector && (
-            <SpringLayoutGroup id={viewsGroupId}>
-              <div className="sh-views" role="group" aria-label={t('复习时间预算')}>
-                {([
-                  [3, localize('3 分钟', '3 min'), localize('最多 3 分钟', 'Up to 3 minutes')],
-                  [10, localize('10 分钟', '10 min'), localize('最多 10 分钟', 'Up to 10 minutes')],
-                  [25, localize('25 分钟', '25 min'), localize('最多 25 分钟', 'Up to 25 minutes')],
-                ] as const).map(([mins, shortLabel, fullLabel]) => (
-                  <button
-                    key={mins}
-                    type="button"
-                    aria-label={fullLabel}
-                    aria-pressed={flowBudget === mins}
-                    onClick={() => selectFlowBudget(mins)}
-                  >
-                    {flowBudget === mins && <SpringPill layoutId={`${viewsGroupId}-pill`} className="sh-view-pill" />}
-                    <span className="sh-view-label">{shortLabel}</span>
-                  </button>
-                ))}
+      {hasDueReview ? (
+        <>
+          <div className="sh-strip-row">
+            <div className="sh-strip-lead">
+              <LumenRing
+                size={36}
+                state={lumenState}
+                progress={ringProgress}
+                label={ringLabel}
+                quiet={focusActive}
+                ariaLabel={t('今日待复习数量')}
+              />
+              <div className="sh-strip-copy">
+                <div className="sh-strip-title-row">
+                  <strong>
+                    {todayPlan.items.length > 0
+                      ? t('今天先补这 {0} 个点', { 0: todayPlan.items.length })
+                      : t('今日待复习 · {0}', { 0: dueFlashcardsLabel(dueCardCount) })}
+                  </strong>
+                  {todayPlan.items.length > 0 && dueCardCount > 0 && (
+                    <span className="sh-strip-meta">{dueFlashcardsLabel(dueCardCount)}</span>
+                  )}
+                  {todayPlan.overallMasteryPct > 0 && (
+                    <span className="sh-strip-meta">{t('已掌握 {0}%', { 0: todayPlan.overallMasteryPct })}</span>
+                  )}
+                  {queue?.offline && <span className="sh-strip-meta">{t('离线')}</span>}
+                </div>
+                {todayPlan.items.length === 0 && (
+                  <p className="sh-strip-sub">{t('到期闪卡已按遗忘节奏就绪，随时开始简短主动回忆。')}</p>
+                )}
               </div>
-            </SpringLayoutGroup>
-          )}
-          <div className="sh-ring-links">
-            {activeProject === null && (
-              <span className="sh-scope-tag">{t('全部课程')}</span>
-            )}
-            {fullReviewCount > 0 && (
+            </div>
+            <div className="sh-strip-actions">
+              {fullReviewCount > 0 && (
+                <button
+                  type="button"
+                  className="sh-strip-secondary"
+                  onClick={() => {
+                    if (onOpenReviewList) {
+                      onOpenReviewList(activeProject);
+                    } else {
+                      selectSurface('review');
+                      selectReviewMode('list');
+                    }
+                  }}
+                >
+                  <span>{t('全部清单 ({0})', { 0: fullReviewCount })}</span>
+                  <ChevronRight size={13} aria-hidden="true" />
+                </button>
+              )}
               <button
                 type="button"
-                className="sh-ring-link"
-                onClick={() => {
-                  if (onOpenReviewList) {
-                    onOpenReviewList(activeProject);
-                  } else {
-                    selectSurface('review');
-                    selectReviewMode('list');
-                  }
-                }}
+                className="sh-primary sh-today-start"
+                onClick={() => launchFlow()}
               >
-                <span>{t('全部清单 ({0})', { 0: fullReviewCount })}</span>
-                <ChevronRight size={13} aria-hidden="true" />
+                <Layers size={15} aria-hidden="true" />
+                {t('开始今天的复习')}
               </button>
-            )}
-            {onOpenDigest && lumenState !== 'all_caught_up' && (
-              <button type="button" className="sh-ring-link" onClick={onOpenDigest}>
-                <span>{t('今日成长')}</span>
-              </button>
-            )}
+            </div>
           </div>
-          {lumenState === 'loading' && (
-            <p className="sh-offline-note">{localize('正在准备今日练习…', 'Preparing today’s practice…')}</p>
+
+          {todayPlan.items.length > 0 && (
+            <ol className="sh-today-list">
+              <AnimatePresence initial={false} mode="popLayout">
+              {todayPlan.items.slice(0, 3).map(item => {
+                const itemKey = `${item.course}::${item.topicKey}`;
+                const evidenceOpen = expandedEvidenceKeys.has(itemKey);
+                const busy = hubFeedbackBusy === itemKey;
+                const dotTone = item.taskKind === 'repair'
+                  ? 'warm'
+                  : item.taskKind === 'probe'
+                    ? 'cool-dashed'
+                    : 'cool';
+                return (
+                  <m.li
+                    key={itemKey}
+                    layout="position"
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{
+                      opacity: 0,
+                      transition: reduced ? { duration: 0 } : { duration: 0.12, ease: [0.4, 0, 1, 1] as const },
+                    }}
+                    transition={resolveMotionTransition(SPRING_SNAPPY, reduced)}
+                    className="sh-today-item"
+                    data-band={item.band}
+                    data-kind={item.taskKind}
+                  >
+                    <span className="sh-item-dot" data-tone={dotTone} aria-hidden="true" />
+                    <div className="sh-today-item-body">
+                      <div className="sh-today-item-top">
+                        <strong>{item.topic}</strong>
+                        {activeProject === null && item.course && (
+                          <span className="sh-today-course">{item.course}</span>
+                        )}
+                      </div>
+                      <p className="sh-today-reason">{sanitizeHumanSummary(item.humanSummary || item.latestMisconception || '')}</p>
+                      {item.rootCause && (
+                        <div className="sh-today-root-cause">
+                          <GitBranch size={13} aria-hidden="true" />
+                          <span>
+                            <strong>{t('先修根因')}：</strong>
+                            {item.rootCause.topic} · {item.rootCause.reason}
+                          </span>
+                          {item.rootCause.sourceDeepLink && (
+                            <button
+                              type="button"
+                              className="sh-today-inline-link"
+                              onClick={() => openDeepLink(item.rootCause?.sourceDeepLink, item.course)}
+                            >
+                              {t('查看先修原页')}
+                            </button>
+                          )}
+                        </div>
+                      )}
+                      <div className="sh-today-item-actions">
+                        <button
+                          type="button"
+                          className="sh-weakness-drill"
+                          onClick={() => drillTodayItem(item)}
+                        >
+                          <Target size={14} aria-hidden="true" />
+                          {t('针对性巩固')}
+                        </button>
+                        <details className="sh-item-overflow" name="sh-today-overflow" onKeyDown={handleMenuKeyDown}>
+                          <summary aria-label={t('更多操作')}>
+                            <MoreHorizontal size={15} aria-hidden="true" />
+                          </summary>
+                          <div className="sh-item-overflow-menu pw-glass-2">
+                            <button
+                              type="button"
+                              aria-expanded={evidenceOpen}
+                              onClick={event => {
+                                event.currentTarget.closest('details')?.removeAttribute('open');
+                                toggleEvidencePanel(itemKey);
+                              }}
+                            >
+                              <ChevronDown size={13} aria-hidden="true" />
+                              {t('查看依据')}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy || hubFeedbackBusy !== null}
+                              onClick={event => {
+                                event.currentTarget.closest('details')?.removeAttribute('open');
+                                void submitTodayFeedback(item, 'confirm_mastered');
+                              }}
+                            >
+                              <CircleCheck size={13} aria-hidden="true" />
+                              {t('我已经会了')}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy || hubFeedbackBusy !== null}
+                              onClick={event => {
+                                event.currentTarget.closest('details')?.removeAttribute('open');
+                                void submitTodayFeedback(item, 'dismiss_false_positive');
+                              }}
+                            >
+                              <Flag size={13} aria-hidden="true" />
+                              {t('判断有误')}
+                            </button>
+                          </div>
+                        </details>
+                      </div>
+                      {evidenceOpen && (
+                        <div className="sh-today-evidence" role="region" aria-label={t('诊断依据')}>
+                          {item.evidenceBadges.length > 0 ? (
+                            <ul>
+                              {item.evidenceBadges.map((badge, badgeIndex) => (
+                                <li key={badgeIndex}>{sanitizeHumanSummary(badge)}</li>
+                              ))}
+                            </ul>
+                          ) : (
+                            <p>{t('来自近期讲义问答与复习记录。')}</p>
+                          )}
+                          {item.actions.sourceDeepLink && (
+                            <button
+                              type="button"
+                              className="sh-today-inline-link"
+                              onClick={() => openDeepLink(item.actions.sourceDeepLink, item.course)}
+                            >
+                              {t('打开对应讲义原页')}
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </m.li>
+                );
+              })}
+              </AnimatePresence>
+            </ol>
           )}
-          {lumenState === 'offline' && (
-            <p className="sh-offline-note">
+          {todayPlan.remainingCount > 0 && (
+            <p className="sh-today-remaining">{t('另有 {0} 项稍后复习', { 0: todayPlan.remainingCount })}</p>
+          )}
+          {hubFeedbackNotice && (
+            <p className="sh-today-notice" role="status" aria-live="polite">{hubFeedbackNotice}</p>
+          )}
+        </>
+      ) : lumenState === 'all_caught_up' ? (
+        <div className="sh-strip-row is-quiet">
+          <div className="sh-strip-lead">
+            <CircleCheck size={16} className="sh-caught-up-icon" aria-hidden="true" />
+            <div className="sh-strip-copy">
+              <strong>{t('今天的复习已完成')}</strong>
+              <span className="sh-strip-meta">{t('没有到期闪卡或薄弱点，可继续精读讲义')}</span>
+            </div>
+          </div>
+          <div className="sh-strip-actions">
+            <button
+              type="button"
+              className="sh-strip-secondary"
+              onClick={() => launchFlow({ budgetMinutes: 3 })}
+            >
+              <Sparkles size={14} aria-hidden="true" />
+              {t('再自测 3 分钟')}
+            </button>
+          </div>
+          {hubFeedbackNotice && (
+            <p className="sh-today-notice" role="status" aria-live="polite">{hubFeedbackNotice}</p>
+          )}
+        </div>
+      ) : (
+        <div className="sh-strip-row is-quiet">
+          <div className="sh-strip-lead">
+            <Clock size={15} aria-hidden="true" />
+            <span className="sh-strip-meta">
               {localDueFlashcards.length > 0
                 ? t('离线模式 · 本地闪卡可用')
                 : t('离线模式 · 可继续阅读已缓存讲义')}
-            </p>
-          )}
+            </span>
+          </div>
         </div>
-
-        <div className="sh-today-hub">
-          {lumenState === 'loading' ? (
-            <div className="sh-today-caught-up" role="status">
-              <div className="sh-caught-up-copy">
-                <div className="sh-weakness-kicker is-cool">
-                  <Clock size={14} aria-hidden="true" />
-                  <span>{localize('正在准备今日练习…', 'Preparing today’s practice…')}</span>
-                </div>
-              </div>
-            </div>
-          ) : todayPlan.items.length > 0 ? (
-            <>
-              <div className="sh-today-head">
-                <div className="sh-today-title-group">
-                  <div className="sh-weakness-kicker">
-                    <Target size={14} aria-hidden="true" />
-                    <span>{t('今天先补这 {0} 个点', { 0: todayPlan.items.length })}</span>
-                    <small className="sh-today-mins">
-                      <Clock size={12} aria-hidden="true" />
-                      {t('约 {0} 分钟', { 0: todayPlan.totalEstimatedMinutes })}
-                    </small>
-                    {todayPlan.dueFlashcardsCount > 0 && (
-                      <small>{dueFlashcardsLabel(todayPlan.dueFlashcardsCount)}</small>
-                    )}
-                    {queue?.offline && <small>{t('离线')}</small>}
-                  </div>
-                  <p className="sh-today-sub">
-                    {t('按当前卡点与遗忘风险自动排序，已掌握 {0}%', { 0: todayPlan.overallMasteryPct })}
-                  </p>
-                </div>
-              </div>
-
-              <ol className="sh-today-list">
-                <AnimatePresence initial={false} mode="popLayout">
-                {todayPlan.items.slice(0, 3).map(item => {
-                  const itemKey = `${item.course}::${item.topicKey}`;
-                  const evidenceOpen = expandedEvidenceKeys.has(itemKey);
-                  const busy = hubFeedbackBusy === itemKey;
-                  const dotTone = item.taskKind === 'repair'
-                    ? 'warm'
-                    : item.taskKind === 'probe'
-                      ? 'cool-dashed'
-                      : 'cool';
-                  return (
-                    <m.li
-                      key={itemKey}
-                      layout="position"
-                      initial={{ opacity: 0, y: 6 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{
-                        opacity: 0,
-                        transition: reduced ? { duration: 0 } : { duration: 0.12, ease: [0.4, 0, 1, 1] as const },
-                      }}
-                      transition={resolveMotionTransition(SPRING_SNAPPY, reduced)}
-                      className="sh-today-item"
-                      data-band={item.band}
-                      data-kind={item.taskKind}
-                    >
-                      <span className="sh-item-dot" data-tone={dotTone} aria-hidden="true" />
-                      <div className="sh-today-item-body">
-                        <div className="sh-today-item-top">
-                          <strong>{item.topic}</strong>
-                          {activeProject === null && item.course && (
-                            <span className="sh-today-course">{item.course}</span>
-                          )}
-                          <span className="sh-today-item-min">
-                            {t('约 {0} 分钟', { 0: Math.max(1, Math.round(item.estimatedMinutes || 2)) })}
-                          </span>
-                        </div>
-                        <p className="sh-today-reason">{sanitizeHumanSummary(item.humanSummary || item.latestMisconception || '')}</p>
-                        {item.rootCause && (
-                          <div className="sh-today-root-cause">
-                            <GitBranch size={13} aria-hidden="true" />
-                            <span>
-                              <strong>{t('先修根因')}：</strong>
-                              {item.rootCause.topic} · {item.rootCause.reason}
-                            </span>
-                            {item.rootCause.sourceDeepLink && (
-                              <button
-                                type="button"
-                                className="sh-today-inline-link"
-                                onClick={() => openDeepLink(item.rootCause?.sourceDeepLink, item.course)}
-                              >
-                                {t('查看先修原页')}
-                              </button>
-                            )}
-                          </div>
-                        )}
-                        <div className="sh-today-item-actions">
-                          <button
-                            type="button"
-                            className="sh-weakness-drill"
-                            onClick={() => drillTodayItem(item)}
-                          >
-                            <Target size={14} aria-hidden="true" />
-                            {t('针对性巩固')}
-                          </button>
-                          <details className="sh-item-overflow" name="sh-today-overflow" onKeyDown={handleMenuKeyDown}>
-                            <summary aria-label={t('更多操作')}>
-                              <MoreHorizontal size={15} aria-hidden="true" />
-                            </summary>
-                            <div className="sh-item-overflow-menu pw-glass-2">
-                              <button
-                                type="button"
-                                aria-expanded={evidenceOpen}
-                                onClick={event => {
-                                  event.currentTarget.closest('details')?.removeAttribute('open');
-                                  toggleEvidencePanel(itemKey);
-                                }}
-                              >
-                                <ChevronDown size={13} aria-hidden="true" />
-                                {t('查看依据')}
-                              </button>
-                              <button
-                                type="button"
-                                disabled={busy || hubFeedbackBusy !== null}
-                                onClick={event => {
-                                  event.currentTarget.closest('details')?.removeAttribute('open');
-                                  void submitTodayFeedback(item, 'confirm_mastered');
-                                }}
-                              >
-                                <CircleCheck size={13} aria-hidden="true" />
-                                {t('我已经会了')}
-                              </button>
-                              <button
-                                type="button"
-                                disabled={busy || hubFeedbackBusy !== null}
-                                onClick={event => {
-                                  event.currentTarget.closest('details')?.removeAttribute('open');
-                                  void submitTodayFeedback(item, 'dismiss_false_positive');
-                                }}
-                              >
-                                <Flag size={13} aria-hidden="true" />
-                                {t('判断有误')}
-                              </button>
-                            </div>
-                          </details>
-                        </div>
-                        {evidenceOpen && (
-                          <div className="sh-today-evidence" role="region" aria-label={t('诊断依据')}>
-                            {item.evidenceBadges.length > 0 ? (
-                              <ul>
-                                {item.evidenceBadges.map((badge, badgeIndex) => (
-                                  <li key={badgeIndex}>{sanitizeHumanSummary(badge)}</li>
-                                ))}
-                              </ul>
-                            ) : (
-                              <p>{t('来自近期讲义问答与复习记录。')}</p>
-                            )}
-                            {item.actions.sourceDeepLink && (
-                              <button
-                                type="button"
-                                className="sh-today-inline-link"
-                                onClick={() => openDeepLink(item.actions.sourceDeepLink, item.course)}
-                              >
-                                {t('打开对应讲义原页')}
-                              </button>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    </m.li>
-                  );
-                })}
-                </AnimatePresence>
-              </ol>
-
-              <div className="sh-today-footer">
-                <button
-                  type="button"
-                  className="sh-primary sh-today-start"
-                  onClick={() => launchFlow()}
-                >
-                  <Layers size={15} aria-hidden="true" />
-                  {t('开始今天的复习')}
-                </button>
-                {todayPlan.remainingCount > 0 && (
-                  <span className="sh-today-remaining">
-                    {t('另有 {0} 项稍后复习', { 0: todayPlan.remainingCount })}
-                  </span>
-                )}
-              </div>
-              {hubFeedbackNotice && (
-                <p className="sh-today-notice" role="status" aria-live="polite">{hubFeedbackNotice}</p>
-              )}
-            </>
-          ) : lumenState === 'all_caught_up' ? (
-            <div className="sh-today-caught-up">
-              <div className="sh-caught-up-copy">
-                <div className="sh-caught-up-badge">
-                  <CircleCheck size={16} aria-hidden="true" />
-                  <strong>{t('今天的复习已完成')}</strong>
-                </div>
-                <p>{t('当前没有到期闪卡或急需补强的薄弱点，可以轻松继续阅读新讲义。')}</p>
-              </div>
-              <div className="sh-weakness-actions">
-                {onOpenDigest && (
-                  <button
-                    type="button"
-                    className="sh-memory-link"
-                    onClick={onOpenDigest}
-                  >
-                    {t('今日成长')}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="sh-memory-link"
-                  onClick={() => launchFlow({ budgetMinutes: 3 })}
-                >
-                  <Sparkles size={14} aria-hidden="true" />
-                  {t('再自测 3 分钟')}
-                </button>
-              </div>
-              {hubFeedbackNotice && (
-                <p className="sh-today-notice" role="status" aria-live="polite">{hubFeedbackNotice}</p>
-              )}
-            </div>
-          ) : todayPlan.dueFlashcardsCount > 0 || localDueFlashcards.length > 0 ? (
-            <div className="sh-today-caught-up">
-              <div className="sh-caught-up-copy">
-                <div className="sh-weakness-kicker is-cool">
-                  <Layers size={14} aria-hidden="true" />
-                  <span>{t('今日待复习')}</span>
-                  <small>{dueFlashcardsLabel(todayPlan.dueFlashcardsCount || localDueFlashcards.length)}</small>
-                  {queue?.offline && <small>{t('离线')}</small>}
-                </div>
-                <p>{t('已为你准备好今日到期闪卡，随时开始简短主动回忆。')}</p>
-              </div>
-              <div className="sh-weakness-actions">
-                <button
-                  type="button"
-                  className="sh-primary sh-today-start"
-                  onClick={() => launchFlow()}
-                >
-                  <Layers size={15} aria-hidden="true" />
-                  {t('开始今天的复习')}
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="sh-today-caught-up">
-              <div className="sh-caught-up-copy">
-                <div className="sh-weakness-kicker is-cool">
-                  <Sparkles size={14} aria-hidden="true" />
-                  <span>{localize('从阅读开始', 'Start with reading')}</span>
-                </div>
-                <p>
-                  {resumeCardShowsReadingDoc
-                    ? localize('在讲义旁提问或划选重点后，系统会自动为你生成复习队列。', 'Ask questions or highlight passages in the lecture to build your review queue.')
-                    : localize('打开讲义，先从当前资料开始。', 'Open a lecture and start with the material in scope.')}
-                </p>
-              </div>
-              {!resumeCardShowsReadingDoc && readingDoc && (
-                <div className="sh-weakness-actions">
-                  <button
-                    type="button"
-                    className="sh-primary sh-today-start"
-                    onClick={() => onOpenDoc(readingDoc, checkpoints.get(readingDoc.id))}
-                  >
-                    <BookOpen size={15} aria-hidden="true" />
-                    {recent ? t('继续阅读') : localize('打开讲义开始阅读', 'Open lecture to start reading')}
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-      </div>
+      )}
     </section>
-  );
-
-  const resumeCard = recent && (
-    <StudyResumeCard
-      doc={recent}
-      page={checkpoints.get(recent.id)}
-      showCourse={activeProject === null}
-      onWarm={() => warmReaderDoc(recent)}
-      onOpen={() => onOpenDoc(recent)}
-    />
   );
 
   function renderReviewEntryItem(doc: StudyDoc, entry: ReviewEntry, showDocName: boolean, matched?: { card?: TopicCard; diagnostics?: TopicDiagnostics }) {
@@ -1732,7 +1573,10 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, c
         <button type="button" className="sh-example" onClick={onSample}>
           {/* eslint-disable-next-line @next/next/no-img-element -- Pre-sized preview of the actual lecture. */}
           <img src="/lesson-cover.webp" width={756} height={519} alt="" loading="eager"/>
-          <span className="sh-example-caption"><strong>{t("打开示例讲义")}</strong></span>
+          <span className="sh-example-caption">
+            <strong>{t("打开示例讲义")}</strong>
+            <small>{t("内置 3 页交互讲义，免配置体验划词与笔记")}</small>
+          </span>
         </button>
         <button type="button" className="sh-example-dismiss" aria-label={t('不再提示示例讲义')} onClick={() => {
           setSampleDismissed(true);
@@ -1744,11 +1588,7 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, c
         }}>{t('不再提示')}</button>
       </div>}
       {docs.length === 0 && (
-        <ol className="sh-review-guide-steps">
-          <li><span>1</span>{t("导入 PDF / PPTX 讲义，或先打开内置示例讲义")}</li>
-          <li><span>2</span>{t("在页边对难点提问，或划选重点存入笔记")}</li>
-          <li><span>3</span>{t("回到这里按薄弱优先级直接开启闪卡自测")}</li>
-        </ol>
+        <p className="sh-onboarding-flow-note">{t("导入 PDF / PPTX 讲义 · 页边划词追问与记录 · 回到首页按薄弱度自动复测")}</p>
       )}
     </section>
   );
@@ -1848,14 +1688,30 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, c
       </form>}
     </dialog>
     <div className="sh-main">
-      <header className="sh-header"><h1>{activeProject === null ? t("学习首页") : activeProject || t("未分类项目")}</h1><div className="sh-header-actions">
-        <button ref={projectTrigger} type="button" className="sh-project-switch" aria-label={t("选择学习项目")} aria-controls="home-projects" aria-haspopup="dialog" aria-expanded={mobileProjects} onClick={openProjects}><FolderOpen size={16}/>{t("项目")}</button>
-        {visible.length > 0 && (
-          <button type="button" ref={importButton} className="sh-ghost-import" onClick={()=>onImport(activeProject??undefined)}>
-            <Plus size={16} aria-hidden="true"/>{t("导入资料")}
-          </button>
-        )}
-      </div></header>
+      <header className="sh-header">
+        <div className="sh-header-title-group">
+          <h1>{activeProject === null ? t("学习首页") : activeProject || t("未分类项目")}</h1>
+          {docs.length > 0 && (
+            <span className="sh-real-study-time" title={t("今日真实活跃阅读与复习时长（离开页面或静置 90 秒自动暂停）")}>
+              <Clock size={13} aria-hidden="true" />
+              <span>{t("今日已学 {0}", { 0: realStudyLabel })}</span>
+            </span>
+          )}
+        </div>
+        <div className="sh-header-actions">
+          <button ref={projectTrigger} type="button" className="sh-project-switch" aria-label={t("选择学习项目")} aria-controls="home-projects" aria-haspopup="dialog" aria-expanded={mobileProjects} onClick={openProjects}><FolderOpen size={16}/>{t("项目")}</button>
+          {docs.length > 0 && onOpenDigest && (
+            <button type="button" className="sh-header-link" onClick={onOpenDigest}>
+              {t("今日成长")}
+            </button>
+          )}
+          {visible.length > 0 && (
+            <button type="button" ref={importButton} className={hasDueReview ? 'sh-ghost-import' : 'sh-primary sh-header-import'} onClick={()=>onImport(activeProject??undefined)}>
+              <Plus size={16} aria-hidden="true"/>{t("导入资料")}
+            </button>
+          )}
+        </div>
+      </header>
       {surface === 'review' && docs.length > 0 && (
         <div className="sh-viewbar">
           <button type="button" className="sh-memory-link" onClick={() => selectSurface('library')}>
@@ -1901,11 +1757,8 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, c
         >
         {surface==='review' ? (!error || !reviewEmpty) && <>
         {weaknessBanner}{reviewSurface()}</>
-        : !visible.length ? !error && <>{weaknessBanner}{intake}</> : <>
-        {(weaknessBanner || resumeCard) && <div className="sh-bento-hero">
-          {weaknessBanner}
-          {resumeCard}
-        </div>}
+        : !visible.length ? !error && <>{intake}</> : <>
+        {hasDueReview && weaknessBanner}
         <section className="sh-documents" aria-label={activeProject === null ? t("最近资料") : t("项目资料")}>
           <div className="sh-materials-head">
             <div className="sh-document-toolbar"><h2>{activeProject === null ? t("最近资料") : t("项目资料")}</h2></div>
@@ -1963,7 +1816,7 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, c
                 <small>{doc.kind.toUpperCase()}</small>
               </span>
               <span className="sh-document-copy">
-                <strong>{title(doc)}</strong>
+                <strong>{title(doc).replace(/_/g, '_\u200B')}</strong>
                 <span className="sh-document-meta">
                   {Boolean(doc.pinned) && (
                     <span className="sh-meta-chip is-pinned">
@@ -1991,6 +1844,7 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, c
           })}
           </div>
         </section>
+        {!hasDueReview && weaknessBanner}
       </>}
         </m.div>
       )}

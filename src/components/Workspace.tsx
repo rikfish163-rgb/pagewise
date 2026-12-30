@@ -79,8 +79,7 @@ import { useTutorSettings } from './TutorControls';
 import StudyHome from './StudyHome';
 import {readProgress,recentReader} from './reading-progress';
 import { chargeLimit, creditNumber, useStudyCredits } from './useStudyCredits';
-import {Brain, ChevronDown, CircleUserRound, Download, Globe, GraduationCap, LogOut, MessageSquareText, Moon, Newspaper, NotebookPen, Search, Sigma, SlidersHorizontal, Sun, X} from 'lucide-react';
-import TomatoIcon from './TomatoIcon';
+import {Brain, ChevronDown, CircleUserRound, Download, Globe, GraduationCap, LogOut, MessageSquareText, Moon, MoreHorizontal, Newspaper, NotebookPen, Search, Sigma, SlidersHorizontal, Sun, Timer, X} from 'lucide-react';
 import PagewiseLogo from './PagewiseLogo';
 import { useTheme } from './ThemeProvider';
 import { CommandPalette, ShortcutHelpDialog, type AcademicToolTab } from './CommandPalette';
@@ -91,6 +90,13 @@ import {
   type MultimodalPresetId,
 } from '@/lib/multimodal-presets';
 import { isEditableEventTarget, isSingleKeyShortcutsDisabled } from '@/lib/shortcuts-model';
+import {
+  localStudyDateKey,
+  mergeTodayStudySeconds,
+  readStoredStudySeconds,
+  shouldAccrueStudySecond,
+  writeStoredStudySeconds,
+} from '@/lib/real-study-time';
 import './workspace-nav.css';
 /* Selection previews are local data URLs, not remotely optimized images. */
 import { dismissSelection, discussionTitle, discussionTopic, documentThreads, updateThread, type Discussion, type MessageSource, type Selection, type StudyDoc } from '@/lib/workspace-model';
@@ -691,7 +697,12 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
  const attempts=useRef(new Map<string,AskAttempt>());
  const [focusOpen,setFocusOpen]=useState(false);
  const [focusActive,setFocusActive]=useState(false);
+ const [serverFocusSeconds,setServerFocusSeconds]=useState(0);
+ const [localStudySeconds,setLocalStudySeconds]=useState(0);
+ const lastRealActivityRef=useRef(0);
+ const studyDateRef=useRef('');
  const [immersiveFocus,setImmersiveFocus]=useState(false);
+ const [avatarMoreOpen,setAvatarMoreOpen]=useState(false);
  const [digestOpen,setDigestOpen]=useState(false);
  const [drawerState,setDrawerState]=useState<DrawerState>(null);
  const [activeFlowSession,setActiveFlowSession]=useState<ActiveFlowSession|null>(null);
@@ -3422,13 +3433,51 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
    }));
  }, []);
  const onOpenProviderSettings = openProviderDialog;
+ const activeStudySurface = reading || Boolean(activeFlowSession) || notebookOpen;
+ useEffect(() => {
+   const dateKey = localStudyDateKey(getClientLogicalNow());
+   studyDateRef.current = dateKey;
+   lastRealActivityRef.current = Date.now();
+   setLocalStudySeconds(readStoredStudySeconds(accountKey, dateKey));
+ }, [accountKey]);
+ useEffect(() => {
+   if (!activeStudySurface) return;
+   lastRealActivityRef.current = Date.now();
+   const markActivity = () => { lastRealActivityRef.current = Date.now(); };
+   const events: Array<keyof WindowEventMap> = ['pointerdown', 'keydown', 'wheel', 'scroll'];
+   for (const ev of events) window.addEventListener(ev, markActivity, { passive: true, capture: true });
+   window.addEventListener('pagewise:study-activity', markActivity);
+   const timer = window.setInterval(() => {
+     const nowMs = Date.now();
+     const dateKey = localStudyDateKey(getClientLogicalNow());
+     if (studyDateRef.current !== dateKey) {
+       studyDateRef.current = dateKey;
+       setLocalStudySeconds(0);
+     }
+     if (!shouldAccrueStudySecond({
+       inStudyView: true,
+       tabVisible: !document.hidden,
+       msSinceActivity: nowMs - lastRealActivityRef.current,
+     })) return;
+     setLocalStudySeconds(prev => {
+       const next = prev + 1;
+       if (next % 5 === 0) writeStoredStudySeconds(accountKey, dateKey, next);
+       return next;
+     });
+   }, 1000);
+   return () => {
+     window.clearInterval(timer);
+     for (const ev of events) window.removeEventListener(ev, markActivity, true);
+     window.removeEventListener('pagewise:study-activity', markActivity);
+   };
+ }, [activeStudySurface, accountKey]);
+ const todayStudySeconds = mergeTodayStudySeconds(serverFocusSeconds, localStudySeconds);
  const workspaceClasses = [
    'workspace',
    immersive ? 'is-immersive-focus' : '',
    reading ? 'is-reading' : '',
    reading && readerHeaderHidden ? 'is-reader-header-hidden' : '',
  ].filter(Boolean).join(' ');
- const activePageCount = readerPages.docId === doc.id ? readerPages.count : 0;
  return <main className={workspaceClasses} onClickCapture={followNotebookSource}>
  <header
    inert={discussionOverlay||immersive}
@@ -3450,7 +3499,19 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
    </nav>
    {reading&&<div className="bar-reader-context">
      <span className="bar-reader-title" title={doc.name}>{doc.name.replace(/\.(pdf|pptx)$/i,'')}</span>
-     <span className="bar-reader-page">{activePageCount>0?t('第 {0}/{1} 页',{0:page,1:activePageCount}):t('第 {page} 页',{page})}</span>
+     {memoryInsights&&memoryInsights.summary.dueTodayCount>0&&(
+       <LumenRing
+         size={20}
+         state={readingLumenState}
+         progress={readingLumenProgress}
+         quiet
+         ariaLabel={t('本课复习状态')}
+         onActivate={()=>{
+           openDrawer({kind:'memory',payload:{course:doc.course,docId:doc.id,page}});
+           void loadMemoryView(doc.course);
+         }}
+       />
+     )}
      {activeUploadEntry&&(
        <span
          className={`document-sync-pill is-${activeUploadEntry.status==='synced'?'done':activeUploadEntry.status}`}
@@ -3461,26 +3522,15 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
          {activeUploadEntry.status==='error'&&<><span>{t("云端同步失败")}</span><button type="button" onClick={()=>{const payload=uploadPayloads.current.get(activeUploadEntry.tempId);if(payload)void startCloudUpload(activeUploadEntry.tempId,payload.file,activeUploadEntry.course,activeUploadEntry.kind,payload.bytes).catch(()=>{});}}>{t("重试")}</button></>}
        </span>
      )}
-     <LumenRing
-       size={20}
-       state={readingLumenState}
-       progress={readingLumenProgress}
-       quiet
-       ariaLabel={t('本课复习状态')}
-       onActivate={()=>{
-         openDrawer({kind:'memory',payload:{course:doc.course,docId:doc.id,page}});
-         void loadMemoryView(doc.course);
-       }}
-     />
    </div>}
    <div className="bar-tools">
      <button type="button" className="bar-control bar-command-trigger" aria-haspopup="dialog"
        aria-label={t('全局命令与搜索面板')} title={t('搜索 ⌘K')} onClick={openCommandPalette}>
        <Search size={16} aria-hidden="true"/><span>{t('搜索')}</span><kbd className="bar-kbd-hint" aria-hidden="true">⌘K</kbd>
      </button>
-     <button type="button" className="bar-control bar-focus" aria-label={t('专注模式')} title={t('专注模式')}
+     <button type="button" className="bar-control bar-focus" aria-label={t('专注模式')} title={t('专注计时')}
        aria-pressed={focusOpen} onClick={toggleFocus}>
-       <TomatoIcon size={15} animated={focusOpen}/><span>{t('专注模式')}</span>
+       <Timer size={15} aria-hidden="true"/><span>{t('专注')}</span>
      </button>
      <details
        className="bar-avatar-menu"
@@ -3540,68 +3590,81 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
          <div className="bar-avatar-divider" role="separator"/>
          <button
            type="button"
-           role="menuitem"
-           className="bar-menu-item"
-           aria-label={t('课程辅导')}
-           aria-haspopup="dialog"
-           onClick={e=>{closeAvatarMenu(e.currentTarget);openStudyPanel('skills');}}
+           className="bar-menu-item bar-menu-more-summary"
+           aria-expanded={avatarMoreOpen}
+           onClick={()=>setAvatarMoreOpen(v=>!v)}
          >
-           <GraduationCap size={15} aria-hidden="true"/>
-           <span>{t('课程辅导')}</span>
+           <MoreHorizontal size={15} aria-hidden="true"/>
+           <span>{t('更多学习工具')}</span>
+           <ChevronDown size={14} className={`bar-menu-more-caret ${avatarMoreOpen?'is-open':''}`} aria-hidden="true"/>
          </button>
-         <button
-           type="button"
-           role="menuitem"
-           className="bar-menu-item"
-           aria-label={t('学习习惯')}
-           aria-haspopup="dialog"
-           onClick={e=>{closeAvatarMenu(e.currentTarget);openStudyPanel('profile');}}
-         >
-           <Brain size={15} aria-hidden="true"/>
-           <span>{t('学习习惯')}</span>
-         </button>
-         <button
-           type="button"
-           role="menuitem"
-           className="bar-menu-item"
-           aria-label={t('工具箱')}
-           aria-haspopup="dialog"
-           onClick={e=>{closeAvatarMenu(e.currentTarget);openStudyPanel('mcp');}}
-         >
-           <Sigma size={15} aria-hidden="true"/>
-           <span>{t('工具箱')}</span>
-         </button>
-         <button
-           type="button"
-           role="menuitem"
-           className="bar-menu-item"
-           aria-label={t('学习日报')}
-           aria-haspopup="dialog"
-           onClick={e=>{closeAvatarMenu(e.currentTarget);setDigestOpen(true);}}
-         >
-           <Newspaper size={15} aria-hidden="true"/>
-           <span>{t('学习日报')}</span>
-         </button>
-         {reading&&<button
-           type="button"
-           role="menuitem"
-           className="bar-menu-item"
-           aria-label={t('导入讲义')}
-           onClick={e=>{closeAvatarMenu(e.currentTarget);openImport(doc.course);}}
-         >
-           <Icon name="upload" size={15}/>
-           <span>{t('导入讲义')}</span>
-         </button>}
-         <button
-           type="button"
-           role="menuitem"
-           className="bar-menu-item"
-           aria-label={t('导出复习讲义')}
-           onClick={e=>{closeAvatarMenu(e.currentTarget);openExportGuide(reading ? doc.course : homeProject);}}
-         >
-           <Download size={15} aria-hidden="true"/>
-           <span>{t('导出复习讲义')}</span>
-         </button>
+         <div className="bar-menu-more-list" hidden={!avatarMoreOpen}>
+             <button
+               type="button"
+               role="menuitem"
+               className="bar-menu-item"
+               aria-label={t('课程辅导')}
+               aria-haspopup="dialog"
+               onClick={e=>{setAvatarMoreOpen(false);closeAvatarMenu(e.currentTarget);openStudyPanel('skills');}}
+             >
+               <GraduationCap size={15} aria-hidden="true"/>
+               <span>{t('课程辅导')}</span>
+             </button>
+             <button
+               type="button"
+               role="menuitem"
+               className="bar-menu-item"
+               aria-label={t('学习习惯')}
+               aria-haspopup="dialog"
+               onClick={e=>{setAvatarMoreOpen(false);closeAvatarMenu(e.currentTarget);openStudyPanel('profile');}}
+             >
+               <Brain size={15} aria-hidden="true"/>
+               <span>{t('学习习惯')}</span>
+             </button>
+             <button
+               type="button"
+               role="menuitem"
+               className="bar-menu-item"
+               aria-label={t('工具箱')}
+               aria-haspopup="dialog"
+               onClick={e=>{setAvatarMoreOpen(false);closeAvatarMenu(e.currentTarget);openStudyPanel('mcp');}}
+             >
+               <Sigma size={15} aria-hidden="true"/>
+               <span>{t('工具箱')}</span>
+             </button>
+             <button
+               type="button"
+               role="menuitem"
+               className="bar-menu-item"
+               aria-label={t('学习日报')}
+               aria-haspopup="dialog"
+               onClick={e=>{setAvatarMoreOpen(false);closeAvatarMenu(e.currentTarget);setDigestOpen(true);}}
+             >
+               <Newspaper size={15} aria-hidden="true"/>
+               <span>{t('学习日报')}</span>
+             </button>
+             {reading&&<button
+               type="button"
+               role="menuitem"
+               className="bar-menu-item"
+               aria-label={t('导入讲义')}
+               onClick={e=>{setAvatarMoreOpen(false);closeAvatarMenu(e.currentTarget);openImport(doc.course);}}
+             >
+               <Icon name="upload" size={15}/>
+               <span>{t('导入讲义')}</span>
+             </button>}
+             <button
+               type="button"
+               role="menuitem"
+               className="bar-menu-item"
+               aria-label={t('导出复习讲义')}
+               onClick={e=>{setAvatarMoreOpen(false);closeAvatarMenu(e.currentTarget);openExportGuide(reading ? doc.course : homeProject);}}
+             >
+               <Download size={15} aria-hidden="true"/>
+               <span>{t('导出复习讲义')}</span>
+             </button>
+         </div>
+         <div className="bar-avatar-divider" role="separator"/>
          <form method="post" action="/api/auth/logout" className="bar-menu-form">
            <button type="submit" role="menuitem" className="bar-menu-item" aria-label={t('退出登录')}>
              <LogOut size={15} aria-hidden="true"/>
@@ -3631,7 +3694,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
  )}
  <FocusModeCapsule course={currentCourse} docId={activeDoc?.id} page={activeDoc?page:undefined}
    open={focusOpen||immersive} immersiveFocus={immersive} onToggleImmersiveFocus={reading?toggleImmersiveFocus:undefined}
-   onActiveChange={setFocusActive} onOpenDigest={()=>setDigestOpen(true)}/>
+   onActiveChange={setFocusActive} onTodaySecondsChange={setServerFocusSeconds} onOpenDigest={()=>setDigestOpen(true)}/>
  {panel&&<dialog ref={panelDialog} role="dialog" aria-modal="true" className={panel==='mcp'?'study-tool-dialog is-toolbox':'study-tool-dialog'} aria-label={t('学习工具')} onCancel={closeToolPanel}>
    <header className="study-tool-head">
      <SpringLayoutGroup id="study-tool-modal-tabs">
@@ -3729,7 +3792,7 @@ function AccountWorkspace({showAdmin=false,accountKey='',siteProviderName,defaul
    setMemoryProject(current=>current===project?(target??null):current);
    memory.invalidate(project);
    if(target)memory.invalidate(target);
- }} insights={memoryInsights} insightsLoading={insightsLoading} insightsOffline={insightsOffline} onMemoryFeedback={handleMemoryFeedback} onStartTodayReview={handleStartTodayReview} onLaunchFlow={launchAutoPilotFlow} focusActive={focusActive} onOpenDigest={()=>setDigestOpen(true)} onOpenReviewList={course=>openDrawer({kind:'review-list',payload:{course:course??null}})} budgetLimit={reviewBudgetLimit} onMasteryDelta={handleMasteryDelta} onOpenMemory={openProjectMemory} onOpenNotebook={project=>openNotebook(project,undefined,undefined,'document')} onOpenNetwork={project=>openNotebook(project,undefined,undefined,'graph')} onExportGuide={project=>openExportGuide(project)} surfaceRequest={homeSurfaceReq} onDrillWeakness={drillWeakness} onMarkTopicMastered={markTopicMastered} memoryViews={memory.views} onMoveDoc={chooseMove} onPinDoc={item=>void organize(item,{pinned:!item.pinned})} onRemoveDoc={item=>setRemove({kind:'doc',id:item.id,name:item.name})} threads={threads} notes={notes} onOpenNote={id=>openNotebook(undefined,undefined,id,'document')} onPractice={openPracticeDraft} loadMemory={loadMemoryView} onOpenDoc={openDocument} onViewSource={viewSource} onImport={openImport} onDropFile={handleHomeDropFile} onSample={()=>{const existing=docs.find(isSampleDoc);openDocument(existing??sample,existing?undefined:1);}}/>:<section className="hub-loading" role="status">{libraryError||t("正在读取资料库…")}{libraryError&&<button onClick={()=>reloadLibrary(n=>n+1)}>{t("重试")}</button>}{libraryError.includes('登录')&&<a href="/login">{t("登录")}</a>}</section>}</div>
+ }} insights={memoryInsights} insightsLoading={insightsLoading} insightsOffline={insightsOffline} onMemoryFeedback={handleMemoryFeedback} onStartTodayReview={handleStartTodayReview} onLaunchFlow={launchAutoPilotFlow} focusActive={focusActive} todayStudySeconds={todayStudySeconds} onOpenDigest={()=>setDigestOpen(true)} onOpenReviewList={course=>openDrawer({kind:'review-list',payload:{course:course??null}})} budgetLimit={reviewBudgetLimit} onMasteryDelta={handleMasteryDelta} onOpenMemory={openProjectMemory} onOpenNotebook={project=>openNotebook(project,undefined,undefined,'document')} onOpenNetwork={project=>openNotebook(project,undefined,undefined,'graph')} onExportGuide={project=>openExportGuide(project)} surfaceRequest={homeSurfaceReq} onDrillWeakness={drillWeakness} onMarkTopicMastered={markTopicMastered} memoryViews={memory.views} onMoveDoc={chooseMove} onPinDoc={item=>void organize(item,{pinned:!item.pinned})} onRemoveDoc={item=>setRemove({kind:'doc',id:item.id,name:item.name})} threads={threads} notes={notes} onOpenNote={id=>openNotebook(undefined,undefined,id,'document')} onPractice={openPracticeDraft} loadMemory={loadMemoryView} onOpenDoc={openDocument} onViewSource={viewSource} onImport={openImport} onDropFile={handleHomeDropFile} onSample={()=>{const existing=docs.find(isSampleDoc);openDocument(existing??sample,existing?undefined:1);}}/>:<section className="hub-loading" role="status">{libraryError||t("正在读取资料库…")}{libraryError&&<button onClick={()=>reloadLibrary(n=>n+1)}>{t("重试")}</button>}{libraryError.includes('登录')&&<a href="/login">{t("登录")}</a>}</section>}</div>
  {notebookMounted&&<Suspense fallback={notebookOpen?<section className="hub-loading" role="status">{t("正在载入笔记本…")}</section>:null}><NotebookView visible={notebookOpen||reading&&tab==='note'} full={notebookOpen} panelHost={notePanelHost}
    docs={docs} threads={threads} projects={notebookProjects} currentSource={doc.id==='sample'?undefined:currentNoteSource(doc,thread)}
    view={noteView} inserts={inserts} retryInsertId={retryInsertId} onInsertResult={onNoteInsertResult} onNotesChange={onNotesChange}

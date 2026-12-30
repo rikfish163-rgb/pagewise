@@ -256,7 +256,7 @@
   border: 1px solid transparent;
   background: transparent;
   color: var(--ink-secondary);
-  font-size: 11.5px;
+  font-size: var(--text-meta, 12px);
   font-weight: 500;
   cursor: pointer;
   transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
@@ -341,7 +341,7 @@
   border-radius: 7px;
   background: transparent;
   color: var(--ink);
-  font-size: 12.5px;
+  font-size: var(--text-control, 13px);
   font-weight: 500;
   text-align: left;
   cursor: pointer;
@@ -370,7 +370,7 @@
   border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
   background: color-mix(in srgb, var(--elevated) 96%, transparent);
   color: var(--ink);
-  font-size: 12.5px;
+  font-size: var(--text-control, 13px);
   font-weight: 500;
   box-shadow: var(--shadow-2);
 }
@@ -478,7 +478,7 @@
   border-radius: 999px;
   background: var(--elevated);
   color: var(--ink);
-  font-size: 11.5px;
+  font-size: var(--text-meta, 12px);
   font-weight: 550;
   line-height: 1.2;
   box-shadow: var(--shadow-1);
@@ -600,7 +600,7 @@
   padding: 2px 7px;
   border-radius: 999px;
   background: var(--wash);
-  font-size: 11.5px;
+  font-size: var(--text-meta, 12px);
   font-weight: 500;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
@@ -686,7 +686,7 @@
 }
 
 .hl-inspector-status {
-  font-size: 11.5px;
+  font-size: var(--text-meta, 12px);
   line-height: 1.4;
   color: var(--muted);
   text-align: right;
@@ -721,7 +721,7 @@
   background: var(--paper);
   color: var(--accent-ink);
   box-shadow: none;
-  font-size: 11.5px;
+  font-size: var(--text-meta, 12px);
   font-weight: 500;
   transition: border-color 150ms var(--ease-state), background-color 150ms var(--ease-state);
 }
@@ -748,7 +748,7 @@
   background: var(--paper);
   color: var(--ink-secondary);
   box-shadow: var(--shadow-1);
-  font-size: 12.5px;
+  font-size: var(--text-control, 13px);
   font-weight: 550;
   white-space: nowrap;
   transition:

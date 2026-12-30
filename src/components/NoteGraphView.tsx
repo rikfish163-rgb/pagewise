@@ -981,7 +981,7 @@ export default function NoteGraphView({
       aria-label={t('笔记知识网络')}
       style={{ '--ng-preview-top': `${previewTop}px` } as CSSProperties}
     >
-      <div className="ng-hud-top">
+      {notes.length > 0 && <div className="ng-hud-top">
         <div className="ng-toolbar" ref={toolbarRef}>
           <label className="ng-search">
             <Search size={14} strokeWidth={1.7} aria-hidden="true" />
@@ -1261,7 +1261,7 @@ export default function NoteGraphView({
             {connectError && <span className="nsd-refine-error" role="alert">{t(connectError)}</span>}
           </form>
         )}
-      </div>
+      </div>}
 
       {!graph.nodes.length ? (
         <div className="ng-empty">
@@ -1291,7 +1291,7 @@ export default function NoteGraphView({
           </h3>
           <p>
             {notes.length === 0
-              ? t('创建第一条学习笔记，或打开示例讲义体验划词摘录与 [[#001]] 双链，知识网络会自动生长出来。')
+              ? t('至少需要 2 条笔记才能生成关联，保存后知识网络会自动在这里生长。')
               : t('尝试清除部分筛选条件或切换课程项目，查看完整知识脉络。')}
           </p>
           <div className="ng-empty-actions">
@@ -1913,7 +1913,7 @@ export default function NoteGraphView({
       )}
 
       {/* Unified Quiet Bottom HUD */}
-      <div className="ng-bottom-bar">
+      {notes.length > 0 && <div className="ng-bottom-bar">
         <div className="ng-hud-dock">
           <div className="ng-segmented" role="group" aria-label={t('布局模式')}>
             <button
@@ -2067,7 +2067,7 @@ export default function NoteGraphView({
             </>
           )}
         </div>
-      </div>
+      </div>}
     </div>
   );
 }

@@ -13,7 +13,7 @@
   background: var(--paper);
   box-shadow: var(--shadow-3);
   overflow: hidden;
-  font-size: 13.5px;
+  font-size: var(--text-base, 14px);
   line-height: 1.6;
   font-variant-numeric: tabular-nums lining-nums;
   -webkit-font-smoothing: antialiased;
@@ -37,7 +37,7 @@
   flex-shrink: 0;
 }
 .personal-header h2 {
-  font: 600 19px/1.38 var(--font-display);
+  font: 600 var(--text-section, 18px)/1.38 var(--font-display);
   letter-spacing: -0.02em;
   margin: 0;
   color: var(--ink);
@@ -102,7 +102,7 @@
   border-radius: 7px;
   position: relative;
   color: var(--ink-secondary);
-  font-size: 13.5px;
+  font-size: var(--text-base, 14px);
   font-weight: 500;
   overflow-wrap: anywhere;
   transition: background-color var(--dur-hover) var(--ease-state), border-color var(--dur-hover) var(--ease-state), color var(--dur-hover) var(--ease-state), box-shadow var(--dur-hover) var(--ease-state);
@@ -207,7 +207,7 @@
   height: 100%;
 }
 .preset-icon-box.is-fallback {
-  font: 600 11px/1 var(--font-code);
+  font: 600 var(--text-meta, 12px)/1 var(--font-code);
   letter-spacing: -0.02em;
   color: var(--ink-secondary);
 }
@@ -219,7 +219,7 @@
   height: 28px;
   flex: none;
   border-radius: 8px;
-  font: 700 11px/1 var(--font-code);
+  font: 700 var(--text-meta, 12px)/1 var(--font-code);
   letter-spacing: -0.02em;
   box-shadow: inset 0 1px 0 var(--edge-highlight), var(--shadow-1);
 }
@@ -252,7 +252,7 @@
   gap: 6px;
   min-height: 34px;
   padding: 0 13px;
-  font-size: 12.5px;
+  font-size: var(--text-control, 13px);
   border-radius: 9px;
 }
 .vault-list-cards {
@@ -328,7 +328,7 @@
   justify-content: space-between;
   gap: 12px;
   margin-bottom: 10px;
-  font-size: 12.5px;
+  font-size: var(--text-control, 13px);
   font-weight: 500;
   color: var(--muted);
 }
@@ -341,7 +341,7 @@
   border-radius: 8px;
   background: var(--paper);
   color: var(--ink);
-  font-size: 12.5px;
+  font-size: var(--text-control, 13px);
   font-weight: 500;
   box-shadow: var(--bevel-pill);
   transition: border-color 150ms var(--ease-state, ease), color 150ms var(--ease-state, ease), transform 140ms var(--ease-out, ease);
@@ -427,7 +427,7 @@
   align-items: center;
   gap: 5px;
   margin-top: 2px;
-  font-size: 11.5px;
+  font-size: var(--text-meta, 12px);
   color: var(--muted);
   font-family: var(--font-code);
   overflow: hidden;
@@ -444,7 +444,7 @@
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  font-size: 11.5px;
+  font-size: var(--text-meta, 12px);
   font-weight: 600;
   color: var(--success);
   background: color-mix(in srgb, var(--success) 12%, var(--paper));
@@ -554,7 +554,7 @@
   border-bottom: 1px solid var(--line);
 }
 .preset-step-title {
-  font-size: 13.5px;
+  font-size: var(--text-base, 14px);
   font-weight: 600;
   color: var(--ink);
 }
@@ -580,7 +580,7 @@
   border-radius: 7px;
   background: transparent;
   color: var(--ink-secondary);
-  font-size: 12.5px;
+  font-size: var(--text-control, 13px);
   font-weight: 500;
   white-space: nowrap;
   transition: background-color 140ms var(--ease-state, ease), color 140ms var(--ease-state, ease), box-shadow 140ms var(--ease-state, ease);
@@ -608,7 +608,7 @@
   padding: 10px 14px;
   cursor: pointer;
   list-style: none;
-  font-size: 12.5px;
+  font-size: var(--text-control, 13px);
   font-weight: 600;
   color: var(--ink-secondary);
   user-select: none;
@@ -659,7 +659,7 @@
   gap: 1px;
 }
 .preset-selected-copy strong {
-  font-size: 13.5px;
+  font-size: var(--text-base, 14px);
   font-weight: 600;
   color: var(--ink);
   overflow: hidden;
@@ -667,7 +667,7 @@
   white-space: nowrap;
 }
 .preset-selected-copy span {
-  font: 400 11.5px/1.35 var(--font-code);
+  font: 400 var(--text-meta, 12px)/1.35 var(--font-code);
   color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -723,7 +723,7 @@
   border-radius: 8px;
   background: transparent;
   color: var(--ink-secondary);
-  font-size: 12.5px;
+  font-size: var(--text-control, 13px);
   font-weight: 500;
   line-height: 1.4;
   text-align: left;
@@ -740,9 +740,12 @@
   font-weight: 600;
   box-shadow: var(--shadow-1);
 }
+.personal-dialog small {
+  font-size: var(--text-meta, 12px);
+}
 .preset-filter-count {
   margin-left: auto;
-  font: 500 11px/1 var(--font-code);
+  font: 500 var(--text-meta, 12px)/1 var(--font-code);
   color: var(--muted);
 }
 .preset-list-pane {
@@ -774,7 +777,7 @@
 }
 .preset-onboarding-tip {
   margin: 0;
-  font-size: 12.5px;
+  font-size: var(--text-control, 13px);
   line-height: 1.5;
   color: var(--muted);
 }
@@ -823,7 +826,7 @@
   border: 1px dashed var(--line-strong);
   border-radius: 10px;
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--text-control, 13px);
 }
 .provider-oauth-card {
   display: flex;
@@ -861,7 +864,7 @@
   gap: 6px;
   min-height: 34px;
   padding: 0 14px;
-  font-size: 12.5px;
+  font-size: var(--text-control, 13px);
   white-space: nowrap;
 }
 .provider-oauth-steps,
@@ -892,7 +895,7 @@
   border-radius: 6px;
   color: var(--ink-secondary);
   background: transparent;
-  font-size: 12.5px;
+  font-size: var(--text-control, 13px);
 }
 .personal-dialog .provider-oauth-region button[aria-pressed="true"] {
   border-color: var(--line);
@@ -938,7 +941,7 @@
   border-radius: var(--radius-control, 9px);
   color: var(--ink);
   background: var(--paper);
-  font-size: 12.5px;
+  font-size: var(--text-control, 13px);
   text-decoration: none;
 }
 .personal-dialog .provider-oauth-secondary:hover:not(:disabled) {
@@ -958,7 +961,7 @@
 .provider-oauth-error {
   margin: 0;
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--text-control, 13px);
   overflow-wrap: anywhere;
 }
 .provider-oauth-countdown {
@@ -1030,14 +1033,14 @@
   white-space: nowrap;
 }
 .preset-tile-domain {
-  font: 400 11px/1.3 var(--font-code);
+  font: 400 var(--text-meta, 12px)/1.3 var(--font-code);
   color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .preset-tile-badge {
-  font-size: 11px;
+  font-size: var(--text-meta, 12px);
   padding: 1px 6px;
   border-radius: 99px;
   background: var(--wash);
@@ -1113,7 +1116,7 @@
   padding: 7px 11px;
   color: var(--ink);
   font-family: inherit;
-  font-size: 13.5px;
+  font-size: var(--text-base, 14px);
   line-height: 1.45;
   background-color: var(--paper);
   border: 1px solid color-mix(in srgb, var(--ink) 50%, var(--paper));
@@ -1254,7 +1257,7 @@
   border-radius: 8px;
   background: var(--paper);
   color: var(--ink);
-  font-size: 12.5px;
+  font-size: var(--text-control, 13px);
   font-weight: 500;
   box-shadow: var(--bevel-pill);
   transition: background-color 140ms var(--ease-state, ease), border-color 140ms var(--ease-state, ease);
@@ -1283,7 +1286,7 @@
 }
 .personal-view > button {
   padding: 4px 10px;
-  font-size: 12.5px;
+  font-size: var(--text-control, 13px);
   font-weight: 500;
   border-radius: 6px;
   color: var(--muted);
@@ -1298,7 +1301,7 @@
   border-color: var(--line);
 }
 .personal-view span {
-  font: 11px var(--font-code);
+  font: var(--text-meta, 12px) var(--font-code);
   margin-left: 4px;
 }
 .personal-link {
@@ -1359,7 +1362,7 @@
   flex-shrink: 0;
 }
 .personal-model-chip small {
-  font: 600 11px var(--font-sans);
+  font: 600 var(--text-meta, 12px) var(--font-sans);
   white-space: nowrap;
   color: var(--accent-ink);
 }
@@ -1425,7 +1428,7 @@
 }
 .personal-results h3,
 .personal-vision h3 {
-  font-size: 13.5px;
+  font-size: var(--text-base, 14px);
   font-weight: 600;
   margin: 0 0 8px;
 }
@@ -1446,14 +1449,14 @@
   overflow-wrap: anywhere;
 }
 .personal-results small {
-  font-size: 11px;
+  font-size: var(--text-meta, 12px);
   color: var(--muted);
   font-weight: 400;
   margin-left: 5px;
 }
 .personal-results p,
 .personal-vision p {
-  font-size: 12.5px;
+  font-size: var(--text-control, 13px);
   color: var(--muted);
   margin: 3px 0 0;
   overflow-wrap: anywhere;
@@ -1564,7 +1567,7 @@
   border: 1px solid transparent;
   background: var(--primary-fill);
   color: var(--accent-foreground);
-  font-size: 13.5px;
+  font-size: var(--text-base, 14px);
   font-weight: 600;
   box-shadow: var(--bevel-button);
   transition: background-color 150ms var(--ease-state), transform 150ms var(--ease-state);
@@ -1618,13 +1621,13 @@
 }
 .personal-site-default > strong {
   display: block;
-  font-size: 13.5px;
+  font-size: var(--text-base, 14px);
   font-weight: 600;
   color: var(--ink);
   margin: 0 0 4px;
 }
 .personal-site-default p {
-  font-size: 13.5px;
+  font-size: var(--text-base, 14px);
   color: var(--muted);
   line-height: 1.65;
   margin: 0 0 12px;
@@ -1635,7 +1638,7 @@
   border-radius: 11px;
   background: color-mix(in srgb, var(--warning) 9%, var(--paper));
   color: var(--ink) !important;
-  font-size: 13.5px !important;
+  font-size: var(--text-base, 14px) !important;
   line-height: 1.65 !important;
 }
 .personal-site-actions {
@@ -1705,7 +1708,7 @@
   background: color-mix(in oklab, var(--accent-soft) 80%, var(--paper));
   border: 1px solid color-mix(in oklab, var(--accent) 22%, transparent);
   color: var(--accent-ink);
-  font: 600 11px/1.5 var(--font-code);
+  font: 600 var(--text-meta, 12px)/1.5 var(--font-code);
 }
 .cc-tag.is-muted {
   background: var(--wash);
@@ -1746,7 +1749,7 @@
   }
   .personal-tabs > button {
     padding: 6px 11px;
-    font-size: 12.5px;
+    font-size: var(--text-control, 13px);
   }
   .personal-content {
     padding: 16px 16px 0;
@@ -1760,7 +1763,7 @@
   .personal-row > .personal-label {
     text-align: left;
     padding: 0;
-    font-size: 12.5px;
+    font-size: var(--text-control, 13px);
   }
   .personal-protocol > button {
     font-size: 12px !important;
@@ -1787,7 +1790,7 @@
     gap: 7px;
   }
   .personal-model-chip {
-    font-size: 11px !important;
+    font-size: var(--text-meta, 12px) !important;
   }
   .preset-picker-body {
     grid-template-columns: 1fr;

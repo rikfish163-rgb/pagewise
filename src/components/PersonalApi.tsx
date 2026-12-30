@@ -113,7 +113,7 @@ export function SiteDefaultPanel({
   onOpenCredits: () => void;
 }) {
   const { t } = useLocale();
-  const empty = siteModelStatus === 'empty';
+  const empty = siteModelStatus === 'empty' || siteModelStatus === 'unavailable';
   const { account, loading, error, refresh } = useStudyCredits();
   return (
     <section
@@ -1661,25 +1661,27 @@ export default function PersonalApi({
     loadingRequest.current = abort;
 
     const modelsCheck = initialSiteModelStatus
-      ? Promise.resolve()
+      ? Promise.resolve(initialSiteModelStatus)
       : fetch('/api/study/models', { cache: 'no-store', signal: abort.signal })
           .then((res) => (res.ok ? (res.json() as Promise<{ status?: string }>) : null))
-          .then((data) => {
-            if (abort.signal.aborted) return;
-            if (data?.status === 'ready' || data?.status === 'empty' || data?.status === 'unavailable') {
-              setSiteModelStatus(data.status);
-            } else if (data?.status === 'unconfigured') {
-              setSiteModelStatus('empty');
-            } else {
-              setSiteModelStatus('unavailable');
-            }
+          .then((data): SiteModelStatus => {
+            if (abort.signal.aborted) return 'loading';
+            const nextStatus: SiteModelStatus =
+              data?.status === 'ready' || data?.status === 'empty' || data?.status === 'unavailable'
+                ? data.status
+                : data?.status === 'unconfigured'
+                  ? 'empty'
+                  : 'unavailable';
+            setSiteModelStatus(nextStatus);
+            return nextStatus;
           })
-          .catch(() => {
+          .catch((): SiteModelStatus => {
             if (!abort.signal.aborted) setSiteModelStatus('unavailable');
+            return 'unavailable';
           });
 
     try {
-      const [data] = await Promise.all([
+      const [data, resolvedSiteStatus] = await Promise.all([
         request<VaultResponse>('', 'GET', undefined, abort.signal),
         modelsCheck,
       ]);
@@ -1689,6 +1691,8 @@ export default function PersonalApi({
         if (!active && restored) {
           onChange(restored);
           if (!requestedTab) setTab('personal');
+        } else if (!requestedTab && !active && (resolvedSiteStatus === 'empty' || resolvedSiteStatus === 'unavailable')) {
+          setTab('personal');
         }
       }
     } catch (reason) {

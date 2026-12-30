@@ -188,7 +188,7 @@ button.lumen-ring:active {
 }
 
 .lumen-ring[data-size='108'] .lumen-ring__sublabel {
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .lumen-ring[data-size='88'] .lumen-ring__label {
@@ -200,7 +200,7 @@ button.lumen-ring:active {
 }
 
 .lumen-ring[data-size='36'] .lumen-ring__label {
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .lumen-ring[data-size='20'] .lumen-ring__label {

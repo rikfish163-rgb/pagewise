@@ -1,6 +1,15 @@
 export const HIGHLIGHT_COLORS = ['amber', 'coral', 'sage', 'sky', 'lavender'] as const;
 export type HighlightColor = typeof HIGHLIGHT_COLORS[number];
 
+/** Everyday 2-tone UI subset (keeps all 5 DB/API colors readable and compatible). */
+export const SIMPLE_HIGHLIGHT_COLORS = ['amber', 'coral'] as const;
+export type SimpleHighlightColor = typeof SIMPLE_HIGHLIGHT_COLORS[number];
+
+export const SIMPLE_HIGHLIGHT_LABELS: Record<SimpleHighlightColor, string> = {
+  amber: '重点高亮',
+  coral: '疑问标记',
+};
+
 export const HIGHLIGHT_PALETTE_COLORS = [
   'amber',
   'terracotta',

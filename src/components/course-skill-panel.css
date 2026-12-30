@@ -217,7 +217,7 @@
   text-align: left;
   min-height: 44px;
   padding: 9px 11px;
-  font-size: 12.5px;
+  font-size: var(--text-control, 13px);
   line-height: 1.35;
   border-radius: 10px;
   background: var(--surface);
@@ -234,7 +234,7 @@
 .pw-skills .skill-mode-head strong {
   min-width: 0;
   flex: 1;
-  font-size: 12.5px;
+  font-size: var(--text-control, 13px);
   font-weight: 600;
   color: var(--ink);
 }
@@ -249,7 +249,7 @@
   flex-shrink: 0;
   padding: 1px 6px;
   border-radius: 999px;
-  font-size: 10.5px;
+  font-size: var(--text-meta, 12px);
   font-weight: 600;
   line-height: 1.4;
   color: var(--accent-ink, var(--accent));
@@ -257,7 +257,7 @@
   border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
 }
 .pw-skills .skill-mode-btn small {
-  font-size: 11px;
+  font-size: var(--text-meta, 12px);
   color: var(--ink-muted, var(--ink-secondary));
 }
 .pw-skills .skill-mode-btn.is-recommended {

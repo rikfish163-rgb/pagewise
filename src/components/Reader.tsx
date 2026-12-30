@@ -5,7 +5,7 @@ import { withChunkReload } from '../lib/chunk-reload';
 import { useLocale } from './LocaleProvider';
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type Ref } from 'react';
 import type { ReaderV4Props } from '../lib/v4-memory-contract';
-import { AlignLeft, BookOpen, Calculator, Download, Ellipsis, PanelRightClose, PanelRightOpen, PanelTopClose, PanelTopOpen, ChevronLeft, ChevronRight, Copy, Eye, EyeOff, Highlighter, ListTree, MessageSquare, Moon, Scan, Search, StickyNote, Strikethrough, TextSelect, Trash2, Underline, Waves, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { AlignLeft, BookOpen, Calculator, Download, Ellipsis, PanelRightClose, PanelRightOpen, PanelTopClose, PanelTopOpen, ChevronLeft, ChevronRight, Copy, Eye, EyeOff, Highlighter, ListTree, MessageSquare, Moon, Scan, Search, SlidersHorizontal, StickyNote, TextSelect, Trash2, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { useTheme } from './ThemeProvider';
 import {
   buildFallbackPageOutline,
@@ -22,15 +22,10 @@ import {
   consumeHighlightAutoFocusToken,
   createHighlightAutoFocusToken,
   createHighlightMutationCoordinator,
-  HIGHLIGHT_COLORS,
-  HIGHLIGHT_COLOR_LABELS,
-  HIGHLIGHT_PEN_LABELS,
-  HIGHLIGHT_STROKE_LABELS,
-  HIGHLIGHT_STROKE_WIDTHS,
+  SIMPLE_HIGHLIGHT_COLORS,
+  SIMPLE_HIGHLIGHT_LABELS,
   paletteToBaseColor,
   type HighlightPaletteColor,
-  type HighlightPenType,
-  type HighlightStrokeWidth,
   type HighlightStyle,
   highlightBounds,
   hitTestHighlights,
@@ -203,6 +198,18 @@ function readDarkPaper(): boolean {
   }
 }
 
+const NARROW_READER_MQ = '(max-width: 767px)';
+function subscribeNarrowReader(onChange: () => void) {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return () => {};
+  const mql = window.matchMedia(NARROW_READER_MQ);
+  mql.addEventListener?.('change', onChange);
+  return () => mql.removeEventListener?.('change', onChange);
+}
+function readNarrowReader() {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+  return window.matchMedia(NARROW_READER_MQ).matches;
+}
+
 export function containsFormula(text:string) {
   return /[=^∂∑∫√±×÷≈≠≤≥²³]|\\(?:frac|sum|int|partial|nabla|sqrt|lim|prod|cdot|times)|(?:\b(?:sin|cos|tan|log|ln|exp)\s*(?:\(|[²³^]))|(?<![a-zA-Z0-9])[a-zA-Z]_(?:\{[^}]+\}|[a-zA-Z0-9]{1,4})\b/i.test(text);
 }
@@ -266,7 +273,9 @@ export default function Reader({
   const outlineMenu = useRef<HTMLDetailsElement>(null);
   const [count,setCount] = useState(0), [busy,setBusy] = useState(true), [error,setError] = useState('');
   const [zoom,setZoom] = useState(1), [mode,setMode] = useState<'text'|'crop'>('text');
-  const [layout,setLayout]=useState<'continuous'|'single'>(kind==='pptx'?'single':'continuous');
+  const isNarrowReader = useSyncExternalStore(subscribeNarrowReader, readNarrowReader, () => false);
+  const [layoutOverride,setLayout]=useState<'continuous'|'single'|null>(null);
+  const layout:'continuous'|'single' = layoutOverride ?? (kind==='pptx' || isNarrowReader ? 'single' : 'continuous');
   const [pageRatio,setPageRatio]=useState(kind==='pdf'?1/Math.SQRT2:16/9);
   const [showHighlights,setShowHighlights]=useState(true);
   const [activeHighlightState,setActiveHighlightState]=useState<{docId:string;id:string}|null>(null);
@@ -321,13 +330,30 @@ export default function Reader({
 
   const [paletteColor, setPaletteColor] = useState<HighlightPaletteColor>(DEFAULT_ANNOTATION.color);
   const [highlightPaletteOpen, setHighlightPaletteOpen] = useState(false);
-  const [penType, setPenType] = useState<Exclude<HighlightPenType, 'freehand'>>('highlight');
-  const [strokeWidth, setStrokeWidth] = useState<HighlightStrokeWidth>('medium');
+  const highlightAnchorRef = useRef<HTMLDivElement>(null);
+  const viewMenuRef = useRef<HTMLDetailsElement>(null);
   const color = paletteToBaseColor(paletteColor);
   const activeStyle = useMemo<HighlightStyle>(
-    () => ({ penType, strokeWidth, paletteColor }),
-    [penType, strokeWidth, paletteColor],
+    () => ({ penType: 'highlight', strokeWidth: 'medium', paletteColor }),
+    [paletteColor],
   );
+  useEffect(() => {
+    if (!highlightPaletteOpen) return;
+    const onOutside = (event: Event) => {
+      if (event.target instanceof Node && !highlightAnchorRef.current?.contains(event.target)) {
+        setHighlightPaletteOpen(false);
+      }
+    };
+    const onEsc = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setHighlightPaletteOpen(false);
+    };
+    document.addEventListener('pointerdown', onOutside);
+    document.addEventListener('keydown', onEsc);
+    return () => {
+      document.removeEventListener('pointerdown', onOutside);
+      document.removeEventListener('keydown', onEsc);
+    };
+  }, [highlightPaletteOpen]);
   const [ctxMenu, setCtxMenu] = useState<ReaderContextMenu | null>(null);
   const [ctxToast, setCtxToast] = useState('');
   const ctxToastTimer = useRef<number | null>(null);
@@ -339,57 +365,21 @@ export default function Reader({
   }, []);
   useEffect(() => () => { if (ctxToastTimer.current !== null) window.clearTimeout(ctxToastTimer.current); }, []);
 
-  const textPenOptions: Array<{ id: Exclude<HighlightPenType, 'freehand'>; icon: React.ReactNode }> = [
-    { id: 'highlight', icon: <Highlighter size={13} aria-hidden="true" /> },
-    { id: 'underline', icon: <Underline size={13} aria-hidden="true" /> },
-    { id: 'squiggly', icon: <Waves size={13} aria-hidden="true" /> },
-    { id: 'strike', icon: <Strikethrough size={13} aria-hidden="true" /> },
-  ];
-
   const swatches = onCreateHighlight && (
-    <div className="hl-pen-toolbar" aria-label={t('高亮与划线工具')}>
-      <div className="hl-pen-controls">
-        {textPenOptions.map(opt => (
-          <button
-            key={opt.id}
-            type="button"
-            className="hl-pen-btn"
-            aria-pressed={penType === opt.id}
-            title={t(HIGHLIGHT_PEN_LABELS[opt.id])}
-            aria-label={t(HIGHLIGHT_PEN_LABELS[opt.id])}
-            onClick={() => setPenType(opt.id)}
-          >
-            {opt.icon}
-          </button>
-        ))}
-        <span className="hl-pen-sep" aria-hidden="true" />
-        {HIGHLIGHT_STROKE_WIDTHS.map(w => (
-          <button
-            key={w}
-            type="button"
-            className="hl-weight-btn"
-            aria-pressed={strokeWidth === w}
-            title={t('粗细：{0}', { 0: HIGHLIGHT_STROKE_LABELS[w] })}
-            aria-label={t('粗细：{0}', { 0: HIGHLIGHT_STROKE_LABELS[w] })}
-            onClick={() => setStrokeWidth(w)}
-          >
-            <span className="hl-weight-dot" data-weight={w} aria-hidden="true" />
-          </button>
-        ))}
-      </div>
+    <div className="hl-pen-toolbar" aria-label={t('高亮标记')}>
       <div className="hl-color-swatches" role="group" aria-label={t('高亮颜色')}>
-        {HIGHLIGHT_COLORS.map(value => (
+        {SIMPLE_HIGHLIGHT_COLORS.map(value => (
           <button
             type="button"
             key={value}
             className="reader-crop-color-option"
-            title={t(HIGHLIGHT_COLOR_LABELS[value])}
-            aria-label={t(HIGHLIGHT_COLOR_LABELS[value])}
+            title={t(SIMPLE_HIGHLIGHT_LABELS[value])}
+            aria-label={t(SIMPLE_HIGHLIGHT_LABELS[value])}
             aria-pressed={paletteColor === value}
             onClick={() => setPaletteColor(value)}
           >
             <span className="hl-dot" data-color={value} aria-hidden="true" />
-            <span>{t(HIGHLIGHT_COLOR_LABELS[value])}</span>
+            <span>{t(SIMPLE_HIGHLIGHT_LABELS[value])}</span>
           </button>
         ))}
       </div>
@@ -955,7 +945,7 @@ export default function Reader({
       page: targetPage,
       kind: 'area',
       color,
-      style: { penType: 'highlight', strokeWidth, paletteColor },
+      style: { penType: 'highlight', strokeWidth: 'medium', paletteColor },
       rects: [normRect],
     };
     const optimistic: StudyHighlight = {
@@ -964,7 +954,7 @@ export default function Reader({
       page: targetPage,
       kind: 'area',
       color,
-      style: { penType: 'highlight', strokeWidth, paletteColor },
+      style: { penType: 'highlight', strokeWidth: 'medium', paletteColor },
       rects: [normRect],
       createdAt: now,
       updatedAt: now,
@@ -1541,7 +1531,7 @@ export default function Reader({
   const panelLabel = panelCollapsed ? t("展开页边讨论") : t("收起页边讨论");
   const headerLabel = compactHeader ? t("展开顶栏") : t("收起顶栏");
   return <section className="document-reader" data-panel-collapsed={panelCollapsed} data-compact-header={compactHeader}
-    data-paper={darkPaperActive ? 'inverted' : kind === 'pdf' && resolved.background === 'black' ? 'soft' : undefined} aria-label={t("文档阅读器")}>
+    data-paper={darkPaperActive ? 'inverted' : kind === 'pdf' && isDarkMode ? 'soft' : undefined} aria-label={t("文档阅读器")}>
     <div className="reader-toolbar" onKeyDown={event=>{
       if(event.key!=='Escape'||event.nativeEvent.isComposing||!(event.target instanceof Element))return;
       const menu=event.target.closest<HTMLDetailsElement>('details[open]');
@@ -1559,7 +1549,6 @@ export default function Reader({
         <span className="reader-page-total-short" aria-hidden="true">/ {count || '—'}</span>
       </form>
       <button aria-label={t("下一页")} disabled={current>=count} onClick={()=>goToPage(current+1)}><ChevronRight size={17}/></button></div>
-      {textToggle && <div className="reader-quick">{textToggle}</div>}
       {weakness && onOpenPageWeakness && <button className="reader-weakness" type="button"
         title={weakness.reasonShort} onClick={() => { setPanelCollapsed(false); onOpenPageWeakness(weakness); }}>
         <span>{t("薄弱点 · {0}", { 0: weakness.topic })}</span>
@@ -1653,69 +1642,133 @@ export default function Reader({
             </div>
           </details>}
           {annotations.some(item=>item.page===current)&&<details className="reader-annotation-list"><summary>{t("本页讨论 · {0}", { 0: annotations.filter(item=>item.page===current).length })}</summary><div>{annotations.filter(item=>item.page===current).map(item=><button type="button" key={item.id} onClick={()=>onOpenAnnotation?.(item.id,item.page)}>{item.label}</button>)}</div></details>}
-          <div className="reader-mode"><button aria-pressed={mode==='text'} aria-label={t("选文字")} title={t("选文字")} onClick={()=>{exitCropMode();closeTools();}}><TextSelect size={16}/><span>{t("选文字")}</span></button>
-          <button aria-pressed={mode==='crop'} aria-label={t("框选图片")} title={t("框选图片")} onClick={()=>{setTextReading(false);toggleCropMode();closeTools();}}><Scan size={16}/><span>{t("框选图片")}</span></button>
-          <button
-            aria-pressed={highlightPaletteOpen}
-            aria-expanded={highlightPaletteOpen}
-            aria-label={t("高亮")}
-            title={t("高亮")}
-            onClick={() => {
-              setHighlightPaletteOpen(value => !value);
-              setShowHighlights(true);
-            }}
-          >
-            <Highlighter size={16}/>
-            <span>{t("高亮")}</span>
-            <span className="hl-dot reader-highlight-selected-dot" data-color={paletteColor} aria-hidden="true" />
-          </button>
+          <div className="reader-mode">
+            <button aria-pressed={mode==='text'} aria-label={t("选文字")} title={t("选文字")} onClick={()=>{exitCropMode();closeTools();}}><TextSelect size={15}/><span>{t("选文字")}</span></button>
+            <button aria-pressed={mode==='crop'} aria-label={t("框选图片")} title={t("框选图片")} onClick={()=>{setTextReading(false);toggleCropMode();closeTools();}}><Scan size={15}/><span>{t("框选图片")}</span></button>
           </div>
-          {highlightPaletteOpen && (
-            <div className="reader-highlight-quick-palette" role="group" aria-label={t("五色语义高亮")}>
-              {HIGHLIGHT_COLORS.map(value => (
-                <button
-                  key={value}
-                  type="button"
-                  className="reader-highlight-quick-option"
-                  aria-pressed={paletteColor === value}
-                  onClick={() => {
-                    setPaletteColor(value);
-                    setShowHighlights(true);
-                    setHighlightPaletteOpen(false);
-                  }}
-                >
-                  <span className="hl-dot" data-color={value} aria-hidden="true" />
-                  <span>{t(HIGHLIGHT_COLOR_LABELS[value])}</span>
-                </button>
-              ))}
+          {onCreateHighlight && (
+            <div ref={highlightAnchorRef} className="reader-highlight-anchor">
+              <button
+                type="button"
+                className="reader-highlight-trigger"
+                aria-pressed={highlightPaletteOpen}
+                aria-expanded={highlightPaletteOpen}
+                aria-label={t("高亮标记")}
+                title={t("默认高亮颜色与显示")}
+                onClick={() => setHighlightPaletteOpen(value => !value)}
+              >
+                <Highlighter size={15} aria-hidden="true"/>
+                <span>{t("高亮")}</span>
+                <span className="hl-dot reader-highlight-selected-dot" data-color={paletteColor} aria-hidden="true" />
+              </button>
+              {highlightPaletteOpen && (
+                <div className="reader-highlight-quick-palette" role="group" aria-label={t("高亮选项")}>
+                  {SIMPLE_HIGHLIGHT_COLORS.map(value => (
+                    <button
+                      key={value}
+                      type="button"
+                      className="reader-highlight-quick-option"
+                      aria-pressed={paletteColor === value}
+                      onClick={() => {
+                        setPaletteColor(value);
+                        setShowHighlights(true);
+                        setHighlightPaletteOpen(false);
+                      }}
+                    >
+                      <span className="hl-dot" data-color={value} aria-hidden="true" />
+                      <span>{t(SIMPLE_HIGHLIGHT_LABELS[value])}</span>
+                    </button>
+                  ))}
+                  <div className="reader-hl-popover-sep" role="separator" />
+                  <button
+                    type="button"
+                    className="reader-highlight-quick-option"
+                    aria-pressed={!showHighlights}
+                    onClick={() => {
+                      setShowHighlights(v => !v);
+                      setHighlightPaletteOpen(false);
+                    }}
+                  >
+                    {showHighlights ? <EyeOff size={14} aria-hidden="true" /> : <Eye size={14} aria-hidden="true" />}
+                    <span>{showHighlights ? t("隐藏页面高亮") : t("显示页面高亮")}</span>
+                  </button>
+                </div>
+              )}
             </div>
           )}
-          {kind==='pdf'&&isDarkMode&&<button type="button" className="reader-dark-paper-toggle" aria-pressed={darkPaper} aria-label={darkPaper?t('退出深色护眼页'):t('深色护眼页')} title={darkPaper?t('退出深色护眼页'):t('深色护眼页')} onClick={toggleDarkPaper}><Moon size={15} aria-hidden="true"/><span>{darkPaper?t('退出深色护眼页'):t('深色护眼页')}</span></button>}
-          {!textMode && <div className="reader-display" role="group" aria-label={t("显示与缩放")}>
-            <button type="button" aria-pressed={layout==='continuous'} onClick={()=>setLayout('continuous')}>{t("连续")}</button>
-            <button type="button" aria-pressed={layout==='single'} onClick={()=>setLayout('single')}>{t("单页")}</button>
-            <span className="reader-display-sep" aria-hidden="true"/>
-            <button type="button" aria-label={t("适应宽度")} onClick={()=>changeZoom(1)}>{t("适应")}</button>
-            <input
-              type="range"
-              className="reader-zoom-slider"
-              min={0.5}
-              max={3}
-              step={0.01}
-              value={zoom}
-              style={{
-                '--zoom-progress': `${Math.min(100, Math.max(0, ((zoom - 0.5) / 2.5) * 100)).toFixed(2)}%`,
-              } as React.CSSProperties}
-              aria-label={t("缩放比例")}
-              title={t("拖动平滑缩放")}
-              onChange={e=>changeZoom(Number(e.target.value))}
-            />
-          </div>}
+          <details ref={viewMenuRef} className="reader-view-menu">
+            <summary aria-label={t("阅读显示选项")} title={t("阅读显示选项")}>
+              <SlidersHorizontal size={15} aria-hidden="true" />
+              <span>{t("显示")}</span>
+            </summary>
+            <div className="reader-view-popover">
+              {!textMode && (
+                <>
+                  <div className="reader-view-group" role="group" aria-label={t("翻页方式")}>
+                    <button type="button" aria-pressed={layout==='continuous'} onClick={()=>{setLayout('continuous');if(viewMenuRef.current)viewMenuRef.current.open=false;}}>{t("连续滚动")}</button>
+                    <button type="button" aria-pressed={layout==='single'} onClick={()=>{setLayout('single');if(viewMenuRef.current)viewMenuRef.current.open=false;}}>{t("单页翻阅")}</button>
+                  </div>
+                  <div className="reader-view-zoom-row">
+                    <span>{t("缩放")}</span>
+                    <input
+                      type="range"
+                      className="reader-zoom-slider"
+                      min={0.5}
+                      max={3}
+                      step={0.01}
+                      value={zoom}
+                      style={{
+                        '--zoom-progress': `${Math.min(100, Math.max(0, ((zoom - 0.5) / 2.5) * 100)).toFixed(2)}%`,
+                      } as React.CSSProperties}
+                      aria-label={t("缩放比例")}
+                      title={t("拖动平滑缩放")}
+                      onChange={e=>changeZoom(Number(e.target.value))}
+                    />
+                  </div>
+                </>
+              )}
+              {textToggle && (
+                <div className="reader-view-row" onClick={()=>{if(viewMenuRef.current)viewMenuRef.current.open=false;}}>
+                  {textToggle}
+                </div>
+              )}
+              {kind==='pdf'&&isDarkMode&&(
+                <button type="button" className="reader-dark-paper-toggle" aria-pressed={darkPaper} aria-label={darkPaper?t('退出深色护眼页'):t('深色护眼页')} title={darkPaper?t('退出深色护眼页'):t('深色护眼页')} onClick={()=>{toggleDarkPaper();if(viewMenuRef.current)viewMenuRef.current.open=false;}}>
+                  <Moon size={15} aria-hidden="true"/>
+                  <span>{darkPaper?t('退出深色护眼页'):t('深色护眼页')}</span>
+                </button>
+              )}
+            </div>
+          </details>
         </div>
       </details>
+      {kind === 'pdf' && (
+        <button
+          type="button"
+          className="reader-mobile-text-toggle"
+          aria-pressed={textMode}
+          aria-label={textMode ? t('返回原版面') : t('文字阅读')}
+          title={textMode ? t('返回原版面') : t('文字阅读')}
+          disabled={!pdf || !count}
+          onClick={() => {
+            if (textMode) {
+              alignAfterText.current = true;
+              setTextReading(false);
+            } else {
+              exitCropMode();
+              stopRestoring();
+              setTextReading(true);
+              scroll.current?.scrollTo({ top: 0 });
+            }
+          }}
+        >
+          <AlignLeft size={15} aria-hidden="true" />
+          <span>{textMode ? t('原版面') : t('文字')}</span>
+        </button>
+      )}
       {!textMode && <div className="reader-zoom" role="group" aria-label={t("缩放比例")}>
         <button type="button" aria-label={t("缩小")} disabled={zoom<=0.5} onClick={()=>changeZoom(zoom-0.1)}><ZoomOut size={16}/></button>
-        <span className="reader-zoom-value" aria-live="polite">{Math.round(zoom*100)}%</span>
+        <button type="button" className="reader-zoom-value" aria-label={t("适应宽度")} title={t("点击适应宽度")} onClick={()=>changeZoom(1)}>{Math.round(zoom*100)}%</button>
         <button type="button" aria-label={t("放大")} disabled={zoom>=3} onClick={()=>changeZoom(zoom+0.1)}><ZoomIn size={16}/></button>
       </div>}
       <button type="button" className="reader-panel-toggle" aria-label={panelLabel} title={panelLabel}
@@ -1918,7 +1971,6 @@ export default function Reader({
         onChange={event=>scrollDriven?goToProgress(event.currentTarget.valueAsNumber):goToPage(event.currentTarget.valueAsNumber)}
       />
       <span aria-hidden="true">{count}</span>
-      {textToggle}
     </div>}
     {ctxMenu && (
       <div
@@ -2541,6 +2593,9 @@ function TextReading({pdf,page,count,onExit}:{pdf:PdfDocument;page:number;count:
     {state.status==='error'&&<div className="reader-text-status is-error" role="alert">{t(state.error)}<button type="button" onClick={()=>setAttempt(n=>n+1)}>{t("重试")}</button><button type="button" onClick={onExit}>{t("查看原文图像")}</button></div>}
     {state.status==='ready'&&(sparse
       ? <div className="reader-text-status" role="status">{t("本页没有足够的可提取文字（可能是扫描页或纯图表）。")}<button type="button" onClick={onExit}>{t("查看原文图像")}</button></div>
-      : <div className="reader-text-body" data-selection-page={page}>{state.text}</div>)}
+      : <>
+          <p className="reader-text-note">{t("仅展示可提取文字，查看图表或公式请点「查看原文图像」。")}</p>
+          <div className="reader-text-body" data-selection-page={page}>{state.text}</div>
+        </>)}
   </div>;
 }

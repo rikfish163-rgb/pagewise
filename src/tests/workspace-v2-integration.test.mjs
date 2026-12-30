@@ -254,7 +254,7 @@ test('StudyHome surfaces Weakness Quick-Banner, Knowledge Network shortcut, and 
   assert.match(zhHtml, /针对性巩固/);
 
   const enHtml = render(React.createElement(StudyHome, baseProps), 'en', { font: 'sans', accent: 'amber', background: 'linen', surface: 'frosted', motion: 'off' });
-  assert.match(enHtml, /Weakness diagnosis/);
+  assert.match(enHtml, /Today’s review reminder/);
   assert.match(enHtml, /Drill weakness/);
   // StudyHome must never duplicate Knowledge Network buttons (top masthead owns Notes & Graph)
   assert.ok((zhHtml.match(/知识网络/g) ?? []).length <= 1);
@@ -438,11 +438,10 @@ test('Phase 1 motion & atmosphere pilots render cleanly under Node SSR with Lazy
     { background: 'paper', motion: 'on' },
   );
 
-  // Pilot 1: shared spring pill renders active pill inside pressed .sh-views button immediately in SSR
-  assert.match(studyHtml, /class="sh-views"/);
-  assert.match(studyHtml, /aria-pressed="true"[^>]*><span[^>]*class="sh-view-pill"[^>]*><\/span><span class="sh-view-label">/);
-  assert.match(studyHtml, /<span[^>]*aria-hidden="true"[^>]*class="sh-view-pill"|<span[^>]*class="sh-view-pill"[^>]*aria-hidden="true"/);
-  assert.equal((studyHtml.match(/class="sh-view-pill"/g) ?? []).length, 1);
+  // Pilot 1: shared spring pill renders active pill inside current .sh-nav-item immediately in SSR
+  assert.match(studyHtml, /class="sh-nav-item" aria-current="page"><span[^>]*class="sh-nav-pill"[^>]*><\/span>/);
+  assert.match(studyHtml, /<span[^>]*aria-hidden="true"[^>]*class="sh-nav-pill"|<span[^>]*class="sh-nav-pill"[^>]*aria-hidden="true"/);
+  assert.equal((studyHtml.match(/class="sh-nav-pill"/g) ?? []).length, 1);
 
   // Pilot 3: StudyResumeCard mounts PointerSpotlight layer alongside foreground body & CTA
   const resumeHtml = render(

@@ -11,8 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import {
-  HIGHLIGHT_COLORS,
-  HIGHLIGHT_COLOR_LABELS,
+  SIMPLE_HIGHLIGHT_LABELS,
   type HighlightColor,
   type HighlightPaletteColor,
 } from '../lib/highlights-model';
@@ -69,7 +68,7 @@ export default function SelectionMagicBar({
   canAppendToCurrent = false,
   canCreateHighlight,
   hasFormula,
-  activeColor = 'amber',
+  activeColor: _activeColor = 'amber',
   onHighlightColor,
   onAsk,
   onAddToCurrent,
@@ -78,10 +77,10 @@ export default function SelectionMagicBar({
   onOpenFullFormulaVerifier,
   onClose,
 }: SelectionMagicBarProps) {
+  void _activeColor;
   const { t, locale } = useLocale();
   const isEn = locale === 'en';
   const isMobile = useSyncExternalStore(subscribeMobile, getMobileSnapshot, () => false);
-  const [paletteOpen, setPaletteOpen] = useState(false);
   const [formulaOpen, setFormulaOpen] = useState(false);
   const [formulaState, setFormulaState] = useState<FormulaVerifyState>({ status: 'idle' });
   const formulaAbortRef = useRef<AbortController | null>(null);
@@ -135,44 +134,34 @@ export default function SelectionMagicBar({
       role="group"
       aria-label={t('选区操作')}
       data-surface-mode={isMobile ? 'solid-mobile' : 'glass-desktop'}
-      data-palette-open={paletteOpen ? 'true' : undefined}
       data-formula-open={formulaOpen ? 'true' : undefined}
       onPointerDown={(event) => event.stopPropagation()}
     >
       <div className="reader-magic-row">
         {canCreateHighlight && hasGeometry && (
-          <div className={`reader-magic-color-group ${paletteOpen ? 'is-expanded' : ''}`}>
+          <div className="reader-magic-color-group" role="group" aria-label={t('快速高亮')}>
             <button
               type="button"
               className="reader-magic-orb"
-              data-color={activeColor}
-              aria-label={t('高亮颜色')}
-              aria-expanded={paletteOpen}
-              title={t('选择高亮颜色')}
-              onClick={() => setPaletteOpen((open) => !open)}
+              data-color="amber"
+              aria-label={t(SIMPLE_HIGHLIGHT_LABELS.amber)}
+              title={t('一键高亮重点')}
+              onClick={() => onHighlightColor('amber')}
             >
               <span className="reader-magic-orb-dot" aria-hidden="true" />
+              <span className="reader-magic-orb-label">{t('重点')}</span>
             </button>
-            {paletteOpen && (
-              <div className="reader-magic-palette" role="group" aria-label={t('五色语义高亮')}>
-                {HIGHLIGHT_COLORS.map((color) => (
-                  <button
-                    key={color}
-                    type="button"
-                    className="reader-magic-swatch"
-                    data-color={color}
-                    aria-label={t('标记为{0}', { 0: t(HIGHLIGHT_COLOR_LABELS[color]) })}
-                    title={t(HIGHLIGHT_COLOR_LABELS[color])}
-                    onClick={() => {
-                      setPaletteOpen(false);
-                      onHighlightColor(color);
-                    }}
-                  >
-                    <span className="reader-magic-orb-dot" aria-hidden="true" />
-                  </button>
-                ))}
-              </div>
-            )}
+            <button
+              type="button"
+              className="reader-magic-orb reader-magic-swatch"
+              data-color="coral"
+              aria-label={t(SIMPLE_HIGHLIGHT_LABELS.coral)}
+              title={t('标记为疑问')}
+              onClick={() => onHighlightColor('coral')}
+            >
+              <span className="reader-magic-orb-dot" aria-hidden="true" />
+              <span className="reader-magic-orb-label">{t('疑问')}</span>
+            </button>
           </div>
         )}
 

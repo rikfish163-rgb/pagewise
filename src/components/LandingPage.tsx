@@ -5,6 +5,7 @@ import {
   ArrowUp,
   ArrowUpRight,
   CheckCircle2,
+  ChevronDown,
   Cpu,
   FileText,
   Layers,
@@ -13,7 +14,7 @@ import {
   RotateCw,
   ScanLine,
 } from 'lucide-react';
-import { AnimatePresence, m, useReducedMotion, useScroll, useSpring } from 'motion/react';
+import { AnimatePresence, m, useReducedMotion, useScroll, useSpring, useTransform } from 'motion/react';
 import Link from 'next/link';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { EASE_GALLERY, SPRING_GENTLE, resolveMotionTransition } from '../lib/motion-tokens';
@@ -142,6 +143,13 @@ function matchDemoScenario(input: string): DemoPromptId {
   return 'spectrum';
 }
 
+const FLUID_SCROLL_SPRING = {
+  stiffness: 110,
+  damping: 26,
+  mass: 0.38,
+  restDelta: 0.001,
+} as const;
+
 function ScrollProgressHairline({ visible }: { visible: boolean }) {
   const { scrollYProgress } = useScroll();
   const scaleX = useSpring(scrollYProgress, {
@@ -157,6 +165,46 @@ function ScrollProgressHairline({ visible }: { visible: boolean }) {
       data-visible={visible ? 'true' : 'false'}
       style={{ scaleX, transformOrigin: '0% 50%' }}
     />
+  );
+}
+
+function FluidScrollSurface({
+  enabled,
+  children,
+  className,
+  lift = 42,
+  scaleFrom = 0.965,
+  tiltFrom = 0,
+  opacityFrom = 0.78,
+}: {
+  enabled: boolean;
+  children: React.ReactNode;
+  className?: string;
+  lift?: number;
+  scaleFrom?: number;
+  tiltFrom?: number;
+  opacityFrom?: number;
+}) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const { scrollYProgress } = useScroll({
+    target: containerRef,
+    offset: ['start 0.96', 'start 0.34'],
+  });
+  const smooth = useSpring(scrollYProgress, FLUID_SCROLL_SPRING);
+  const y = useTransform(smooth, [0, 1], [lift, 0]);
+  const scale = useTransform(smooth, [0, 1], [scaleFrom, 1]);
+  const rotateX = useTransform(smooth, [0, 1], [tiltFrom, 0]);
+  const opacity = useTransform(smooth, [0, 1], [opacityFrom, 1]);
+
+  return (
+    <div ref={containerRef} className={tiltFrom ? styles.fluidPerspective : undefined}>
+      <m.div
+        className={className}
+        style={enabled ? { y, scale, rotateX: tiltFrom ? rotateX : undefined, opacity, transformOrigin: '50% 0%' } : undefined}
+      >
+        {children}
+      </m.div>
+    </div>
   );
 }
 
@@ -194,6 +242,24 @@ function LandingPageContent() {
   const chartHotspotRef = useRef<HTMLButtonElement>(null);
   const theoremHotspotRef = useRef<HTMLButtonElement>(null);
 
+  const fluidEnabled = allowMotion && !reduced;
+  const { scrollYProgress: heroScrollProgress } = useScroll({
+    target: heroRef,
+    offset: ['start start', 'end start'],
+  });
+  const heroScrollSmooth = useSpring(heroScrollProgress, FLUID_SCROLL_SPRING);
+  const heroHazeY = useTransform(heroScrollSmooth, [0, 1], [0, 96]);
+  const heroHazeScale = useTransform(heroScrollSmooth, [0, 1], [1, 1.09]);
+  const heroGridY = useTransform(heroScrollSmooth, [0, 1], [0, 56]);
+  const heroCopyY = useTransform(heroScrollSmooth, [0, 1], [0, -48]);
+  const heroCopyOpacity = useTransform(heroScrollSmooth, [0, 0.85], [1, 0.36]);
+  const heroCopyScale = useTransform(heroScrollSmooth, [0, 1], [1, 0.985]);
+  const heroStageY = useTransform(heroScrollSmooth, [0, 1], [0, 38]);
+  const heroStageScale = useTransform(heroScrollSmooth, [0, 1], [1, 0.95]);
+  const heroStageOpacity = useTransform(heroScrollSmooth, [0, 0.9], [1, 0.52]);
+  const heroCueOpacity = useTransform(heroScrollSmooth, [0, 0.14], [1, 0]);
+  const heroCueY = useTransform(heroScrollSmooth, [0, 0.14], [0, 12]);
+
   const activeScenario = LANDING_DEMO_SCENARIOS.find(item => item.id === activePromptId) ?? LANDING_DEMO_SCENARIOS[0];
   const activeRegion = activeScenario.region;
 
@@ -206,7 +272,7 @@ function LandingPageContent() {
     : { duration: 0.18, ease: EASE_GALLERY };
 
   const sectionLiftProps = {
-    initial: { opacity: 0, y: 24 },
+    initial: { opacity: 1, y: 0 },
     whileInView: { opacity: 1, y: 0 },
     viewport: { once: true, amount: 'some' as const },
     transition: gallerySpring,
@@ -526,16 +592,25 @@ function LandingPageContent() {
               />
             )}
             <div className={styles.heroVeil} />
-            <div className={styles.heroLumenHaze}>
+            <m.div
+              className={styles.heroLumenHaze}
+              style={fluidEnabled ? { y: heroHazeY, scale: heroHazeScale } : undefined}
+            >
               <span className={styles.heroHazeWarm} />
               <span className={styles.heroHazeCool} />
               <span className={styles.heroHazeAurora} />
-            </div>
-            <div className={styles.heroOpticalGrid} />
+            </m.div>
+            <m.div
+              className={styles.heroOpticalGrid}
+              style={fluidEnabled ? { y: heroGridY } : undefined}
+            />
           </div>
 
           <div className={styles.heroInner}>
-            <div className={styles.heroCopy}>
+            <m.div
+              className={styles.heroCopy}
+              style={fluidEnabled ? { y: heroCopyY, opacity: heroCopyOpacity, scale: heroCopyScale } : undefined}
+            >
               <div className={styles.heroEyebrow}>
                 <span className={styles.eyebrowDot} aria-hidden="true" />
                 <span>{copy('原文旁追问与无感记忆', 'Margin inquiry & effortless recall')}</span>
@@ -555,8 +630,8 @@ function LandingPageContent() {
                   <span>{copy('开始阅读', 'Start reading')}</span>
                   <ArrowRight size={15} className={styles.ctaArrow} aria-hidden="true" />
                 </a>
-                <a className={styles.secondaryBtn} href="/login">
-                  {copy('打开工作区', 'Open workspace')}
+                <a className={styles.secondaryBtn} href="#preview">
+                  {copy('30 秒交互演示', 'Try 30s demo')}
                 </a>
               </div>
               <div className={styles.heroProofRail}>
@@ -566,11 +641,12 @@ function LandingPageContent() {
                 <span className={styles.proofDot} aria-hidden="true">·</span>
                 <span>{copy('支持自带 API', 'BYOK ready')}</span>
               </div>
-            </div>
+            </m.div>
 
-            <div
+            <m.div
               ref={theaterRef}
               className={styles.heroLiveStage}
+              style={fluidEnabled ? { y: heroStageY, scale: heroStageScale, opacity: heroStageOpacity } : undefined}
               data-hero-stage="live-theater"
               data-tilting="false"
               role="region"
@@ -808,33 +884,44 @@ function LandingPageContent() {
                   </span>
                 </button>
                 </div>
-              </div>
 
-              <button
-                type="button"
-                className={`${styles.heroReviewBadge} pw-glass-2`}
-                onClick={scrollToPreview}
-                aria-label={copy('3 天后自动复测，点击体验 30 秒互动工作区', 'Auto-retest in 3d, jump to 30s interactive demo')}
-              >
-                <LumenRing
-                  quiet
-                  size={36}
-                  state="due_retain"
-                  progress={0.74}
-                  label="3m"
-                  ariaLabel={copy('今日心流 3 分钟', '3-minute flow')}
-                />
-                <div className={styles.heroReviewMeta}>
-                  <strong>{copy('3 天后自动复测', 'Auto-retest in 3d')}</strong>
-                  <span>{copy('点击纸面体验 30 秒工作区', 'Click specimen for 30s demo')}</span>
-                </div>
-              </button>
-            </div>
+                <button
+                  type="button"
+                  className={styles.heroReviewBadge}
+                  onClick={scrollToPreview}
+                  aria-label={copy('3 天后自动复测，点击体验 30 秒互动工作区', 'Auto-retest in 3d, jump to 30s interactive demo')}
+                >
+                  <LumenRing
+                    quiet
+                    size={36}
+                    state="due_retain"
+                    progress={0.74}
+                    label="3m"
+                    ariaLabel={copy('今日心流 3 分钟', '3-minute flow')}
+                  />
+                  <div className={styles.heroReviewMeta}>
+                    <strong>{copy('3 天后自动复测', 'Auto-retest in 3d')}</strong>
+                    <span>{copy('点击纸面体验 30 秒工作区', 'Click specimen for 30s demo')}</span>
+                  </div>
+                  <ArrowRight size={14} className={styles.heroReviewArrow} aria-hidden="true" />
+                </button>
+              </div>
+            </m.div>
           </div>
+          <m.a
+            href="#preview"
+            className={styles.heroScrollCue}
+            aria-label={copy('向下滑动体验交互工作区', 'Scroll down to interactive workspace')}
+            style={fluidEnabled ? { opacity: heroCueOpacity, y: heroCueY } : undefined}
+          >
+            <span>{copy('向下滑动体验交互工作区', 'Scroll to explore workspace')}</span>
+            <ChevronDown size={14} className={styles.heroScrollCueIcon} aria-hidden="true" />
+          </m.a>
         </section>
 
         <section id="preview" className={styles.showcaseBand} aria-labelledby="showcase-title">
           <m.div className={styles.showcaseInner} {...sectionLiftProps}>
+            <FluidScrollSurface enabled={fluidEnabled} lift={28} scaleFrom={0.985} opacityFrom={0.82}>
             <div className={styles.sectionHeader}>
               <span className={styles.sectionIndex}>
                 {copy('01 / 交互式阅读工作区', '01 / INTERACTIVE READING WORKSPACE')}
@@ -849,7 +936,9 @@ function LandingPageContent() {
                 )}
               </p>
             </div>
+            </FluidScrollSurface>
 
+            <FluidScrollSurface enabled={fluidEnabled} lift={56} scaleFrom={0.945} tiltFrom={5.5} opacityFrom={0.76}>
             <figure className={styles.previewWrap}>
               <div
                 className={styles.previewCard}
@@ -1178,17 +1267,20 @@ function LandingPageContent() {
                 </div>
               </div>
             </figure>
+            </FluidScrollSurface>
           </m.div>
         </section>
 
         <div className={styles.structuredBand}>
           <section id="workflow" className={styles.workflow} aria-labelledby="workflow-title">
+            <FluidScrollSurface enabled={fluidEnabled} lift={26} scaleFrom={0.985} opacityFrom={0.82}>
             <m.div className={styles.sectionHeader} {...sectionLiftProps}>
               <span className={styles.sectionIndex}>
                 {copy('02 / 三步闭环', '02 / THREE-STEP LOOP')}
               </span>
               <h2 id="workflow-title">{copy('从读到懂，再到复习。', 'From reading to review.')}</h2>
             </m.div>
+            </FluidScrollSurface>
             <ol className={styles.steps} role="list">
               {workflowSteps.map((step, idx) => {
                 const stepAnchorIds = ['step-import', 'step-ask', 'step-review'] as const;
@@ -1197,10 +1289,10 @@ function LandingPageContent() {
                   id={stepAnchorIds[idx]}
                   className={styles.stepCard}
                   key={step.index}
-                  initial={{ opacity: 0, y: 22 }}
-                  whileInView={{ opacity: 1, y: 0 }}
-                  viewport={{ once: true, amount: 0.18 }}
-                  transition={{ ...gallerySpring, delay: idx * 0.08 }}
+                  initial={fluidEnabled ? { opacity: 0.78, y: 28 + idx * 10, scale: 0.975 } : { opacity: 1, y: 0, scale: 1 }}
+                  whileInView={{ opacity: 1, y: 0, scale: 1 }}
+                  viewport={{ once: true, amount: 0.14 }}
+                  transition={{ ...gallerySpring, delay: idx * 0.07 }}
                 >
                   <div className={styles.stepTopMeta}>
                     <span className={styles.stepNumeral}>{step.index}</span>
@@ -1268,6 +1360,7 @@ function LandingPageContent() {
           </section>
 
           <section id="features" className={styles.featureSection} aria-labelledby="features-title">
+            <FluidScrollSurface enabled={fluidEnabled} lift={26} scaleFrom={0.985} opacityFrom={0.82}>
             <m.div className={styles.sectionHeader} {...sectionLiftProps}>
               <span className={styles.sectionIndex}>
                 {copy('03 / 核心能力', '03 / CORE CAPABILITIES')}
@@ -1280,13 +1373,15 @@ function LandingPageContent() {
                 )}
               </p>
             </m.div>
+            </FluidScrollSurface>
 
+            <FluidScrollSurface enabled={fluidEnabled} lift={44} scaleFrom={0.97} opacityFrom={0.82}>
             <div className={styles.features}>
               {/* Bento 1 (Span 7): 图表与公式框选 */}
               <m.article
                 id="feature-crop"
                 className={`${styles.featureCard} ${styles.bentoSpan7}`}
-                initial={{ opacity: 0, y: 24 }}
+                initial={{ opacity: 1, y: 0 }}
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true, amount: 0.14 }}
                 transition={gallerySpring}
@@ -1351,7 +1446,7 @@ function LandingPageContent() {
               <m.article
                 id="feature-graph"
                 className={`${styles.featureCard} ${styles.bentoSpan5}`}
-                initial={{ opacity: 0, y: 24 }}
+                initial={{ opacity: 1, y: 0 }}
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true, amount: 0.14 }}
                 transition={{ ...gallerySpring, delay: 0.06 }}
@@ -1443,7 +1538,7 @@ function LandingPageContent() {
               <m.article
                 id="feature-notes"
                 className={`${styles.featureCard} ${styles.bentoSpan5}`}
-                initial={{ opacity: 0, y: 24 }}
+                initial={{ opacity: 1, y: 0 }}
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true, amount: 0.14 }}
                 transition={gallerySpring}
@@ -1492,7 +1587,7 @@ function LandingPageContent() {
               <m.article
                 id="feature-review"
                 className={`${styles.featureCard} ${styles.bentoSpan7}`}
-                initial={{ opacity: 0, y: 24 }}
+                initial={{ opacity: 1, y: 0 }}
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true, amount: 0.14 }}
                 transition={{ ...gallerySpring, delay: 0.06 }}
@@ -1564,7 +1659,7 @@ function LandingPageContent() {
               <m.article
                 id="feature-model"
                 className={`${styles.featureCard} ${styles.bentoSpan6}`}
-                initial={{ opacity: 0, y: 24 }}
+                initial={{ opacity: 1, y: 0 }}
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true, amount: 0.14 }}
                 transition={gallerySpring}
@@ -1637,7 +1732,7 @@ function LandingPageContent() {
               <m.article
                 id="feature-themes"
                 className={`${styles.featureCard} ${styles.bentoSpan6}`}
-                initial={{ opacity: 0, y: 24 }}
+                initial={{ opacity: 1, y: 0 }}
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true, amount: 0.14 }}
                 transition={{ ...gallerySpring, delay: 0.06 }}
@@ -1707,10 +1802,12 @@ function LandingPageContent() {
                 </div>
               </m.article>
             </div>
+            </FluidScrollSurface>
           </section>
 
           <section className={styles.closing} aria-labelledby="closing-title">
             <div className={styles.closingOpticalGrid} aria-hidden="true" />
+            <FluidScrollSurface enabled={fluidEnabled} lift={36} scaleFrom={0.975} opacityFrom={0.8}>
             <div className={styles.closingGrid}>
               <div className={styles.closingContent}>
                 <span className={styles.sectionIndex}>
@@ -1739,6 +1836,7 @@ function LandingPageContent() {
                 </p>
               </div>
             </div>
+            </FluidScrollSurface>
           </section>
         </div>
       </main>

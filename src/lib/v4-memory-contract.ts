@@ -220,6 +220,7 @@ export type StudyHomeV4Props = {
   onStartTodayReview?: (budgetMinutes?: number) => void;
   onLaunchFlow?: (req: FlowLaunchRequest) => void;
   focusActive?: boolean;
+  todayStudySeconds?: number;
   onOpenDigest?: () => void;
   onOpenReviewList?: (course?: string | null) => void;
 };

@@ -294,7 +294,7 @@
   border-radius: 6px;
   background: var(--primary-fill);
   color: var(--accent-foreground);
-  font-size: 12.5px;
+  font-size: var(--text-control, 13px);
   font-weight: 600;
 }
 
@@ -359,7 +359,7 @@
   position: absolute;
   color: var(--ink);
   font-variant-numeric: tabular-nums;
-  font: 600 11.5px/1 var(--font-code);
+  font: 600 var(--text-meta, 12px)/1 var(--font-code);
 }
 
 .memory-mastery-copy {
@@ -370,7 +370,7 @@
 }
 
 .memory-mastery-title {
-  font-size: 13.5px;
+  font-size: var(--text-base, 14px);
   font-weight: 600;
   color: var(--ink);
   letter-spacing: -0.01em;
@@ -522,7 +522,7 @@
   border-radius: 4px;
   background: color-mix(in srgb, var(--callout-ink) 12%, var(--paper));
   color: var(--ink-secondary);
-  font-size: 11.5px;
+  font-size: var(--text-meta, 12px);
   font-weight: 600;
 }
 
@@ -554,7 +554,7 @@
   color: var(--ink);
   letter-spacing: -0.01em;
   text-wrap: balance;
-  font: 600 17px/1.4 var(--font-sans);
+  font: 600 var(--text-section, 18px)/1.4 var(--font-sans);
 }
 
 .memory-priority-detail {
@@ -583,7 +583,7 @@
   min-height: 36px;
   border: 1px solid transparent;
   color: var(--accent-foreground);
-  font-size: 12.5px;
+  font-size: var(--text-control, 13px);
   font-weight: 600;
   border-radius: 8px;
   padding: 0 14px;
@@ -822,7 +822,7 @@
   padding: 2px 7px;
   border: 0;
   border-radius: 4px;
-  font-size: 11.5px;
+  font-size: var(--text-meta, 12px);
   font-weight: 600;
   color: color-mix(in srgb, var(--stage-ink) 45%, var(--ink));
   background: var(--stage-wash);
@@ -1335,7 +1335,7 @@
   border-radius: 6px;
   background: transparent;
   color: var(--ink-secondary);
-  font-size: 11.5px;
+  font-size: var(--text-meta, 12px);
   font-weight: 500;
   cursor: pointer;
   transition: color 140ms var(--ease-out);
@@ -1455,7 +1455,7 @@
 }
 
 .pm-story-stat {
-  font-size: 11.5px;
+  font-size: var(--text-meta, 12px);
   color: var(--ink-secondary);
   white-space: nowrap;
 }
@@ -1572,7 +1572,7 @@
 }
 
 .pm-warmth-label {
-  font-size: 11.5px;
+  font-size: var(--text-meta, 12px);
   font-weight: 500;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
@@ -1668,7 +1668,7 @@
   border-radius: 6px;
   background: transparent;
   color: var(--ink);
-  font-size: 12.5px;
+  font-size: var(--text-control, 13px);
   font-weight: 500;
   text-align: left;
   cursor: pointer;

@@ -887,6 +887,7 @@ export default function MarginPanel({
   const readiness = useMemo<{
     message: string;
     action?: 'model' | 'credits' | 'reload';
+    quiet?: boolean;
   } | null>(() => {
     if (materialPlanError) {
       return { message: t(materialPlanError) };
@@ -940,9 +941,10 @@ export default function MarginPanel({
       }
       return {
         message: locale === 'en'
-          ? 'Tutor model is not configured yet. Connect a personal API or a subscription account to ask questions.'
-          : '尚未配置助教模型，接入个人 API 或订阅账号即可提问',
+          ? 'Connect a model when you want AI answers. Highlights and notes work right away.'
+          : '划词高亮与笔记可直接用；AI 提问需先接入模型',
         action: 'model',
+        quiet: true,
       };
     }
     return null;
@@ -1406,10 +1408,10 @@ export default function MarginPanel({
               {showQuickChipsStrip && (
                 <div className="composer-quick-chips" role="group" aria-label={t("快捷学习指令")}>
                   <button type="button" title={t("梳理第 {page} 页核心概念", { page })} onClick={() => onDraftPageQuestion(false)}>
-                    <BookOpen size={13} aria-hidden="true" /><span>{locale === 'en' ? 'Prepare page summary' : '准备梳理本页'}</span>
+                    <BookOpen size={13} aria-hidden="true" /><span>{locale === 'en' ? 'Summarize this page' : '梳理本页要点'}</span>
                   </button>
                   <button type="button" title={t("根据第 {page} 页出题自测", { page })} onClick={() => onDraftPageQuestion(true)}>
-                    <PencilLine size={13} aria-hidden="true" /><span>{locale === 'en' ? 'Prepare a page quiz' : '准备本页自测'}</span>
+                    <PencilLine size={13} aria-hidden="true" /><span>{locale === 'en' ? 'Quiz me on this page' : '本页出题自测'}</span>
                   </button>
                 </div>
               )}
@@ -1500,7 +1502,7 @@ export default function MarginPanel({
                   )}
 
                   {readiness && (
-                    <div className="question-price question-price--alert" id="question-price" role="status">
+                    <div className={`question-price ${readiness.quiet ? 'question-price--quiet' : 'question-price--alert'}`} id="question-price" role="status">
                       <strong>{readiness.message}</strong>
                       {readiness.action === 'model' && (
                         <button type="button" onClick={openProviderSettings}>{t("配置模型来源")}</button>

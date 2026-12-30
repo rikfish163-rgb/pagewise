@@ -5,7 +5,7 @@ import { translate, type Locale } from '../lib/i18n';
 import {lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {
-  BookOpen, ChevronDown, ChevronLeft, Columns2, Download, FileText, Link2, ListTree, MessageSquare, Network,
+  BookOpen, ChevronDown, ChevronLeft, Columns2, Download, FileText, Link2, ListTree, MessageSquare, MoreHorizontal, Network,
   NotebookPen, Pencil, Plus, Search, Sparkles, Tag, Trash2, X,
 } from 'lucide-react';
 import type { TopicCard } from '../lib/learning-memory';
@@ -764,18 +764,23 @@ export default function Notebook({
     (!synthProject || docCourseById.get(thread.docId) === synthProject));
 
   function noteList() {
+    const showFilters = !loaded || notes.length > 0 || Boolean(query || project || threadId);
     return <>
-      <label className="nl-search"><Search size={16}/><input type="search" aria-label={t("搜索笔记")} placeholder={t("搜索编号、标题或正文")} value={query} onChange={event => setQuery(event.target.value)}/></label>
-      <div className="nl-filters">
-        <select aria-label={t("按项目筛选笔记")} value={project} onChange={event => {setProject(event.target.value); setThreadId(''); setActiveId(''); setMobileEditing(false);}}>
-          <option value="">{t("全部项目")}</option>{allProjects.map(name => <option key={name} value={name}>{name}</option>)}
-        </select>
-        <select aria-label={t("按对话筛选笔记")} value={threadId} onChange={event => {setThreadId(event.target.value); setActiveId(''); setMobileEditing(false);}}>
-          <option value="">{t("全部对话")}</option>{scopeThreads.map(thread => <option key={thread.id} value={thread.id}>{threadLabel(thread, locale)}</option>)}
-          {threadId && !scopeThreads.some(thread => thread.id === threadId) && <option value={threadId}>{t("原对话已删除")}</option>}
-        </select>
-      </div>
-      <p className="nl-count" role="status">{t("{0} 条笔记{1}", { 0: filtered.length, 1: loading ? t('，正在同步…') : '' })}</p>
+      {showFilters && (
+        <>
+          <label className="nl-search"><Search size={16}/><input type="search" aria-label={t("搜索笔记")} placeholder={t("搜索编号、标题或正文")} value={query} onChange={event => setQuery(event.target.value)}/></label>
+          <div className="nl-filters">
+            <select aria-label={t("按项目筛选笔记")} value={project} onChange={event => {setProject(event.target.value); setThreadId(''); setActiveId(''); setMobileEditing(false);}}>
+              <option value="">{t("全部项目")}</option>{allProjects.map(name => <option key={name} value={name}>{name}</option>)}
+            </select>
+            <select aria-label={t("按对话筛选笔记")} value={threadId} onChange={event => {setThreadId(event.target.value); setActiveId(''); setMobileEditing(false);}}>
+              <option value="">{t("全部对话")}</option>{scopeThreads.map(thread => <option key={thread.id} value={thread.id}>{threadLabel(thread, locale)}</option>)}
+              {threadId && !scopeThreads.some(thread => thread.id === threadId) && <option value={threadId}>{t("原对话已删除")}</option>}
+            </select>
+          </div>
+          <p className="nl-count" role="status">{t("{0} 条笔记{1}", { 0: filtered.length, 1: loading ? t('，正在同步…') : '' })}</p>
+        </>
+      )}
       <nav className="nl-note-list" aria-label={t("笔记列表")}>{filtered.map(item => {
         const discussions = new Set(item.sources.flatMap(source => source.threadId ? [source.threadId] : [])).size;
         return <button type="button" key={item.id} className="nl-note" aria-current={note?.id === item.id ? 'page' : undefined}
@@ -795,10 +800,8 @@ export default function Notebook({
         <div className="nl-list-empty">
           <NotebookPen size={26} aria-hidden="true"/>
           <p>{notes.length ? t("没有匹配的笔记") : t("还没有笔记")}</p>
-          {!full && (
-            <button type="button" className="nl-empty-create" disabled={creating} onClick={() => {void create();}}>
-              <Plus size={16} aria-hidden="true"/>{creating ? t("创建中…") : t("新建笔记")}
-            </button>
+          {!notes.length && !full && (
+            <small>{t("划选讲义文字存入笔记，或点击上方新建。")}</small>
           )}
           {(query || project || threadId) && (
             <button type="button" className="nl-clear-filters" onClick={() => {
@@ -975,24 +978,42 @@ export default function Notebook({
               </button>
             </div>
           </SpringLayoutGroup>
-          <button type="button" className="nl-synth-trigger" disabled={!loaded} onClick={openSynthDialog}>
-            <FileText size={14} aria-hidden="true"/>{t("提炼笔记")}
-          </button>
-          {onExportGuide && (
-            <button type="button" className="nl-synth-trigger" disabled={!loaded} onClick={() => onExportGuide(project || undefined)}>
-              <Download size={14} aria-hidden="true"/>{t("导出讲义")}
-            </button>
-          )}
+          <details className="nl-more-menu">
+            <summary aria-label={t('更多笔记操作')} title={t('更多笔记操作')}>
+              <MoreHorizontal size={16} aria-hidden="true"/>
+              <span>{t('更多')}</span>
+            </summary>
+            <div className="nl-more-popover" role="menu">
+              <button type="button" role="menuitem" className="nl-synth-trigger" disabled={!loaded} onClick={event => {
+                const menu = event.currentTarget.closest('details');
+                if (menu) menu.open = false;
+                openSynthDialog();
+              }}>
+                <Sparkles size={14} aria-hidden="true"/><span>{t("提炼笔记")}</span>
+              </button>
+              {onExportGuide && (
+                <button type="button" role="menuitem" className="nl-synth-trigger" disabled={!loaded} onClick={event => {
+                  const menu = event.currentTarget.closest('details');
+                  if (menu) menu.open = false;
+                  onExportGuide(project || undefined);
+                }}>
+                  <Download size={14} aria-hidden="true"/><span>{t("导出讲义")}</span>
+                </button>
+              )}
+            </div>
+          </details>
         </div>
       )}
       <div className="nl-header-actions">
         {full ? (
-          <button type="button" onClick={onClose}>
-            <BookOpen size={16}/>
-            {currentSource ? t("返回讲义") : t("返回学习首页")}
-          </button>
+          currentSource ? (
+            <button type="button" className="nl-return-doc" onClick={onClose}>
+              <BookOpen size={15}/>
+              <span>{t("返回讲义")}</span>
+            </button>
+          ) : null
         ) : <button type="button" onClick={() => onExpand(note?.id)}>{t("全部笔记本")}</button>}
-        <button type="button" className="nl-create" disabled={!loaded || creating} onClick={() => {void create();}}><Plus size={16}/>{creating ? t("创建中…") : t("新建笔记")}</button>
+        <button type="button" className="nl-create" disabled={!loaded || creating} onClick={() => {void create();}}><Plus size={15}/><span>{creating ? t("创建中…") : t("新建笔记")}</span></button>
       </div>
     </header>
     {loadError && <div className="nl-error" role="alert"><span>{t(loadError)}</span><button type="button" disabled={loading} onClick={() => {void load();}}>{t("重新读取")}</button></div>}

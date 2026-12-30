@@ -54,7 +54,7 @@
   - `glass-1`（`.pw-glass-1`）：`--paper` 72% + `blur(12px) saturate(130%)` — 静默存笔记 Toast（桌面端）、tooltip、芯片；
   - `glass-2`（`.pw-glass-2`）：`--paper` 80% + `blur(16px) saturate(140%)` + 顶部内高光 — 划词魔法条（桌面端）、笔记本选区浮泡、伴学/模型胶囊浮层、心流回流胶囊、专注 Popover / Orb；
   - `glass-3`（`.pw-glass-3`）：`--elevated` 86% + `blur(24px) saturate(150%)` + `--shadow-3` — `⌘K`、`ContextDrawer` 外壳、外观/设置对话框外壳。
-- **比例尺与时长令牌**：字号 `--text-xs`（12px）至 `--text-2xl`（28px），间距 `--space-1`（4px）至 `--space-8`（32px），圆角 `--radius-xs: 6px` / `--radius-control: 8px` / `--radius-card: 12px` / `--radius-hero: 18px` / `--radius-pill: 999px`；动效时长 `--dur-instant: 65ms` / `--dur-fast: 160ms` / `--dur-base: 240ms` / `--dur-slow: 420ms` / `--dur-ceremony: 900ms`。
+- **比例尺与时长令牌**：严格角色字号阶梯 `--text-meta: 12px`（可读下限）/ `--text-control: 13px` / `--text-base: 14px` / `--text-body: 15px` / `--text-reading: 16px` / `--text-section: 18px` / `--text-page: 22px` / `--text-display: 28px`；固定像素间距序列 `4 / 8 / 12 / 16 / 24 / 32 / 48px`（`--space-1` 至 `--space-12`）；分级圆角 `--radius-micro: 4px` / `--radius-xs: 6px` / `--radius-control: 8px` / `--radius-card: 12px` / `--radius-dialog: 16px` / `--radius-pill: 999px`（严禁普通按钮滥用胶囊形）；动效时长 `--dur-instant: 65ms` / `--dur-fast: 160ms` / `--dur-base: 240ms` / `--dur-slow: 420ms` / `--dur-ceremony: 900ms`。
 
 ### 2.2 外观偏好与主题×画布协调规则
 
@@ -78,7 +78,7 @@
 
 - **讲义原页保护**：`.workspace .reader-page` 默认保持不透明纯白纸面（`background: #ffffff; color: #111111; opacity: 1` + `--shadow-sheet`），光晕仅绘制在纸面下方的 `.desk` 底板层；禁止在 `.reader-page` 及其上方使用任何玻璃或装饰性滤镜。
 - **可选护眼与深色反色纸面**：阅读器通过 `.document-reader[data-paper="soft|inverted"]` 对渲染后的 canvas 应用滤镜（`soft`: `brightness(.78)`，`inverted`: `invert(.88) hue-rotate(180deg) contrast(.95)`），底层 canvas 像素不被篡改，确保框选与截图保持原色。
-- **高亮混合模式与纸面滤镜精确白名单**：默认 5 色高亮（amber 重点 / coral 疑问 / sage 公式 / sky 考点 / lavender 例题，永不发光）；常规纸面使用 `.reader-hl-rect { mix-blend-mode: multiply }`，反色纸面使用 `.document-reader[data-paper="inverted"] .reader-hl-rect { mix-blend-mode: screen }`（下划线/波浪线/删除线重置为 `normal`）。除上述两条与 `.document-reader[data-paper] :is(.reader-pdf, .reader-thumb-preview) > canvas { filter }` 外，`.reader-page` 及其子孙禁止出现任何 `filter` / `backdrop-filter` / `mix-blend-mode`。
+- **高亮混合模式与纸面滤镜精确白名单**：日常 UI 仅暴露 2 档低负担高亮（`amber` 重点高亮 / `coral` 疑问标记，一键即标，避免五类心智负担）；数据与渲染层完整向后兼容历史 5 色（amber / coral / sage / sky / lavender）与 `style_json`（永不发光）；常规纸面使用 `.reader-hl-rect { mix-blend-mode: multiply }`，反色纸面使用 `.document-reader[data-paper="inverted"] .reader-hl-rect { mix-blend-mode: screen }`（下划线/波浪线/删除线重置为 `normal`）。除上述两条与 `.document-reader[data-paper] :is(.reader-pdf, .reader-thumb-preview) > canvas { filter }` 外，`.reader-page` 及其子孙禁止出现任何 `filter` / `backdrop-filter` / `mix-blend-mode`。
 - **公式与代码**：正文与笔记使用 KaTeX（`markdown-it` + `@mdit/plugin-katex` + `DOMPurify`），学术工具箱及复杂 LaTeX 预览由 `lib/formula-render.ts` 调度浏览器端 MathJax ES5（`/mathjax/tex-svg.js`）；代码块保持实色背景与清晰边框。
 
 ---
@@ -199,3 +199,4 @@
 
 - **单元测试（`npm test`）**：基于 `node:test` + 内存 `node:sqlite` 完整验证 18 份迁移（`0000`–`0017`）与核心契约，包括外观与主题状态机（`appearance-backgrounds.test.mjs`）、字体栈与本地字形顺序（`font-stack.test.mjs`）、触感与氛围动效（`tactile-motion.test.mjs`、`motion-atmosphere.test.mjs`）、**Luminous Atelier 视觉守护（`v5-visual-guards.test.mjs`：`backdrop-filter` 令牌化、`.reader-page` 纸面滤镜白名单、`infinite` 动效 8 项白名单、描边仅用 `--lumen-*-ink`、专注防挂机遥测类名契约、`--masthead-h` 单源归口）**、工作区并发讨论/上下文规划/Deep Link（`workspace-*.test.mjs`）、笔记本与知识网络（`study-notes.test.mjs`、`note-graph*.test.mjs`）、艾宾豪斯×FSRS/防挂机专注/日报（`fsrs-ebbinghaus.test.mjs`、`focus-anti-afk.test.mjs`、`daily-digest-gmail.test.mjs`）、学术工具箱与同步（`academic-mcp.test.mjs`、`study-tools.test.mjs`、`external-sync-mcp.test.mjs`）、多协议网关与 E2EE（`gateway-protocol-rectifier.test.mjs`、`e2ee-vault.test.mjs`）、认证与密码安全（`password-login.test.mjs`、`oidc.test.mjs`）以及中英双语零泄漏（`locale.test.mjs`）。
 - **静态检查与构建（`npm run lint` & `npm run build`）**：确保 TypeScript、ESLint、CSS 与 Cloudflare Worker + vinext 生产构建零报错。
+- **三端浏览器实机验收（Desktop 1440×900 + Tablet 768×1024 + Mobile 390×844）**：每次 UI 交付前必须实际打开浏览器对电脑、平板与手机三端逐张截图审片并程序化校验按钮零重叠、零水平溢出、圆角与间距统一、字号层级清晰、装饰克制与产品辨识度。

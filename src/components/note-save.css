@@ -29,7 +29,7 @@
 }
 .nsd-header > div { gap: 8px; }
 .nsd-header > div svg { color: var(--muted); }
-.nsd-header h2 { margin: 0; font: 600 17px/1.3 var(--font-sans); letter-spacing: -0.02em; }
+.nsd-header h2 { margin: 0; font: 600 var(--text-section, 18px)/1.3 var(--font-sans); letter-spacing: -0.02em; }
 .nsd-header button {
   width: 34px; height: 34px; border: 1px solid transparent; border-radius: var(--radius-control, 8px);
   background: transparent; color: var(--muted); cursor: pointer;
@@ -66,7 +66,7 @@
   border-radius: 4px;
   background: var(--wash);
   color: var(--ink-secondary);
-  font: 500 11.5px/1.3 var(--font-sans);
+  font: 500 var(--text-meta, 12px)/1.3 var(--font-sans);
   white-space: nowrap;
 }
 .nsd-stage-pill.is-refined {
@@ -124,7 +124,7 @@
   font-weight: 500;
   border-color: var(--line);
 }
-.nsd-hint { margin: 10px 0 0; color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
+.nsd-hint { margin: 10px 0 0; color: var(--muted); font-size: var(--text-control, 13px); overflow-wrap: anywhere; }
 .nsd-targets-shell {
   display: grid;
   grid-template-rows: 0fr;
@@ -164,11 +164,11 @@
 .nsd-list button:hover:not(:disabled) { background: var(--wash); }
 .nsd-list button[aria-pressed="true"] { background: var(--wash-strong); box-shadow: inset 2px 0 0 var(--accent-ink); }
 .nsd-note-head { gap: 7px; min-width: 0; }
-.nsd-note-head strong { font: 600 13.5px/1.4 var(--font-sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nsd-note-head strong { font: 600 var(--text-base, 14px)/1.4 var(--font-sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nsd-note-head svg { margin-inline-start: auto; color: var(--accent-ink); flex: none; }
 .nsd-number { flex: none; color: var(--muted); font: 500 12px/1 var(--font-sans); font-variant-numeric: tabular-nums; }
-.nsd-note-excerpt { color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.nsd-list small { color: var(--muted); font-size: 11.5px; }
+.nsd-note-excerpt { color: var(--muted); font-size: var(--text-control, 13px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nsd-list small { color: var(--muted); font-size: var(--text-meta, 12px); }
 .nsd-empty { margin: 10px 0 0; color: var(--muted); font-size: 13px; }
 
 .nsd-receipt {
@@ -192,7 +192,7 @@
   min-height: 36px; padding: 0 14px;
   border: 1px solid var(--line-strong); border-radius: 8px;
   background: var(--paper); color: var(--ink);
-  font: 500 13.5px var(--font-sans); cursor: pointer;
+  font: 500 var(--text-base, 14px) var(--font-sans); cursor: pointer;
   display: inline-flex; align-items: center; gap: 6px;
   transition: background-color var(--dur-hover) var(--ease-out), border-color var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out);
 }
@@ -413,7 +413,7 @@
   border-radius: 4px;
   background: var(--paper);
   color: var(--ink-secondary);
-  font-size: 11.5px;
+  font-size: var(--text-meta, 12px);
 }
 .nsd-tag-chip button {
   display: inline-flex;
@@ -442,7 +442,7 @@
   border-radius: 4px;
   background: color-mix(in srgb, var(--warning) 16%, var(--paper));
   color: var(--ink-secondary);
-  font-size: 11px;
+  font-size: var(--text-meta, 12px);
   font-weight: 500;
 }
 .nsd-dup-warn {
@@ -455,7 +455,7 @@
   border-radius: 8px;
   background: color-mix(in srgb, var(--warning) 8%, var(--paper));
   color: var(--ink-secondary);
-  font-size: 12.5px;
+  font-size: var(--text-control, 13px);
 }
 .nsd-dup-warn svg {
   flex: none;

@@ -30,6 +30,7 @@ export type FocusModeCapsuleProps = {
   onToggleImmersiveFocus?: () => void;
   afkThresholdMs?: number;
   onActiveChange?: (active: boolean) => void;
+  onTodaySecondsChange?: (seconds: number) => void;
   onOpenDigest?: () => void;
 };
 
@@ -106,6 +107,7 @@ export default function FocusModeCapsule({
   onToggleImmersiveFocus,
   afkThresholdMs,
   onActiveChange,
+  onTodaySecondsChange,
   onOpenDigest,
 }: FocusModeCapsuleProps) {
   const { t, locale } = useLocale();
@@ -364,6 +366,11 @@ export default function FocusModeCapsule({
   }, [sessionId, request, signal]);
 
   const live = running && advanceFocus(running, now);
+  const liveDeltaSeconds = live && session ? Math.max(0, live.activeSeconds - session.activeSeconds) : 0;
+  const liveTodaySeconds = Math.max(0, today + liveDeltaSeconds);
+  useEffect(() => {
+    onTodaySecondsChange?.(liveTodaySeconds);
+  }, [liveTodaySeconds, onTodaySecondsChange]);
   const finished = live?.status === 'completed';
   useEffect(() => {
     if (finished) request('heartbeat', { sessionId });

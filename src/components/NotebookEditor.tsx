@@ -228,6 +228,7 @@ export default function NotebookEditor({body,title,number,status,blocked,saving,
 }){
   const { t, locale } = useLocale();
  const [localMode,setLocalMode]=useState<NotebookEditorMode>('edit');
+ const [moreHighlightsOpen,setMoreHighlightsOpen]=useState(false);
  const isControlledMode=controlledEditorMode!==undefined;
  const isControlledPreview=!isControlledMode&&controlledPreview!==undefined;
  const [narrowViewport, setNarrowViewport] = useState(false);
@@ -551,14 +552,14 @@ export default function NotebookEditor({body,title,number,status,blocked,saving,
        <select aria-label={t("插入标题")} value="" onChange={e=>wrap('#'.repeat(Number(e.target.value))+' ','',true)}><option value="" disabled>{t("标题")}</option>{[1,2,3,4,5,6].map(n=><option value={n} key={n}>H{n}</option>)}</select>
        <FormatTool label="加粗" Icon={Bold} onAction={()=>wrap('**','**')}/>
        <FormatTool label={locale === 'en' ? 'Italic' : '斜体'} Icon={Italic} onAction={()=>wrap('*','*')}/>
-       <div className="nb-hl-palette" role="group" aria-label={t("五色语义高亮")}>
-         {NOTE_SEMANTIC_HIGHLIGHTS.map(item=>(
+       <div className="nb-hl-palette" role="group" aria-label={t("常用高亮")}>
+         {NOTE_SEMANTIC_HIGHLIGHTS.filter(item => item.key === 'key' || item.key === 'question').map(item=>(
            <button
              key={item.key}
              type="button"
              className={`nb-hl-swatch is-${item.color}`}
-             title={t("语义高亮：{0}", { 0: t(item.tag) })}
-             aria-label={t("语义高亮：{0}", { 0: t(item.tag) })}
+             title={t("高亮：{0}", { 0: t(item.tag) })}
+             aria-label={t("高亮：{0}", { 0: t(item.tag) })}
              onMouseDown={event=>event.preventDefault()}
              onClick={()=>applySemanticHighlight(item.key)}
            >
@@ -566,6 +567,33 @@ export default function NotebookEditor({body,title,number,status,blocked,saving,
              <span className="nb-hl-tag">{t(item.tag)}</span>
            </button>
          ))}
+         <span className="nb-hl-more-list" hidden={!moreHighlightsOpen}>
+           {NOTE_SEMANTIC_HIGHLIGHTS.filter(item => item.key !== 'key' && item.key !== 'question').map(item=>(
+             <button
+               key={item.key}
+               type="button"
+               className={`nb-hl-swatch is-${item.color}`}
+               title={t("高亮：{0}", { 0: t(item.tag) })}
+               aria-label={t("高亮：{0}", { 0: t(item.tag) })}
+               onMouseDown={event=>event.preventDefault()}
+               onClick={()=>applySemanticHighlight(item.key)}
+             >
+               <span className="nb-hl-dot" data-hl={item.color} aria-hidden="true"/>
+               <span className="nb-hl-tag">{t(item.tag)}</span>
+             </button>
+           ))}
+         </span>
+         <button
+           type="button"
+           className="nb-hl-more-toggle"
+           aria-expanded={moreHighlightsOpen}
+           aria-label={moreHighlightsOpen ? t("收起更多标记") : t("更多标记")}
+           title={moreHighlightsOpen ? t("收起更多标记") : t("更多标记")}
+           onMouseDown={event=>event.preventDefault()}
+           onClick={()=>setMoreHighlightsOpen(v => !v)}
+         >
+           <ChevronDown size={13} className={moreHighlightsOpen ? 'is-open' : undefined} aria-hidden="true"/>
+         </button>
        </div>
        <FormatTool label="公式" Icon={Sigma} onAction={()=>wrap('$','$')}/><FormatTool label="列表" Icon={List} onAction={()=>wrap('- ','',true)}/><FormatTool label="插入幻灯片分页线" Icon={SplitSquareVertical} onAction={()=>wrap('\n\n---\n\n','')}/><FormatTool label="规范排版" Icon={SpellCheck} onAction={normalize}/>
        {quickInsertNotes&&quickInsertNotes.length>0?<select className="nb-wiki-select" aria-label={t("引用其他笔记")} value="" onChange={e=>{if(e.target.value)wrap(`[[#${String(Number(e.target.value)).padStart(3,'0')}]]`,'');}}><option value="" disabled>{t("引用笔记")}</option>{quickInsertNotes.slice(0,30).map(item=>{const label=item.title||t('未命名笔记');return <option key={item.id} value={item.number}>{`#${String(item.number).padStart(3,'0')} ${label.length>20?label.slice(0,20)+'…':label}`}</option>;})}</select>:<FormatTool label="插入双链引用" Icon={Link2} onAction={()=>wrap('[[#',']]')}/>}

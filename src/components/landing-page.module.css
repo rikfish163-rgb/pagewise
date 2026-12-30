@@ -535,7 +535,7 @@
   border-top: 1px solid var(--line);
   color: var(--muted);
   font-family: var(--font-code);
-  font-size: 11.5px;
+  font-size: var(--text-meta, 12px);
   font-weight: 500;
 }
 
@@ -606,7 +606,7 @@
   border-bottom: 1px solid var(--line);
   background: var(--surface);
   color: var(--ink-secondary);
-  font-size: 11.5px;
+  font-size: var(--text-meta, 12px);
   font-weight: 600;
 }
 
@@ -631,7 +631,7 @@
   color: var(--ink);
   font-family: var(--font-code);
   font-variant-numeric: tabular-nums lining-nums;
-  font-size: 10.5px;
+  font-size: var(--text-meta, 12px);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -707,12 +707,12 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 7px;
+  padding: 2px 8px;
   border: 1px solid var(--line-strong);
   border-radius: 4px;
   background: var(--elevated);
   color: var(--ink-secondary);
-  font-size: 10.5px;
+  font-size: var(--text-meta, 12px);
   font-weight: 500;
   opacity: 0;
   pointer-events: none;
@@ -744,7 +744,7 @@
 .heroMiniPaperMeta {
   display: flex;
   justify-content: space-between;
-  font-size: 10.5px;
+  font-size: var(--text-meta, 12px);
   font-weight: 600;
   color: var(--muted);
   padding-bottom: 6px;
@@ -820,14 +820,14 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: 11px;
+  font-size: var(--text-meta, 12px);
   font-weight: 600;
   color: var(--ink-secondary);
 }
 
 .heroRecallStatus {
   font-family: var(--font-code);
-  font-size: 10.5px;
+  font-size: var(--text-meta, 12px);
   font-weight: 600;
   color: var(--lumen-aurora-ink);
 }
@@ -881,7 +881,7 @@
 
 .heroSvgLabelStrong {
   fill: var(--ink);
-  font-size: 10px;
+  font-size: var(--text-meta, 12px);
   font-weight: 600;
 }
 
@@ -890,7 +890,7 @@
   justify-content: space-between;
   color: var(--muted);
   font-family: var(--font-code);
-  font-size: 10px;
+  font-size: var(--text-meta, 12px);
 }
 
 .heroMiniMargin {
@@ -928,7 +928,7 @@
   align-items: center;
   gap: 5px;
   color: var(--ink);
-  font-size: 11.5px;
+  font-size: var(--text-meta, 12px);
   font-weight: 600;
 }
 
@@ -946,7 +946,7 @@
   background: color-mix(in srgb, var(--lumen-cool) 10%, var(--elevated));
   color: var(--lumen-cool-ink);
   font-family: var(--font-code);
-  font-size: 10.5px;
+  font-size: var(--text-meta, 12px);
   font-weight: 600;
 }
 
@@ -959,9 +959,9 @@
 .heroScheduleRow {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   color: var(--ink-secondary);
-  font-size: 11.5px;
+  font-size: var(--text-meta, 12px);
   font-weight: 500;
 }
 
@@ -985,49 +985,60 @@
 }
 
 .heroReviewBadge {
-  position: absolute;
-  right: 12px;
-  bottom: -20px;
-  z-index: 5;
-  display: inline-flex;
+  position: relative;
+  display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 8px 13px 8px 10px;
-  border: 1px solid color-mix(in srgb, var(--lumen-aurora-ink) 38%, var(--line-strong));
-  border-radius: 10px;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 16px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--surface);
   color: var(--ink);
   text-align: left;
   cursor: pointer;
-  box-shadow: inset 0 1px 0 var(--edge-highlight), 0 14px 30px -12px rgb(0 0 0 / 0.24);
-  transition: border-color 180ms var(--ease), box-shadow 180ms var(--ease), transform 120ms var(--ease);
+  transition: background-color 160ms var(--ease), color 160ms var(--ease);
 }
 
 .heroReviewBadge:hover {
-  border-color: var(--lumen-aurora-ink);
-  box-shadow: inset 0 1px 0 var(--edge-highlight), 0 18px 36px -12px rgb(0 0 0 / 0.3);
+  background: var(--wash);
 }
 
 .heroReviewBadge:active {
-  transform: scale(0.98);
+  background: var(--wash-strong);
+}
+
+.heroReviewArrow {
+  margin-left: auto;
+  color: var(--muted);
+  flex: none;
+  transition: transform 160ms var(--ease), color 160ms var(--ease);
+}
+
+.heroReviewBadge:hover .heroReviewArrow {
+  color: var(--ink);
+  transform: translateX(2px);
 }
 
 .heroReviewMeta {
   display: grid;
-  gap: 1px;
+  gap: 2px;
+  min-width: 0;
 }
 
 .heroReviewMeta strong {
   color: var(--ink);
-  font-size: 12px;
+  font-size: var(--text-control, 13px);
   font-weight: 600;
-  line-height: 1.25;
+  line-height: 1.3;
 }
 
 .heroReviewMeta span {
   color: var(--muted);
-  font-size: 11px;
-  font-weight: 500;
-  line-height: 1.25;
+  font-size: var(--text-meta, 12px);
+  font-weight: 400;
+  line-height: 1.35;
 }
 
 /* ==========================================================================
@@ -1035,14 +1046,14 @@
    ========================================================================== */
 .sectionHeader {
   display: grid;
-  gap: 10px;
+  gap: 12px;
   max-width: 60ch;
 }
 
 .sectionIndex {
   font-family: var(--font-code);
   font-variant-numeric: tabular-nums lining-nums;
-  font-size: 11.5px;
+  font-size: var(--text-meta, 12px);
   font-weight: 600;
   letter-spacing: 0.04em;
   color: var(--muted);
@@ -1086,6 +1097,58 @@
 .previewWrap {
   min-width: 0;
   margin: 0;
+}
+
+.fluidPerspective {
+  perspective: 1400px;
+}
+
+.heroScrollCue {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 20px;
+  z-index: 4;
+  width: max-content;
+  margin-inline: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--paper) 78%, transparent);
+  backdrop-filter: var(--glass-2-filter);
+  -webkit-backdrop-filter: var(--glass-2-filter);
+  color: var(--ink-secondary);
+  font: 500 var(--text-meta, 12px)/1 var(--font-sans);
+  text-decoration: none;
+  transition: color 180ms var(--ease-out), border-color 180ms var(--ease-out), background-color 180ms var(--ease-out);
+}
+
+.heroScrollCue:hover {
+  color: var(--ink);
+  border-color: var(--control-line);
+}
+
+.heroScrollCueIcon {
+  transition: transform 180ms var(--ease-out);
+}
+
+.heroScrollCue:hover .heroScrollCueIcon {
+  transform: translateY(2px);
+}
+
+@media (max-width: 767px) {
+  .heroScrollCue {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .heroScrollCueIcon {
+    transition: none;
+  }
 }
 
 .previewCard {
@@ -1142,7 +1205,7 @@
   background: var(--paper);
   color: var(--muted);
   font-family: var(--font-code);
-  font-size: 11px;
+  font-size: var(--text-meta, 12px);
   font-weight: 500;
   white-space: nowrap;
 }
@@ -1266,7 +1329,7 @@
 }
 .previewFig text {
   fill: var(--muted);
-  font-size: 10px;
+  font-size: var(--text-meta, 12px);
 }
 .plotGrid {
   stroke: var(--line);
@@ -1284,7 +1347,7 @@
   flex-wrap: wrap;
   gap: 4px 14px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--text-meta, 12px);
 }
 .figureLegend span {
   display: inline-flex;
@@ -1319,7 +1382,7 @@
   background: var(--elevated);
   color: var(--ink);
   box-shadow: 0 4px 14px rgb(0 0 0 / 0.14);
-  font-size: 11px;
+  font-size: var(--text-meta, 12px);
   font-weight: 500;
 }
 
@@ -1332,7 +1395,7 @@
   border-radius: 4px;
   background: transparent;
   color: var(--ink-secondary);
-  font-size: 11px;
+  font-size: var(--text-meta, 12px);
   font-weight: 500;
   cursor: pointer;
   transition: background-color 140ms var(--ease), color 140ms var(--ease), transform 100ms var(--ease);
@@ -1387,7 +1450,7 @@
   color: var(--muted);
 }
 .formula {
-  font-size: 17px;
+  font-size: var(--text-section, 18px);
   font-weight: 600;
   color: var(--ink);
 }
@@ -1408,7 +1471,7 @@
   border-radius: 6px;
   background: color-mix(in srgb, var(--lumen-aurora) 14%, var(--paper));
   color: var(--lumen-aurora-ink);
-  font-size: 11.5px;
+  font-size: var(--text-meta, 12px);
   font-weight: 500;
   line-height: 1.45;
 }
@@ -1512,7 +1575,7 @@
 }
 
 .conceptLensQuestion {
-  font-size: 11.5px;
+  font-size: var(--text-meta, 12px);
   line-height: 1.35;
   color: var(--muted);
 }
@@ -1558,7 +1621,7 @@
   color: var(--lumen-cool-ink);
   font-family: var(--font-code);
   font-variant-numeric: tabular-nums lining-nums;
-  font-size: 11px;
+  font-size: var(--text-meta, 12px);
   font-weight: 600;
   cursor: pointer;
   transition: border-color 140ms var(--ease), background-color 140ms var(--ease), transform 100ms var(--ease);
@@ -1612,7 +1675,7 @@
   border-radius: 6px;
   background: var(--elevated);
   color: var(--ink);
-  font-size: 11.5px;
+  font-size: var(--text-meta, 12px);
   font-weight: 500;
   cursor: pointer;
   transition: background-color 140ms var(--ease), border-color 140ms var(--ease), transform 100ms var(--ease);
@@ -1672,13 +1735,13 @@
   color: var(--muted);
   font-family: var(--font-code);
   font-variant-numeric: tabular-nums lining-nums;
-  font-size: 10.5px;
+  font-size: var(--text-meta, 12px);
   font-weight: 600;
 }
 
 .demoFaceCue {
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--text-meta, 12px);
 }
 
 .demoFlipBack {
@@ -1687,7 +1750,7 @@
 
 .demoFlashcardBody {
   color: var(--ink);
-  font-size: 12.5px;
+  font-size: var(--text-control, 13px);
   line-height: 1.55;
 }
 
@@ -1711,7 +1774,7 @@
   border-radius: 6px;
   background: var(--paper);
   color: var(--ink);
-  font-size: 11.5px;
+  font-size: var(--text-meta, 12px);
   font-weight: 500;
   cursor: pointer;
   transition: background-color 140ms var(--ease), border-color 140ms var(--ease), transform 100ms var(--ease);
@@ -1739,7 +1802,7 @@
   border-radius: 8px;
   background: var(--surface);
   color: var(--ink);
-  font-size: 11.5px;
+  font-size: var(--text-meta, 12px);
   line-height: 1.45;
 }
 
@@ -1758,7 +1821,7 @@
   grid-template-columns: auto minmax(32px, 1fr) auto;
   align-items: center;
   gap: 8px;
-  font-size: 11px;
+  font-size: var(--text-meta, 12px);
   font-weight: 600;
 }
 
@@ -1833,7 +1896,7 @@
   background: var(--wash);
   color: var(--muted);
   font-family: var(--font-code);
-  font-size: 11px;
+  font-size: var(--text-meta, 12px);
 }
 
 .composerInputRow {
@@ -1952,7 +2015,7 @@
 
 .stepKicker {
   font-family: var(--font-code);
-  font-size: 11px;
+  font-size: var(--text-meta, 12px);
   font-weight: 500;
   color: var(--muted);
 }
@@ -2087,14 +2150,14 @@
 .wfNodeLabel {
   fill: var(--muted);
   font-family: var(--font-code);
-  font-size: 10px;
+  font-size: var(--text-meta, 12px);
   font-weight: 600;
 }
 
 .wfNodeLabelStrong {
   fill: var(--ink);
   font-family: var(--font-code);
-  font-size: 10.5px;
+  font-size: var(--text-meta, 12px);
   font-weight: 700;
 }
 
@@ -2110,7 +2173,7 @@
 }
 
 .stepCard h3 {
-  font-size: 17px;
+  font-size: var(--text-section, 18px);
   line-height: 1.3;
   font-weight: 600;
   letter-spacing: -0.02em;
@@ -2194,7 +2257,7 @@
   align-items: center;
   gap: 7px;
   font-family: var(--font-code);
-  font-size: 11px;
+  font-size: var(--text-meta, 12px);
   font-weight: 600;
   letter-spacing: 0.03em;
   color: var(--muted);
@@ -2212,7 +2275,7 @@
 }
 
 .featureCard h3 {
-  font-size: 17px;
+  font-size: var(--text-section, 18px);
   line-height: 1.3;
   font-weight: 600;
   letter-spacing: -0.02em;
@@ -2221,7 +2284,7 @@
 
 .featureCard p {
   color: var(--ink-secondary);
-  font-size: 13.5px;
+  font-size: var(--text-base, 14px);
   line-height: 1.6;
   text-wrap: pretty;
 }
@@ -2252,7 +2315,7 @@
   display: flex;
   justify-content: space-between;
   gap: 8px;
-  font-size: 10.5px;
+  font-size: var(--text-meta, 12px);
   font-weight: 600;
   color: var(--muted);
 }
@@ -2288,7 +2351,7 @@
 
 .bentoFormulaDisplay {
   font-family: var(--font-code);
-  font-size: clamp(10.5px, 2.4vw, 12px);
+  font-size: var(--text-meta, 12px);
   font-weight: 600;
   color: var(--ink);
   white-space: nowrap;
@@ -2343,7 +2406,7 @@
   align-items: center;
   gap: 6px;
   color: var(--ink);
-  font-size: 11.5px;
+  font-size: var(--text-meta, 12px);
   font-weight: 600;
 }
 
@@ -2354,7 +2417,7 @@
   color: var(--lumen-cool-ink);
   font-family: var(--font-code);
   font-variant-numeric: tabular-nums lining-nums;
-  font-size: 10.5px;
+  font-size: var(--text-meta, 12px);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -2411,7 +2474,7 @@
   border-radius: 6px;
   background: var(--elevated);
   color: var(--ink-secondary);
-  font-size: 11.5px;
+  font-size: var(--text-meta, 12px);
   font-weight: 500;
   white-space: nowrap;
   transform: translate(-50%, -50%);
@@ -2462,7 +2525,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 11.5px;
+  font-size: var(--text-meta, 12px);
   color: var(--ink-secondary);
   min-height: 22px;
 }
@@ -2486,7 +2549,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: 11px;
+  font-size: var(--text-meta, 12px);
   font-weight: 600;
   color: var(--muted);
 }
@@ -2502,13 +2565,13 @@
   color: var(--lumen-cool-ink);
   font-family: var(--font-code);
   font-variant-numeric: tabular-nums lining-nums;
-  font-size: 10.5px;
+  font-size: var(--text-meta, 12px);
   font-weight: 600;
 }
 
 .bentoNoteSerif {
   font-family: var(--font-serif);
-  font-size: 12.5px;
+  font-size: var(--text-control, 13px);
   line-height: 1.65;
   color: var(--ink);
 }
@@ -2528,7 +2591,7 @@
 
 .bentoTraceLabel {
   font-family: var(--font-code);
-  font-size: 10.5px;
+  font-size: var(--text-meta, 12px);
   color: var(--muted);
 }
 
@@ -2570,14 +2633,14 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 11px;
+  font-size: var(--text-meta, 12px);
   font-weight: 600;
   color: var(--muted);
 }
 
 .bentoMemoryTag {
   font-family: var(--font-code);
-  font-size: 10.5px;
+  font-size: var(--text-meta, 12px);
   color: var(--lumen-aurora-ink);
 }
 
@@ -2626,7 +2689,7 @@
   display: grid;
   gap: 2px;
   min-width: 0;
-  font-size: 11.5px;
+  font-size: var(--text-meta, 12px);
 }
 
 .bentoTimelineTitle {
@@ -2645,7 +2708,7 @@
 .bentoTimelineItem > span {
   padding-left: 12px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--text-meta, 12px);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2654,7 +2717,7 @@
 .bentoTimelineArrow {
   color: var(--muted);
   font-family: var(--font-code);
-  font-size: 11px;
+  font-size: var(--text-meta, 12px);
 }
 
 /* Bento 5: Interactive Model Switcher */
@@ -2749,12 +2812,12 @@
 .bentoModelRoute {
   font-family: var(--font-code);
   font-variant-numeric: tabular-nums lining-nums;
-  font-size: 11px;
+  font-size: var(--text-meta, 12px);
   color: var(--lumen-cool-ink);
 }
 
 .bentoModelDesc {
-  font-size: 12.5px;
+  font-size: var(--text-control, 13px);
   line-height: 1.55;
   color: var(--ink-secondary);
 }
@@ -2780,7 +2843,7 @@
   border-radius: 6px;
   background: var(--paper);
   color: var(--ink-secondary);
-  font-size: 11.5px;
+  font-size: var(--text-meta, 12px);
   font-weight: 500;
   cursor: pointer;
   transition: border-color 150ms var(--ease), color 150ms var(--ease), background-color 150ms var(--ease);
@@ -2864,7 +2927,7 @@
   display: flex;
   justify-content: space-between;
   gap: 8px;
-  font-size: 10.5px;
+  font-size: var(--text-meta, 12px);
   font-weight: 600;
   color: var(--spec-muted);
 }
@@ -2879,13 +2942,13 @@
 }
 
 .bentoMiniReaderSheet strong {
-  font-size: 12.5px;
+  font-size: var(--text-control, 13px);
   font-weight: 600;
   color: inherit;
 }
 
 .bentoMiniReaderSheet p {
-  font-size: 11.5px;
+  font-size: var(--text-meta, 12px);
   line-height: 1.5;
   color: var(--spec-sub);
 }
@@ -2980,7 +3043,7 @@
   color: var(--muted);
   font-family: var(--font-code);
   font-variant-numeric: tabular-nums lining-nums;
-  font-size: 11.5px;
+  font-size: var(--text-meta, 12px);
   line-height: 1.5;
 }
 
@@ -3044,7 +3107,7 @@
 
 .footerColTitle {
   font-family: var(--font-code);
-  font-size: 11px;
+  font-size: var(--text-meta, 12px);
   font-weight: 600;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -3081,7 +3144,7 @@
   padding-block: 14px;
   border-top: 1px solid var(--line);
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: var(--text-meta, 12px);
 }
 
 .footerColophonMeta {
@@ -3217,9 +3280,7 @@
     padding: 14px;
   }
   .heroReviewBadge {
-    position: static;
-    width: 100%;
-    margin-top: 10px;
+    padding: 10px 14px;
   }
   .bentoTimelineRail {
     grid-template-columns: minmax(0, 1fr);
@@ -3240,7 +3301,7 @@
   .bentoGraphNode {
     max-width: 44%;
     padding: 5px 7px;
-    font-size: 11px;
+    font-size: var(--text-meta, 12px);
     line-height: 1.25;
     white-space: normal;
     text-align: center;

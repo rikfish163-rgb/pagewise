@@ -12,7 +12,7 @@
   align-items: flex-start;
   gap: 6px;
   color: var(--ink-secondary);
-  font: 11px/1.4 var(--font-code, monospace);
+  font: var(--text-meta, 12px)/1.4 var(--font-code, monospace);
 }
 .dev-clock > button, .dev-clock > div {
   pointer-events: auto;

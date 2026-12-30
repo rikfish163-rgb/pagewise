@@ -129,13 +129,15 @@ test('StudyHome v5: 0-doc empty_onboarding omits LumenRing and shows dashed drop
   assert.match(html, /打开示例讲义/);
 });
 
-test('StudyHome v5: Luminous Atelier Hero renders LumenRing, quiet focus suppression, cold_start_probe, offline & caught_up states', () => {
-  // Needs repair -> 108px warm breathing LumenRing + 3m/10m/25m + quiet overflow + 3-col grid with gap dot
-  const activeHtml = render(React.createElement(StudyHome, { ...baseHomeProps, insights: sampleInsights }));
+test('StudyHome v5: Materials-First quiet strip renders compact LumenRing, focus suppression, clean cold_start_probe, offline & caught_up states', () => {
+  // Needs repair -> compact 36px warm breathing LumenRing strip + real study time + quiet overflow + grid with gap dot
+  const activeHtml = render(React.createElement(StudyHome, { ...baseHomeProps, insights: sampleInsights, todayStudySeconds: 780 }));
   assert.match(activeHtml, /class="sh-lumen-haze"/);
-  assert.match(activeHtml, /data-state="needs_repair"[^>]*data-size="108"/);
+  assert.match(activeHtml, /data-layout="strip"/);
+  assert.match(activeHtml, /data-state="needs_repair"[^>]*data-size="36"/);
   assert.match(activeHtml, /lumen-ring--breathe/);
-  assert.match(activeHtml, /25 分钟/);
+  assert.match(activeHtml, /今日已学 13 分钟/);
+  assert.doesNotMatch(activeHtml, /class="sh-views"/);
   assert.match(activeHtml, /class="sh-item-overflow"/);
   assert.match(activeHtml, /sh-material-grid/);
   assert.match(activeHtml, /class="sh-doc-gap-dot"/);
@@ -147,7 +149,7 @@ test('StudyHome v5: Luminous Atelier Hero renders LumenRing, quiet focus suppres
   assert.match(quietHtml, /lumen-ring--quiet/);
   assert.doesNotMatch(quietHtml, /lumen-ring--breathe/);
 
-  // New user with doc but zero study history -> cold_start_probe dashed ring, never aurora all_caught_up
+  // New user with doc but zero study history -> keeps top clean for materials, never shows fake aurora all_caught_up
   const coldStartHtml = render(
     React.createElement(StudyHome, {
       ...baseHomeProps,
@@ -166,16 +168,16 @@ test('StudyHome v5: Luminous Atelier Hero renders LumenRing, quiet focus suppres
       },
     }),
   );
-  assert.match(coldStartHtml, /data-state="cold_start_probe"/);
-  assert.match(coldStartHtml, /lumen-ring--dashed/);
-  assert.doesNotMatch(coldStartHtml, /data-state="all_caught_up"/);
+  assert.match(coldStartHtml, /最近资料/);
+  assert.doesNotMatch(coldStartHtml, /class="sh-weakness-banner"/);
+  assert.doesNotMatch(coldStartHtml, /data-lumen-state="all_caught_up"/);
 
-  // Offline (insights === null) -> neutral ring + flat offline notice
+  // Offline (insights === null) -> quiet offline strip below materials
   const offlineHtml = render(React.createElement(StudyHome, { ...baseHomeProps, insights: null }));
-  assert.match(offlineHtml, /data-state="offline"/);
+  assert.match(offlineHtml, /data-lumen-state="offline"/);
   assert.match(offlineHtml, /离线模式/);
 
-  // Genuine caught-up with study history -> static aurora ring (no breathing)
+  // Genuine caught-up with study history -> quiet caught-up strip below materials (no breathing ring)
   const caughtUpHtml = render(
     React.createElement(StudyHome, {
       ...baseHomeProps,
@@ -193,7 +195,8 @@ test('StudyHome v5: Luminous Atelier Hero renders LumenRing, quiet focus suppres
       },
     }),
   );
-  assert.match(caughtUpHtml, /data-state="all_caught_up"/);
+  assert.match(caughtUpHtml, /data-lumen-state="all_caught_up"/);
+  assert.match(caughtUpHtml, /今天的复习已完成/);
   assert.doesNotMatch(caughtUpHtml, /lumen-ring--breathe/);
 });
 

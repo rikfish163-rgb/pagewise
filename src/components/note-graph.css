@@ -239,7 +239,7 @@
   background: color-mix(in srgb, var(--info) 10%, var(--paper));
   box-shadow: 0 6px 18px -6px rgb(var(--shadow-rgb) / 0.10);
   color: var(--ink-secondary);
-  font-size: 12.5px;
+  font-size: var(--text-control, 13px);
 }
 .ng-banner.is-error {
   border-color: color-mix(in srgb, var(--error) 36%, var(--line));
@@ -248,7 +248,7 @@
 }
 .ng-banner button {
   color: var(--accent-ink);
-  font-size: 12.5px;
+  font-size: var(--text-control, 13px);
   text-decoration: underline;
   text-underline-offset: 2px;
   cursor: pointer;
@@ -336,7 +336,7 @@
   fill: var(--ink-secondary);
   text-anchor: middle;
   pointer-events: none;
-  font: 500 11.5px/1 var(--font-sans);
+  font: 500 var(--text-meta, 12px)/1 var(--font-sans);
   letter-spacing: 0;
 }
 
@@ -424,7 +424,7 @@
 }
 .ng-node-num {
   fill: var(--accent-ink);
-  font: 600 11.5px/1 var(--font-code);
+  font: 600 var(--text-meta, 12px)/1 var(--font-code);
   letter-spacing: 0;
 }
 .ng-node-title {
@@ -434,7 +434,7 @@
 }
 .ng-node-meta {
   fill: var(--muted);
-  font: 500 11.5px/1 var(--font-sans);
+  font: 500 var(--text-meta, 12px)/1 var(--font-sans);
 }
 /* Floating Edge Evidence Tooltip Pill */
 .ng-edge-pill {
@@ -447,7 +447,7 @@
   padding: 10px 14px;
   border: 1px solid var(--line-strong, var(--line));
   border-radius: 12px;
-  font-size: 12.5px;
+  font-size: var(--text-control, 13px);
   background: var(--paper);
   box-shadow: 0 16px 40px -12px rgb(var(--shadow-rgb) / 0.18), 0 2px 8px -2px rgb(var(--shadow-rgb) / 0.06);
 }
@@ -468,7 +468,7 @@
   border-radius: 4px;
   background: var(--accent-soft);
   color: var(--accent-ink);
-  font-size: 11px;
+  font-size: var(--text-meta, 12px);
   font-weight: 500;
 }
 .ng-edge-pill-evidence {
@@ -491,7 +491,7 @@
   border: 1px solid var(--line);
   border-radius: 6px;
   color: var(--error);
-  font-size: 11.5px;
+  font-size: var(--text-meta, 12px);
   background: var(--paper);
   cursor: pointer;
 }
@@ -539,7 +539,7 @@
 }
 .ng-preview-num {
   color: var(--muted);
-  font: 500 11.5px/1 var(--font-sans);
+  font: 500 var(--text-meta, 12px)/1 var(--font-sans);
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.01em;
 }
@@ -576,7 +576,7 @@
   border-radius: 4px;
   background: color-mix(in srgb, var(--lumen-warm-ink) 12%, var(--paper));
   color: var(--ink-secondary);
-  font-size: 11px;
+  font-size: var(--text-meta, 12px);
   font-weight: 500;
 }
 .ng-weak-badge.is-shaky {
@@ -658,7 +658,7 @@
   border-color: var(--line-strong);
 }
 .ng-preview-neighbors button.ng-neighbor-jump strong {
-  font-size: 12.5px;
+  font-size: var(--text-control, 13px);
   color: var(--ink);
   max-width: 100%;
   overflow: hidden;
@@ -666,7 +666,7 @@
   white-space: nowrap;
 }
 .ng-preview-neighbors button.ng-neighbor-jump small {
-  font-size: 11px;
+  font-size: var(--text-meta, 12px);
   color: var(--muted);
 }
 .ng-preview-actions {
@@ -680,7 +680,7 @@
   padding: 5px 12px;
   border: 1px solid var(--line-strong);
   color: var(--ink);
-  font: 500 12.5px/1 var(--font-sans);
+  font: 500 var(--text-control, 13px)/1 var(--font-sans);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -938,7 +938,7 @@
 }
 .ng-list-card-head button {
   text-align: left;
-  font: 600 14.5px/1.38 var(--font-sans);
+  font: 600 var(--text-body, 15px)/1.38 var(--font-sans);
   color: var(--ink);
   cursor: pointer;
 }
@@ -1022,7 +1022,7 @@
 .ng-empty p {
   margin: 0;
   max-width: 46ch;
-  font-size: 13.5px;
+  font-size: var(--text-base, 14px);
   line-height: 1.65;
   text-wrap: balance;
   word-break: keep-all;
@@ -1047,7 +1047,7 @@
   border-radius: 8px;
   background: var(--paper);
   color: var(--ink);
-  font: 500 13.5px/1 var(--font-sans);
+  font: 500 var(--text-base, 14px)/1 var(--font-sans);
   text-decoration: none;
   cursor: pointer;
   transition: background-color 140ms var(--ease-out), border-color 140ms var(--ease-out), transform 80ms var(--ease-out);
@@ -1168,7 +1168,7 @@
   border-radius: 8px;
   background: var(--paper);
   color: var(--ink);
-  font-size: 12.5px;
+  font-size: var(--text-control, 13px);
   text-align: left;
   cursor: pointer;
   transition: border-color 140ms var(--ease-out), background-color 140ms var(--ease-out);
@@ -1190,7 +1190,7 @@
   border-radius: 4px;
   background: var(--wash);
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--text-meta, 12px);
 }
 
 /* NoteSaveDialog Refined Synthesis Section */
@@ -1204,7 +1204,7 @@
   max-width: none;
 }
 .nsd-preview .markdown-answer :is(h1, h2, h3, h4, h5, h6) {
-  font-size: 13.5px;
+  font-size: var(--text-base, 14px);
   margin: .7em 0 .35em;
 }
 .nsd-preview .markdown-answer p {
@@ -1321,7 +1321,7 @@
     min-width: 0;
     max-width: none;
     padding-right: 24px;
-    font-size: 12.5px;
+    font-size: var(--text-control, 13px);
   }
   .ng-toolbar-filters > .ng-chip-btn {
     min-width: 0;
