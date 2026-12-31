@@ -33,13 +33,19 @@
   left: 0;
   right: 0;
   z-index: 45;
+  height: 48px;
+  min-height: 48px;
   background: var(--paper);
   box-shadow: var(--shadow-2);
+  transition: transform var(--dur-base, 240ms) var(--ease-out), opacity var(--dur-fast, 160ms) var(--ease-out), visibility 0s linear 0s;
 }
 
 .workspace .masthead.workspace-bar.is-reader[data-auto-hidden="true"] {
   transform: translateY(-100%);
+  opacity: 0;
   pointer-events: none;
+  visibility: hidden;
+  transition: transform var(--dur-base, 240ms) var(--ease-out), opacity var(--dur-fast, 160ms) var(--ease-out), visibility 0s linear var(--dur-base, 240ms);
 }
 
 .workspace.is-reading .desk {
@@ -76,22 +82,47 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 18px;
-  padding: 0 14px;
-  border: 1px solid var(--line);
-  border-top: 0;
+  width: 96px;
+  height: 6px;
+  padding: 0;
+  border: 0;
   border-radius: 0 0 10px 10px;
-  background: var(--paper);
-  color: var(--muted);
+  background: transparent;
+  color: transparent;
   font-size: var(--text-meta, 12px);
-  box-shadow: var(--shadow-1);
-  opacity: 0.72;
+  overflow: hidden;
+  transition: height var(--dur-fast, 160ms) var(--ease-out), background-color var(--dur-fast, 160ms) var(--ease-out), color var(--dur-fast, 160ms) var(--ease-out);
+}
+@media (max-width: 1259px) {
+  .bar-reader-reveal-zone {
+    left: 30%;
+  }
+}
+.bar-reader-reveal-zone::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 34px;
+  height: 3px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink-secondary) 28%, transparent);
   transition: opacity var(--dur-fast, 160ms) var(--ease-out);
 }
 .bar-reader-reveal-zone:hover,
 .bar-reader-reveal-zone:focus-visible {
-  opacity: 1;
+  height: 22px;
+  width: 56px;
+  border: 1px solid var(--line);
+  border-top: 0;
+  background: var(--paper);
   color: var(--ink);
+  box-shadow: var(--shadow-1);
+}
+.bar-reader-reveal-zone:hover::before,
+.bar-reader-reveal-zone:focus-visible::before {
+  opacity: 0;
 }
 
 .bar-nav, .bar-tools {
@@ -662,6 +693,9 @@
     height: 44px;
     min-width: 44px;
     min-height: 44px;
+  }
+  :root .workspace .masthead.workspace-bar .bar-avatar-menu > summary:focus-visible {
+    outline-offset: -2px;
   }
   .bar-avatar-byok-dot {
     top: 4px;

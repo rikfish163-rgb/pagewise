@@ -4,7 +4,7 @@ import { BookOpen, CircleUserRound, LockKeyhole, Network, Sparkles, X } from 'lu
 import { AnimatePresence, m, useReducedMotion } from 'motion/react';
 import Image from 'next/image';
 import Link from 'next/link';
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { SiteAccount } from '../app/site-account';
 import { getAgreementDocument, type AgreementKind } from '../lib/legal-agreements';
 import { SPRING_GENTLE, SPRING_SNAPPY, resolveMotionTransition } from '../lib/motion-tokens';
@@ -376,24 +376,42 @@ function DevLogin({
 }) {
   const {t} = useLocale();
   const fieldId = useId();
+  const formRef = useRef<HTMLFormElement>(null);
+  const errorRef = useRef<HTMLParagraphElement>(null);
   const [isOpen, setIsOpen] = useState(expanded);
   const [error,setError] = useState('');
+  const [errorField,setErrorField] = useState<string>('');
   const [pending,setPending] = useState(false);
   return <details open={isOpen} onToggle={event => setIsOpen(event.currentTarget.open)} className={styles.devNotice}>
     <summary className={styles.devSummary}>{t('邮箱密码认证（本地预览）')}</summary>
-    <form className={styles.passwordForm} method="post" action="/api/auth/dev-login" onSubmit={async event => {
+    <form ref={formRef} className={styles.passwordForm} method="post" action="/api/auth/dev-login" onSubmit={async event => {
       event.preventDefault();
+      if (pending) return;
       if (beforeSubmit && !beforeSubmit()) return;
       const form = event.currentTarget;
       setPending(true);
       setError('');
+      setErrorField('');
       try {
         const response = await fetch(form.action,{method:'POST',body:new FormData(form)});
-        const result = await response.json() as {ok?:boolean;error?:string};
-        if (response.ok && result.ok) window.location.assign(readerPath);
-        else setError(result.error || '登录请求无效。');
+        const result = await response.json() as {ok?:boolean;error?:string;field?:string};
+        if (response.ok && result.ok) {
+          window.location.assign(readerPath);
+        } else {
+          setError(result.error || '登录请求无效。');
+          const nextField = typeof result.field === 'string' ? result.field : '';
+          setErrorField(nextField);
+          requestAnimationFrame(() => {
+            const targetInput = nextField
+              ? formRef.current?.querySelector<HTMLInputElement>(`input[name="${nextField}"]`)
+              : null;
+            if (targetInput) targetInput.focus();
+            else errorRef.current?.focus();
+          });
+        }
       } catch {
         setError('登录暂时失败，请重试。');
+        requestAnimationFrame(() => errorRef.current?.focus());
       } finally {
         setPending(false);
       }
@@ -407,6 +425,7 @@ function DevLogin({
           autoComplete="nickname"
           placeholder={t('你的名字或昵称')}
           aria-label={t('账号名称')}
+          aria-invalid={errorField === 'name'}
           required
           minLength={2}
           maxLength={30}
@@ -421,6 +440,7 @@ function DevLogin({
           autoComplete={registering ? 'email' : 'username'}
           placeholder="name@example.com"
           aria-label={t('邮箱地址')}
+          aria-invalid={errorField === 'email'}
           required
         />
       </div>
@@ -433,15 +453,18 @@ function DevLogin({
           autoComplete={registering?'new-password':'current-password'}
           placeholder={t(registering ? '设置至少 8 位密码' : '输入你的密码')}
           aria-label={t('密码')}
+          aria-invalid={errorField === 'password'}
           required
           minLength={8}
           maxLength={128}
         />
       </div>
-      {error && <p role="alert" className={styles.fieldError}>{t(error)}</p>}
-      <button type="submit" className={styles.primary} disabled={pending}>{registering?t('创建账号'):t('登录')}</button>
-      <button type="button" className={styles.textAction} disabled={pending} onClick={()=>{
+      {error && <p ref={errorRef} tabIndex={-1} role="alert" className={styles.fieldError}>{t(error)}</p>}
+      <button type="submit" className={styles.primary} aria-disabled={pending}>{registering?t('创建账号'):t('登录')}</button>
+      <button type="button" className={styles.textAction} aria-disabled={pending} onClick={()=>{
+        if (pending) return;
         setError('');
+        setErrorField('');
         onToggleMode?.(registering ? 'login' : 'register');
       }}>
         {registering?t('已有账号？返回登录'):t('还没有账号？立即注册')}
@@ -544,6 +567,16 @@ function LoginScreenContent({ account, ready, localPreview = false, mode, emailC
   }, [isAgreementOpen, closeAgreementDialog]);
 
   useEffect(() => {
+    if (typeof window !== 'undefined' && window.location.hash === '#reader') {
+      try {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      } catch {
+        /* Ignore history errors in restricted environments. */
+      }
+    }
+  }, []);
+
+  useEffect(() => {
     const media = window.matchMedia('(prefers-reduced-motion: reduce)');
     const sync = () => setAllowMotion(!media.matches);
     sync();
@@ -572,8 +605,26 @@ function LoginScreenContent({ account, ready, localPreview = false, mode, emailC
     event.preventDefault();
     switchAuthMode(nextMode);
   };
+  const returnToContext = useMemo(() => {
+    if (!returnTo || !returnTo.includes('?')) return null;
+    try {
+      const parsed = new URL(returnTo, 'https://pagewise.invalid');
+      const docParam = parsed.searchParams.get('document');
+      const pageParam = parsed.searchParams.get('page');
+      if (!docParam && !pageParam) return null;
+      return { page: pageParam ? Number(pageParam) : null };
+    } catch {
+      return null;
+    }
+  }, [returnTo]);
   const title = account ? '我的账号' : emailChallenge ? '查看你的邮箱'
     : activeMode === 'register' ? '创建页边账号' : activeMode === 'reset' ? '重设登录密码' : '欢迎回到页边';
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      const pageTitle = activeMode === 'register' ? '注册 · 页边' : activeMode === 'reset' ? '重置密码 · 页边' : '登录 · 页边';
+      document.title = t(pageTitle);
+    }
+  }, [activeMode, t]);
   const intro = account ? '你已登录，可以继续阅读。' : emailChallenge ? '验证码已发送，继续完成登录。'
     : activeMode === 'register' ? '注册后，资料和笔记会保存在你的账号中。'
       : activeMode === 'reset' ? '验证邮箱后，为你的账号设置新密码。' : '登录后，继续你的阅读与笔记。';
@@ -686,6 +737,13 @@ function LoginScreenContent({ account, ready, localPreview = false, mode, emailC
               <div className={styles.asideHeader}>
                 <h1>{t(title)}</h1>
                 <p className={styles.intro}>{t(intro)}</p>
+                {!account && returnToContext && (
+                  <p className={styles.notice} role="status">
+                    {returnToContext.page && Number.isFinite(returnToContext.page)
+                      ? t('登录后将打开目标讲义（第 {0} 页）。', { 0: returnToContext.page })
+                      : t('登录后将打开目标讲义。')}
+                  </p>
+                )}
                 {activeMode === 'reset' && !account && <p className={styles.recoveryHelp}>
                   {t('曾用邮箱验证码登录？也可以在这里设置密码。')}
                 </p>}
@@ -716,7 +774,7 @@ function LoginScreenContent({ account, ready, localPreview = false, mode, emailC
                   </nav>
                 </SpringLayoutGroup>
               ))}
-              {process.env.NODE_ENV !== 'production' && localPreview && !account && (
+              {process.env.NODE_ENV !== 'production' && localPreview && !account && activeMode !== 'reset' && (
                 <DevLogin
                   readerPath={readerPath}
                   expanded={!ready.email}
@@ -724,6 +782,11 @@ function LoginScreenContent({ account, ready, localPreview = false, mode, emailC
                   onToggleMode={switchAuthMode}
                   beforeSubmit={ensureAgreed}
                 />
+              )}
+              {devAuthOnly && !account && activeMode === 'reset' && (
+                <p className={styles.notice} role="status">
+                  {t('本地预览模式下暂不支持邮箱验证码重设密码，请返回登录或使用其他测试账号。')}
+                </p>
               )}
               {message && <p className={styles.notice}
                 role={linked || message === '验证码已发送，请查看邮箱。' || message === '密码已重设，请使用新密码登录。' ? 'status' : 'alert'}>
@@ -750,11 +813,16 @@ function LoginScreenContent({ account, ready, localPreview = false, mode, emailC
                         </div>
                       </div>
                       <a className={styles.primary} href={readerPath}>{t('继续阅读')}</a>
+                      <form method="post" action="/api/auth/logout" style={{ marginTop: 10 }}>
+                        <button type="submit" className={styles.textAction} style={{ width: '100%', justifyContent: 'center' }}>
+                          {t('退出登录 / 切换账号')}
+                        </button>
+                      </form>
                   </>) : devAuthOnly ? null : emailChallenge ? (
                     <EmailLoginForm ready={ready.email} siteKey={ready.emailTurnstileSiteKey}
                       challenge={!emailLink && emailChallenge} returnTo={returnTo} beforeSubmit={ensureAgreed} />
                   ) : (
-                    <EmailPasswordForm key={activeMode} mode={activeMode} ready={ready.email} siteKey={ready.emailTurnstileSiteKey}
+                    <EmailPasswordForm mode={activeMode} ready={ready.email} siteKey={ready.emailTurnstileSiteKey}
                       returnTo={returnTo} hasAlternativeMethods={activeMethods.length > 0} beforeSubmit={ensureAgreed} />
                   )}
                 </m.div>
@@ -763,7 +831,7 @@ function LoginScreenContent({ account, ready, localPreview = false, mode, emailC
                 <div className={styles.divider}><span>{t('或使用以下方式继续')}</span></div>
                 {providers}
               </>}
-              {!account && (
+              {!account && !(devAuthOnly && activeMode === 'reset') && (
                 <div className={`${styles.agreementBox} ${agreementError ? styles.agreementBoxError : ''}`}>
                   <label className={styles.agreementLabel} htmlFor={agreementId}>
                     <input

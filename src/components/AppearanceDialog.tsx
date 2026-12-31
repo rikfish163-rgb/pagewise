@@ -18,6 +18,10 @@ import LanguageSwitcher from './LanguageSwitcher';
 import { SpringLayoutGroup, SpringPill } from './SpringPill';
 import './appearance.css';
 
+const subscribePlatform = () => () => {};
+const getIsMacPlatform = () => typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/.test(navigator.platform);
+const getIsMacPlatformServer = () => true;
+
 const modes = [
   { value: 'system', label: '跟随系统', icon: Monitor },
   { value: 'light', label: '浅色', icon: Sun },
@@ -55,6 +59,7 @@ export default function AppearanceDialog({
     isSingleKeyShortcutsDisabled,
     () => false,
   );
+  const isMacPlatform = useSyncExternalStore(subscribePlatform, getIsMacPlatform, getIsMacPlatformServer);
   const dialog = useRef<HTMLDialogElement>(null);
   const modelSelectId = useId();
   const noteAiToggleId = useId();
@@ -69,7 +74,17 @@ export default function AppearanceDialog({
     element?.showModal();
     return () => {
       element?.close();
-      if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+      if (!trigger?.isConnected) return;
+      const closedDetails = trigger.closest<HTMLDetailsElement>('details:not([open])');
+      if (closedDetails) {
+        closedDetails.querySelector<HTMLElement>('summary')?.focus({ preventScroll: true });
+        return;
+      }
+      if (trigger.getClientRects().length > 0) {
+        trigger.focus({ preventScroll: true });
+      } else {
+        document.querySelector<HTMLElement>('.bar-avatar-menu > summary')?.focus({ preventScroll: true });
+      }
     };
   }, [restoreFocusOnClose]);
 
@@ -166,7 +181,7 @@ export default function AppearanceDialog({
               <Keyboard size={14} aria-hidden="true" />
               <strong>{t('禁用单键快捷键')}</strong>
             </span>
-            <span className="appearance-toggle-desc">{t('关闭 ?、/、C、O、+、-、0、1-4 等单键快捷键，避免与输入法或读屏导航冲突（保留 ⌘K 与 Esc）。')}</span>
+            <span className="appearance-toggle-desc">{t('关闭 ?、/、C、O、+、-、0、1-4 等单键快捷键，避免与输入法或读屏导航冲突（保留 ⌘K 与 Esc）。').replace('⌘K', isMacPlatform ? '⌘K' : 'Ctrl+K')}</span>
           </label>
           <label className="appearance-switch" htmlFor={shortcutToggleId}>
             <input

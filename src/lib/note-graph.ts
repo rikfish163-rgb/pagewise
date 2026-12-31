@@ -420,29 +420,29 @@ export function classifyNoteKnowledgeKind(
     return 'pitfall';
   }
 
-  // 2. Formula / Theorem / Mathematical Derivation notes
-  const hasDisplayMath = /\$\$[\s\S]+?\$\$/.test(body);
-  const hasInlineMath = /(?<![\\$])\$(?![\s$])[^$\r\n]*?[^$\s\\]\$(?!\d)/.test(stripBoilerplate(body));
-  const mathCommandCount = (body.match(/\\(?:frac|dfrac|int|sum|prod|lim|partial|nabla|sqrt|infty|forall|exists|implies|iff|le|ge|neq|approx|alpha|beta|gamma|delta|omega|theta|lambda|sigma|pi|matrix|begin)\b/g) ?? []).length;
-  const formulaTitleHit = /(定理|公式|推导|证明|引理|推论|不等式|方程|变换|拉普拉斯|傅里叶|微积分|积分|导数|矩阵|theorem|formula|proof|lemma|derivation|equation|inequality)/i.test(titleTags);
-  if (formulaTitleHit || hasDisplayMath || hasInlineMath || mathCommandCount >= 3) {
-    return 'formula';
-  }
-
-  // 3. Application / Example / Problem / Design notes
-  const applicationHit = /(例题|习题|练习|自测|应用|案例|设计|实验|代码|实现|步骤|算法|解题|example|exercise|problem|practice|application|design|case study|algorithm)/i.test(titleTags)
+  // 2. Explicit Application / Example / Problem notes (checked before loose inline math)
+  const applicationTitleHit = /(例题|习题|练习|自测|应用|案例|设计|实验|代码|实现|步骤|算法|解题|example|exercise|problem|practice|application|design|case study|algorithm)/i.test(titleTags)
     || /##\s*(典型例题|应用实例|练习|自测|速记问答卡)/i.test(body);
-  if (applicationHit) {
+  if (applicationTitleHit) {
     return 'application';
   }
 
-  // 4. Verbatim Lecture Source / Excerpt / Figure Card notes
+  // 3. Explicit Verbatim Lecture Source / Excerpt / Figure Card notes
   const nonEmptyLines = body.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
   const quoteLines = nonEmptyLines.filter(line => line.startsWith('>')).length;
   const quoteRatio = nonEmptyLines.length > 0 ? quoteLines / nonEmptyLines.length : 0;
   const sourceTitleHit = /(摘录|原文|图卡|讲义|课件|节选|excerpt|quote|slide|figure)/i.test(titleTags);
   if (sourceTitleHit || (quoteLines >= 2 && quoteRatio >= 0.4)) {
     return 'source';
+  }
+
+  // 4. Formula / Theorem / Mathematical Derivation notes
+  const hasDisplayMath = /\$\$[\s\S]+?\$\$/.test(body);
+  const hasInlineMath = /(?<![\\$])\$(?![\s$])[^$\r\n]*?[^$\s\\]\$(?!\d)/.test(stripBoilerplate(body));
+  const mathCommandCount = (body.match(/\\(?:frac|dfrac|int|sum|prod|lim|partial|nabla|sqrt|infty|forall|exists|implies|iff|le|ge|neq|approx|alpha|beta|gamma|delta|omega|theta|lambda|sigma|pi|matrix|begin)\b/g) ?? []).length;
+  const formulaTitleHit = /(定理|公式|推导|证明|引理|推论|不等式|方程|变换|拉普拉斯|傅里叶|微积分|积分|导数|矩阵|theorem|formula|proof|lemma|derivation|equation|inequality)/i.test(titleTags);
+  if (formulaTitleHit || hasDisplayMath || hasInlineMath || mathCommandCount >= 3) {
+    return 'formula';
   }
 
   // 5. Default: Core Concept
@@ -1415,9 +1415,9 @@ export function layoutNoteGraph(
       rings.set(ringIdx, bucket);
     }
 
-    // Card-aware elliptical radial rings so 168x50 note cards never overlap the center or neighbors
-    const cardClearanceX = 192;
-    const cardClearanceY = 108;
+    // Card-aware elliptical radial rings so 208x72 (up to 1.1x = 229x79) cards never overlap center or neighbors
+    const cardClearanceX = 264;
+    const cardClearanceY = 144;
     const out: Record<string, NoteGraphLayoutPoint> = {
       [centerNode.id]: { id: centerNode.id, x: cx, y: cy },
     };
@@ -1428,23 +1428,21 @@ export function layoutNoteGraph(
       const list = rings.get(ringIdx);
       if (!list?.length) continue;
       const count = list.length;
-      const minPerimeterRx = (count * 178) / (2 * Math.PI);
-      const minPerimeterRy = (count * 72) / (2 * Math.PI);
+      const minPerimeterRx = (count * 246) / (2 * Math.PI);
+      const minPerimeterRy = (count * 124) / (2 * Math.PI);
       const desiredRx = Math.max(
-        ringIdx === 1 ? cardClearanceX : prevRx + 178,
+        ringIdx === 1 ? cardClearanceX : prevRx + 248,
         minPerimeterRx,
-        Math.min(width / 2 - padX, 260) * (0.68 + (ringIdx - 1) * 0.42),
+        Math.min(width / 2 - padX, 300) * (0.85 + (ringIdx - 1) * 0.55),
       );
       const desiredRy = Math.max(
-        ringIdx === 1 ? cardClearanceY : prevRy + 104,
+        ringIdx === 1 ? cardClearanceY : prevRy + 140,
         minPerimeterRy,
-        Math.min(height / 2 - padY, 210) * (0.64 + (ringIdx - 1) * 0.42),
+        Math.min(height / 2 - padY, 220) * (0.82 + (ringIdx - 1) * 0.52),
       );
-      // Fit inside viewport when possible without shrinking below card-clearance minimums
-      const fitMaxRx = Math.max(cardClearanceX, width / 2 - padX);
-      const fitMaxRy = Math.max(cardClearanceY, height / 2 - padY);
-      const rx = ringIdx === 1 ? Math.min(Math.max(desiredRx, cardClearanceX), Math.max(fitMaxRx, desiredRx)) : desiredRx;
-      const ry = ringIdx === 1 ? Math.min(Math.max(desiredRy, cardClearanceY), Math.max(fitMaxRy, desiredRy)) : desiredRy;
+      // Guarantee Ring-1 never clips into the scaled center card along diagonals
+      const rx = Math.max(desiredRx, ringIdx === 1 ? cardClearanceX : prevRx + 240);
+      const ry = Math.max(desiredRy, ringIdx === 1 ? cardClearanceY : prevRy + 136);
       prevRx = rx;
       prevRy = ry;
 
@@ -1452,10 +1450,23 @@ export function layoutNoteGraph(
       const offset = count === 4 ? Math.PI / 4 : -Math.PI / 2 + (ringIdx - 1) * 0.35;
       list.forEach((node, idx) => {
         const angle = offset + (2 * Math.PI * idx) / count;
+        let nx = cx + Math.cos(angle) * rx;
+        let ny = cy + Math.sin(angle) * ry;
+        if (ringIdx === 1) {
+          const dx = nx - cx;
+          const dy = ny - cy;
+          const needX = 248;
+          const needY = 98;
+          if (Math.abs(dx) < needX && Math.abs(dy) < needY) {
+            const scaleOut = Math.max(needX / Math.max(Math.abs(dx), 1), needY / Math.max(Math.abs(dy), 1));
+            nx = cx + dx * scaleOut;
+            ny = cy + dy * scaleOut;
+          }
+        }
         out[node.id] = {
           id: node.id,
-          x: Math.round((cx + Math.cos(angle) * rx) * 10) / 10,
-          y: Math.round((cy + Math.sin(angle) * ry) * 10) / 10,
+          x: Math.round(nx * 10) / 10,
+          y: Math.round(ny * 10) / 10,
         };
       });
     }

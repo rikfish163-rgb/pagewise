@@ -16,7 +16,7 @@ import {
   type OutlineItem,
 } from '../lib/pdf-outline';
 import { MULTIMODAL_CROP_PRESETS, type MultimodalPresetId } from '../lib/multimodal-presets';
-import { isEditableEventTarget } from '../lib/shortcuts-model';
+import { hasOpenModalDialog, isEditableEventTarget, isSingleKeyShortcutsDisabled } from '../lib/shortcuts-model';
 import './reader-enhancements.css';
 import {
   consumeHighlightAutoFocusToken,
@@ -58,6 +58,9 @@ import {readProgress,recentReader,saveProgress,type ReadingProgress} from './rea
 
 export type ReaderSelection = { page: number; text?: string; image?: string; rect?: number[]; rects?: Rect[]; prefix?: string; suffix?: string; captureId?:string };
 type CropPresetSelection = { page: number; rect: number[]; captureId: string };
+function markProgrammaticScroll(el: HTMLElement) {
+  el.dataset.pwProgrammaticScroll = String(Date.now());
+}
 type CropFeedback = { message: string; page: number; rect: number[]; image?: string; acceptedCaptureId: string | null };
 type ReaderContextMenu =
   | { kind: 'crop'; x: number; y: number; page: number; rect: number[]; image?: string }
@@ -457,6 +460,7 @@ export default function Reader({
   const alignTo=useCallback((reader:HTMLDivElement,pages:HTMLDivElement,targetPage:number,fraction=0)=>{
     const boxes=pageBoxes(reader,pages);
     if(!boxes.length)return;
+    markProgrammaticScroll(reader);
     reader.scrollTop=scrollTopFor(boxes,pageWithin(targetPage,count||boxes.length),fraction);
     programmaticScroll.current=reader.scrollTop;
     updateProgress(reader,pages);
@@ -555,6 +559,7 @@ export default function Reader({
     const reader=scroll.current,pages=stack.current;
     if(!reader||!pages||!count||pages.children.length!==count)return;
     stopRestoring();
+    markProgrammaticScroll(reader);
     reader.scrollTop=Math.min(
       Math.max(0,reader.scrollHeight-reader.clientHeight),
       scrollTopForProgress(pageBoxes(reader,pages),next),
@@ -695,6 +700,7 @@ export default function Reader({
       if (lastLeft !== undefined && Math.abs(left - lastLeft) < 1 && Math.abs(top - (programmaticScroll.current ?? 0)) < 1) return;
       programmaticScroll.current = top;
       lastLeft = left;
+      markProgrammaticScroll(reader);
       reader.scrollTo({ left, top, behavior: 'instant' });
       programmaticScroll.current = reader.scrollTop;
       updateProgress(reader,pages);
@@ -748,6 +754,7 @@ export default function Reader({
       if(explicit||reported.current!==current){
         navigationSeen.current=navigation.revision;
         reported.current=current;
+        markProgrammaticScroll(reader);
         reader.scrollTop=0;
         if(!navigation.temporary&&!(explicit&&navigation.resume)){
           saveProgress(documentId,{page:current,anchorPage:current,fraction:0});
@@ -1094,7 +1101,7 @@ export default function Reader({
 
   useEffect(()=>{
     function dismiss(e:KeyboardEvent) {
-      if(e.key!=='Escape'||e.defaultPrevented||e.isComposing||document.querySelector('dialog[open], [aria-modal="true"]')) return;
+      if(e.key!=='Escape'||e.defaultPrevented||e.isComposing||hasOpenModalDialog()) return;
       if (outlineMenu.current?.open) {
         e.preventDefault();
         outlineMenu.current.open = false;
@@ -1139,7 +1146,7 @@ export default function Reader({
       if(event.defaultPrevented||event.isComposing||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return;
       const target=event.target;
       if(target instanceof HTMLElement&&(target.isContentEditable||target.closest('input,textarea,select,[role="textbox"],[role="slider"],[role="menu"]')))return;
-      if(document.querySelector('dialog[open], [aria-modal="true"]'))return;
+      if(hasOpenModalDialog())return;
       if(event.key==='ArrowUp'||event.key==='ArrowDown'){
         const reader=scroll.current;
         if(!reader||(target!==document.body&&target!==document.documentElement))return;
@@ -1162,7 +1169,8 @@ export default function Reader({
     if (!count || error) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
-      if (document.querySelector('dialog[open], [aria-modal="true"]')) return;
+      if (isSingleKeyShortcutsDisabled()) return;
+      if (hasOpenModalDialog()) return;
       if (isEditableEventTarget(event.target)) return;
       const lower = event.key.toLowerCase();
       if (lower === 'c' && !textMode) {
@@ -1336,7 +1344,7 @@ export default function Reader({
     stopRestoring();
     if(textMode){
       const text=reader.querySelector('.reader-text-reading');
-      const restore=()=>{reader.scrollTop=Math.max(0,location.scrollTop);};
+      const restore=()=>{markProgrammaticScroll(reader);reader.scrollTop=Math.max(0,location.scrollTop);};
       restore();
       // Extracted text may finish loading after the reader switches back to this page.
       if(text){observer.current=new ResizeObserver(restore);observer.current.observe(text);}
@@ -1346,6 +1354,7 @@ export default function Reader({
     if(location.layout==='continuous'&&count&&pages.children.length===count){
       startRestoring({anchorPage:location.anchorPage,fraction:location.fraction},reader,pages);
     }else{
+      markProgrammaticScroll(reader);
       reader.scrollTop=Math.max(0,location.scrollTop);
     }
     // Persist the returned anchor so a later resume (no page param) does not
@@ -1540,7 +1549,7 @@ export default function Reader({
       event.preventDefault();event.stopPropagation();menu.open=false;if(menu===outlineMenu.current)setOutlineOpen(false);trigger.focus();
     }}>
       <div className="reader-pager"><button aria-label={t("上一页")} disabled={current<=1 || !count} onClick={()=>goToPage(current-1)}><ChevronLeft size={17}/></button>
-      <form className="reader-jump" onSubmit={e=>{
+      <form className="reader-jump" noValidate onSubmit={e=>{
         e.preventDefault();
         commitPageJump(e.currentTarget.elements.namedItem('page') as HTMLInputElement);
       }}>

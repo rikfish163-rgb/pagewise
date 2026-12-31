@@ -205,6 +205,23 @@ function Binding({ course, documentNames, sampleText, chapterHeading }: Props) {
   const displayed = activeCategory ?? (showRecommendation ? recCategory : null);
   const usagePct = state ? Math.min(100, Math.round((state.tokenCount / state.tokenBudget) * 100)) : 0;
 
+  const unmount = async () => {
+    if (!hasCourse || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      const response = await fetch(endpoint + query, { method: 'DELETE' });
+      const data = await response.json().catch(() => ({})) as { error?: string };
+      if (!response.ok) throw new Error(data.error || (en ? 'Failed to disable course tutoring.' : '停用失败，请重试。'));
+      setState(null);
+      setPattern('');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : (en ? 'Failed to disable course tutoring.' : '停用失败，请重试。'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <section className="pw-skills" aria-busy={busy}>
       <header>
@@ -219,6 +236,16 @@ function Binding({ course, documentNames, sampleText, chapterHeading }: Props) {
             : displayed ? (en ? 'Suggested' : '匹配建议') : (en ? 'Default' : '默认')}</small>
           <strong>{displayed ? (en ? metaOf(displayed).en : metaOf(displayed).zh)
             : (en ? 'General tutoring' : '通用辅导')}</strong>
+          {!state && showRecommendation && recCategory && hasCourse && (
+            <button
+              type="button"
+              className="skill-quick-mount"
+              disabled={busy}
+              onClick={() => void update({ skillId: recCategory })}
+            >
+              {en ? 'Enable suggested' : '一键启用推荐方式'}
+            </button>
+          )}
         </div>
       )}
 
@@ -331,8 +358,8 @@ function Binding({ course, documentNames, sampleText, chapterHeading }: Props) {
             <div>
               <small>
                 {en
-                  ? `Rule capacity ${usagePct}% · Update #${state.version}`
-                  : `规则容量 ${usagePct}% · 第 ${state.version} 次更新`}
+                  ? `Rule capacity ${usagePct}% (${state.tokenCount}/${state.tokenBudget} tokens) · Update #${state.version}`
+                  : `规则容量 ${usagePct}%（${state.tokenCount}/${state.tokenBudget} tokens） · 第 ${state.version} 次更新`}
               </small>
               <div
                 className="skill-capacity-bar"
@@ -353,6 +380,14 @@ function Binding({ course, documentNames, sampleText, chapterHeading }: Props) {
               <a className="skill-download" href={endpoint + '/export' + query + '&format=json'} download>
                 JSON
               </a>
+              <button
+                type="button"
+                className="skill-disable-btn"
+                disabled={busy}
+                onClick={() => void unmount()}
+              >
+                {en ? 'Disable course tutoring' : '停用本课辅导规则'}
+              </button>
             </footer>
           </details>
         </>

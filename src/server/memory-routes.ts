@@ -187,7 +187,10 @@ function buildHumanSummary(topic: EnrichedTopic, taskKind: MemoryTaskKind, rootC
     if (topic.dominantErrorType) {
       return `最近多次在「${errorTypeLabels[topic.dominantErrorType]}」环节出错，建议先做一道短诊断题。`;
     }
-    return '最近多次在同类问题上出错，建议先做一道短诊断题巩固。';
+    if (topic.gapCount > 0) {
+      return '最近多次在同类问题上出错，建议先做一道短诊断题巩固。';
+    }
+    return '这个概念掌握还不够稳固，建议做一道短练习巩固。';
   }
   if (taskKind === 'retain') {
     return '上次练习后已过去几天，记忆开始淡化，花几分钟回忆一次。';
@@ -616,7 +619,7 @@ async function computeMemoryInsights(
       progressCount,
       frictionCount,
       dominantErrorType,
-      latestMisconception: diag?.latestMisconception ?? (state?.summary && state.summary !== topicName ? state.summary : undefined),
+      latestMisconception: diag?.latestMisconception ?? (gapCount > 0 && state?.summary && state.summary !== topicName ? state.summary : undefined),
       nextReviewAt,
       lastActivityAt,
       isSnoozed,
@@ -655,8 +658,9 @@ async function computeMemoryInsights(
 
       const rootCause = findPrerequisiteRootCause(topic, courseMap, edges, downstreamImpactMap);
       const isOverdue = now >= topic.nextReviewAt;
+      const hasGapEvidence = topic.gapCount > 0 || topic.weaknessScore >= 20 || Boolean(topic.latestMisconception);
       const taskKind: MemoryTaskKind =
-        topic.band === 'weak' || topic.band === 'shaky'
+        topic.band === 'weak' || (topic.band === 'shaky' && hasGapEvidence)
           ? 'repair'
           : topic.band === 'unverified'
             ? 'probe'
@@ -702,8 +706,8 @@ async function computeMemoryInsights(
 
       const isUrgentOrDue = !topic.isSnoozed && (
         topic.band === 'weak' ||
-        topic.band === 'shaky' ||
-        (topic.band !== 'mastered' && isOverdue) ||
+        (topic.band === 'shaky' && (hasGapEvidence || isOverdue)) ||
+        (topic.band !== 'mastered' && topic.band !== 'shaky' && isOverdue) ||
         (topic.band === 'mastered' && isOverdue && topic.retrievabilityPct < 75) ||
         (topic.band === 'unverified' && topic.frictionCount >= 1)
       );

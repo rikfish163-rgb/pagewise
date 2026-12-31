@@ -11,7 +11,6 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
   type RefObject,
-  type WheelEvent as ReactWheelEvent,
   type CSSProperties,
 } from 'react';
 import { AnimatePresence, m, useIsPresent, useReducedMotion } from 'motion/react';
@@ -162,17 +161,43 @@ function ReviewStatusIcon({ status, size = 12 }: { status: NoteReviewStatus; siz
 const NODE_W = 208;
 const NODE_H = 72;
 
-function splitNodeTitleLines(title: string, maxPerLine = 13): [string, string] {
+function splitNodeTitleLines(title: string, maxUnits = 24): [string, string] {
   const clean = title.trim();
-  if (clean.length <= maxPerLine) return [clean, ''];
-  const isLatinOrAscii = /^[\x00-\x7F]+$/.test(clean);
-  const boundary = isLatinOrAscii
-    ? clean.slice(0, maxPerLine + 1).search(/\s(?=\S*$)/)
-    : -1;
-  const splitAt = boundary > 0 ? boundary : maxPerLine;
-  const line1 = clean.slice(0, splitAt).trim();
-  const rest = clean.slice(splitAt).trim();
-  const line2 = rest.length > maxPerLine ? `${rest.slice(0, maxPerLine - 1).trimEnd()}…` : rest;
+  const unitOf = (ch: string) => (/[\x00-\x7F]/.test(ch) ? 1 : 2);
+  let total = 0;
+  for (const ch of clean) total += unitOf(ch);
+  if (total <= maxUnits) return [clean, ''];
+
+  // Walk character by character up to maxUnits without splitting inside ASCII word runs
+  let units = 0;
+  let splitIdx = 0;
+  for (let i = 0; i < clean.length; i += 1) {
+    const w = unitOf(clean[i]);
+    if (units + w > maxUnits) {
+      splitIdx = i;
+      break;
+    }
+    units += w;
+    splitIdx = i + 1;
+  }
+  if (splitIdx > 0 && splitIdx < clean.length && /[A-Za-z0-9]/.test(clean[splitIdx - 1]) && /[A-Za-z0-9]/.test(clean[splitIdx])) {
+    let back = splitIdx - 1;
+    while (back > 0 && /[A-Za-z0-9]/.test(clean[back - 1])) back -= 1;
+    if (back >= 4) splitIdx = back;
+  }
+  const line1 = clean.slice(0, splitIdx).trim();
+  const rest = clean.slice(splitIdx).trim();
+  let restUnits = 0;
+  let cutIdx = rest.length;
+  for (let i = 0; i < rest.length; i += 1) {
+    const w = unitOf(rest[i]);
+    if (restUnits + w > maxUnits - 2) {
+      cutIdx = i;
+      break;
+    }
+    restUnits += w;
+  }
+  const line2 = cutIdx < rest.length ? `${rest.slice(0, cutIdx).trimEnd()}…` : rest;
   return [line1, line2];
 }
 
@@ -491,17 +516,24 @@ export default function NoteGraphView({
   }, [viewMode]);
 
   // Build Layer A + Layer B graph with v4 review insights & strict course isolation
-  const rawGraph: NoteGraph = useMemo(
-    () => buildNoteGraph(notes, {
+  const rawGraph: NoteGraph = useMemo(() => {
+    const built = buildNoteGraph(notes, {
       topics: topicCards,
       persistedEdges,
       memoryTopicEdges,
       project: projectFilter || undefined,
       insights,
       docCourseById,
-    }),
-    [notes, topicCards, persistedEdges, memoryTopicEdges, projectFilter, insights, docCourseById],
-  );
+    });
+    const untitledLabel = t('未命名笔记');
+    if (untitledLabel === '未命名笔记') return built;
+    return {
+      ...built,
+      nodes: built.nodes.map(n => (
+        !n.title || n.title === '未命名笔记' ? { ...n, title: untitledLabel } : n
+      )),
+    };
+  }, [notes, topicCards, persistedEdges, memoryTopicEdges, projectFilter, insights, docCourseById, t]);
 
   const reviewAttentionCount = useMemo(
     () => rawGraph.nodes.filter(n => n.reviewStatus !== 'stable').length,
@@ -851,12 +883,21 @@ export default function NoteGraphView({
     setDraggedState({ key: '', map: {} });
   }, []);
 
-  function onWheel(event: ReactWheelEvent<SVGSVGElement>) {
-    event.preventDefault();
-    setPendingSearchPan(null);
-    const factor = event.deltaY < 0 ? 1.12 : 0.89;
-    setZoom(prev => Math.max(0.42, Math.min(2.4, Math.round(prev * factor * 100) / 100)));
-  }
+  const svgRef = useRef<SVGSVGElement>(null);
+
+  const hasGraphNodes = graph.nodes.length > 0;
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg || viewMode !== 'canvas' || !hasGraphNodes) return;
+    const handleWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      setPendingSearchPan(null);
+      const factor = event.deltaY < 0 ? 1.12 : 0.89;
+      setZoom(prev => Math.max(0.42, Math.min(2.4, Math.round(prev * factor * 100) / 100)));
+    };
+    svg.addEventListener('wheel', handleWheel, { passive: false });
+    return () => svg.removeEventListener('wheel', handleWheel);
+  }, [viewMode, hasGraphNodes]);
 
   function onSvgPointerDown(event: ReactPointerEvent<SVGSVGElement>) {
     if ((event.target as Element).closest('.ng-node, .ng-edge-hit, .ng-cluster-header, .ng-cluster-pill, .ng-legend-wrap')) return;
@@ -1153,7 +1194,7 @@ export default function NoteGraphView({
             </div>
           </div>
 
-          {selectedNoteId && nodeMap.has(selectedNoteId) && (
+          {selectedNoteId && nodeMap.has(selectedNoteId) && graph.nodes.length >= 2 && (
             <button
               type="button"
               className="ng-focus-pill"
@@ -1430,13 +1471,13 @@ export default function NoteGraphView({
           <div className="ng-camera" ref={camera} style={{ transformOrigin: `${fit.centerX}px 50%` }}
             onPointerDownCapture={() => setPendingSearchPan(null)}>
           <svg
+            ref={svgRef}
             className={`ng-svg ${panning ? 'is-panning' : ''}`}
             viewBox={`0 0 ${stageSize.width} ${stageSize.height}`}
             role="group"
             aria-label={locale === 'en'
               ? `Knowledge network for notes with ${graph.nodes.length} ${graph.nodes.length === 1 ? 'note' : 'notes'} and ${formatLinkCount(graph.edges.length, locale, t)}`
               : t('笔记知识关联网络，共 {0} 条笔记，{1} 条关联', { 0: graph.nodes.length, 1: graph.edges.length })}
-            onWheel={onWheel}
             onPointerDown={onSvgPointerDown}
             onPointerMove={onSvgPointerMove}
             onPointerUp={onSvgPointerUp}
@@ -1540,9 +1581,6 @@ export default function NoteGraphView({
                 const isHovered = hoveredEdgeId === edge.id || selectedEdgeId === edge.id;
                 const dimmed = (!touchesLens && !isHovered) || !matchesSearch;
                 const highlighted = isHovered || (!!activeLensId && touchesLens);
-                const showLabel = highlighted && (effectiveZoom >= 0.55 || isHovered);
-                const edgeLabelText = truncateLabel(formatEdgeLabel(edge.label, t), 15);
-                const pillWidth = Math.max(70, Math.min(156, edgeLabelText.length * 10 + 20));
 
                 const touchesReviewNode = (
                   nodeMap.get(edge.sourceNoteId)?.reviewStatus === 'weak'
@@ -1565,12 +1603,6 @@ export default function NoteGraphView({
                     <path className={`ng-edge-path ${edgeStyleClass(edge)}`} d={d} />
                     {highlighted && (
                       <circle className="ng-edge-mid-dot" cx={mx} cy={my} r={2.5} />
-                    )}
-                    {showLabel && (
-                      <g transform={`translate(${mx}, ${my})`}>
-                        <rect className="ng-edge-label-bg" x={-pillWidth / 2} y={-10} width={pillWidth} height={20} rx={10} />
-                        <text className="ng-edge-label" dy="3.5">{edgeLabelText}</text>
-                      </g>
                     )}
                   </g>
                 );
@@ -1690,9 +1722,9 @@ export default function NoteGraphView({
                         </g>
                       )}
                     </g>
-                    {/* Readable 2-line title (up to ~24 chars instead of 11-char cutoff) */}
+                    {/* Readable 2-line title (up to ~24 width units) */}
                     {(() => {
-                      const [line1, line2] = splitNodeTitleLines(node.title, 13);
+                      const [line1, line2] = splitNodeTitleLines(node.title);
                       return line2 ? (
                         <>
                           <text className="ng-node-title-line" x={-w / 2 + 16} y={-h / 2 + 41}>{line1}</text>
@@ -1705,6 +1737,76 @@ export default function NoteGraphView({
                   </g>
                 );
               })}
+
+              {/* Edge relation label pills rendered above node cards with pill-to-pill and card collision avoidance */}
+              {(() => {
+                const placed: Array<{ x: number; y: number; hw: number; hh: number }> = graph.nodes
+                  .map(n => positions[n.id])
+                  .filter((p): p is { x: number; y: number } => Boolean(p))
+                  .map(p => ({ x: p.x, y: p.y, hw: (NODE_W * 1.1) / 2 + 4, hh: (NODE_H * 1.1) / 2 + 4 }));
+                const labels: Array<{ id: string; x: number; y: number; pillWidth: number; text: string; dimmed: boolean }> = [];
+                for (let edgeIdx = 0; edgeIdx < graph.edges.length; edgeIdx += 1) {
+                  const edge = graph.edges[edgeIdx];
+                  const p1 = positions[edge.sourceNoteId];
+                  const p2 = positions[edge.targetNoteId];
+                  if (!p1 || !p2) continue;
+                  const touchesLens = !activeLensId
+                    || edge.sourceNoteId === activeLensId
+                    || edge.targetNoteId === activeLensId;
+                  const matchesSearch = !matchedSearchIds
+                    || (matchedSearchIds.has(edge.sourceNoteId) && matchedSearchIds.has(edge.targetNoteId));
+                  const isHovered = hoveredEdgeId === edge.id || selectedEdgeId === edge.id;
+                  const highlighted = isHovered || (!!activeLensId && touchesLens);
+                  const showLabel = highlighted && (effectiveZoom >= 0.55 || isHovered);
+                  if (!showLabel) continue;
+                  const isWeaknessOrAi = edge.relation === 'resolves_weakness' || edge.origin === 'ai' || edge.relation === 'concept_similarity';
+                  const { mx, my } = edgePathGeometry(p1.x, p1.y, p2.x, p2.y, edgeIdx, isWeaknessOrAi);
+                  const text = truncateLabel(formatEdgeLabel(edge.label, t), 15);
+                  const pillWidth = Math.max(70, Math.min(156, text.length * 10 + 20));
+                  const hw = pillWidth / 2 + 4;
+                  const hh = 12;
+                  const anchors: Array<[number, number]> = [
+                    [mx, my],
+                    [(p1.x + mx) / 2, (p1.y + my) / 2],
+                    [(p2.x + mx) / 2, (p2.y + my) / 2],
+                  ];
+                  const offsets: Array<[number, number]> = [
+                    [0, 0], [0, -24], [0, 24], [0, -48], [0, 48],
+                    [-52, -24], [52, -24], [-52, 24], [52, 24],
+                  ];
+                  let lx = mx;
+                  let ly = my;
+                  let foundClear = false;
+                  for (const [ax, ay] of anchors) {
+                    for (const [ox, oy] of offsets) {
+                      const cx = ax + ox;
+                      const cy = ay + oy;
+                      const collides = placed.some(b => Math.abs(cx - b.x) < hw + b.hw && Math.abs(cy - b.y) < hh + b.hh);
+                      if (!collides) {
+                        lx = cx;
+                        ly = cy;
+                        foundClear = true;
+                        break;
+                      }
+                    }
+                    if (foundClear) break;
+                  }
+                  if (!foundClear && !isHovered) continue;
+                  placed.push({ x: lx, y: ly, hw, hh });
+                  labels.push({ id: edge.id, x: lx, y: ly, pillWidth, text, dimmed: (!touchesLens && !isHovered) || !matchesSearch });
+                }
+                if (!labels.length) return null;
+                return (
+                  <g className="ng-edge-labels-layer" pointerEvents="none">
+                    {labels.map(item => (
+                      <g key={item.id} className={item.dimmed ? 'is-dimmed' : ''} transform={`translate(${item.x}, ${item.y})`}>
+                        <rect className="ng-edge-label-bg" x={-item.pillWidth / 2} y={-10} width={item.pillWidth} height={20} rx={10} />
+                        <text className="ng-edge-label" dy="3.5">{item.text}</text>
+                      </g>
+                    ))}
+                  </g>
+                );
+              })()}
             </g>
           </svg>
           </div>
@@ -1816,6 +1918,7 @@ export default function NoteGraphView({
               <X size={15} aria-hidden="true" />
             </button>
           </div>
+          <div className="ng-preview-body">
           <div className="ng-preview-meta">
             <span>{formatGraphMetadata(selectedNode.project, selectedNode.projectLabelKind, locale)}</span>
             <span className="ng-review-badge" data-review-status={selectedNode.reviewStatus}>
@@ -1880,6 +1983,7 @@ export default function NoteGraphView({
               </ul>
             </div>
           )}
+          </div>
           <div className="ng-preview-actions">
             {onPracticeCluster && selectedKeys.length > 0 && (
               <button

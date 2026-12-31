@@ -262,6 +262,15 @@ export async function handleCourseSkills(
     );
     return saveSkill(ctx, { ...state, version: (current?.version ?? 0) + 1 }, current?.version ?? 0);
   }
+  if (request.method === 'DELETE') {
+    const course = new URL(request.url).searchParams.get('course');
+    if (!validCourse(course)) return json({ error: 'course is required' }, 400);
+    await ctx.db
+      .prepare('DELETE FROM course_skill_bindings WHERE owner = ? AND course = ?')
+      .bind(ctx.owner, course)
+      .run();
+    return json({ state: null, deleted: true });
+  }
   return json({ error: 'Method not allowed' }, 405);
 }
 

@@ -77,7 +77,7 @@ export function LearnerProfilePanel() {
 
   const slots = current && { ...current.slots, ...draft };
   const selected = slots && (slots.socraticTolerance >= 65 ? '引导'
-    : slots.rigorPreference >= 68 ? '严谨' : slots.proofVsIntuitionWeight >= 68 ? '直觉' : undefined);
+    : slots.rigorPreference >= 68 ? '严谨' : slots.proofVsIntuitionWeight >= 68 ? '直觉' : '均衡');
 
   // Only queue user edits. A later response must never replace typing that followed its request.
   const flush = useCallback(async function flush() {
@@ -173,9 +173,19 @@ export function LearnerProfilePanel() {
         <small role="status">
           {resetting ? (en ? 'Resetting…' : '正在重置…')
             : saving ? (en ? 'Saving…' : '保存中…')
-            : !error && Object.keys(draft).length ? (en ? 'Will save automatically' : '将自动保存')
+            : !error && Object.keys(draft).length ? (en ? 'Unsaved changes' : '有未保存更改')
             : saved && !error ? (en ? 'Saved' : '已保存') : null}
         </small>
+        {current && (
+          <button
+            type="button"
+            className="profile-save-btn"
+            disabled={resetting || saving || !Object.keys(draft).length}
+            onClick={() => void flush()}
+          >
+            {saving ? (en ? 'Saving…' : '保存中…') : (en ? 'Save preferences' : '保存偏好')}
+          </button>
+        )}
       </header>
 
       {!current && !error && (
@@ -196,7 +206,10 @@ export function LearnerProfilePanel() {
           <fieldset disabled={resetting}>
             <SpringLayoutGroup id={styleGroupId}>
               <div className="profile-styles" role="group" aria-label={en ? 'Tutoring style' : '讲解风格'}>
-                {tutoringStyles.map((style) => {
+                {[
+                  { zh: '均衡', en: 'Balanced', slots: { rigorPreference: 56, proofVsIntuitionWeight: 46, socraticTolerance: 50 } },
+                  ...tutoringStyles,
+                ].map((style) => {
                   const isPressed = selected === style.zh;
                   return (
                     <button
@@ -212,6 +225,53 @@ export function LearnerProfilePanel() {
                 })}
               </div>
             </SpringLayoutGroup>
+            <div className="profile-sliders" role="group" aria-label={en ? 'Fine-tune tutoring dimensions' : '精细调节辅导维度'}>
+              <label className="profile-slider-row">
+                <span className="profile-slider-head">
+                  <span>{en ? 'Derivation rigor' : '推导严谨度'}</span>
+                  <output>{Math.round(slots.rigorPreference)}%</output>
+                </span>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={2}
+                  value={Math.round(slots.rigorPreference)}
+                  aria-label={en ? 'Derivation rigor' : '推导严谨度'}
+                  onChange={(e) => edit({ rigorPreference: Number(e.target.value) })}
+                />
+              </label>
+              <label className="profile-slider-row">
+                <span className="profile-slider-head">
+                  <span>{en ? 'Intuition & examples' : '直觉举例比重'}</span>
+                  <output>{Math.round(slots.proofVsIntuitionWeight)}%</output>
+                </span>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={2}
+                  value={Math.round(slots.proofVsIntuitionWeight)}
+                  aria-label={en ? 'Intuition & examples' : '直觉举例比重'}
+                  onChange={(e) => edit({ proofVsIntuitionWeight: Number(e.target.value) })}
+                />
+              </label>
+              <label className="profile-slider-row">
+                <span className="profile-slider-head">
+                  <span>{en ? 'Socratic follow-up' : '启发式反问频率'}</span>
+                  <output>{Math.round(slots.socraticTolerance)}%</output>
+                </span>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={2}
+                  value={Math.round(slots.socraticTolerance)}
+                  aria-label={en ? 'Socratic follow-up' : '启发式反问频率'}
+                  onChange={(e) => edit({ socraticTolerance: Number(e.target.value) })}
+                />
+              </label>
+            </div>
             <label className="profile-custom-field">
               <span>
                 {en ? 'Custom tutoring preference' : '自定义辅导方式喜好'}

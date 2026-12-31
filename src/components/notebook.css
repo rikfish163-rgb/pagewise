@@ -16,13 +16,17 @@
 .nb-dialog{margin: auto;padding: 0;width: min(1000px,94vw);height: min(800px,90dvh);border: 1px solid var(--line-strong,var(--line));color: var(--ink);overflow: hidden;border-radius: 14px}.nb-dialog[open]{display:flex;flex-direction:column}.nb-dialog header{justify-content:space-between;gap:12px;border-bottom:1px solid var(--line);padding:12px 16px;background:var(--elevated)}.nb-dialog header button{padding:5px 9px}.nb-dialog .paper-stage{padding:20px}.nb-dialog .nb-slide{max-width:calc(74dvh * var(--slide-ratio-number,1.333));margin:0 auto}
 .nb textarea,.nb .markdown-answer,.nb .nb-slide .markdown-answer{line-height: var(--note-leading,1.75)}
 .nb-preview:focus-visible{outline: 2px solid var(--accent);outline-offset: -2px}
-.nb .nb-outline-trigger {
+.nb .nb-outline-trigger,
+.nb .nb-format button.nb-outline-trigger {
+  width: auto;
+  min-width: max-content;
   border: 0;
   background: transparent;
   border-radius: 8px;
   font-size: 13px;
   min-height: 32px;
-  padding: 4px 8px;
+  padding: 4px 10px;
+  white-space: nowrap;
 }
 
 .nb-outline-trigger[data-state="open"] {

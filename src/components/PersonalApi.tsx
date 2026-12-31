@@ -84,12 +84,25 @@ export function validatePersonalCredentials({
   if (!trimmedBase) {
     return { field: 'base', message: '填写完整的 HTTPS Base URL。' };
   }
+  let parsed: URL;
   try {
-    if (new URL(trimmedBase).protocol !== 'https:') throw Error();
+    parsed = new URL(trimmedBase);
+    if (parsed.protocol !== 'https:') throw Error();
   } catch {
     return {
       field: 'base',
       message: 'Base URL 需要以 https:// 开头。',
+      hint: '云端连接仅支持公网 https:// 接口地址。',
+    };
+  }
+  if (
+    parsed.port || parsed.username || parsed.password || parsed.search || parsed.hash ||
+    !/^(?:[a-z0-9-]+\.)+[a-z]{2,63}$/i.test(parsed.hostname) ||
+    /(?:^|\.)(?:localhost|local|internal|test|home|lan|arpa|invalid|onion)$/i.test(parsed.hostname)
+  ) {
+    return {
+      field: 'base',
+      message: '仅支持公网 HTTPS 服务地址，不接受本机、IP、查询参数或内嵌凭据。',
       hint: '云端连接仅支持公网 https:// 接口地址。',
     };
   }
@@ -230,6 +243,7 @@ function ProviderBrandIcon({
   preset?: ProviderPreset;
   compact?: boolean;
 }) {
+  const { locale, t } = useLocale();
   const resolved =
     preset ??
     (presetId ? PROVIDER_PRESETS.find((item) => item.id === presetId) : undefined) ??
@@ -252,10 +266,14 @@ function ProviderBrandIcon({
       </span>
     );
   }
-  const label = resolved?.name || name || (base ? hostOf(base) : 'AI');
+  const rawLabel = resolved?.name || name || (base ? hostOf(base) : 'AI');
+  const translatedLabel = locale === 'en' ? t(rawLabel) : rawLabel;
+  const effectiveLabel = locale === 'en' && /[\u4e00-\u9fff]/.test(translatedLabel)
+    ? (resolved?.id || (base ? hostOf(base) : 'AI'))
+    : translatedLabel;
   return (
     <span className={`${cls} is-fallback`} aria-hidden="true">
-      {initialsFor(label)}
+      {initialsFor(effectiveLabel)}
     </span>
   );
 }
@@ -1126,9 +1144,6 @@ export function PersonalApiEditor({
                             placeholder="https://api.example.com/v1"
                             onChange={(event) => {
                               clearReveal();
-                              if (base.trim() && base.trim().replace(/\/+$/, '') !== event.target.value.trim().replace(/\/+$/, '')) {
-                                setKey('');
-                              }
                               setBase(event.target.value);
                               if (fieldError?.field === 'base') {
                                 setFieldError(null);

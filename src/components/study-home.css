@@ -252,6 +252,7 @@
   .study-home .sh-project-row:is(:hover, :focus-within) .sh-project-count,
   .study-home .sh-project-row:has(> .sh-project-menu[open]) .sh-project-count {
     opacity: 0;
+    pointer-events: none;
   }
 }
 .study-home .sh-project-dot {
@@ -271,6 +272,7 @@
   position: absolute;
   top: 50%;
   right: 5px;
+  z-index: 2;
   transform: translateY(-50%);
 }
 .study-home .sh-project-menu[open] { z-index: 6; }

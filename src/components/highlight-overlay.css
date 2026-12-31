@@ -487,6 +487,11 @@
   transition: border-color var(--dur-hover) var(--ease-state), transform var(--dur-hover) var(--ease-out);
 }
 
+.reader-hl-area[data-badge-below="true"] .reader-hl-area-badge {
+  bottom: auto;
+  top: calc(100% + 4px);
+}
+
 .reader-hl-area-badge > span:last-child {
   overflow: hidden;
   text-overflow: ellipsis;

@@ -343,25 +343,6 @@ export default function NotebookEditor({body,title,number,status,blocked,saving,
        wrap('*', '*');
        return;
      }
-     if (key === 'k') {
-       event.preventDefault();
-       const el = area.current;
-       if (!el || reloading) return;
-       const start = el.selectionStart;
-       const end = el.selectionEnd;
-       const selected = body.slice(start, end);
-       const token = selected ? `[[${selected}]]` : '[[#]]';
-       const cursor = selected ? start + token.length : start + 3;
-       setBody(body.slice(0, start) + token + body.slice(end));
-       requestAnimationFrame(() => {
-         const current = area.current;
-         if (!current) return;
-         current.focus();
-         current.setSelectionRange(cursor, cursor);
-         updateWiki(current);
-       });
-       return;
-     }
      if (event.key === '\\') {
        event.preventDefault();
        const canSplit = allowSplit && !narrowViewport;

@@ -58,7 +58,7 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-  padding: 15px 18px 12px;
+  padding: 12px 18px 10px;
   border-bottom: 1px solid var(--line);
   background: var(--paper);
   flex: none;
@@ -96,7 +96,7 @@
   scrollbar-gutter: stable;
   display: flex;
   flex-direction: column;
-  gap: 13px;
+  gap: 9px;
   padding: 14px 18px 28px;
   background: transparent;
 }
@@ -107,11 +107,11 @@
   border: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 5px;
 }
 .appearance-field legend {
   padding: 0;
-  margin-bottom: 4px;
+  margin-bottom: 2px;
   font-size: var(--text-control, 13px);
   font-weight: 500;
   color: var(--muted);
@@ -179,8 +179,8 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px;
+  gap: 5px;
+  padding: 8px 10px;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--surface);
@@ -256,15 +256,15 @@
   align-items: center;
   justify-content: space-between;
   gap: 0;
-  padding: 11px 14px;
+  padding: 8px 14px;
   border-radius: 10px;
   background: var(--surface);
 }
 .appearance-note-ai {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 11px 14px;
+  gap: 8px;
+  padding: 8px 14px;
   border-radius: 10px;
   background: var(--surface);
 }
@@ -295,7 +295,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 11px 14px;
+  padding: 8px 14px;
   cursor: pointer;
   list-style: none;
   user-select: none;

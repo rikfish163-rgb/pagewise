@@ -82,3 +82,12 @@ export function isEditableEventTarget(target: EventTarget | null): boolean {
   if (typeof el.closest === 'function' && el.closest('input,textarea,select,[contenteditable="true"],[role="textbox"]')) return true;
   return false;
 }
+
+/**
+ * Returns true when an actual open modal dialog or non-`<dialog>` modal overlay
+ * is active, ignoring closed native `<dialog aria-modal="true">` elements.
+ */
+export function hasOpenModalDialog(): boolean {
+  if (typeof document === 'undefined') return false;
+  return Boolean(document.querySelector('dialog[open], [aria-modal="true"]:not(dialog)'));
+}

@@ -103,29 +103,36 @@ const threadLabel = (thread: Discussion, locale: Locale = 'zh-CN') => thread.mes
   ? discussionTitle(thread, locale)
   : translate(locale, '第 {page} 页 · {title}', {page: thread.page, title: thread.text && thread.text !== '按页提问' ? thread.text.slice(0, 60) : translate(locale, '笔记对话')});
 
-function NoteNumberField({number, onSave}: {number: number; onSave: (value: number) => void}) {
+function displayNoteTitle(title: string | undefined, t: (key: string) => string): string {
+  return !title || title === '未命名笔记' ? t('未命名笔记') : title;
+}
+
+function NoteNumberField({number, takenNumbers, onSave}: {number: number; takenNumbers: ReadonlySet<number>; onSave: (value: number) => void}) {
   const {t} = useLocale();
   const digits = noteNumber(number).slice(1);
   const [draft, setDraft] = useState(digits);
-  const [invalid, setInvalid] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
   const errorId = useId();
 
   return <div className="nl-number-control">
     <label className="nl-number-field" title={t('编辑编号')}>
       <span aria-hidden="true">#</span>
-      <input aria-label={t('笔记编号')} aria-describedby={invalid ? errorId : undefined}
+      <input aria-label={t('笔记编号')} aria-describedby={errorMsg ? errorId : undefined}
         type="text" inputMode="numeric" autoComplete="off" spellCheck={false}
         style={{width: Math.min(9, Math.max(3, draft.length)) + 'ch'}} value={draft}
         onFocus={event => event.currentTarget.select()}
-        onChange={event => { setDraft(event.target.value); setInvalid(false); }}
+        onChange={event => { setDraft(event.target.value); setErrorMsg(''); }}
         onBlur={event => {
           const raw = event.currentTarget.value;
           const value = Number(raw);
           if (!/^\d{1,9}$/.test(raw) || value < 1) {
-            setInvalid(true);
+            setErrorMsg('笔记编号须为 1 到 999999999 的整数。');
+            setDraft(digits);
+          } else if (value !== number && takenNumbers.has(value)) {
+            setErrorMsg('已有相同编号的笔记，请换一个编号。');
             setDraft(digits);
           } else {
-            setInvalid(false);
+            setErrorMsg('');
             setDraft(noteNumber(value).slice(1));
             if (value !== number) onSave(value);
           }
@@ -136,12 +143,13 @@ function NoteNumberField({number, onSave}: {number: number; onSave: (value: numb
           if (event.key === 'Escape') {
             event.stopPropagation();
             event.currentTarget.value = digits;
+            setErrorMsg('');
           }
           event.currentTarget.blur();
         }}/>
       <Pencil size={12} aria-hidden="true"/>
     </label>
-    {invalid && <small id={errorId} role="status">{t('笔记编号须为 1 到 999999999 的整数。')}</small>}
+    {errorMsg && <small id={errorId} role="alert">{t(errorMsg)}</small>}
   </div>;
 }
 
@@ -337,6 +345,33 @@ export default function Notebook({
     } catch (error) {
       if (!mounted.current) return;
       const failure = error as NoteApiError;
+      if (failure.code === 'note_number_taken') {
+        setOperationError(failure.message);
+        changeStore(previous => {
+          const cur = previous[id];
+          if (!cur) return previous;
+          const keepNewerNumber = cur.note.number !== pending.note.number;
+          const reverted = keepNewerNumber ? cur.note : { ...cur.note, number: cur.saved.number };
+          const stillDirty = reverted.title !== cur.saved.title
+            || reverted.number !== cur.saved.number
+            || reverted.body !== cur.saved.body
+            || (reverted.summary ?? '') !== (cur.saved.summary ?? '')
+            || (reverted.origin ?? '') !== (cur.saved.origin ?? '')
+            || JSON.stringify(reverted.tags ?? []) !== JSON.stringify(cur.saved.tags ?? [])
+            || JSON.stringify(reverted.sources ?? []) !== JSON.stringify(cur.saved.sources ?? []);
+          return {
+            ...previous,
+            [id]: {
+              ...cur,
+              note: reverted,
+              status: stillDirty ? 'dirty' : 'saved',
+              error: undefined,
+              pending: undefined,
+            },
+          };
+        });
+        return;
+      }
       changeStore(previous => previous[id] ? {...previous, [id]: {
         ...previous[id], status: failure.code === 'note_changed' || failure.status === 404 ? 'conflict' : 'error',
         error: failure.message,
@@ -778,7 +813,11 @@ export default function Notebook({
               {threadId && !scopeThreads.some(thread => thread.id === threadId) && <option value={threadId}>{t("原对话已删除")}</option>}
             </select>
           </div>
-          <p className="nl-count" role="status">{t("{0} 条笔记{1}", { 0: filtered.length, 1: loading ? t('，正在同步…') : '' })}</p>
+          <p className="nl-count" role="status">
+            {locale === 'en'
+              ? `${filtered.length} ${filtered.length === 1 ? 'note' : 'notes'}${loading ? ', syncing…' : ''}`
+              : t("{0} 条笔记{1}", { 0: filtered.length, 1: loading ? t('，正在同步…') : '' })}
+          </p>
         </>
       )}
       <nav className="nl-note-list" aria-label={t("笔记列表")}>{filtered.map(item => {
@@ -788,7 +827,7 @@ export default function Notebook({
             if (full && window.matchMedia('(max-width: 767px)').matches) focusAfterSwitch.current = 'editor';
             setActiveId(item.id); setMobileEditing(true);
           }}>
-          <span className="nl-note-heading"><span className="nl-number">{noteNumber(item.number)}</span><strong>{item.title || t("未命名笔记")}</strong>
+          <span className="nl-note-heading"><span className="nl-number">{noteNumber(item.number)}</span><strong>{displayNoteTitle(item.title, t)}</strong>
             {item.origin === 'auto_refined' && <span className="nl-origin-pill">{t("精炼")}</span>}
             {store[item.id].status !== 'saved' && <span className="nl-unsaved" data-status={store[item.id].status} aria-label={t(saveLabels[store[item.id].status])}/>}</span>
           <span className="nl-note-excerpt">{item.summary || noteExcerpt(item.body) || t("还没有正文")}</span>
@@ -851,14 +890,19 @@ export default function Notebook({
             setWikiHistory(history => history.slice(0, history.lastIndexOf(previousWikiNote.id)));
             selectNoteId(previousWikiNote.id);
           }}>
-          <ChevronLeft size={14}/><span>{noteNumber(previousWikiNote.number)} {previousWikiNote.title || t("未命名笔记")}</span>
+          <ChevronLeft size={14}/><span>{noteNumber(previousWikiNote.number)} {displayNoteTitle(previousWikiNote.title, t)}</span>
         </button>}
-        <NoteNumberField key={`${note.id}:${note.number}`} number={note.number} onSave={number => edit({number})}/>
+        <NoteNumberField
+          key={`${note.id}:${note.number}`}
+          number={note.number}
+          takenNumbers={new Set(notes.filter(item => item.id !== note.id).map(item => item.number))}
+          onSave={number => edit({number})}
+        />
         {note.origin === 'auto_refined' && <span className="nl-origin-pill is-header">{t("精炼笔记")}</span>}
         <button type="button" className="nl-delete" aria-label={t("删除这条笔记")} disabled={entry.status === 'saving'}
           onClick={() => {setRemoving(note); deleteDialog.current?.showModal();}}><Trash2 size={16}/></button>
       </div>
-      <input className="nl-note-title" aria-label={t("笔记标题")} placeholder={t("未命名笔记")} maxLength={120} readOnly={reloading} value={note.title} onChange={event => edit({title: event.target.value})}/>
+      <input className="nl-note-title" aria-label={t("笔记标题")} placeholder={t("未命名笔记")} maxLength={120} readOnly={reloading} value={locale === 'en' && note.title === '未命名笔记' ? '' : note.title} onChange={event => edit({title: event.target.value})}/>
       <NotebookEditor key={note.id} body={note.body} title={note.title} number={note.number}
         saving={entry.status === 'saving'} status={entry.error ?? saveLabels[entry.status]} blocked={entry.status === 'conflict'}
         editorMode={editorMode} onEditorModeChange={changeEditorMode}
@@ -1088,7 +1132,7 @@ export default function Notebook({
             <aside className="nl-index" ref={indexHost}>{noteList()}</aside>
           ) : note ? (
             <details className="nl-switcher">
-              <summary><FileText size={15}/><span>{note.title || t("未命名笔记")}</span><small>{t("{0} 条", { 0: notes.length })}</small></summary>
+              <summary><FileText size={15}/><span>{displayNoteTitle(note.title, t)}</span><small>{t("{0} 条", { 0: notes.length })}</small></summary>
               <div className="nl-index">{noteList()}</div>
             </details>
           ) : (
@@ -1120,7 +1164,7 @@ export default function Notebook({
           <select required value={connectTargetId} onChange={e => setConnectTargetId(e.target.value)}>
             <option value="" disabled>{t("选择要关联的笔记")}</option>
             {notes.filter(item => item.id !== note?.id).map(item => (
-              <option key={item.id} value={item.id}>{`${noteNumber(item.number)} ${item.title || t('未命名笔记')}`}</option>
+              <option key={item.id} value={item.id}>{`${noteNumber(item.number)} ${displayNoteTitle(item.title, t)}`}</option>
             ))}
           </select>
         </label>

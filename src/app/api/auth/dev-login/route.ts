@@ -27,9 +27,9 @@ export async function POST(request: Request) {
   const email = normalizeLoginEmail(typeof data.email === 'string' ? data.email : null);
   const password = typeof data.password === 'string' ? data.password : '';
   let displayName = typeof data.name === 'string' ? data.name.trim() : '';
-  if (!email) return authError(400,'请输入有效的邮箱地址。');
+  if (!email) return authError(400,'请输入有效的邮箱地址。',{field:'email'});
   const invalid = validateAccountPassword(mode,{email,password,name:displayName});
-  if (invalid) return authError(400,invalid.message);
+  if (invalid) return authError(400,invalid.message,{field:invalid.field});
   let passwordHash: string;
   if (mode === 'register') {
     const owner = 'account:' + crypto.randomUUID();
@@ -46,14 +46,14 @@ export async function POST(request: Request) {
       ]);
     } catch (error) {
       if (/UNIQUE constraint failed: site_(external_identities|password_credentials)/i.test(String(error))) {
-        return authError(409,'这个邮箱已设置密码，请登录或找回密码。');
+        return authError(409,'这个邮箱已设置密码，请登录或找回密码。',{field:'email'});
       }
       throw error;
     }
   } else {
     const credential = await getPasswordCredential(db,email);
     if (!await verifyPassword(password,credential?.password_hash) || !credential) {
-      return authError(401,'邮箱或密码不正确，请重试。');
+      return authError(401,'邮箱或密码不正确，请重试。',{field:'password'});
     }
     passwordHash = credential.password_hash;
     displayName = credential.display_name;

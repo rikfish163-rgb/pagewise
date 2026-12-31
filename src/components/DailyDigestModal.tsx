@@ -317,6 +317,7 @@ function DigestDialog({
             : undefined
       : settings?.gmailTransport;
   const isLocalEml = transport === 'local_eml';
+  const isExplicitLocalEml = settings?.gmailTransport === 'local_eml';
   const gmailField = settings && (
     <>
       <label>
@@ -371,7 +372,11 @@ function DigestDialog({
               : t('今天轻度推进了 {pages} 页，小步向前也算数。', {
                   pages: reflection.pages,
                 })
-          : t('今天还没有留下学习轨迹，随时可以从一页讲义或 3 分钟轻托管开始。')
+          : d?.focusByCourse.some(f => f.activeSeconds > 0)
+            ? locale === 'en'
+              ? 'Focus activity is underway today. Keep reading or reviewing to light up more cards.'
+              : '今天已开启专注记录，继续推进讲义或复习即可点亮更多卡片。'
+            : t('今天还没有留下学习轨迹，随时可以从一页讲义或 3 分钟轻托管开始。')
     : '';
 
   return (
@@ -565,7 +570,9 @@ function DigestDialog({
               </label>
               {isLocalEml && (
                 <p className="digest-local-note" role="note">
-                  {t('将生成可离线保存的 .eml 邮件文件。')}
+                  {isExplicitLocalEml
+                    ? t('将生成可离线保存的 .eml 邮件文件。')
+                    : t('当前未配置在线发信通道，手动发送将导出 .eml 文件；下方定时设置会在启用邮箱通道后自动生效。')}
                 </p>
               )}
               <label>
@@ -578,7 +585,7 @@ function DigestDialog({
                   onChange={(e) => setSettings({ ...settings, recipientEmail: e.target.value })}
                 />
               </label>
-              {!isLocalEml && (
+              {!isExplicitLocalEml && (
                 <>
                   <label className="digest-check">
                     <input
@@ -789,14 +796,18 @@ function DigestDialog({
             <section className="digest-quiet-card" aria-label={t('今日起步引导')}>
               <div className="digest-quiet-copy">
                 <h4>
-                  {locale === 'en'
-                    ? 'No study activity yet today'
-                    : '今天还没有学习记录'}
+                  {(d.pagesReadCount > 0 || d.validFocusMinutes > 0 || d.focusByCourse.some(f => f.activeSeconds > 0))
+                    ? (locale === 'en' ? 'Today’s study momentum is underway' : '今天已开启学习节奏')
+                    : (locale === 'en' ? 'No study activity yet today' : '今天还没有学习记录')}
                 </h4>
                 <p>
-                  {locale === 'en'
-                    ? 'Open a lecture or complete one review to start your record.'
-                    : '打开讲义或完成一次复习即可点亮记录'}
+                  {(d.pagesReadCount > 0 || d.validFocusMinutes > 0 || d.focusByCourse.some(f => f.activeSeconds > 0))
+                    ? (locale === 'en'
+                      ? 'Save a note or finish one review card to add traceable highlights here.'
+                      : '继续记下一条笔记或完成一次复习，即可在这里点亮更多成长卡片')
+                    : (locale === 'en'
+                      ? 'Open a lecture or complete one review to start your record.'
+                      : '打开讲义或完成一次复习即可点亮记录')}
                 </p>
               </div>
               <div className="digest-quiet-actions">

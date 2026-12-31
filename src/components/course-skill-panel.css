@@ -193,12 +193,40 @@
   background: color-mix(in srgb, var(--primary-fill) 86%, var(--paper));
 }
 .pw-skills .skill-badge {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
   width: fit-content;
   max-width: 100%;
   padding: 5px 12px;
   border-radius: 16px;
   background: var(--wash);
   border: 1px solid var(--line);
+}
+.pw-skills .skill-quick-mount {
+  min-height: 28px;
+  padding: 3px 10px;
+  font-size: var(--text-meta, 12px);
+  background: var(--primary-fill);
+  color: var(--accent-foreground);
+  border-color: transparent;
+}
+.pw-skills .skill-quick-mount:hover:enabled {
+  background: color-mix(in srgb, var(--primary-fill) 86%, var(--paper));
+}
+.pw-skills .skill-disable-btn {
+  margin-inline-start: auto;
+  min-height: 30px;
+  padding: 4px 10px;
+  font-size: var(--text-meta, 12px);
+  color: var(--error);
+  border-color: color-mix(in srgb, var(--error) 35%, var(--line));
+  background: transparent;
+}
+.pw-skills .skill-disable-btn:hover:enabled {
+  background: color-mix(in srgb, var(--error) 10%, var(--paper));
+  border-color: color-mix(in srgb, var(--error) 55%, var(--line));
 }
 .pw-skills .skill-mode-picker > summary {
   color: var(--ink-secondary);

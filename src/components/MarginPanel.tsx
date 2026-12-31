@@ -800,7 +800,12 @@ export default function MarginPanel({
       if (historyOpen && historyPickerRef.current && !historyPickerRef.current.contains(target)) {
         setHistoryOpen(false);
       }
-      if (vibeOpen && vibePopoverRef.current && !vibePopoverRef.current.contains(target)) {
+      if (
+        vibeOpen &&
+        vibePopoverRef.current &&
+        !vibePopoverRef.current.contains(target) &&
+        !(target instanceof Element && target.closest('.composer-model-list, .composer-model-positioner'))
+      ) {
         setVibeOpen(false);
       }
       if (scopeOpen && scopePopoverRef.current && !scopePopoverRef.current.contains(target)) {
@@ -815,8 +820,12 @@ export default function MarginPanel({
           setHistoryOpen(false);
           historyTriggerRef.current?.focus({ preventScroll: true });
         }
-        setVibeOpen(false);
-        setScopeOpen(false);
+        if (vibeOpen || scopeOpen) {
+          event.preventDefault();
+          event.stopPropagation();
+          setVibeOpen(false);
+          setScopeOpen(false);
+        }
       }
     };
     document.addEventListener('pointerdown', onPointerDown);
@@ -1574,7 +1583,7 @@ export default function MarginPanel({
                           return;
                         }
                       }
-                      if (event.key !== 'Enter' || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey ||
+                      if (event.key !== 'Enter' || event.shiftKey || event.altKey ||
                         event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
                       event.preventDefault();
                       if (currentPending) return;

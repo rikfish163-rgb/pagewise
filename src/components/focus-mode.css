@@ -759,10 +759,11 @@
 }
 
 .focus-capsule[data-dock="top-right"] .focus-toast {
-  top: calc(100% + 6px);
+  top: 50%;
   bottom: auto;
   left: auto;
-  right: 0;
+  right: calc(100% + 10px);
+  transform: translateY(-50%);
 }
 
 /* Ambient Sanctuary Glow on .desk background layer ONLY (never covering .reader-page) */

@@ -255,6 +255,7 @@ export function PageHighlightLayer({
                 data-highlight-id={highlight.id}
                 data-active={isActive ? 'true' : undefined}
                 data-focus={isFocus ? 'true' : undefined}
+                data-badge-below={rect[1] < 0.06 ? 'true' : undefined}
                 style={{
                   left: `${rect[0] * 100}%`,
                   top: `${rect[1] * 100}%`,

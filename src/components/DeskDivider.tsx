@@ -27,12 +27,12 @@ export default function DeskDivider({side='right'}:{side?:'left'|'right'}){
     function save(reset=false){
       try{if(reset)localStorage.removeItem(preference);else localStorage.setItem(preference,String(width()));}catch{/* session still works */}
     }
-    try {const px=Number(localStorage.getItem(preference));if(Number.isFinite(px)&&px>=minimum)desk.style.setProperty(variable,px+'px');}catch{/* no storage */}
+    try {const px=Number(localStorage.getItem(preference));if(Number.isFinite(px)&&px>=minimum)setWidth(px);}catch{/* no storage */}
     const observer=new ResizeObserver(()=>{
       if(!handle.getClientRects().length)return;
       handle.setAttribute('aria-valuemax',String(maximum()));
       handle.setAttribute('aria-valuenow',String(width()));
-      handle.setAttribute('aria-valuetext',width()+' 像素');
+      handle.setAttribute('aria-valuetext',t('{0} 像素',{0:width()}));
     });observer.observe(panel);observer.observe(desk);
     function down(e:PointerEvent){
       if(!e.isPrimary||e.button!==0)return;

@@ -444,6 +444,7 @@ export default function ProjectMemory(props: ProjectMemoryProps) {
   const view = initialView ?? loadedView;
   const [loadError, setLoadError] = useState('');
   const [drawerScope, setDrawerScope] = useState<'page' | 'course'>(() => (focusDocId ? 'page' : 'course'));
+  const [expandedFull, setExpandedFull] = useState(false);
   const [filter, setFilter] = useState<MasteryBand | 'all'>('all');
   const [sortBy, setSortBy] = useState<'weakness' | 'recent'>('weakness');
   const [search, setSearch] = useState('');
@@ -699,7 +700,7 @@ export default function ProjectMemory(props: ProjectMemoryProps) {
     return { cards: activeCards, isPageFallback: activeCards.length > 0 };
   }, [cards, dismissedKeys, course, compactDrawer, drawerScope, focusDocId, focusPage]);
 
-  if (compactDrawer) {
+  if (compactDrawer && !expandedFull) {
     const sortedStoryCards = [...drawerScopeState.cards].sort((a, b) => {
       const da = diagnosticsFor(a);
       const db = diagnosticsFor(b);
@@ -924,12 +925,29 @@ export default function ProjectMemory(props: ProjectMemoryProps) {
             </button>
           </footer>
         )}
+
+        <footer className="pm-drawer-consent">
+          <button
+            type="button"
+            className="text-button"
+            onClick={() => setExpandedFull(true)}
+          >
+            {t('查看完整项目记忆')}
+          </button>
+        </footer>
       </div>
     );
   }
 
   return (
     <div className="memory-list project-memory">
+      {compactDrawer && (
+        <div className="memory-feedback">
+          <button type="button" className="text-button" onClick={() => setExpandedFull(false)}>
+            {t('返回精简视图')}
+          </button>
+        </div>
+      )}
       <header className="memory-header" data-loading={run?.loading ? 'true' : undefined}>
         <div className="memory-control">
           <label className="memory-project-select">

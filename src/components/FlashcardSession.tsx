@@ -52,7 +52,7 @@ import type { FlashcardSessionV4Props, TopicMasteryDelta } from '../lib/v4-memor
 import { bandLabels } from '../lib/learning-memory';
 import type { StudyNote } from '../lib/notebook-model';
 import type { ReviewDocument } from '../lib/review-model';
-import { isEditableEventTarget, isSingleKeyShortcutsDisabled, subscribeSingleKeyShortcuts } from '../lib/shortcuts-model';
+import { hasOpenModalDialog, isEditableEventTarget, isSingleKeyShortcutsDisabled, subscribeSingleKeyShortcuts } from '../lib/shortcuts-model';
 import { SPRING_GENTLE, resolveMotionTransition } from '../lib/motion-tokens';
 import { extractCleanTopic, isQuickAskTemplate, type StudyDoc } from '../lib/workspace-model';
 import { stripPracticeWrapper } from '../lib/practice-draft';
@@ -172,7 +172,6 @@ function Session({
   disableSingleKeyShortcuts,
   onMasteryDelta,
   onViewSource,
-  onFeedbackError,
   onOpenNote,
   onPractice,
   onMarkTopicMastered,
@@ -203,7 +202,7 @@ function Session({
   const [activeCorrectionId, setActiveCorrectionId] = useState<string | null>(null);
   const [recordedCorrectionIds, setRecordedCorrectionIds] = useState<string[]>([]);
   const [recording, setRecording] = useState(false);
-  const [correctionError, setCorrectionError] = useState('');
+  const [correctionError, setCorrectionError] = useState<{ cardId: string; message: string } | null>(null);
   const [keyboardRatingPulse, setKeyboardRatingPulse] = useState<FlashcardRating | null>(null);
   const keyboardRatingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -497,6 +496,7 @@ function Session({
           return merged;
         });
         setOffline(false);
+        if (typeof window !== 'undefined') window.dispatchEvent(new Event('pagewise:fsrs-updated'));
         emitMasteryDelta(payload.masteryDelta, scheduleNote);
 
         // UX P0-01: Only auto-sync mastery AFTER remote review save succeeds AND topic binding is unique.
@@ -504,6 +504,7 @@ function Session({
         if (target) void syncMastery(target);
       }).catch(() => {
         if (!scope?.aborted) setOffline(true);
+        if (typeof window !== 'undefined') window.dispatchEvent(new Event('pagewise:fsrs-updated'));
       });
 
       pendingFocusRef.current = 'next';
@@ -511,7 +512,7 @@ function Session({
         setActiveCorrectionId(id);
         setPendingCorrections(prev => [currentCard, ...prev.filter(item => item.id !== currentCard.id)]);
       }
-      setCorrectionError('');
+      setCorrectionError(null);
       setStore(nextStore);
       setClock(now);
       setSessionStats(prev => ({ ...prev, [rating]: prev[rating] + 1 }));
@@ -537,7 +538,7 @@ function Session({
     setSessionDoneIds([]);
     setRequeueIds([]);
     setActiveCorrectionId(null);
-    setCorrectionError('');
+    setCorrectionError(null);
     setSessionStats({ good: 0, hard: 0, again: 0, easy: 0 });
     setRevealedId(null);
     setHintId(null);
@@ -597,12 +598,27 @@ function Session({
     activeBtn?.scrollIntoView?.({ inline: 'nearest', block: 'nearest', behavior: reduced ? 'auto' : 'smooth' });
   }, [filter, reduced]);
 
+  const wasActiveRef = useRef(active);
+  useEffect(() => {
+    const justActivated = active && !wasActiveRef.current;
+    wasActiveRef.current = active;
+    if (!active) return;
+    if (justActivated && !disabled) {
+      const targetBtn = activeCorrection
+        ? advanceRef.current
+        : revealed
+          ? firstRateBtnRef.current
+          : revealBtnRef.current ?? summaryActionRef.current;
+      targetBtn?.focus({ preventScroll: true });
+    }
+  }, [active, disabled, revealed, activeCorrection]);
+
   // Match the global shortcut legend even when only two grades are visible.
   useEffect(() => {
     if (!active || disabled || !currentCard || shortcutsDisabled) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.repeat || event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
-      if (document.querySelector('dialog[open], [aria-modal="true"]') || isEditableEventTarget(event.target)) return;
+      if (hasOpenModalDialog() || isEditableEventTarget(event.target)) return;
       if (activeCorrection || !revealed) {
         if (event.code !== 'Space' && !(activeCorrection && event.key === 'Enter')) return;
         if (shouldIgnoreFlashcardSpaceKey(event.target)) return;
@@ -641,12 +657,11 @@ function Session({
     const targetCourse = card.project || doc?.course || '';
     if (!targetCourse) {
       const msg = '请先为这门课选择辅导方式。';
-      setCorrectionError(msg);
-      onFeedbackError?.(msg);
+      setCorrectionError({ cardId: card.id, message: msg });
       return;
     }
     setRecording(true);
-    setCorrectionError('');
+    setCorrectionError(null);
     try {
       const pattern = cardConceptLabel(card).slice(0, 80);
       const response = await fetch('/api/study/skills/feedback', {
@@ -657,14 +672,12 @@ function Session({
       });
       if (!response.ok) {
         const message = response.status === 404 ? '请先为这门课选择辅导方式。' : '记录易错点失败，请重试。';
-        setCorrectionError(message);
-        onFeedbackError?.(message);
+        setCorrectionError({ cardId: card.id, message });
         return;
       }
       setRecordedCorrectionIds(prev => prev.includes(card.id) ? prev : [...prev, card.id]);
     } catch {
-      setCorrectionError('记录易错点失败，请重试。');
-      onFeedbackError?.('记录易错点失败，请重试。');
+      setCorrectionError({ cardId: card.id, message: '记录易错点失败，请重试。' });
     } finally {
       setRecording(false);
     }
@@ -676,7 +689,7 @@ function Session({
       setActiveCorrectionId(current => (current === cardId ? (next[0]?.id ?? null) : current));
       return next;
     });
-    setCorrectionError('');
+    setCorrectionError(null);
   }
 
   const currentDoc = currentCard?.docId ? docs.find(d => d.id === currentCard.docId) : undefined;
@@ -807,7 +820,9 @@ function Session({
             <div className="fc-mode-toggle" onClick={event => {
               const menu = event.currentTarget.closest('details')!;
               menu.open = false;
-              menu.querySelector('summary')?.focus();
+              const focusTarget = revealed ? firstRateBtnRef.current : revealBtnRef.current;
+              if (focusTarget) focusTarget.focus({ preventScroll: true });
+              else (document.activeElement as HTMLElement | null)?.blur?.();
             }} role="group" aria-label={t('评分模式切换')}>
               <button
                 type="button"
@@ -1100,7 +1115,7 @@ function Session({
                     className={`fc-correction-chip${isOpen ? ' is-active' : ''}${isRecorded ? ' is-recorded' : ''}`}
                     aria-expanded={isOpen}
                     onClick={() => {
-                      setCorrectionError('');
+                      setCorrectionError(null);
                       setActiveCorrectionId(current => (current === item.id ? null : item.id));
                     }}
                   >
@@ -1114,7 +1129,7 @@ function Session({
               type="button"
               className="fc-link-btn"
               onClick={() => {
-                setCorrectionError('');
+                setCorrectionError(null);
                 setActiveCorrectionId(current => (current ? null : pendingCorrections[0]?.id ?? null));
               }}
             >
@@ -1157,7 +1172,9 @@ function Session({
                 </div>
               </div>
 
-              {correctionError && <small className="fc-drawer-error" role="alert">{t(correctionError)}</small>}
+              {correctionError && correctionError.cardId === activeCorrection.id && (
+                <small className="fc-drawer-error" role="alert">{t(correctionError.message)}</small>
+              )}
 
               <div className="fc-drawer-actions">
                 <button type="button" ref={advanceRef} className="fc-link-btn is-primary" onClick={() => setActiveCorrectionId(null)}>

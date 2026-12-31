@@ -32,7 +32,7 @@ import { useIsMobile } from '../hooks/use-mobile';
 import { prefetchDocumentBytes } from '../lib/document-cache';
 const warmReaderDoc = (doc: StudyDoc) => {
   void import('./ReaderBoundary');
-  if (doc.id !== 'sample') prefetchDocumentBytes(`/api/study/docs/${doc.id}/file`);
+  if (doc.id !== 'sample' && !doc.id.startsWith('local-')) prefetchDocumentBytes(`/api/study/docs/${doc.id}/file`);
 };
 import { AnimatePresence, m, useReducedMotion } from 'motion/react';
 import MarkdownAnswer from './MarkdownAnswer';
@@ -618,11 +618,16 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, c
 
   async function create(event:React.FormEvent<HTMLFormElement>){
     event.preventDefault();
-    if(!name.trim()||creating)return;
+    const trimmed=name.trim();
+    if(!trimmed||creating)return;
+    if(projects.includes(trimmed)){
+      setCreateError('已有同名项目，请换一个名称或直接在侧栏切换。');
+      return;
+    }
     setCreating(true);
     setCreateError('');
     try{
-      const created=await onCreateProject(name.trim());
+      const created=await onCreateProject(trimmed);
       setProject(created);
       createDialog.current?.close();
       closeProjects();
@@ -673,10 +678,14 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, c
 
   const activeProject = project !== null && projects.includes(project) ? project : null;
   const ordered = useMemo(() => [...docs].sort((a, b) => (b.visited || 0) - (a.visited || 0) || a.name.localeCompare(b.name, locale)), [docs, locale]);
-  const checkpointState=useSyncExternalStore(subscribeReadingProgress,()=>ordered.flatMap(doc=>{
-    const progress=readProgress(doc.id);
-    return progress?[`${doc.id}:${progress.page}`]:[];
-  }).join('|'),()=> '');
+  const checkpointState=useSyncExternalStore(subscribeReadingProgress,()=>{
+    const ids=ordered.map(doc=>doc.id);
+    if(!ids.includes('sample'))ids.push('sample');
+    return ids.flatMap(id=>{
+      const progress=readProgress(id);
+      return progress?[`${id}:${progress.page}`]:[];
+    }).join('|');
+  },()=> '');
   const checkpoints=new Map(checkpointState.split('|').filter(Boolean).map(entry=>{
     const separator=entry.lastIndexOf(':');
     return [entry.slice(0,separator),Number(entry.slice(separator+1))] as const;
@@ -785,7 +794,7 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, c
   const {documents:reviewDocs, notes:reviewNotes} = review;
   const [queue,setQueue] = useState<{now:number; schedules:HybridCardSchedule[]; offline:boolean}>();
   useEffect(()=>{
-    if (!active || surface !== 'library') return;
+    if (!active) return;
     const controller = new AbortController();
     const refresh = async () => {
       try {
@@ -799,7 +808,8 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, c
     };
     void refresh();
     window.addEventListener('focus',refresh);
-    return ()=>{controller.abort();window.removeEventListener('focus',refresh);};
+    window.addEventListener('pagewise:fsrs-updated',refresh);
+    return ()=>{controller.abort();window.removeEventListener('focus',refresh);window.removeEventListener('pagewise:fsrs-updated',refresh);};
   },[accountKey,active,surface,clockOffset]);
   const localDueFlashcards = useMemo(() => {
     if (!queue) return [];
@@ -1060,7 +1070,7 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, c
     });
   }
 
-  const dueCardCount = todayPlan.dueFlashcardsCount || localDueFlashcards.length;
+  const dueCardCount = queue ? localDueFlashcards.length : todayPlan.dueFlashcardsCount;
   const dueTaskTotal = todayPlan.items.length > 0 ? todayPlan.items.length : dueCardCount;
   const hasDueReview = todayPlan.items.length > 0 || dueCardCount > 0;
   const realStudyLabel = formatRealStudyDuration(todayStudySeconds, locale);
@@ -1566,6 +1576,11 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, c
             <Plus size={17} aria-hidden="true"/>{docs.length === 0 ? t("导入我的资料") : t("导入资料")}
           </button>
           <small>{t("支持 .pdf、.pptx · 最多 50 MB")}</small>
+          {!showSampleCard && docs.length === 0 && (
+            <button type="button" className="sh-memory-link" onClick={onSample}>
+              {t("想先逛逛？打开内置示例讲义")}
+            </button>
+          )}
         </div>
         <StudyIntakeSpot />
       </div>
@@ -1700,6 +1715,11 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, c
         </div>
         <div className="sh-header-actions">
           <button ref={projectTrigger} type="button" className="sh-project-switch" aria-label={t("选择学习项目")} aria-controls="home-projects" aria-haspopup="dialog" aria-expanded={mobileProjects} onClick={openProjects}><FolderOpen size={16}/>{t("项目")}</button>
+          {activeProject !== null && onOpenMemory && (
+            <button type="button" className="sh-header-link" onClick={() => onOpenMemory(activeProject)}>
+              {t("项目记忆")}
+            </button>
+          )}
           {docs.length > 0 && onOpenDigest && (
             <button type="button" className="sh-header-link" onClick={onOpenDigest}>
               {t("今日成长")}
@@ -1757,8 +1777,27 @@ function StudyHomeContent({ accountKey = '', onFeedbackError, onProjectChange, c
         >
         {surface==='review' ? (!error || !reviewEmpty) && <>
         {weaknessBanner}{reviewSurface()}</>
-        : !visible.length ? !error && <>{intake}</> : <>
+        : !visible.length ? !error && <>
+        {activeProject === null && onSample && checkpoints.get('sample') && (
+          <StudyResumeCard
+            doc={{ id: 'sample', name: '采样与混叠.pdf', course: '信号与系统', kind: 'pdf' }}
+            page={checkpoints.get('sample')}
+            showCourse
+            onWarm={() => { void import('./ReaderBoundary'); }}
+            onOpen={onSample}
+          />
+        )}
+        {intake}</> : <>
         {hasDueReview && weaknessBanner}
+        {activeProject === null && recentDocs.length > 0 && checkpoints.get(recentDocs[0].id) && (
+          <StudyResumeCard
+            doc={recentDocs[0]}
+            page={checkpoints.get(recentDocs[0].id)}
+            showCourse
+            onWarm={() => warmReaderDoc(recentDocs[0])}
+            onOpen={() => onOpenDoc(recentDocs[0])}
+          />
+        )}
         <section className="sh-documents" aria-label={activeProject === null ? t("最近资料") : t("项目资料")}>
           <div className="sh-materials-head">
             <div className="sh-document-toolbar"><h2>{activeProject === null ? t("最近资料") : t("项目资料")}</h2></div>

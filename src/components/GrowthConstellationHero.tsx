@@ -161,13 +161,28 @@ export default function GrowthConstellationHero({
       orbitRadius: number,
       starRadius: number,
     ) => {
+      const placedCoords: Array<{ x: number; y: number }> = builtStars.map(s => ({ x: s.x, y: s.y }));
       items.slice(0, maxItems).forEach((item, idx) => {
         const courseKey = item.course.trim() || '__free__';
         const anchor = coursePos.get(courseKey) ?? fallbackAnchor;
-        const angle = baseAngle + idx * 0.72 + ((hashString(item.id) % 11) - 5) * 0.06;
-        const dist = orbitRadius + (idx % 2) * 12;
-        const x = clamp(anchor.x + Math.cos(angle) * dist, 28, WIDTH - 28);
-        const y = clamp(anchor.y + Math.sin(angle) * dist * 0.72, 26, HEIGHT - 28);
+        const arcAngles = [-2.55, -1.9, -1.2, -0.5, 0.15, -2.95, 0.55];
+        const baseA = baseAngle + arcAngles[idx % arcAngles.length] * 0.45 + ((hashString(item.id) % 7) - 3) * 0.04;
+        let x = anchor.x;
+        let y = anchor.y;
+        const minDist = 44;
+        for (let attempt = 0; attempt < 18; attempt += 1) {
+          const ring = Math.floor(attempt / 6);
+          const a = baseA + (attempt % 6) * 0.55 * (attempt % 2 === 0 ? 1 : -1);
+          const dist = orbitRadius + ring * 20 + (idx % 2) * 14;
+          const cx = clamp(anchor.x + Math.cos(a) * dist, 28, WIDTH - 28);
+          const cy = clamp(anchor.y + Math.sin(a) * dist * 0.82, 24, HEIGHT - 28);
+          const hitsCourseLabel = cy > anchor.y + 4 && cy < anchor.y + 42 && Math.abs(cx - anchor.x) < 52;
+          const hitsOther = placedCoords.some(p => Math.hypot(cx - p.x, cy - p.y) < minDist);
+          x = cx;
+          y = cy;
+          if (!hitsCourseLabel && !hitsOther) break;
+        }
+        placedCoords.push({ x, y });
         builtStars.push({
           id: `${kind}:${item.id}`,
           kind,
@@ -191,11 +206,11 @@ export default function GrowthConstellationHero({
     };
 
     // Conquered weak spots: glowing emerald aurora stars in upper zenith arc.
-    addSatellites(conqueredWeakSpots, 'conquered', 6, -Math.PI * 0.72, 48, 5.4);
-    // Remaining weak spots: warm amber stars in lower orbit.
-    addSatellites(weakSpots, 'weak', 4, Math.PI * 0.22, 44, 3.8);
-    // New traceable notes: cool sapphire stars tucked nearby.
-    addSatellites(newTraceableNotes, 'note', 5, -Math.PI * 0.18, 40, 3.4);
+    addSatellites(conqueredWeakSpots, 'conquered', 6, -Math.PI * 0.72, 62, 5.4);
+    // Remaining weak spots: warm amber stars in outer arc.
+    addSatellites(weakSpots, 'weak', 4, -Math.PI * 0.15, 62, 3.8);
+    // New traceable notes: cool sapphire stars spaced cleanly around upper/side arc.
+    addSatellites(newTraceableNotes, 'note', 5, -Math.PI * 0.45, 58, 3.4);
 
     return { stars: builtStars, edges: builtEdges, courseCount: courseList.length };
   }, [focusByCourse, conqueredWeakSpots, weakSpots, newTraceableNotes, t]);

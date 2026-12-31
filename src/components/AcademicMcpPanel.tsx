@@ -114,6 +114,8 @@ function Tools({
       const unsupported = /Unsupported symbol "([^"]+)"/.exec(error);
       const unknownFn = /Unknown function "([^"]+)"/.exec(error);
       const unexpected = /Unexpected token "([^"]+)"/.exec(error);
+      const missingComparison = /Expected one comparison/i.test(error);
+      const missingParen = /Missing closing parenthesis/i.test(error);
       if (unsupported) {
         setMessage(en
           ? `Unsupported symbol "${unsupported[1]}". Use real scalar operators (+, -, *, /, ^, (), sin, cos, ln, sqrt).`
@@ -122,6 +124,14 @@ function Tools({
         setMessage(en
           ? `Unknown function "${unknownFn[1]}". Supported functions: sin, cos, tan, ln, log, exp, abs, sqrt.`
           : `未识别函数「${unknownFn[1]}」。支持的函数：sin、cos、tan、ln、log、exp、abs、sqrt。`);
+      } else if (missingComparison) {
+        setMessage(en
+          ? 'Include one comparison operator (=, <, <=, >, or >=) to verify an equation or inequality.'
+          : '请包含一个比较符号（=、<、<=、> 或 >=）以验算等式或不等式。');
+      } else if (missingParen) {
+        setMessage(en
+          ? 'Missing closing parenthesis ")". Check that all parentheses are paired.'
+          : '缺少右括号「)」，请检查括号是否成对闭合。');
       } else if (unexpected) {
         setMessage(en
           ? `Check syntax near "${unexpected[1]}". Use * for multiplication if needed (e.g. (x-1)(x+1) = x^2 - 1).`

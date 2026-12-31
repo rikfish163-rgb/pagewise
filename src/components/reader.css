@@ -518,8 +518,13 @@
   color: var(--muted);
   font-size: var(--text-meta, 12px);
 }
+.reader-view-zoom-row > span {
+  flex: none;
+  white-space: nowrap;
+}
 .reader-view-zoom-row > .reader-zoom-slider {
   flex: 1;
+  min-width: 0;
   width: auto;
 }
 
@@ -1048,7 +1053,7 @@
 
 .pptx-text-overlay span::selection { background: color-mix(in srgb, var(--accent) 26%, transparent); }
 
-.document-reader .reader-selection-actions[role=group] {
+.document-reader .reader-selection-actions[role=group]:not(.reader-magic-bar--mobile) {
   width: max-content;
   max-width: min(calc(100% - 8px), 24rem);
 }
@@ -1458,7 +1463,7 @@
 @container reader (920px <= width < 1260px) {
   .reader-outline-menu > summary > span,
   .reader-highlights-menu > summary > span,
-  .reader-dark-paper-toggle > span { display: none; }
+  .reader-toolbar > .reader-dark-paper-toggle > span { display: none; }
 }
 @media (min-width: 768px) {
   .document-reader .reader-toolbar > .reader-mobile-text-toggle { display: none; }

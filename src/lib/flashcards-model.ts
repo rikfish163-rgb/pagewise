@@ -9,6 +9,7 @@ import {
   FSRS_V5_ALGORITHM_VERSION,
   milestoneBadge,
   reviewCard,
+  reviewCardFsrsV5,
   type FsrsCardSchedule,
 } from './fsrs-ebbinghaus.ts';
 import type { HybridCardSchedule, HybridFlashcardRating } from './v3-contract.ts';
@@ -427,7 +428,11 @@ export function scheduleFlashcardReview(
   now: number = getClientLogicalNow(),
 ): FlashcardSchedule {
   const base = current ?? fromHybridSchedule(atReviewTime({ cardId }, now));
-  const next = fromHybridSchedule(reviewCard(base, rating, now));
+  const next = fromHybridSchedule(
+    current?.algorithmVersion === FSRS_V5_ALGORITHM_VERSION
+      ? reviewCardFsrsV5(base, rating, now, { anchorMilestones: true })
+      : reviewCard(base, rating, now),
+  );
   // Preserve the v1 SM-2 projection until v1 storage readers are retired.
   if (rating === 'hard') {
     next.intervalDays = Math.max(1, Math.min(30, Math.round(base.intervalDays * 13.5) / 10));
@@ -459,7 +464,8 @@ export function previewNextIntervalLabel(
   locale: Locale = 'zh-CN',
   now: number = getClientLogicalNow(),
 ): string {
-  const next = scheduleFlashcardReview(current, cardId, rating, now);
+  const base = current ?? fromHybridSchedule(atReviewTime({ cardId }, now));
+  const next = reviewCardFsrsV5(base, rating, now, { anchorMilestones: true });
   if (rating === 'again') return translate(locale, '10 分钟后');
   if (next.scheduledDays === .5) return locale === 'en' ? 'in 12 hours' : '12 小时后';
   const days = next.scheduledDays;

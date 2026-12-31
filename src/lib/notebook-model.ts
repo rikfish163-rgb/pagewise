@@ -209,7 +209,7 @@ function normalizeInlineMathForExcerpt(expr: string): string {
 }
 
 export function noteExcerpt(body: string): string {
-  return body
+  const cleaned = body
     .replace(/```[\s\S]*?```/g, ' [代码] ')
     .replace(/\$\$[\s\S]*?\$\$/g, ' [公式] ')
     .replace(/\$(?!\s)([^$\n]{1,200}?)(?<!\s)\$/g, (_, inner: string) => ` ${normalizeInlineMathForExcerpt(inner)} `)
@@ -227,8 +227,13 @@ export function noteExcerpt(body: string): string {
     .replace(/[$`~{}]/g, '')
     .replace(/(?:\[公式\]\s*){2,}/g, '[公式] ')
     .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 100);
+    .trim();
+  if (cleaned.length <= 100) return cleaned;
+  let cut = 99;
+  const openBracket = cleaned.lastIndexOf('[', cut);
+  const closeBracket = cleaned.lastIndexOf(']', cut);
+  if (openBracket > closeBracket && openBracket >= 80) cut = openBracket;
+  return `${cleaned.slice(0, cut).trimEnd()}…`;
 }
 
 export function matchingNotes(notes: StudyNote[], {

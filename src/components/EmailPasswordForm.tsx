@@ -37,6 +37,7 @@ export default function EmailPasswordForm({ mode, ready, siteKey, returnTo, hasA
   const [fieldError, setFieldError] = useState<PasswordFormError | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const formErrorRef = useRef<HTMLParagraphElement>(null);
 
   useEffect(() => () => {
     requestRef.current?.abort();
@@ -152,6 +153,7 @@ export default function EmailPasswordForm({ mode, ready, siteKey, returnTo, hasA
         showFieldError({ field: data.field as PasswordFormField, message: data.error });
       } else {
         setError(data.error);
+        requestAnimationFrame(() => formErrorRef.current?.focus());
       }
       if (mode === 'login' || data.field === 'human' || !reusableProof) {
         setHumanResetKey(value => value + 1);
@@ -160,6 +162,7 @@ export default function EmailPasswordForm({ mode, ready, siteKey, returnTo, hasA
     } catch {
       if (requestRef.current !== controller) return;
       setError('网络连接中断，请重试。输入内容已保留。');
+      requestAnimationFrame(() => formErrorRef.current?.focus());
       if (mode === 'login' || !reusableProof) setHumanResetKey(value => value + 1);
     } finally {
       if (requestRef.current === controller) {
@@ -301,8 +304,8 @@ export default function EmailPasswordForm({ mode, ready, siteKey, returnTo, hasA
           {t(hasAlternativeMethods ? '邮箱登录暂未开通，请使用其他登录方式。' : '邮箱登录暂未开通，请联系管理员配置登录方式。')}
         </p>
       )}
-      {error && <p className={styles.formError} role="alert">{t(error)}</p>}
-      <Button className={styles.primary} type="submit" disabled={!ready || busy}>
+      {error && <p ref={formErrorRef} tabIndex={-1} className={styles.formError} role="alert">{t(error)}</p>}
+      <Button className={styles.primary} type="submit" disabled={!ready} aria-disabled={!ready || busy}>
         {pending === 'submit' && <LoaderCircle size={17} className={styles.spinner} aria-hidden="true" />}
         {t(pending === 'submit' ? pendingLabel : submitLabel)}
       </Button>

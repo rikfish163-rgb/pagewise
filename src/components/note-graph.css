@@ -516,20 +516,31 @@
   z-index: 12;
   width: min(336px, calc(100% - 32px));
   max-height: calc(100% - var(--ng-preview-top, 84px) - 70px);
-  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   border: 1px solid var(--line-strong, var(--line));
-  scrollbar-width: thin;
   background: var(--paper);
   box-shadow: inset 0 1px 0 var(--edge-highlight), 0 20px 48px -12px rgb(var(--shadow-rgb) / 0.16), 0 4px 14px -2px rgb(var(--shadow-rgb) / 0.06);
-  padding: 16px;
+  padding: 0;
   border-radius: 14px;
   transition: top 180ms var(--ease-out);
 }
 .ng-preview-head {
+  flex: none;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
+  padding: 16px 16px 10px;
+}
+.ng-preview-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 0 16px 12px;
 }
 .ng-preview-head h3 {
   margin: 3px 0 0;
@@ -670,9 +681,13 @@
   color: var(--muted);
 }
 .ng-preview-actions {
+  flex: none;
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
+  padding: 12px 16px 14px;
+  border-top: 1px solid var(--line);
+  background: var(--paper);
 }
 .ng-preview-actions :is(button,a) {
   white-space: nowrap;
@@ -899,11 +914,25 @@
 }
 
 /* Accessible List View */
+.ng-shell.is-list .ng-hud-top,
+.ng-shell.is-list .ng-bottom-bar {
+  position: relative;
+  top: auto;
+  bottom: auto;
+  left: auto;
+  right: auto;
+  flex: none;
+  padding: 10px 16px;
+}
+.ng-shell.is-list .ng-bottom-bar {
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
 .ng-list-view {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 76px 20px 76px;
+  padding: 16px 20px 24px;
   display: grid;
   align-content: start;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr));
@@ -963,6 +992,7 @@
   font-size: 12px;
 }
 .ng-list-edges li button.ng-list-jump {
+  display: block;
   flex: 1;
   min-width: 0;
   text-align: left;
@@ -1357,6 +1387,7 @@
     background: var(--paper);
   }
   .ng-empty { padding: 36px 20px; }
+  .ng-dock-sep { display: none; }
   .ng-connect-panel,
   .ng-banner {
     border-radius: 0;
@@ -1388,13 +1419,12 @@
     top: auto;
     left: 8px;
     right: 8px;
-    bottom: 58px;
+    bottom: calc(104px + env(safe-area-inset-bottom));
     z-index: 20;
     width: auto;
     margin: 0;
-    max-height: min(52dvh, calc(100% - 128px));
-    overflow-y: auto;
-    -webkit-overflow-scrolling: touch;
+    max-height: min(46dvh, calc(100% - 172px));
+    overflow: hidden;
     border-radius: 14px;
     box-shadow: inset 0 1px 0 var(--edge-highlight), 0 20px 48px -12px rgb(var(--shadow-rgb) / 0.18), 0 4px 14px -2px rgb(var(--shadow-rgb) / 0.08);
   }
@@ -1409,6 +1439,16 @@
   }
   .ng-local-link-btn {
     padding: 4px 10px;
+  }
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .ng-segmented button {
+    min-height: 36px;
+  }
+  .ng-zoom-bar button {
+    min-width: 36px;
+    min-height: 36px;
   }
 }
 
@@ -1449,6 +1489,16 @@
 
 .workspace .ng-shell .ng-select { border: 0; background-color: transparent; min-height: 34px; }
 .workspace .ng-shell .ng-select:hover { background-color: var(--wash); }
+
+@media (max-width: 768px), (pointer: coarse) {
+  .ng-segmented button {
+    min-height: 36px;
+  }
+  .ng-zoom-bar button {
+    min-width: 36px;
+    min-height: 36px;
+  }
+}
 
 @media (pointer: coarse) {
   .workspace .ng-shell .ng-select { min-height: 44px; }

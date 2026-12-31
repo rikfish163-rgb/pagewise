@@ -136,11 +136,12 @@ export const LANDING_DEMO_SCENARIOS: ReadonlyArray<{
 
 const HERO_SAMPLE_X = [18, 40, 62, 84, 106, 128, 150];
 
-function matchDemoScenario(input: string): DemoPromptId {
+function matchDemoScenario(input: string): DemoPromptId | null {
   const lower = input.toLowerCase();
   if (/滤|filter|恢复|还原|undo/.test(lower)) return 'filter';
   if (/等于|刚好|边界|2f|exact|boundary|equal/.test(lower)) return 'boundary';
-  return 'spectrum';
+  if (/频谱|混叠|复制|采样|奈奎斯特|波形|信号|alias|spectrum|nyquist|sample|sampling|signal|fs\b/.test(lower)) return 'spectrum';
+  return null;
 }
 
 const FLUID_SCROLL_SPRING = {
@@ -223,6 +224,7 @@ function LandingPageContent() {
   const [activePromptId, setActivePromptId] = useState<DemoPromptId>('spectrum');
   const [customQuestion, setCustomQuestion] = useState('');
   const [submittedCustomQuestion, setSubmittedCustomQuestion] = useState('');
+  const [customUnmatched, setCustomUnmatched] = useState(false);
   const [demoNoteSaved, setDemoNoteSaved] = useState(false);
   const [flashcardFlipped, setFlashcardFlipped] = useState(false);
   const [flashcardRating, setFlashcardRating] = useState<'forgot' | 'recalled' | null>(null);
@@ -1084,6 +1086,7 @@ function LandingPageContent() {
                                 aria-pressed={selected}
                                 onClick={() => {
                                   setSubmittedCustomQuestion('');
+                                  setCustomUnmatched(false);
                                   setActivePromptId(scenario.id);
                                 }}
                               >
@@ -1113,18 +1116,28 @@ function LandingPageContent() {
                           >
                             <div className={styles.explanationHeader}>
                               <span className={styles.answerLabel}><PagewiseLogo size={15} />Pagewise</span>
-                              <button
-                                type="button"
-                                className={styles.explanationSourceChip}
-                                onClick={focusActiveSource}
-                              >
-                                [P.01] · {copy(activeScenario.sourceZh, activeScenario.sourceEn)}
-                              </button>
+                              {!customUnmatched && (
+                                <button
+                                  type="button"
+                                  className={styles.explanationSourceChip}
+                                  onClick={focusActiveSource}
+                                >
+                                  [P.01] · {copy(activeScenario.sourceZh, activeScenario.sourceEn)}
+                                </button>
+                              )}
                             </div>
-                            <p>
-                              <strong>{copy(activeScenario.leadZh, activeScenario.leadEn)}</strong>{' '}
-                              {copy(activeScenario.detailZh, activeScenario.detailEn)}
-                            </p>
+                            {customUnmatched ? (
+                              <p>
+                                <strong>{copy('当前为离线交互示例，仅预设了「采样与混叠」相关的 3 组示范问答。', 'This offline demo only includes 3 preset Q&As on Sampling & Aliasing.')}</strong>{' '}
+                                {copy('注册登录后即可上传任意课程讲义，对着任意一页自由提问。', 'Sign up to upload any lecture PDF or PPTX and ask freely about any page.')}{' '}
+                                <a href="/login?mode=register">{copy('免费注册体验 →', 'Sign up free →')}</a>
+                              </p>
+                            ) : (
+                              <p>
+                                <strong>{copy(activeScenario.leadZh, activeScenario.leadEn)}</strong>{' '}
+                                {copy(activeScenario.detailZh, activeScenario.detailEn)}
+                              </p>
+                            )}
                           </m.div>
                         </AnimatePresence>
                       </div>
@@ -1235,7 +1248,13 @@ function LandingPageContent() {
                           const trimmed = customQuestion.trim();
                           if (!trimmed) return;
                           setSubmittedCustomQuestion(trimmed);
-                          setActivePromptId(matchDemoScenario(trimmed));
+                          const matched = matchDemoScenario(trimmed);
+                          if (matched) {
+                            setCustomUnmatched(false);
+                            setActivePromptId(matched);
+                          } else {
+                            setCustomUnmatched(true);
+                          }
                           setCustomQuestion('');
                         }}
                       >

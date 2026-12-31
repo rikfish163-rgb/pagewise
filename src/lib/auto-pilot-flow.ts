@@ -302,8 +302,8 @@ export function buildAutoPilotFlowPlan(input: BuildAutoPilotFlowPlanInput): Auto
     }))
     .filter(({ card, course }) => {
       if (!card.due) return false;
-      if (!course) return false;
       if (courseScope && course !== courseScope) return false;
+      if (!course && !card.id.startsWith('fc:note:') && !card.docId) return false;
       if (docIdScope && card.docId !== docIdScope) return false;
       if (topicKeyFilter && (!card.topicKey || !topicKeyFilter.has(card.topicKey))) return false;
       const stepId = `retain:card:${card.id}`;

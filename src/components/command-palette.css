@@ -84,6 +84,11 @@
   min-height: 28px;
   padding: 0;
 }
+.cmd-input-row input:focus,
+.cmd-input-row input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
 .cmd-input-row input::placeholder {
   color: var(--muted);
   opacity: 1;
@@ -354,6 +359,8 @@
   flex-shrink: 0;
 }
 
+:root .workspace .cmd-dialog .cmd-input-row input:focus,
+:root .workspace .cmd-dialog .cmd-input-row input:focus-visible,
 .cmd-dialog .cmd-input-row input:focus,
 .cmd-dialog .cmd-input-row input:focus-visible { outline: none; box-shadow: none; border: 0; }
 .cmd-kbd-dialog[open] { display: flex; flex-direction: column; }
